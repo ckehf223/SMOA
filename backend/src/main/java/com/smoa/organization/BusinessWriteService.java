@@ -307,16 +307,25 @@ public class BusinessWriteService {
         var arguments = begin(grant, id);
         arguments.put("activityCode", "AT" + input.status());
         if (id != null) {
+            if (RegionalActivityStore.legacyId(id)) {
+                read.regionalActivityStore().modifyMonth(grant, id, input.version(), input.status(), (AuditStamp) arguments.get("stamp"));
+                return Map.of("id", id);
+            }
             checkActivityVersion(arguments, id, input.version());
             checkRows(mapper.updateRegionalRecord(arguments));
             return Map.of("id", id);
         }
-        if (input.date() == null || input.date().getYear() < 1000 || input.date().getYear() > 9999) {
+        YearMonth undated = input.date() == null && input.month() != null
+                ? YearMonth.parse(BusinessService.month(input.month())) : null;
+        LocalDate rosterDay = undated == null ? input.date()
+                : RegionalActivityStore.rosterDate(undated, LocalDate.now(BusinessService.SEOUL));
+        if (rosterDay == null || rosterDay.getYear() < 1000 || rosterDay.getYear() > 9999) {
             throw ApiException.badRequest("INVALID_DATE", "날짜별 활동일을 지정해 주세요.");
         }
-        String day = input.date().format(BusinessService.ROSTER_DATE);
+        String day = rosterDay.format(BusinessService.ROSTER_DATE);
         String employee = memberId(required(input.memberId(), 19, "구성원"));
         arguments.put("memberAsOf", day);
+        arguments.put("regionalRosterFallback", true);
         arguments.put("id", employee);
         var member = find(arguments, mapper::selectOrganizationMembers);
         if (!BusinessService.activeMember(member)) {
@@ -324,6 +333,10 @@ public class BusinessWriteService {
         }
         if (assign(grant, arguments, text(member, "regionCode"), text(member, "districtCode")) == null) {
             throw ApiException.badRequest("INVALID_DISTRICT", "구역이 있는 구성원을 선택해 주세요.");
+        }
+        if (undated != null) {
+            return Map.of("id", read.regionalActivityStore().saveMonth(grant, undated, employee, member, input.status(),
+                    (AuditStamp) arguments.get("stamp")));
         }
         arguments.put("activityDay", day);
         arguments.put("activityEmployee", employee);
@@ -337,6 +350,10 @@ public class BusinessWriteService {
 
     public void deleteActivity(AccessGrant grant, String id, String version) {
         var arguments = begin(grant, id);
+        if (RegionalActivityStore.legacyId(id)) {
+            read.regionalActivityStore().modifyMonth(grant, id, version, null, (AuditStamp) arguments.get("stamp"));
+            return;
+        }
         checkActivityVersion(arguments, id, version);
         checkRows(mapper.deleteRegionalRecord(arguments));
     }

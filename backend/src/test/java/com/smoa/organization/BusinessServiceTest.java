@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 
 import java.time.LocalDate;
@@ -17,6 +18,7 @@ import java.util.Map;
 import java.util.Set;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.BeforeEach;
 import org.mockito.ArgumentCaptor;
 
 import com.fasterxml.jackson.databind.node.DoubleNode;
@@ -44,52 +46,63 @@ class BusinessServiceTest {
     private final ReferenceRepository reference = mock(ReferenceRepository.class);
     private final LibraryContext library = mock(LibraryContext.class);
     private final DatabaseAnalysis database = mock(DatabaseAnalysis.class);
-    private final BusinessService service = new BusinessService(mapper, library, new ScopeEnforcer(reference), reference, database);
+    private final RegionalActivityStore regionalStore = mock(RegionalActivityStore.class);
+    private final BusinessService service = new BusinessService(mapper, library, new ScopeEnforcer(reference), reference, database, regionalStore);
+
+    @BeforeEach
+    void activitySettings() {
+        when(regionalStore.readRules()).thenReturn(new RegionalActivityStore.Rules(Map.of(), Map.of()));
+    }
 
     @Test
     void 기간_조회는_구역을_복합키로_제한하고_현재_명부의_가장_높은_일별_활동을_집계한다() {
         when(library.id()).thenReturn("test-library");
         when(reference.activeDistricts()).thenReturn(Set.of(DISTRICT, new DistrictKey("R2", "D1")));
         when(mapper.selectOrganizationMembers(anyMap())).thenReturn(List.of(
-                Map.of("id", "m1", "name", "첫번째", "useInd", "Y"),
-                Map.of("id", "m2", "name", "두번째", "useInd", "Y")));
+                member("m1", "첫번째"), member("m2", "두번째")));
         when(mapper.selectRegionalRecords(anyMap())).thenReturn(List.of(
-                Map.of("memberId", "m1", "id", "8", "date", "2026-11-14", "status", 3),
-                Map.of("memberId", "m1", "id", "7", "date", "2026-11-13", "status", 1),
-                Map.of("memberId", "retired", "id", "6", "date", "2026-11-13", "status", 2)));
+                record("m1", "8", "2026-11-14", 3), record("m1", "7", "2026-11-13", 1),
+                record("retired", "6", "2026-11-13", 2)));
         var response = service.regionalActivity(grant(), filters("R1", "D1", "2026-10-15", "2026-11-15", "range"));
         assertThat(rows(response)).hasSize(2);
-        assertThat(rows(response).getFirst()).containsEntry("id", "7").containsEntry("statusName", "적극적 활동자");
+        assertThat(rows(response).getFirst()).containsEntry("id", "7").containsEntry("statusName", "적극적 활동자")
+                .containsEntry("memberName", "첫번째");
         assertThat(rows(response).getLast()).containsEntry("memberId", "m2").containsEntry("statusName", "미기록");
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> arguments = ArgumentCaptor.forClass(Map.class);
         verify(mapper).selectRegionalRecords(arguments.capture());
         assertThat(arguments.getValue()).containsEntry("libraryId", "test-library").containsEntry("districts", Set.of(DISTRICT))
-                .containsEntry("activityFrom", "20261015").containsEntry("activityTo", "20261115");
+                .containsEntry("activityFrom", "20261001").containsEntry("activityTo", "20261130");
+        assertThat((RegionalActivityReport.Tally) response.get("period")).extracting(RegionalActivityReport.Tally::active).isEqualTo(1);
+        assertThat(((RegionalActivityReport.PeriodText) response.get("weekly")).text()).contains("이번 주 기록이 없어");
         assertThatThrownBy(() -> service.regionalActivity(grant(), filters("R2", "D1", null, null, "all")))
                 .isInstanceOf(ApiException.class).extracting("code").isEqualTo("OUT_OF_SCOPE");
     }
 
     @Test
-    void 월별_조회는_일별_로그에서_파생하고_미분류_코드를_미기록으로_세지_않는다() {
+    void 월별_조회는_마지막_일별_기록이_우선이고_미분류와_전월_미기록을_분리한다() {
         when(reference.activeDistricts()).thenReturn(Set.of(DISTRICT));
         when(mapper.selectOrganizationMembers(anyMap())).thenReturn(List.of(
-                Map.of("id", "1", "name", "테스트", "useInd", "Y"),
-                Map.of("id", "2", "name", "테스트2", "useInd", "Y")));
+                member("1", "테스트"), member("2", "테스트2")));
         when(mapper.selectRegionalRecords(anyMap())).thenReturn(List.of(
-                Map.of("id", "20261128:1", "memberId", "1", "statusCode", "AT9", "configuredStatusName", "기타 활동"),
-                Map.of("id", "20261125:2", "memberId", "2", "status", 4),
-                Map.of("id", "20261122:2", "memberId", "2", "status", 1)));
+                Map.of("id", "20261128:1", "memberId", "1", "statusCode", "AT9", "configuredStatusName", "기타 활동",
+                        "date", "2026-11-28", "month", "2026-11", "regionCode", "R1", "districtCode", "D1"),
+                record("2", "20261125:2", "2026-11-25", 4), record("2", "20261122:2", "2026-11-22", 1)));
         when(mapper.selectCodes(anyMap())).thenReturn(List.of(Map.of("groupCode", "AT01", "code", "AT1", "name", "코드 활동명")));
         var response = service.regionalActivity(grant(), new Filters("R1", "D1", null, null, null, null, "month",
                 "2026-11", null, null, null, null, null, null));
         assertThat(response).containsEntry("unknownCount", 1);
-        assertThat(rows(response).getFirst()).containsEntry("statusName", "미분류 · 기타 활동").containsEntry("editable", false);
-        assertThat(rows(response).getLast()).containsEntry("statusName", "코드 활동명").containsEntry("id", "20261122:2");
+        assertThat(rows(response).getFirst()).containsEntry("statusName", "미분류 · 기타 활동").containsEntry("editable", true);
+        assertThat(rows(response).getLast()).containsEntry("statusName", "비활동자").containsEntry("id", "20261125:2");
+        var current = (RegionalActivityReport.Tally) response.get("current");
+        var previous = (RegionalActivityReport.Tally) response.get("previous");
+        assertThat(current.recorded()).isEqualTo(1);
+        assertThat(previous.recorded()).isZero();
+        assertThat(previous.activeRate()).isNull();
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> arguments = ArgumentCaptor.forClass(Map.class);
         verify(mapper).selectRegionalRecords(arguments.capture());
-        assertThat(arguments.getValue()).containsEntry("activityFrom", "20261101").containsEntry("activityTo", "20261130");
+        assertThat(arguments.getValue()).containsEntry("activityFrom", "20261001").containsEntry("activityTo", "20261130");
     }
 
     @Test
@@ -99,8 +112,36 @@ class BusinessServiceTest {
                 null, null, null, null, null));
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> arguments = ArgumentCaptor.forClass(Map.class);
-        verify(mapper).selectOrganizationMembers(arguments.capture());
-        assertThat(arguments.getValue()).containsEntry("memberAsOf", "20261104").containsEntry("activityDay", "20261104");
+        verify(mapper, times(2)).selectOrganizationMembers(arguments.capture());
+        assertThat(arguments.getAllValues().getLast()).containsEntry("memberAsOf", "20261104");
+    }
+
+    @Test
+    void 두_달_기록이_있을_때만_전환이며_날짜_없는_기록은_백업으로_남는다() {
+        when(reference.activeDistricts()).thenReturn(Set.of(DISTRICT));
+        when(mapper.selectOrganizationMembers(anyMap())).thenReturn(List.of(member("1", "공통"), member("2", "신규")));
+        when(mapper.selectRegionalRecords(anyMap())).thenReturn(List.of(
+                record("1", "20261128:1", "2026-11-28", 1), record("1", "20261013:1", "2026-10-13", 4),
+                record("2", "20261122:2", "2026-11-22", 2)));
+        when(regionalStore.monthRows(any(), any(), any())).thenReturn(List.of(
+                Map.of("id", "M202611:1", "memberId", "1", "month", "2026-11", "regionCode", "R1",
+                        "districtCode", "D1", "status", 4, "version", "old-version")));
+        var response = service.regionalActivity(grant(), new Filters("R1", "D1", null, null, null, null,
+                "month", "2026-11", null, null, null, null, null, null));
+        assertThat((List<?>) response.get("changes")).hasSize(1);
+        assertThat((List<?>) response.get("entered")).hasSize(1);
+        assertThat((List<?>) response.get("missing")).isEmpty();
+        assertThat((List<?>) response.get("undatedRecords")).hasSize(1);
+        assertThat(rows(response).getFirst()).containsEntry("status", 1);
+    }
+
+    private static Map<String, Object> member(String id, String name) {
+        return Map.of("id", id, "name", name, "useInd", "Y", "regionCode", "R1", "districtCode", "D1");
+    }
+
+    private static Map<String, Object> record(String member, String id, String date, int status) {
+        return Map.of("memberId", member, "id", id, "date", date, "month", date.substring(0, 7),
+                "status", status, "regionCode", "R1", "districtCode", "D1");
     }
 
     @Test

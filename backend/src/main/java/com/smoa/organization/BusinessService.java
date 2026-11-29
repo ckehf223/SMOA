@@ -9,12 +9,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
@@ -48,14 +50,20 @@ public class BusinessService {
     private final ScopeEnforcer enforcer;
     private final ReferenceRepository reference;
     private final DatabaseAnalysis database;
+    private final RegionalActivityStore regionalActivityStore;
 
     public BusinessService(BusinessMapper mapper, LibraryContext library, ScopeEnforcer enforcer,
-            ReferenceRepository reference, DatabaseAnalysis database) {
+            ReferenceRepository reference, DatabaseAnalysis database, RegionalActivityStore regionalActivityStore) {
         this.mapper = mapper;
         this.library = library;
         this.enforcer = enforcer;
         this.reference = reference;
         this.database = database;
+        this.regionalActivityStore = regionalActivityStore;
+    }
+
+    RegionalActivityStore regionalActivityStore() {
+        return regionalActivityStore;
     }
 
     public record Filters(String regionCode, String districtCode, String from, String to, String className,
@@ -262,68 +270,150 @@ public class BusinessService {
         query.put("rosterSort", hasRosterSort());
         LocalDate from = (LocalDate) query.get("from");
         LocalDate to = (LocalDate) query.get("to");
-        if ("range".equals(mode) && (from == null || to == null)) {
+        boolean range = "range".equals(mode);
+        if (range && (from == null || to == null)) {
             throw ApiException.badRequest("INVALID_DATE_RANGE", "시작일과 종료일을 지정해 주세요.");
         }
         if (filters.status() != null && (filters.status() < 0 || filters.status() > 4)) {
             throw ApiException.badRequest("INVALID_ACTIVITY_STATUS", "활동 상태를 확인해 주세요.");
         }
-        boolean period = "month".equals(mode) || "range".equals(mode);
-        if ("month".equals(mode)) {
-            var selected = optional(filters.month(), 7) == null ? YearMonth.from(now) : YearMonth.parse(month(filters.month()));
-            from = selected.atDay(1);
-            to = selected.atEndOfMonth();
-        } else if ("day".equals(mode)) {
-            var day = Objects.requireNonNullElse(date(filters.date()), now).format(ROSTER_DATE);
-            query.put("activityDay", day);
-            query.put("memberAsOf", day);
-        }
-        if (!"day".equals(mode)) {
-            query.put("activityFrom", from == null ? null : from.format(ROSTER_DATE));
-            query.put("activityTo", to == null ? null : to.format(ROSTER_DATE));
-        }
-        List<Map<String, Object>> records = mapper.selectRegionalRecords(query);
-        List<Map<String, Object>> members = mapper.selectOrganizationMembers(query);
-        var active = new LinkedHashMap<String, Map<String, Object>>();
-        for (var member : members) {
-            if (activeMember(member)) {
-                active.put(text(member, "id"), member);
-            }
-        }
+        var day = "day".equals(mode) ? Objects.requireNonNullElse(date(filters.date()), now) : null;
+        var month = day == null ? optional(filters.month(), 7) == null ? YearMonth.from(now) : YearMonth.parse(month(filters.month()))
+                : YearMonth.from(day);
+        boolean monthly = "month".equals(mode) || day != null;
+        DistrictKey selected = key(text(query, "regionCode"), text(query, "districtCode"));
+        var allowed = new LinkedHashMap<>(query);
+        allowed.put("regionCode", null);
+        allowed.put("districtCode", null);
+        var labels = activityLabels(query);
+        var districts = districts(grant);
+        var rules = regionalActivityStore.readRules();
+        var excluded = new HashSet<String>();
+        var rosters = activityMembers(allowed, rules, excluded);
+        var active = RegionalActivityReport.roster(rosters, selected);
+        var output = new LinkedHashMap<String, Object>();
         List<Map<String, Object>> items;
-        if ("all".equals(mode)) {
-            items = records;
-        } else {
-            var perMember = new LinkedHashMap<String, Map<String, Object>>();
-            for (var record : records) {
-                String memberId = text(record, "memberId");
-                if (period && !active.containsKey(memberId)) {
-                    continue;
+        if (range) {
+            var period = new RegionalActivityReport.Window(from, to);
+            var week = RegionalActivityReport.Window.week(to, regionalActivityStore.weekStart(grant));
+            var previousWeek = week.previousWeek().bounded();
+            var reportMonth = RegionalActivityReport.Window.month(YearMonth.from(to));
+            var previousReportMonth = RegionalActivityReport.Window.month(YearMonth.from(to).minusMonths(1)).bounded();
+            LocalDate first = List.of(from, previousWeek.from(), previousReportMonth.from()).stream()
+                    .min(LocalDate::compareTo).orElseThrow();
+            LocalDate last = List.of(to, week.bounded().to(), reportMonth.to()).stream().max(LocalDate::compareTo).orElseThrow();
+            var records = activityRecords(grant, allowed, first, last, rules, excluded, labels);
+            var periodRecords = RegionalActivityReport.strongest(records, period, active);
+            output.put("period", RegionalActivityReport.tally(List.copyOf(periodRecords.values()), active));
+            for (var entry : periodRecords.entrySet()) {
+                var shown = new LinkedHashMap<>(entry.getValue());
+                var member = active.get(entry.getKey());
+                shown.put("memberName", member.get("name"));
+                shown.put("className", member.get("classLabel"));
+                for (String key : List.of("regionCode", "districtCode", "regionName", "districtName")) {
+                    shown.put(key, member.get(key));
                 }
-                var previous = perMember.get(memberId);
-                if (previous == null || period && activityRank(record) < activityRank(previous)) {
-                    perMember.put(memberId, record);
-                }
+                entry.setValue(shown);
             }
-            items = new ArrayList<>(Math.max(active.size(), perMember.size()));
-            active.forEach((memberId, member) -> {
-                var recorded = perMember.remove(memberId);
-                items.add(recorded == null ? unrecorded(memberId, member) : recorded);
-            });
-            items.addAll(perMember.values());
+            output.put("weekly", RegionalActivityReport.periodText(week.bounded(), previousWeek, records, active, labels, false));
+            output.put("monthly", RegionalActivityReport.periodText(reportMonth, previousReportMonth, records, active, labels, true));
+            output.put("from", from);
+            output.put("to", to);
+            items = withUnrecorded(active, periodRecords);
+        } else if (monthly) {
+            var window = new RegionalActivityReport.Window(month.minusMonths(1).atDay(1), month.atEndOfMonth()).bounded();
+            var records = activityRecords(grant, allowed, window.from(), window.to(), rules, excluded, labels);
+            RegionalActivityReport.monthly(output, month, day, selected, records, rosters, districts);
+            var selectedRecords = new LinkedHashMap<String, Map<String, Object>>();
+            if (day == null) {
+                var latest = RegionalActivityReport.latest(records.stream().filter(row -> month.toString().equals(text(row, "month"))).toList());
+                RegionalActivityReport.visible(latest.values(), selected)
+                        .forEach(record -> selectedRecords.put(text(record, "memberId"), record));
+            } else {
+                var dayRoster = new LinkedHashMap<>(query);
+                dayRoster.put("memberAsOf", day.format(ROSTER_DATE));
+                dayRoster.put("regionalRosterFallback", true);
+                active = RegionalActivityReport.roster(activityMembers(dayRoster, rules, excluded), selected);
+                RegionalActivityReport.visible(records, selected).stream()
+                        .filter(row -> day.toString().equals(text(row, "date")) && !excluded.contains(text(row, "memberId")))
+                        .forEach(record -> selectedRecords.put(text(record, "memberId"), record));
+                output.put("date", day);
+            }
+            items = withUnrecorded(active, selectedRecords);
+        } else {
+            items = activityRecords(grant, query, from, to, rules, excluded, labels);
+            items = RegionalActivityReport.visible(items, selected);
         }
-        var labels = new LinkedHashMap<Integer, String>();
-        labels.put(0, ACTIVITY_LABELS.getFirst());
+        addActivityList(output, items, active, districts, now, filters.status(), labels, range);
+        return output;
+    }
+
+    private List<Map<String, Object>> activityMembers(Map<String, Object> query, RegionalActivityStore.Rules rules, Set<String> excluded) {
+        var members = new ArrayList<Map<String, Object>>();
+        for (var row : mapper.selectOrganizationMembers(query)) {
+            var district = RegionalActivityReport.district(row);
+            String name = text(row, "name");
+            if (rules.hides(district, name)) {
+                excluded.add(text(row, "id"));
+            } else {
+                var member = new LinkedHashMap<>(row);
+                member.put("name", rules.displayName(district, name));
+                members.add(member);
+            }
+        }
+        return members;
+    }
+
+    private List<Map<String, Object>> activityRecords(AccessGrant grant, Map<String, Object> query, LocalDate from, LocalDate to,
+            RegionalActivityStore.Rules rules, Set<String> excluded, Map<Integer, String> labels) {
+        var criteria = new LinkedHashMap<>(query);
+        criteria.put("activityFrom", from == null ? null : from.format(ROSTER_DATE));
+        criteria.put("activityTo", to == null ? null : to.format(ROSTER_DATE));
+        var raw = new ArrayList<>(mapper.selectRegionalRecords(criteria));
+        raw.addAll(regionalActivityStore.monthRows(grant, from == null ? null : YearMonth.from(from),
+                to == null ? null : YearMonth.from(to)));
+        var rows = new ArrayList<Map<String, Object>>(raw.size());
+        for (var source : raw) {
+            var district = RegionalActivityReport.district(source);
+            String name = text(source, "memberName");
+            if (excluded.contains(text(source, "memberId")) || rules.hides(district, name)) continue;
+            var row = new LinkedHashMap<>(source);
+            row.put("memberName", rules.displayName(district, name));
+            row.put("editable", district != null);
+            row.put("statusName", activityLabel(source, labels));
+            rows.add(row);
+        }
+        return rows;
+    }
+
+    private static List<Map<String, Object>> withUnrecorded(Map<String, Map<String, Object>> active,
+            Map<String, Map<String, Object>> recorded) {
+        var remaining = new LinkedHashMap<>(recorded);
+        var rows = new ArrayList<Map<String, Object>>(Math.max(active.size(), recorded.size()));
+        active.forEach((id, member) -> {
+            var record = remaining.remove(id);
+            rows.add(record == null ? unrecorded(id, member) : record);
+        });
+        rows.addAll(remaining.values());
+        return rows;
+    }
+
+    private Map<Integer, String> activityLabels(Map<String, Object> query) {
+        var configured = new LinkedHashMap<Integer, String>();
+        for (int code = 0; code < ACTIVITY_LABELS.size(); code++) configured.put(code, ACTIVITY_LABELS.get(code));
         for (var code : mapper.selectCodes(query)) {
             String value = text(code, "code");
             String label = text(code, "name");
             if ("AT01".equals(text(code, "groupCode")) && value.matches("AT[1-4]") && !label.isBlank()) {
-                labels.put(value.charAt(2) - '0', label);
+                configured.put(value.charAt(2) - '0', label);
             }
         }
-        for (int status = 1; status < ACTIVITY_LABELS.size(); status++) {
-            labels.putIfAbsent(status, ACTIVITY_LABELS.get(status));
-        }
+        return configured;
+    }
+
+    private static void addActivityList(Map<String, Object> output, List<Map<String, Object>> items,
+            Map<String, Map<String, Object>> active, List<Map<String, Object>> districts,
+            LocalDate now, Integer selectedStatus, Map<Integer, String> labels, boolean range) {
         var counts = new LinkedHashMap<Integer, Integer>();
         labels.keySet().forEach(code -> counts.put(code, 0));
         int unknown = 0;
@@ -337,17 +427,21 @@ public class BusinessService {
         var normalized = new ArrayList<Map<String, Object>>(items.size());
         for (var item : items) {
             int rank = activityRank(item);
-            if (filters.status() != null && rank != filters.status()) continue;
+            if (selectedStatus != null && rank != selectedStatus) continue;
             var row = new LinkedHashMap<>(item);
-            String unresolved = text(item, "configuredStatusName");
-            if (unresolved.isBlank()) unresolved = text(item, "statusCode");
-            row.put("statusName", labels.getOrDefault(rank, "미분류" + (unresolved.isBlank() ? "" : " · " + unresolved)));
-            row.put("editable", !period && !text(item, "regionCode").isBlank() && !text(item, "districtCode").isBlank());
+            row.put("statusName", activityLabel(item, labels));
+            row.put("editable", !range && RegionalActivityReport.district(item) != null);
             normalized.add(row);
         }
-        return Map.of("items", normalized, "counts", buckets, "districts", districts(grant), "today", now,
+        output.putAll(Map.of("items", normalized, "counts", buckets, "districts", districts, "today", now,
                 "members", active.values(), "statusLabels", labels, "statusOrder", List.copyOf(labels.keySet()),
-                "countsByStatus", counts, "unknownCount", unknown);
+                "countsByStatus", counts, "unknownCount", unknown));
+    }
+
+    private static String activityLabel(Map<String, Object> row, Map<Integer, String> labels) {
+        String unresolved = text(row, "configuredStatusName");
+        if (unresolved.isBlank()) unresolved = text(row, "statusCode");
+        return labels.getOrDefault(activityRank(row), "미분류" + (unresolved.isBlank() ? "" : " · " + unresolved));
     }
 
     private static int activityRank(Map<String, Object> row) {

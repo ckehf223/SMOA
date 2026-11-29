@@ -24,9 +24,21 @@
     </sql>
 
     <sql id="regionalRosterAtLogDate">
-        ON s.EMPL_ID = a.EMPL_ID AND s.EFF_DATE_FROM = (
-            SELECT MAX(e.EFF_DATE_FROM) FROM PSMSTR e WHERE e.EMPL_ID = a.EMPL_ID
-              AND e.EFF_DATE_FROM &lt;= a.BASE_DATE AND e.EFF_DATE_TO &gt;= a.BASE_DATE
+        ON s.EMPL_ID = a.EMPL_ID AND (
+            s.EFF_DATE_FROM = (
+                SELECT MAX(e.EFF_DATE_FROM) FROM PSMSTR e WHERE e.EMPL_ID = a.EMPL_ID
+                  AND e.EFF_DATE_FROM &lt;= a.BASE_DATE AND e.EFF_DATE_TO &gt;= a.BASE_DATE
+            )
+            OR (a.BASE_DATE &lt; s.EFF_DATE_FROM AND <include refid="initialRegionalRoster"/>)
+        )
+    </sql>
+
+    <!-- Imported desktop snapshots serve as the first known roster for older regional activity.
+         A dated revision takes priority and genuine gaps between revisions remain gaps. -->
+    <sql id="initialRegionalRoster">
+        s.SYS_RUSR_ID = 'desktop-org-migration' AND NOT EXISTS (
+            SELECT 1 FROM PSMSTR earlier
+             WHERE earlier.EMPL_ID = s.EMPL_ID AND earlier.EFF_DATE_FROM &lt; s.EFF_DATE_FROM
         )
     </sql>
 
@@ -58,12 +70,16 @@
           FROM PSMSTR s
           <include refid="districtNames"/>
           LEFT JOIN CDBASE b ON b.PATTERN_ID = 'PS02' AND b.BASE_CODE = s.BAN_CODE
-         WHERE s.EFF_DATE_FROM = COALESCE(
+         WHERE (s.EFF_DATE_FROM = COALESCE(
                (SELECT MAX(e.EFF_DATE_FROM) FROM PSMSTR e
                  WHERE e.EMPL_ID = s.EMPL_ID AND e.EFF_DATE_FROM &lt;= #{memberAsOf}
                    AND e.EFF_DATE_TO &gt;= #{memberAsOf}),
                (SELECT MAX(e.EFF_DATE_FROM) FROM PSMSTR e
                  WHERE e.EMPL_ID = s.EMPL_ID AND e.EFF_DATE_FROM &lt;= #{memberAsOf}))
+               <if test="regionalRosterFallback">
+                 OR (#{memberAsOf} &lt; s.EFF_DATE_FROM AND <include refid="initialRegionalRoster"/>)
+               </if>
+         )
          <include refid="scope"><property name="a" value="s"/></include>
          <if test="id != null">AND s.EMPL_ID = #{id}</if>
          ORDER BY <include refid="memberDisplayOrder"/>
@@ -147,11 +163,38 @@
          WHERE 1 = 1
          <include refid="scope"><property name="a" value="s"/></include>
          <if test="activityDay != null">AND a.BASE_DATE = #{activityDay}</if>
+         <if test="activityDays != null and !activityDays.isEmpty()">
+           AND a.BASE_DATE IN <foreach collection="activityDays" item="day" open="(" separator="," close=")">#{day}</foreach>
+         </if>
          <if test="activityEmployee != null">AND a.EMPL_ID = #{activityEmployee}</if>
          <if test="activityFrom != null">AND a.BASE_DATE &gt;= #{activityFrom}</if>
          <if test="activityTo != null">AND a.BASE_DATE &lt;= #{activityTo}</if>
          ORDER BY a.BASE_DATE DESC, <include refid="memberDisplayOrder"/>, a.EMPL_ID
     </select>
+
+    <select id="selectRegionalActivitySetting" resultType="string">
+        SELECT CONFIG_VALUE FROM SYSCFG WHERE LIB_ID = #{libId} AND CONFIG_CODE = #{code}
+    </select>
+
+    <select id="selectRegionalActivityMonths" resultType="map">
+        SELECT CONFIG_CODE AS configCode, CONFIG_VALUE AS configValue FROM SYSCFG
+         WHERE LIB_ID = #{libId} AND LEFT(CONFIG_CODE, 24) = 'REGIONAL_ACTIVITY_MONTH_'
+         <if test="first != null">AND CONFIG_CODE &gt;= #{first}</if>
+         <if test="last != null">AND CONFIG_CODE &lt;= #{last}</if>
+         ORDER BY CONFIG_CODE DESC
+    </select>
+
+    <insert id="saveRegionalActivitySetting">
+        INSERT INTO SYSCFG (
+            LIB_ID, CONFIG_CODE, CONFIG_NAME, CONFIG_VALUE,
+            SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM
+        ) VALUES (
+            #{libId}, #{code}, #{name}, #{value},
+            #{stamp.userId}, #{stamp.ip}, #{stamp.utcNow}, #{stamp.userId}, #{stamp.ip}, #{stamp.utcNow}
+        )
+        ON DUPLICATE KEY UPDATE CONFIG_VALUE = VALUES(CONFIG_VALUE), SYS_MUSR_ID = VALUES(SYS_MUSR_ID),
+            SYS_MUSR_IP = VALUES(SYS_MUSR_IP), SYS_MUSR_DTTM = VALUES(SYS_MUSR_DTTM)
+    </insert>
 
     <select id="selectSocialPrograms" resultType="map">
         SELECT m.SOC_ID AS id, m.SOC_NAME AS name, m.USE_IND AS useInd, m.ALIASES_JSON AS aliasesJson

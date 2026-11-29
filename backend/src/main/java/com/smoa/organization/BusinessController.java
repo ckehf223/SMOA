@@ -65,6 +65,16 @@ public class BusinessController {
         return service.regionalActivity(CurrentAccount.require(), filters);
     }
 
+    @GetMapping("/regionalActivity/data/roster-rules")
+    public RegionalActivityStore.RuleView regionalActivityRules() {
+        return service.regionalActivityStore().viewRules(CurrentAccount.require());
+    }
+
+    @PutMapping("/regionalActivity/data/roster-rules")
+    public RegionalActivityStore.RuleView saveRegionalActivityRules(@RequestBody RegionalActivityStore.RuleInput rules) {
+        return service.regionalActivityStore().saveRules(CurrentAccount.require(), rules);
+    }
+
     @GetMapping("/socialingManage/data/list")
     public Map<String, Object> socialing(@ModelAttribute Filters filters) {
         return service.socialing(CurrentAccount.require(), filters);
