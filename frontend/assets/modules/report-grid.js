@@ -18,6 +18,7 @@ export function prepareReportGrid(wrap, title, columns) {
   if (!body.rows.length || body.rows[0].cells.length !== head.cells.length || head.cells.length < 2) return null;
   const originals = [...body.rows];
   const header = [...head.cells], natural = columns.map((_, i) => i);
+  table.dataset.originalColumns = header.map(th => th.textContent.trim()).join('|');
   const route = location.hash.split('?')[0];
   const key = JSON.stringify([route, title, columns.map(c => c.label)]);
   const storageKey = 'smoa.report.columns.' + key;
@@ -32,6 +33,7 @@ export function prepareReportGrid(wrap, title, columns) {
   }
   const pinned = new Set(originals.filter(row => row.cells.length !== columns.length ||
     /^(합계|총계|전체 합계|조회 합계|조회 범위 합계|구역 소계|소계)$/.test(row.cells[0].textContent.trim())));
+  for (const row of pinned) row.setAttribute('data-report-pinned', '');
   const cells = new Map([head, ...originals].map(row => [row, [...row.cells]]));
   for (const th of header) th.scope = 'col';
   function applyOrder() {

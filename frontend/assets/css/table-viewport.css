@@ -10,7 +10,7 @@
   font-size: 13px;
 }
 
-.table-view-actions, .table-view-pagination, .table-page-size {
+.table-view-actions, .table-page-size {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
@@ -19,6 +19,37 @@
 }
 
 .table-view-actions { margin-inline-start: auto; }
+.table-view-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  box-sizing: border-box;
+  inline-size: 100%;
+  min-inline-size: 0;
+  padding-block: 10px 4px;
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+.table-view-pagination .btn {
+  min-inline-size: 34px;
+  min-block-size: 36px;
+  padding: 4px 8px;
+  font-size: 13px;
+  line-height: 1.2;
+}
+.table-view-pagination > .btn:is(:first-child, :last-child) { font-size: 19px; line-height: 1; }
+.table-view-pagination [aria-current="page"] {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-text);
+  font-weight: 700;
+}
+.table-view-pagination .table-page-gap { color: var(--muted); }
+@container (max-width: 28rem) {
+  .table-view-pagination .table-page-extra { display: none; }
+}
 .table-view-count { font-variant-numeric: tabular-nums; }
 .table-page-size { font-size: 13px; font-weight: 600; white-space: nowrap; }
 .table-page-size select {
@@ -68,5 +99,6 @@
   }
 
   .shell-body .table-scroll-viewport.mobile-record-list > table > thead { position: absolute; }
-  .table-page-size select, .table-view-pagination .btn { min-block-size: 40px; }
+  .table-page-size select { min-block-size: 40px; }
+  .table-view-pagination .btn { min-block-size: 44px; }
 }

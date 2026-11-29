@@ -36,8 +36,7 @@
   white-space: nowrap;
 }
 
-.after-report-list-header,
-.after-report-list-footer {
+.after-report-list-header {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -49,10 +48,6 @@
 .after-report-list-header h3 {
   margin: 0;
   font-size: 16px;
-}
-
-.after-report-list-footer {
-  justify-content: flex-end;
 }
 
 .after-report-dialog .after-report-heading {
@@ -197,8 +192,7 @@
 
   .after-report .after-report-filters .btn,
   .after-report-tabs .btn,
-  .after-report-choice,
-  .after-report-list-footer .btn {
+  .after-report-choice {
     min-height: 44px;
   }
 

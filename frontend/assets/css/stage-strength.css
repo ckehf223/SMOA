@@ -113,8 +113,7 @@
   background: rgb(17 26 45 / 0.62);
 }
 
-.stage-strength-dialog > header,
-.stage-strength-pagination {
+.stage-strength-dialog > header {
   display: flex;
   align-items: center;
   justify-content: space-between;

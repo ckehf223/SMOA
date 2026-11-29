@@ -1,6 +1,6 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { icon } from '../js/icons.js';
-import { readTablePageSize, tablePageSizeSelect } from '../js/table-viewport.js';
+import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
 import { calendarPeriod, reportCards, reportNumber, reportPeriod, reportTable, useReportLayout } from './report-view.js';
 
 const decimal = new Intl.NumberFormat('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -111,7 +111,7 @@ function showBasis(ctx, host, base, data, row, cell, trigger) {
   heading.focus();
   void load(1);
 
-  async function load(page) {
+  async function load(page, refocus = content.querySelector('nav')?.contains(document.activeElement)) {
     const id = ++request;
     query.set('page', page);
     query.set('size', pageSize);
@@ -119,22 +119,26 @@ function showBasis(ctx, host, base, data, row, cell, trigger) {
     try {
       const basis = await ctx.api.get(`${base}/data/strength-basis?${query}`);
       if (id !== request || !dialog.isConnected) return;
+      const pages = Math.max(1, Math.ceil(basis.total / basis.size));
+      if (page > pages) return load(pages, refocus);
       const grid = reportTable('단계에 포함된 대상자', [{ key: 'date', label: '단계 날짜' }, { key: 'name', label: '대상자' },
         { key: 'district', label: '구역' }, { key: 'className', label: '반' }], basis.rows, '산정 내역이 없습니다.');
-      grid.querySelector('.table-wrap').dataset.tablePaging = 'external';
+      const viewport = grid.querySelector('.table-wrap');
+      viewport.dataset.tablePaging = 'external';
+      viewport.id = 'stage-strength-basis-results';
+      const pager = tablePagination({ page, pages, label: '산정 내역 페이지', controls: viewport.id, onPage: load });
       clear(content).append(
         h('p', { class: 'muted', text: `${data.period.from} ~ ${data.period.to} · ${count(basis.total)} · 대상자 단계 날짜` }),
-        grid);
-      if (basis.total > basis.size) {
-        const pages = Math.ceil(basis.total / basis.size);
-        const previous = h('button', { type: 'button', class: 'btn', disabled: page <= 1, text: '이전', onclick: () => load(page - 1) });
-        const next = h('button', { type: 'button', class: 'btn', disabled: page >= pages, text: '다음', onclick: () => load(page + 1) });
-        content.append(h('nav', { class: 'stage-strength-pagination', 'aria-label': '산정 내역 페이지' },
-          previous, h('span', { text: `${reportNumber(page)} / ${reportNumber(pages)}` }), next));
-        if (page > 1) heading.focus();
+        grid, pager);
+      if (refocus && (document.activeElement === document.body || document.activeElement === dialog)) {
+        (pager.querySelector('[aria-current="page"]') || heading).focus({ preventScroll: true });
       }
     } catch (error) {
-      if (id === request && dialog.isConnected) clear(content).append(notice('error', errorMessage(error)));
+      if (id === request && dialog.isConnected) {
+        const retry = h('button', { type: 'button', class: 'btn small', text: '다시 조회', onclick: () => load(page, true) });
+        clear(content).append(notice('error', errorMessage(error)), retry);
+        if (refocus && (document.activeElement === document.body || document.activeElement === dialog)) retry.focus({ preventScroll: true });
+      }
     }
   }
 }

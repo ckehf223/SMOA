@@ -1,6 +1,6 @@
 import { action, districtKey, input, queryValues } from './business-ui.js';
 import { mobileRecordList } from './mobile-record-list.js';
-import { readTablePageSize, tablePageSizeSelect } from '../js/table-viewport.js';
+import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
 import { clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 
@@ -169,7 +169,7 @@ export async function mount(ctx) {
   }
   clear(root).append(filters, ...[tabs, status, ...results.values()].filter(Boolean));
 
-  async function load(page) {
+  async function load(page, focusPage = false) {
     const token = ++requestId;
     const view = activeView;
     const result = results.get(view);
@@ -178,27 +178,33 @@ export async function mount(ctx) {
     Object.entries(applied).forEach(([key, value]) => { if (value) params.set(key, value); });
     const query = params.size ? `?${params}` : '';
     clear(status).append(notice('info', records ? '사후 보고를 조회하는 중입니다.' : '사후 보고를 집계하는 중입니다.'));
-    if (!records || !sizeControl.contains(document.activeElement)) result.hidden = true;
+    if (!focusPage && (!records || !sizeControl.contains(document.activeElement))) result.hidden = true;
     result.setAttribute('aria-busy', 'true');
     try {
       const data = await ctx.api.get(`${base}/${records ? 'page' : 'analysis'}${query}`);
       if (token !== requestId || !root.isConnected) return;
-      if (records) renderList(data);
-      else clear(result).append(
+      const restorePageFocus = focusPage && (listContent.querySelector('nav')?.contains(document.activeElement)
+        || status.contains(document.activeElement) || document.activeElement === document.body);
+      if (records) {
+        const pages = Math.max(1, Math.ceil(data.total / data.size));
+        if (data.page > pages) return load(pages, focusPage);
+        renderList(data, pages);
+      } else clear(result).append(
         h('header', { class: 'after-report-list-header' }, h('h3', { text: VIEWS[view] })),
         analysisTable(view, data),
       );
       clear(status);
       result.hidden = false;
+      if (restorePageFocus) (listContent.querySelector('nav:not([hidden]) [aria-current="page"]') || sizeControl.querySelector('select')).focus({ preventScroll: true });
     } catch (error) {
       if (token !== requestId || !root.isConnected) return;
-      clear(status).append(notice('error', errorMessage(error)), action('다시 시도', () => load(page)));
+      clear(status).append(notice('error', errorMessage(error)), action('다시 시도', () => load(page, focusPage)));
     } finally {
       if (token === requestId || view !== activeView) result.removeAttribute('aria-busy');
     }
   }
 
-  function renderList({ items, total, page, size }) {
+  function renderList({ items, total, page }, pages) {
     const columns = [
       { label: '활동일', key: 'date' },
       { label: '구역', render: districtLabel },
@@ -213,15 +219,10 @@ export async function mount(ctx) {
     const list = mobileRecordList(reportTable(columns, items, '사후 보고 조회 결과', '조회 조건에 맞는 보고가 없습니다.'),
       columns.findIndex(({ key }) => key === 'name'));
     list.dataset.tablePaging = 'external';
-    const lastPage = Math.max(1, Math.ceil(total / size));
-    const previous = action('이전', () => load(page - 1), 'small');
-    const next = action('다음', () => load(page + 1), 'small');
-    previous.disabled = page === 1;
-    next.disabled = page >= lastPage;
+    list.id = ctx.programId + '-report-rows';
     listCount.textContent = `${total.toLocaleString('ko-KR')}건`;
-    clear(listContent).append(list);
-    if (lastPage > 1) listContent.append(h('div', { class: 'after-report-list-footer', role: 'group', 'aria-label': '페이지 이동' },
-      previous, h('span', { text: `${page} / ${lastPage}` }), next));
+    clear(listContent).append(list, tablePagination({ page, pages, controls: list.id,
+      label: '사후 보고 목록 페이지', onPage: value => load(value, true) }));
   }
 
   await load(1);

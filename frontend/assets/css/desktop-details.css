@@ -154,24 +154,10 @@
   color: var(--green, var(--primary));
   background: color-mix(in srgb, var(--primary) 13%, var(--panel));
 }
-.record-table-foot {
-  padding: 10px 16px;
-  margin: 0;
-  background: color-mix(in srgb, var(--panel) 84%, var(--bg));
-  font-size: 13px;
-}
-.record-table-foot .actions { align-items: center; }
 .record-list-status:empty { display: none; }
 .record-list-status > p { margin: 0 0 8px; }
 .record-load-feedback .notice { margin-block-start: 0; }
 .record-load-feedback .actions a.btn { display: inline-flex; align-items: center; text-decoration: none; }
-.record-table-foot .btn { min-width: 33px; }
-.record-table-foot [aria-current="page"] {
-  background: var(--primary);
-  border-color: var(--primary);
-  color: var(--primary-text);
-  opacity: 1;
-}
 .record-activity-metrics {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -358,8 +344,6 @@
   .record-date-range > span { display: none; }
   .record-filter-primary > .actions > .btn { flex: 1 1 auto; }
   .record-filter-more summary { min-height: 44px; align-content: center; }
-  .record-table-foot { padding-inline: 12px; }
-  .record-table-foot .btn { min-height: 44px; }
   .record-dialog {
     width: calc(100% - 16px);
     max-height: calc(100dvh - max(16px, env(safe-area-inset-top) + env(safe-area-inset-bottom)));

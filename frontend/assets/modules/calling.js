@@ -1,6 +1,6 @@
 import { clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { ApiError, refreshCsrf } from '../js/api.js';
-import { readTablePageSize, tablePageSizeSelect } from '../js/table-viewport.js';
+import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
 import { mobileRecordList } from './mobile-record-list.js';
 import { calendarPeriod } from './report-view.js';
 import { icon } from '../js/icons.js';
@@ -164,30 +164,16 @@ function periodLabel(from, to) {
   return '전체 기간';
 }
 
-function pageFoot(offset, limit, total, load) {
+function pageCount(offset, limit, total) {
   const first = total ? offset + 1 : 0;
   const last = Math.min(offset + limit, total);
-  const page = Math.floor(offset / limit) + 1;
-  const pages = Math.max(1, Math.ceil(total / limit));
-  const links = [1, page - 1, page, page + 1, pages].filter((n, i, all) => n >= 1 && n <= pages && all.indexOf(n) === i)
-    .sort((a, b) => a - b);
-  const jump = (next) => load((next - 1) * limit);
-  return h('div', { class: 'list-summary' },
-    h('p', { class: 'muted', role: 'status', text: '전체 ' + number(total) + '건' +
-      (total ? ' · ' + number(first) + '–' + number(last) : '') }),
-    pages > 1 ? h('nav', { class: 'actions calling-pagination', 'aria-label': '목록 페이지' },
-      button('‹', () => jump(page - 1), 'small', { disabled: page === 1, 'aria-label': '이전 페이지' }),
-      links.flatMap((value, i) => [
-        i && value - links[i - 1] > 1 ? h('span', { class: 'muted', 'aria-hidden': 'true', text: '…' }) : null,
-        button(number(value), () => jump(value), value === page ? 'small primary' : 'small',
-          { 'aria-current': value === page ? 'page' : undefined, 'aria-label': number(value) + '페이지' }),
-      ]),
-      button('›', () => jump(page + 1), 'small', { disabled: page === pages, 'aria-label': '다음 페이지' })) : null);
+  return '전체 ' + number(total) + '건' + (total ? ' · ' + number(first) + '–' + number(last) : '');
 }
 
 function reportPanel(ctx, summary, usedQuery) {
   const { totals, connected } = summary;
   const pairBox = h('div');
+  const range = h('span', { class: 'muted', role: 'status' });
   const pairPageSizeKey = 'callingManage.connectedPairs';
   let pairPageSize = readTablePageSize(pairPageSizeKey, 10);
   const pairPageControl = tablePageSizeSelect(pairPageSizeKey, pairPageSize, (size) => {
@@ -195,13 +181,18 @@ function reportPanel(ctx, summary, usedQuery) {
     pairs(0);
   });
   function pairs(offset) {
+    const refocus = pairBox.querySelector('nav')?.contains(document.activeElement);
     const grid = callingTable([
       { key: 'caller', label: '콜링자' }, { label: '인도자', render: (row) => row.introducer || '미입력' },
     ], connected.slice(offset, offset + pairPageSize), '연결된 콜링자와 인도자',
     { emptyText: '조회 조건에 맞는 연결 기록이 없습니다.' });
     grid.dataset.tablePaging = 'external';
-    clear(pairBox).append(grid);
-    if (connected.length) pairBox.append(pageFoot(offset, pairPageSize, connected.length, pairs));
+    grid.id = 'calling-pair-results';
+    range.textContent = pageCount(offset, pairPageSize, connected.length);
+    const pager = tablePagination({ page: Math.floor(offset / pairPageSize) + 1, pages: Math.ceil(connected.length / pairPageSize),
+      label: '연결된 콜링자·인도자 페이지', controls: grid.id, onPage: (next) => pairs((next - 1) * pairPageSize) });
+    clear(pairBox).append(grid, pager);
+    if (refocus) pager.querySelector('[aria-current="page"]')?.focus({ preventScroll: true });
   }
   pairs(0);
   return h('section', { class: 'panel calling-panel', 'aria-labelledby': 'calling-report-title' },
@@ -220,7 +211,7 @@ function reportPanel(ctx, summary, usedQuery) {
     h('div', { class: 'calling-report-grid' },
       h('section', {}, h('h3', { text: '차수별 연결 결과' }), callingTable(roundColumns(0), summary.byRound, '차수별 연결 결과')),
       h('section', {}, h('div', { class: 'calling-report-head' }, h('h3', { text: '연결된 콜링자·인도자' }),
-        connected.length ? pairPageControl : null), pairBox)));
+        connected.length ? h('div', { class: 'actions' }, range, pairPageControl) : null), pairBox)));
 }
 
 function formMaker(ctx, options, host, record, afterSave) {
@@ -569,7 +560,8 @@ export async function mount(ctx) {
   const pageSizeKey = 'callingManage.records';
   let pageSize = readTablePageSize(pageSizeKey);
   let requestId = 0;
-  const load = async (offset = 0, reuse = false, retryParams, keepSizeFocus = false) => {
+  const load = async (offset = 0, reuse = false, retryParams, keepSizeFocus = false,
+    focusPage = results.querySelector('.calling-history nav')?.contains(document.activeElement)) => {
     const currentRequest = ++requestId;
     const params = retryParams || (reuse ? committed : filters.query());
     if (exportResults) exportResults.disabled = true;
@@ -590,25 +582,35 @@ export async function mount(ctx) {
       pageParams.set('includeSummary', 'true');
       const page = await ctx.api.get(apiRoot + '/page?' + pageParams);
       if (currentRequest !== requestId) return;
-      if (!page.items.length && offset) return load(0, reuse, params, keepSizeFocus);
+      const lastOffset = Math.max(0, Math.ceil(page.total / page.limit) - 1) * page.limit;
+      if (offset > lastOffset) return load(lastOffset, reuse, params, keepSizeFocus, focusPage);
       committed = params;
       if (exportResults) exportResults.disabled = false;
       const grid = recordTable(ctx, page.items, options, formHost, refresh);
       grid.dataset.tablePaging = 'external';
+      grid.id = 'calling-history-results';
       const sizeControl = tablePageSizeSelect(pageSizeKey, pageSize, (size) => {
         pageSize = size;
         void load(0, true, undefined, true);
       });
+      const pager = tablePagination({ page: Math.floor(page.offset / page.limit) + 1, pages: Math.ceil(page.total / page.limit),
+        label: '콜링 기록 페이지', controls: grid.id, onPage: (next) => load((next - 1) * page.limit, true) });
       clear(results).append(reportPanel(ctx, page.summary, params),
         h('section', { class: 'panel calling-panel calling-history' },
-          h('div', { class: 'calling-panel-head calling-report-head' }, h('h2', { text: '콜링 기록' }), sizeControl),
-          grid, pageFoot(page.offset, page.limit, page.total, (next) => load(next, true))));
+          h('div', { class: 'calling-panel-head calling-report-head' }, h('h2', { text: '콜링 기록' }),
+            h('div', { class: 'actions' }, h('span', { class: 'muted', role: 'status', text: pageCount(page.offset, page.limit, page.total) }), sizeControl)),
+          grid, pager));
       if (keepSizeFocus && document.activeElement === document.body) {
         sizeControl.querySelector('select').focus({ preventScroll: true });
+      } else if (focusPage && document.activeElement === document.body) {
+        (pager.querySelector('[aria-current="page"]') || sizeControl.querySelector('select')).focus({ preventScroll: true });
       }
     } catch (error) {
-      if (currentRequest === requestId) clear(results).append(notice('error', errorMessage(error)),
-        h('div', { class: 'calling-retry' }, button('다시 조회', () => load(offset, reuse, params))));
+      if (currentRequest === requestId) {
+        const retry = button('다시 조회', () => load(offset, reuse, params, keepSizeFocus, !stats));
+        clear(results).append(notice('error', errorMessage(error)), h('div', { class: 'calling-retry' }, retry));
+        if ((focusPage || keepSizeFocus) && document.activeElement === document.body) retry.focus({ preventScroll: true });
+      }
     } finally {
       if (currentRequest === requestId) results.setAttribute('aria-busy', 'false');
     }

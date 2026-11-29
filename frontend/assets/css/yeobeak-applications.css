@@ -33,14 +33,13 @@
   min-width: 0;
 }
 
-.yeobeak-applications :is(.ya-filter-actions, .ya-paging, .ya-error-action) {
+.yeobeak-applications :is(.ya-filter-actions, .ya-error-action) {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.yeobeak-applications .ya-filters :is(input, select, .btn),
-.yeobeak-applications .ya-paging .btn {
+.yeobeak-applications .ya-filters :is(input, select, .btn) {
   min-height: 44px;
 }
 
@@ -146,20 +145,6 @@
 .yeobeak-applications .ya-empty p {
   color: var(--muted);
   font-size: 13px;
-}
-
-.yeobeak-applications .ya-paging {
-  justify-content: end;
-  flex-wrap: wrap;
-  margin-top: 12px;
-}
-
-.yeobeak-applications .ya-paging span {
-  min-width: 4.5em;
-  color: var(--muted);
-  text-align: center;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
 }
 
 .yeobeak-applications .ya-dialog {

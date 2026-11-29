@@ -1,4 +1,4 @@
-import { readTablePageSize, tablePageSizeSelect } from '../js/table-viewport.js';
+import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
 import { badge, clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { mobileRecordList } from './mobile-record-list.js';
@@ -135,10 +135,12 @@ export async function mount(ctx) {
       if (id !== currentRequest || !root.isConnected) return;
       const pages = Math.max(1, Math.ceil(response.total / response.size));
       if (response.page > pages) return load(pages, criteria, focusResults);
+      const restorePageFocus = focusResults && (results.querySelector('nav')?.contains(document.activeElement)
+        || status.contains(document.activeElement) || document.activeElement === document.body);
       render(response, pages, criteria);
       hasResults = true;
       clear(status);
-      if (focusResults) heading.focus();
+      if (restorePageFocus) (results.querySelector('nav:not([hidden]) [aria-current="page"]') || heading).focus({ preventScroll: true });
     } catch (error) {
       if (id !== currentRequest || !root.isConnected) return;
       clear(status).append(notice('error', errorMessage(error)),
@@ -184,18 +186,10 @@ export async function mount(ctx) {
     ], items), 0);
     grid.classList.add('ya-table');
     grid.dataset.tablePaging = 'external';
+    grid.id = 'yeobeak-application-rows';
 
-    clear(results).append(grid);
-    if (pages > 1) {
-      const previous = button('이전', () => void load(page - 1, criteria, true));
-      const next = button('다음', () => void load(page + 1, criteria, true));
-      previous.disabled = page === 1;
-      next.disabled = page === pages;
-      previous.setAttribute('aria-label', '이전 페이지');
-      next.setAttribute('aria-label', '다음 페이지');
-      results.append(h('nav', { class: 'ya-paging', 'aria-label': '신청서 목록 페이지' }, previous,
-        h('span', { text: `${count(page)} / ${count(pages)}쪽` }), next));
-    }
+    clear(results).append(grid, tablePagination({ page, pages, controls: grid.id,
+      label: '신청서 목록 페이지', onPage: value => load(value, criteria, true) }));
   }
 
   function openDetail(row, trigger) {

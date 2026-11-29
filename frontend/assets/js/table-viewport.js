@@ -25,6 +25,32 @@ export function tablePageSizeSelect(key, size, onChange, allowedSizes = TABLE_PA
   return h('label', { class: 'table-page-size' }, h('span', { text: '표시 행 수' }), field);
 }
 
+/** Page numbers are one-based, including callbacks for server-backed lists. */
+export function tablePagination({ page, pages, onPage, label = '표 페이지 이동', controls }) {
+  const nav = h('nav', { class: 'table-view-pagination', 'aria-label': label, hidden: pages < 2 });
+  if (pages < 2) return nav;
+  function button(target, text, name, extra = false) {
+    const current = text === String(page) && target === page;
+    return h('button', { type: 'button', class: 'btn small' + (extra ? ' table-page-extra' : ''), text,
+      'aria-label': name, 'aria-controls': controls, 'aria-current': current ? 'page' : null,
+      disabled: target < 1 || target > pages, onclick: () => { if (target !== page) onPage(target); } });
+  }
+  const number = (target, extra = false) => button(target, String(target), target + '페이지', extra);
+  const gap = () => h('span', { class: 'table-page-extra table-page-gap', 'aria-hidden': 'true', text: '…' });
+  const first = Math.max(1, Math.min(page - 2, pages - 4));
+  const last = Math.min(pages, first + 4);
+  nav.append(button(page - 1, '‹', '이전 페이지'));
+  if (first > 1) nav.append(number(1, true));
+  if (first === 3) nav.append(number(2, true));
+  if (first > 3) nav.append(gap());
+  for (let n = first; n <= last; n++) nav.append(number(n));
+  if (last < pages - 2) nav.append(gap());
+  if (last === pages - 2) nav.append(number(pages - 1, true));
+  if (last < pages) nav.append(number(pages, true));
+  nav.append(button(page + 1, '›', '다음 페이지'));
+  return nav;
+}
+
 function tableTitle(table, viewport) {
   const own = table.caption?.textContent || table.getAttribute('aria-label') || viewport.getAttribute('aria-label');
   const section = viewport.closest('section, article, dialog');
@@ -36,13 +62,25 @@ function preferenceKey(table, viewport, title) {
   if (viewport.dataset.tableKey) return viewport.dataset.tableKey;
   const route = location.hash.split('?')[0];
   const heading = title.replace(/\d+/g, '#');
-  const shape = [...table.tHead?.rows || []].map((row) => [...row.cells].map((cell) =>
-    cell.textContent.replace(/\d+/g, '#').trim()).join('|')).join('/');
-  let hash = 0;
-  for (const character of heading + ':' + viewport.className + ':' + shape) {
-    hash = (Math.imul(31, hash) + character.codePointAt(0)) | 0;
+  const visibleColumns = [...table.tHead?.rows || []].map((row) =>
+    [...row.cells].map((cell) => cell.textContent.trim()).join('|')).join('/');
+  function keyFor(columns) {
+    let hash = 0;
+    for (const character of heading + ':' + viewport.className + ':' + columns.replace(/\d+/g, '#')) {
+      hash = (Math.imul(31, hash) + character.codePointAt(0)) | 0;
+    }
+    return route + '/' + (hash >>> 0).toString(36);
   }
-  return route + '/' + (hash >>> 0).toString(36);
+  const original = table.dataset.originalColumns;
+  if (!original || original === visibleColumns) return keyFor(visibleColumns);
+  const key = keyFor(original);
+  // Older versions keyed this preference by the visible column order.
+  try {
+    const previous = localStorage.getItem(STORAGE_PREFIX + keyFor(visibleColumns));
+    if (previous !== null && localStorage.getItem(STORAGE_PREFIX + key) === null)
+      localStorage.setItem(STORAGE_PREFIX + key, previous);
+  } catch {}
+  return key;
 }
 
 function rowGroups(table) {
@@ -51,7 +89,7 @@ function rowGroups(table) {
     for (const row of body.rows) {
       const [first] = row.cells;
       if (row.classList.contains('member-history-subtotal')) headings.push(row);
-      else if (first && (TOTAL_ROW.test(first.textContent.trim()) ||
+      else if (row.hasAttribute('data-report-pinned') || first && (TOTAL_ROW.test(first.textContent.trim()) ||
           row.cells.length === 1 && (first.colSpan > 1 || first.classList.contains('muted')))) pinned.push(row);
       else data.push(row);
     }
@@ -70,17 +108,10 @@ function buildControls(table, viewport, title, key) {
     draw(true);
   });
   sets.querySelector('select').setAttribute('aria-controls', viewport.id);
-  const step = (direction, text, name) => h('button', { type: 'button', class: 'btn small', text,
-    'aria-label': name, 'aria-controls': viewport.id, onclick: (event) => {
-      page += direction;
-      draw(true);
-      if (event.currentTarget.disabled) (direction < 0 ? next : previous).focus({ preventScroll: true });
-    } });
-  const previous = step(-1, '이전', '표 이전 페이지');
-  const next = step(1, '다음', '표 다음 페이지');
-  const pager = h('div', { class: 'table-view-pagination' }, previous, next);
+  let pager;
+  let lastPage, lastPageCount;
   const toolbar = h('div', { class: 'table-view-controls', role: 'group', 'aria-label': title + ' 표시 설정' },
-    count, h('div', { class: 'table-view-actions' }, sets, pager));
+    count, h('div', { class: 'table-view-actions' }, sets));
 
   function draw(resetScroll) {
     const paging = rows.length > TABLE_PAGE_SIZES[0] && !rows.some((row) =>
@@ -96,16 +127,24 @@ function buildControls(table, viewport, title, key) {
       for (const row of group.pinned) row.removeAttribute(PAGE_HIDDEN);
       for (const row of group.headings) row.toggleAttribute(PAGE_HIDDEN, !group.data.some((item) => visible.has(item)));
     }
+    const pageCount = paging ? pages : 0;
+    if (lastPage !== page || lastPageCount !== pageCount) {
+      const focus = pager?.contains(document.activeElement);
+      const replacement = tablePagination({ page: page + 1, pages: pageCount, controls: viewport.id,
+        label: title + ' 페이지 이동', onPage: (target) => { page = target - 1; draw(true); } });
+      pager?.replaceWith(replacement);
+      pager = replacement;
+      if (focus) pager.querySelector('[aria-current="page"]')?.focus({ preventScroll: true });
+      lastPage = page;
+      lastPageCount = pageCount;
+    }
     if (!paging) return;
     const countLabel = `전체 ${rows.length.toLocaleString('ko-KR')}행 · ${(start + 1).toLocaleString('ko-KR')}–${end.toLocaleString('ko-KR')}행`;
     if (count.textContent !== countLabel) count.textContent = countLabel;
-    pager.hidden = pages < 2;
-    previous.disabled = page === 0;
-    next.disabled = page >= pages - 1;
     if (resetScroll) viewport.scrollTop = 0;
   }
 
-  return () => {
+  function update() {
     groups = rowGroups(table);
     const updated = groups.flatMap((group) => group.data);
     const reordered = rows.length && (rows.length !== updated.length || rows.some((row, i) => row !== updated[i]));
@@ -115,7 +154,14 @@ function buildControls(table, viewport, title, key) {
     // Insert beside the existing scroll element so the calling module retains its layout and row references.
     if (toolbar.hidden && !toolbar.isConnected) return;
     if (toolbar.nextElementSibling !== viewport) viewport.before(toolbar);
-  };
+    if (viewport.nextElementSibling !== pager) viewport.after(pager);
+  }
+  function remove() {
+    toolbar.remove();
+    pager?.remove();
+    for (const row of table.querySelectorAll('tr[' + PAGE_HIDDEN + ']')) row.removeAttribute(PAGE_HIDDEN);
+  }
+  return { viewport, update, remove };
 }
 
 /** Share sizing and scrolling across mounted programs, including their asynchronous detail dialogs. */
@@ -133,26 +179,26 @@ export function installTableViewports(root = document.body) {
     if (!viewport.hasAttribute('aria-label') && !viewport.hasAttribute('aria-labelledby')) {
       viewport.setAttribute('aria-label', title);
     }
-    if (viewport.closest('[data-table-paging="external"]')) return;
-    let update = tables.get(table);
-    if (!update) {
-      update = buildControls(table, viewport, title, preferenceKey(table, viewport, title));
-      tables.set(table, update);
+    if (viewport.closest('[data-table-paging="external"]')) {
+      tables.get(table)?.remove();
+      tables.delete(table);
+      return;
     }
-    update();
+    if (!tables.has(table)) tables.set(table, buildControls(table, viewport, title, preferenceKey(table, viewport, title)));
+    tables.get(table).update();
   }
 
-  function collect(node, found) {
+  function collect(node, found, selector = TABLES) {
     if (!(node instanceof Element)) return;
-    if (node.matches(TABLES)) found.add(node);
-    if (node.firstElementChild) node.querySelectorAll(TABLES).forEach((table) => found.add(table));
+    if (node.matches(selector)) found.add(node);
+    if (node.firstElementChild) node.querySelectorAll(selector).forEach((table) => found.add(table));
   }
 
   const initial = new Set();
   collect(root, initial);
   initial.forEach(refresh);
   const observer = new MutationObserver((changes) => {
-    const found = new Set();
+    const found = new Set(), removed = new Set();
     for (const change of changes) {
       const target = change.target;
       if (target instanceof Element && target.matches('tbody, table')) {
@@ -160,6 +206,14 @@ export function installTableViewports(root = document.body) {
         if (table) found.add(table);
       }
       for (const node of change.addedNodes) collect(node, found);
+      for (const node of change.removedNodes) collect(node, removed, 'table');
+    }
+    for (const table of removed) {
+      const state = tables.get(table);
+      if (state && (!root.contains(table) || state.viewport !== table.parentElement)) {
+        state.remove();
+        tables.delete(table);
+      }
     }
     found.forEach(refresh);
   });

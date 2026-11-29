@@ -3,7 +3,7 @@
 // 구역 선택지와 자료 범위·권한은 서버가 정한다. 화면은 응답을 그대로 그린다.
 // 연락처: 원문은 화면에 나오지 않는다(서버가 끝 네 자리만 돌려준다). 수정 폼에 원문을 미리 채우지 않고, 연락처는 전용 입력으로만 보낸다.
 import { mountNotConnected } from '../js/placeholder.js';
-import { readTablePageSize, tablePageSizeSelect } from '../js/table-viewport.js';
+import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
 import { badge, clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { mobileRecordList } from './mobile-record-list.js';
 import { icon } from '../js/icons.js';
@@ -219,24 +219,24 @@ function pageList(ctx, host, query, unit, render, title, help) {
   let requestId = 0;
   const status = h('div', { class: 'record-list-status' });
   const content = h('div');
-  const countBadge = h('span', { class: 'record-list-count' });
+  const countBadge = h('span', { class: 'record-list-count', role: 'status' });
+  const targetId = ctx.programId + '-record-results';
   const pageSize = tablePageSizeSelect(sizeKey, limit, (value) => {
     limit = value;
     void load(0);
   });
   const toolbar = h('header', { class: 'record-list-head' },
-    title ? h('div', {}, h('h3', {}, title, ' ', countBadge), help ? h('p', { class: 'muted', text: help }) : null) : null,
+    title ? h('div', {}, h('h3', {}, title, ' ', countBadge), help ? h('p', { class: 'muted', text: help }) : null) : countBadge,
     pageSize);
   const panel = h('section', { class: 'panel record-list', tabindex: -1, hidden: true }, toolbar, content);
   host.replaceChildren(status, panel);
 
-  async function load(next = offset) {
+  async function load(next = offset, focusPage = content.querySelector('nav')?.contains(document.activeElement)) {
     const id = ++requestId;
     const params = query();
     params.set('limit', limit);
     params.set('offset', next);
-    const focusPage = content.querySelector('.record-table-foot')?.contains(document.activeElement);
-    for (const button of content.querySelectorAll('.record-table-foot button:not(:disabled)')) {
+    for (const button of content.querySelectorAll('nav button:not(:disabled)')) {
       button.disabled = true;
       button.dataset.recordPagePending = '';
     }
@@ -245,16 +245,22 @@ function pageList(ctx, host, query, unit, render, title, help) {
     try {
       const page = await ctx.api.get(`${base(ctx)}/page?${params}`);
       if (id !== requestId) return;
-      if (!page.items.length && next > 0) return load(0);
+      const lastOffset = Math.max(0, Math.ceil(page.total / limit) - 1) * limit;
+      if (next > lastOffset) return load(lastOffset, focusPage);
       offset = page.offset;
       renderPage(page);
       panel.hidden = false;
       clear(status);
       if (focusPage && document.activeElement === document.body) {
-        panel.focus({ preventScroll: true });
+        (content.querySelector('nav:not([hidden]) [aria-current="page"]') || panel).focus({ preventScroll: true });
       }
     } catch (error) {
-      if (id === requestId) status.replaceChildren(recordFeedback(ctx, error, () => load(next), content.hasChildNodes()));
+      if (id === requestId) {
+        status.replaceChildren(recordFeedback(ctx, error, () => load(next, true), content.hasChildNodes()));
+        if (focusPage && (document.activeElement === document.body || document.activeElement?.hasAttribute('data-record-page-pending'))) {
+          status.querySelector('button')?.focus({ preventScroll: true });
+        }
+      }
     } finally {
       if (id === requestId) {
         for (const button of content.querySelectorAll('[data-record-page-pending]')) {
@@ -272,23 +278,13 @@ function pageList(ctx, host, query, unit, render, title, help) {
     const pageLimit = page.limit || limit;
     const pageCount = Math.max(1, Math.ceil(page.total / pageLimit));
     const current = Math.floor(offset / pageLimit) + 1;
-    const visiblePages = [...new Set([1, current - 1, current, current + 1, pageCount])]
-      .filter((value) => value > 0 && value <= pageCount).sort((a, b) => a - b);
-    const pageButton = (label, target, attrs) => action(label, run(ctx, () => load((target - 1) * pageLimit)), 'small', attrs);
-    const pageButtons = visiblePages.flatMap((value, index) => [
-      value - visiblePages[index - 1] > 1 ? h('span', { 'aria-hidden': 'true', text: '…' }) : null,
-      pageButton(String(value), value, { 'aria-label': value + '쪽', 'aria-current': value === current ? 'page' : null, disabled: value === current }),
-    ]);
-    const footer = h('footer', { class: 'record-table-foot list-summary' },
-      h('p', { class: 'muted', role: 'status', text: `전체 ${total}${unit}${range}` }),
-      h('nav', { class: 'actions', 'aria-label': '목록 페이지' },
-        pageButton('이전', current - 1, { disabled: current <= 1 }),
-        ...pageButtons,
-        pageButton('다음', current + 1, { disabled: current >= pageCount })));
-    countBadge.textContent = total + unit;
+    const pager = tablePagination({ page: current, pages: pageCount, label: (title || '기록 목록') + ' 페이지',
+      controls: targetId, onPage: (next) => load((next - 1) * pageLimit) });
+    countBadge.textContent = '전체 ' + total + unit + range;
     const grid = render(page.items);
+    grid.id = targetId;
     grid.dataset.tablePaging = 'external';
-    clear(content).append(grid, footer);
+    clear(content).append(grid, pager);
   }
 
   return { load, reset: () => load(0) };

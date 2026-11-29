@@ -1,5 +1,5 @@
 import { badge, clear, field, h, select, table } from '../js/ui.js';
-import { readTablePageSize, tablePageSizeSelect } from '../js/table-viewport.js';
+import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
 import { column, districtKey, districtSelect, input, mountData } from './business-ui.js';
 import { calendarPeriod, reportCards, reportNumber, reportTable, useReportLayout } from './report-view.js';
 import { mobileRecordList } from './mobile-record-list.js';
@@ -78,6 +78,7 @@ function analysis(data) {
 function intakes(data) {
   const host = h('section', { class: 'report-block' });
   const content = h('div');
+  const range = h('span', { class: 'muted', role: 'status' });
   const pageSizeKey = 'socialingManage.intakes';
   let pageSize = readTablePageSize(pageSizeKey);
   const sizeControl = tablePageSizeSelect(pageSizeKey, pageSize, (size) => {
@@ -85,7 +86,7 @@ function intakes(data) {
     render(0);
   });
   host.append(h('header', { class: 'list-summary' }, h('div', {}, h('h3', { text: '소셜링 명단' }),
-    h('p', { class: 'muted', text: '모임별 외부유입과 대상자 전환 여부를 확인하세요.' })), sizeControl), content);
+    h('p', { class: 'muted', text: '모임별 외부유입과 대상자 전환 여부를 확인하세요.' })), h('div', { class: 'actions' }, range, sizeControl)), content);
   const headings = [
     column('name', '이름'), column('programName', '모임', programName),
     column('date', '유입일', (row) => row.date || '—'),
@@ -95,25 +96,17 @@ function intakes(data) {
       row.status === 'converted' ? badge('대상자 전환', 'ok') : badge('외부유입', 'warn')),
   ];
   function render(offset) {
+    const refocus = content.querySelector('nav')?.contains(document.activeElement);
     const rows = data.items.slice(offset, offset + pageSize);
     const grid = mobileRecordList(table(headings, rows, '조회 조건에 맞는 소셜링 접수가 없습니다.'), 0);
     grid.dataset.tablePaging = 'external';
-    const buttons = h('div', { class: 'actions' });
-    if (data.items.length > pageSize) {
-      const step = (label, start, disabled) => h('button', {
-        type: 'button', class: 'btn small', text: label, disabled,
-        onclick: () => {
-          render(start);
-          host.querySelector('.list-summary').focus();
-        },
-      });
-      buttons.append(step('이전', offset - pageSize, offset === 0),
-        step('다음', offset + pageSize, offset + pageSize >= data.items.length));
-    }
-    const range = rows.length ? ` · ${reportNumber(offset + 1)}–${reportNumber(offset + rows.length)}` : '';
-    clear(content).append(grid,
-      h('div', { class: 'list-summary', tabindex: -1 },
-        h('p', { class: 'muted', role: 'status', text: `전체 ${reportNumber(data.total)}명${range}` }), buttons));
+    grid.id = 'socialing-roster-results';
+    const interval = rows.length ? ` · ${reportNumber(offset + 1)}–${reportNumber(offset + rows.length)}` : '';
+    range.textContent = `전체 ${reportNumber(data.total)}명${interval}`;
+    const pager = tablePagination({ page: Math.floor(offset / pageSize) + 1, pages: Math.ceil(data.items.length / pageSize),
+      label: '소셜링 명단 페이지', controls: grid.id, onPage: (next) => render((next - 1) * pageSize) });
+    clear(content).append(grid, pager);
+    if (refocus) pager.querySelector('[aria-current="page"]')?.focus({ preventScroll: true });
   }
   render(0);
   const catalog = h('details', { class: 'report-block' }, h('summary', { text: '모임 목록' }),
