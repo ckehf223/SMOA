@@ -21,6 +21,12 @@ interface DailyEvangelismRepository {
 
     void saveActivity(DistrictKey district, LocalDate date, Map<Long, Integer> selections, AuditStamp stamp);
 
+    List<DailyEvangelismData.DatedTarget> reportTargets(DistrictKey district, LocalDate date);
+    void lockDistrict(DistrictKey district);
+    boolean isConfirmed(DistrictKey district, LocalDate day);
+    Map<LocalDate,DailyEvangelismData.Snapshot> snapshots(DistrictKey district, LocalDate from, LocalDate to);
+    void confirm(DistrictKey district, LocalDate day, DailyEvangelismData.Snapshot snapshot, AuditStamp stamp);
+
     List<Person> targets(DistrictKey district, LocalDate date);
 
     List<Person> pendingIntake();
@@ -32,6 +38,7 @@ interface DailyEvangelismRepository {
     Person createTarget(NewPerson input, AuditStamp stamp);
 
     Map<String, Object> targetForm(DistrictKey district, long personId);
+    default Map<String,Object> readTargetForm(DistrictKey district,long personId) { return targetForm(district,personId); }
 
     void saveTargetForm(Map<String, Object> values);
 

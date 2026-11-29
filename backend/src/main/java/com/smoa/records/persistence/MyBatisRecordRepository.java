@@ -321,6 +321,8 @@ public class MyBatisRecordRepository implements RecordRepository {
         Map<String, Object> f = new HashMap<>();
         f.put("personId", numericOrNull(q.personId()));
         f.put("standalone", q.standalone());
+        f.put("worker", blankToNull(q.worker()));
+        f.put("place", blankToNull(q.place()));
         f.put("regionCode", blankToNull(q.regionCode()));
         f.put("districtCode", blankToNull(q.districtCode()));
         f.put("from", date(q.from()));

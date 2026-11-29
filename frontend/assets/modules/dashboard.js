@@ -201,7 +201,7 @@ function districtComparison(rows, selectDistrict) {
   const ranked = rows.toSorted((a, b) => (b.findings ?? -1) - (a.findings ?? -1));
   if (!ranked.length) return notice('info', '조회 범위에 표시할 구역이 없습니다.');
   const highest = Math.max(1, ...ranked.map((row) => row.findings ?? 0));
-  const list = (items) => h('ol', { class: 'dashboard-district-bars' }, items.map((row) => {
+  return h('ol', { class: 'dashboard-district-bars' }, ranked.map((row) => {
     const { name, findings } = row;
     const filter = selectDistrict(row);
     const label = filter ? h('button', { type: 'button', class: 'dashboard-district-name dashboard-district-link',
@@ -210,9 +210,6 @@ function districtComparison(rows, selectDistrict) {
       h('progress', { class: 'dashboard-bar-track', max: highest, value: Number.isFinite(findings) ? findings : 0,
         'aria-hidden': 'true' }));
   }));
-  return h('div', {}, list(ranked.slice(0, 5)), ranked.length > 5
-    ? h('details', { class: 'dashboard-reading-detail' }, h('summary', { text: `나머지 ${ranked.length - 5}개 구역` }), list(ranked.slice(5)))
-    : null);
 }
 
 function workbench() {

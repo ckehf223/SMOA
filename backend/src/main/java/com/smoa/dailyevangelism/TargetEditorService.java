@@ -54,10 +54,12 @@ public class TargetEditorService {
         return new HashMap<>(row);
     }
     private static String aad(long id) { return "SMOA:v1:PERSON_MSTR:" + id + ":PHONE_ENC"; }
-    @Transactional
+    @Transactional(readOnly=true)
     public Map<String,Object> read(AccessGrant grant, String program, String region, String districtCode, long id) {
         require(grant,program);
-        var row = form(district(grant,region,districtCode),id);
+        var found = records.readTargetForm(district(grant,region,districtCode),id);
+        if(found==null) throw ApiException.notFound("구역에서 대상자를 찾을 수 없습니다.");
+        var row = new HashMap<>(found);
         var encrypted = Objects.toString(row.remove("phoneEnc"),"");
         var migrated = Objects.toString(row.remove("migKey"),"");
         String legacy = Objects.toString(row.remove("legacyPhone"),"");
@@ -92,6 +94,7 @@ public class TargetEditorService {
         require(grant,program);
         var day = DailyEvangelismRules.date(input.get("date"),false);
         var key = district(grant,input.get("regionCode"),input.get("districtCode"));
+        daily.requireEditable(key,day);
         var before = id == null ? Map.<String,Object>of() : form(key,id);
         if (id != null && !Objects.equals(before.get("revision"),input.get("revision"))) throw DailyEvangelismService.stale();
         var name = DailyEvangelismRules.field(input.get("name"),100,"대상자 이름",true);
@@ -148,6 +151,29 @@ public class TargetEditorService {
             throw ApiException.badRequest("INVALID_DROPOUT_DATE","탈락일은 찾B 날짜부터 보고일까지여야 합니다.");
         if (changeStage && priorDrop != null && nextDrop != null)
             throw ApiException.conflict("TARGET_ALREADY_DROPPED","탈락한 대상자는 진행으로 복귀한 뒤 단계를 변경할 수 있습니다.");
+        var changedDays = new java.util.TreeSet<LocalDate>();
+        LocalDate oldFound=DailyEvangelismRules.storedDate(before.get("findDate"));
+        if (!Objects.equals(oldFound,found)) {
+            if (oldFound!=null) changedDays.add(oldFound);
+            if (found!=null) changedDays.add(found);
+        }
+        for (String milestone : MILESTONES) {
+            if (!fields.containsKey(milestone)) continue;
+            var oldDate=DailyEvangelismRules.storedDate(before.get(milestone));
+            var newDate=DailyEvangelismRules.storedDate(fields.get(milestone));
+            if (!Objects.equals(oldDate,newDate)) {
+                if (oldDate!=null) changedDays.add(oldDate);
+                if (newDate!=null) changedDays.add(newDate);
+            }
+        }
+        if (changeStage) changedDays.add(stageDay);
+        if (returnDay!=null) changedDays.add(returnDay);
+        if (nextDrop!=null && (dateChanged||reasonChanged)) {
+            changedDays.add(nextDrop);
+            if (priorDrop!=null) changedDays.add(priorDrop);
+        }
+        changedDays.remove(day);
+        for (var date : changedDays) daily.requireEditable(key,date);
         var stamp = AuditStamp.current();
         if (id == null) {
             String stage = DailyEvangelismRules.stage(input.get("stageCode"),records.codes("JD01"));

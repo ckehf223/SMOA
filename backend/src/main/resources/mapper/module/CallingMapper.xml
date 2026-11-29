@@ -63,7 +63,8 @@
     <select id="subjectColumns" resultType="map">
         SELECT SUM(COLUMN_NAME IN ('INTRO_ORG_MSTR_CODE', 'INTRO_ORG_CODE')) = 2 AS scopeCodes,
                SUM(COLUMN_NAME = 'INTRO_EMPL_NAME') = 1 AS introName,
-               SUM(COLUMN_NAME = 'INTRO_DISTRICT_NAME') = 1 AS districtName
+               SUM(COLUMN_NAME = 'INTRO_DISTRICT_NAME') = 1 AS districtName,
+               SUM(COLUMN_NAME = 'INTRO_CLASS_NAME') = 1 AS introClass
         FROM information_schema.COLUMNS
         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'PERSON_MSTR'
     </select>
@@ -72,14 +73,18 @@
         SELECT t.*, t.ORG_MSTR_CODE AS regionCode, t.ORG_CODE AS districtCode
         FROM (
             SELECT CAST(p.PERSON_ID AS CHAR) AS personId, p.NAME AS personName, p.FIND_DATE AS foundDate,
-                   CAST(p.EMPL_ID AS CHAR) AS introducerId, e.BAN_CODE AS className,
+                   CAST(p.EMPL_ID AS CHAR) AS introducerId,
+                   <choose><when test="introClass">COALESCE(NULLIF(e.BAN_CODE, ''), NULLIF(p.INTRO_CLASS_NAME, ''))</when>
+                     <otherwise>e.BAN_CODE</otherwise></choose> AS className,
                    COALESCE(e.EMPL_NAME_HAN<if test="introName">, p.INTRO_EMPL_NAME</if>) AS introducer,
                    <choose><when test="districtName">p.INTRO_DISTRICT_NAME</when><otherwise>NULL</otherwise></choose>
                        AS reportedDistrict,
-                   COALESCE(e.ORG_MSTR_CODE<if test="scopeCodes">,
-                       CASE WHEN p.EMPL_ID IS NULL THEN NULLIF(p.INTRO_ORG_MSTR_CODE, '') END</if>) AS ORG_MSTR_CODE,
-                   COALESCE(e.ORG_CODE<if test="scopeCodes">,
-                       CASE WHEN p.EMPL_ID IS NULL THEN NULLIF(p.INTRO_ORG_CODE, '') END</if>) AS ORG_CODE
+                   <choose><when test="scopeCodes">
+                     CASE WHEN NULLIF(p.INTRO_ORG_CODE, '') IS NOT NULL AND NULLIF(p.INTRO_ORG_MSTR_CODE, '') IS NOT NULL
+                        THEN p.INTRO_ORG_MSTR_CODE ELSE e.ORG_MSTR_CODE END AS ORG_MSTR_CODE,
+                     CASE WHEN NULLIF(p.INTRO_ORG_CODE, '') IS NOT NULL AND NULLIF(p.INTRO_ORG_MSTR_CODE, '') IS NOT NULL
+                        THEN p.INTRO_ORG_CODE ELSE e.ORG_CODE END AS ORG_CODE
+                   </when><otherwise>e.ORG_MSTR_CODE AS ORG_MSTR_CODE, e.ORG_CODE AS ORG_CODE</otherwise></choose>
             FROM PERSON_MSTR p
             LEFT JOIN PSMSTR e ON e.EMPL_ID = p.EMPL_ID
               AND e.EFF_DATE_FROM = (SELECT MAX(m.EFF_DATE_FROM) FROM PSMSTR m WHERE m.EMPL_ID = p.EMPL_ID

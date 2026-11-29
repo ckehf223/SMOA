@@ -1,4 +1,5 @@
 import { createGridColumns } from './grid-columns.js';
+import { createHeaderSort } from './grid-sort.js';
 
 const MIN_WIDTH = 44;
 const MIN_DEFAULT_WIDTH = 60;
@@ -7,6 +8,7 @@ const clamp = (width) => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(widt
 
 export function attachHeaderGrid(table, key) {
   const model = createGridColumns(table);
+  const sorting = createHeaderSort(table, model);
   const storageKey = table.dataset.reportColumnsKey || 'smoa.grid.columns.' + key;
   let saved;
   try { saved = JSON.parse(localStorage.getItem(storageKey)); } catch {}
@@ -111,11 +113,20 @@ export function attachHeaderGrid(table, key) {
     let added = false;
     for (const [cell, ids] of model.headers) {
       if (headings.has(cell)) continue;
-      const label = cell.textContent.trim() || cell.getAttribute('aria-label') || '열';
+      const label = cell.getAttribute('aria-label') || cell.textContent.trim() || '열';
       const heading = document.createElement('span');
       heading.className = 'grid-heading';
       heading.append(...cell.childNodes);
       if (!heading.hasChildNodes()) heading.textContent = label;
+      if (!heading.querySelector('button, input, select, a[href], [tabindex]')) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'grid-sort-button';
+        button.setAttribute('aria-label', label + ' 정렬');
+        button.append(...heading.childNodes);
+        heading.append(button);
+        button.addEventListener('click', () => sorting.toggle(cell));
+      }
       const handle = document.createElement('span');
       handle.className = 'grid-resizer';
       handle.tabIndex = 0;
@@ -125,14 +136,14 @@ export function attachHeaderGrid(table, key) {
       handle.setAttribute('aria-valuemin', String(MIN_WIDTH * ids.length));
       handle.setAttribute('aria-valuemax', String(MAX_WIDTH * ids.length));
       handle.title = '끌어서 너비 조절 · 두 번 클릭하면 기본 너비';
-      heading.title = label + ' · 끌어서 열 이동 (Alt + ←/→)';
-      if (!heading.querySelector('button, input, select, a[href], [tabindex]')) heading.tabIndex = 0;
+      heading.title = label + ' · 클릭하여 정렬 · 끌어서 열 이동 (Alt + ←/→)';
       cell.append(heading, handle);
       headings.set(cell, { heading, handle });
       observer.observe(heading);
       added = true;
     }
     if (added || !observing) measure();
+    sorting.refresh();
     if (!observing) {
       observer.observe(viewport);
       for (const { heading } of headings.values()) observer.observe(heading);
@@ -203,12 +214,16 @@ export function attachHeaderGrid(table, key) {
       event.preventDefault(); event.stopImmediatePropagation();
     }
   }, true);
+  table.addEventListener('click', event => {
+    if (event.target.closest('button, input, select, a[href]')) return;
+    headings.get(event.target.closest('th'))?.heading.querySelector('.grid-sort-button, .report-column-sort')?.click();
+  });
 
   table.addEventListener('pointerdown', event => {
     const cell = event.target.closest('th');
     if (active || !event.isPrimary || event.button !== 0 || !model.headers.has(cell)) return;
     const resizing = event.target.closest('.grid-resizer');
-    if (!resizing && event.target.closest('input, select, a, button:not(.report-column-sort)')) return;
+    if (!resizing && event.target.closest('input, select, a, button:not(.report-column-sort, .grid-sort-button)')) return;
     const ids = model.headers.get(cell);
     const startX = event.clientX, startScroll = viewport.scrollLeft;
     const prior = ids.map(id => adjustments.get(id));

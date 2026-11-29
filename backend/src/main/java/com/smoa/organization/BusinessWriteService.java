@@ -9,6 +9,7 @@ import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -24,6 +25,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.smoa.access.AccessGrant;
 import com.smoa.audit.AuditStamp;
 import com.smoa.common.ApiException;
+import com.smoa.dailyevangelism.DailyEvangelismService;
 import com.smoa.config.LibraryContext;
 import com.smoa.module.mapper.RecordsMapper;
 import com.smoa.organization.BusinessService.Filters;
@@ -46,15 +48,17 @@ public class BusinessWriteService {
     private final RecordRepository history;
     private final LibraryContext library;
     private final ScopeEnforcer enforcer;
+    private final DailyEvangelismService daily;
 
     public BusinessWriteService(BusinessMapper mapper, BusinessService read, RecordsMapper records,
-            RecordRepository history, LibraryContext library, ScopeEnforcer enforcer) {
+            RecordRepository history, LibraryContext library, ScopeEnforcer enforcer, DailyEvangelismService daily) {
         this.mapper = mapper;
         this.read = read;
         this.records = records;
         this.history = history;
         this.library = library;
         this.enforcer = enforcer;
+        this.daily = daily;
     }
 
     public record MemberInput(String name, String code, String regionCode, String districtCode, String className,
@@ -220,6 +224,80 @@ public class BusinessWriteService {
     public record GoalBatchInput(String regionCode, String districtCode, String className, boolean allDistricts,
             boolean allClasses, LocalDate from, LocalDate to, Map<String, JsonNode> targets) {}
 
+    public record PreviousGoalInput(String regionCode, String districtCode, String className, boolean allDistricts,
+            boolean allClasses, boolean classMode, LocalDate from, LocalDate to) {}
+
+    public Map<String, Integer> copyPreviousGoalPeriods(AccessGrant grant, PreviousGoalInput input) {
+        if (input.from() == null || input.to() == null || input.from().isAfter(input.to())
+                || input.from().minusDays(7).getYear() < 1000 || input.to().getYear() > 9999) {
+            throw ApiException.badRequest("INVALID_DATE_RANGE", "지난주 목표를 복사할 시작일과 종료일을 확인해 주세요.");
+        }
+        if (!input.allDistricts() && !input.allClasses() || !input.classMode() && input.allClasses()) {
+            throw ApiException.badRequest("INVALID_GOAL_SCOPE", "복사할 전체 구역 또는 전체 반을 선택해 주세요.");
+        }
+        DistrictKey selected = input.allDistricts() ? null : requiredGoalDistrict(input.regionCode(), input.districtCode());
+        if (selected != null && !enforcer.visible(grant, selected)) {
+            throw ApiException.forbidden("OUT_OF_SCOPE", "접근할 수 없는 구역입니다.");
+        }
+        String selectedClass = input.classMode() && !input.allClasses() ? required(input.className(), 20, "반") : null;
+        var arguments = begin(grant, null);
+        LocalDate priorFrom = input.from().minusDays(7);
+        LocalDate priorTo = input.to().minusDays(7);
+        var sourceQuery = new LinkedHashMap<>(arguments);
+        sourceQuery.put("from", priorFrom.toString());
+        sourceQuery.put("to", priorTo.toString());
+        sourceQuery.put("className", selectedClass);
+        String exactFrom = priorFrom.format(BusinessService.ROSTER_DATE);
+        String exactTo = priorTo.format(BusinessService.ROSTER_DATE);
+        String goalType = input.classMode() ? "BAN" : "GU";
+        var seen = new HashSet<List<String>>();
+        int updated = 0;
+        for (var source : mapper.selectGoals(sourceQuery)) {
+            if (!goalType.equals(text(source, "goalType")) || !exactFrom.equals(text(source, "from"))
+                    || !exactTo.equals(text(source, "to"))) continue;
+            String region = text(source, "regionCode");
+            String district = text(source, "districtCode");
+            String className = text(source, "className");
+            if (selected != null && !selected.equals(key(region, district))
+                    || selectedClass != null && !selectedClass.equals(className)) continue;
+            boolean classGoal = !className.isBlank();
+            if (input.classMode() != classGoal || !hasTargets(source)) continue;
+            if (!seen.add(List.of(region, district, className))) throw duplicateGoalPeriod();
+            var item = new LinkedHashMap<>(arguments);
+            goalDestination(grant, item, region, district, className, input.from(), input.to());
+            if (storeCopiedGoal(item, existingGoalTargets(source), true)) updated++;
+        }
+        return Map.of("matched", seen.size(), "updated", updated);
+    }
+
+    private static Map<String, Long> existingGoalTargets(Map<String, Object> row) {
+        var values = new LinkedHashMap<String, Long>();
+        for (GoalStage stage : GoalStage.values()) {
+            Long value = stage.target(row);
+            if (value != null) values.put(stage.name(), value);
+        }
+        return values;
+    }
+
+    private boolean storeCopiedGoal(Map<String, Object> item, Map<String, Long> targets, boolean skipUnchanged) {
+        var matches = mapper.selectMatchingGoalPeriods(item);
+        if (matches.size() > 1) throw duplicateGoalPeriod();
+        var destination = matches.isEmpty() ? null : matches.getFirst();
+        var existing = destination == null ? Map.<String, Long>of() : existingGoalTargets(destination);
+        var merged = new LinkedHashMap<>(existing);
+        merged.putAll(targets);
+        if (skipUnchanged && merged.equals(existing)) return false;
+        item.put("targets", merged);
+        if (destination == null) {
+            checkRows(mapper.insertGoal(item));
+        } else {
+            item.put("id", text(destination, "id"));
+            item.put("version", text(destination, "version"));
+            checkRows(mapper.updateGoalPeriod(item));
+        }
+        return true;
+    }
+
     public Map<String, Integer> copyGoalPeriods(AccessGrant grant, GoalBatchInput input) {
         var targets = goalTargets(input.targets());
         if (targets.isEmpty()) throw ApiException.badRequest("EMPTY_GOAL_PERIOD", "복사할 단계 목표를 입력해 주세요.");
@@ -241,25 +319,7 @@ public class BusinessWriteService {
             for (String className : classes) {
                 var item = new LinkedHashMap<>(arguments);
                 goalDestination(grant, item, district.regionCode(), district.districtCode(), className, input.from(), input.to());
-                var matches = mapper.selectMatchingGoalPeriods(item);
-                if (matches.size() > 1) throw duplicateGoalPeriod();
-                var destination = matches.isEmpty() ? null : matches.getFirst();
-                var merged = new LinkedHashMap<String, Long>();
-                if (destination != null) {
-                    for (GoalStage stage : GoalStage.values()) {
-                        Long old = stage.target(destination);
-                        if (old != null) merged.put(stage.name(), old);
-                    }
-                }
-                merged.putAll(targets);
-                item.put("targets", merged);
-                if (destination == null) {
-                    checkRows(mapper.insertGoal(item));
-                } else {
-                    item.put("id", text(destination, "id"));
-                    item.put("version", text(destination, "version"));
-                    checkRows(mapper.updateGoalPeriod(item));
-                }
+                storeCopiedGoal(item, targets, false);
                 count++;
             }
         }
@@ -468,6 +528,7 @@ public class BusinessWriteService {
             return Map.of("id", read.regionalActivityStore().saveMonth(grant, undated, employee, member, input.status(),
                     (AuditStamp) arguments.get("stamp")));
         }
+        daily.requireEditable(district(member),rosterDay);
         arguments.put("activityDay", day);
         arguments.put("activityEmployee", employee);
         try {
@@ -505,6 +566,7 @@ public class BusinessWriteService {
         var current = find(arguments, mapper::selectRegionalRecords);
         if (district(current) == null) throw ApiException.notFound("자료를 찾을 수 없습니다.");
         if (!text(current, "version").equals(version)) checkRows(0);
+        daily.requireEditable(district(current),LocalDate.parse(day,BusinessService.ROSTER_DATE));
         arguments.put("version", version);
     }
 

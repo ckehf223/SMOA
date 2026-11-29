@@ -51,7 +51,11 @@ public interface RecordRepository {
     }
 
     record ActivityQuery(String personId, Boolean standalone, String regionCode, String districtCode, String from,
-            String to, int limit, int offset) {
+            String to, String worker, String place, int limit, int offset) {
+        public ActivityQuery(String personId, Boolean standalone, String regionCode, String districtCode, String from,
+                String to, int limit, int offset) {
+            this(personId, standalone, regionCode, districtCode, from, to, null, null, limit, offset);
+        }
     }
 
     /** 이력 목록 조건. kind 는 STAGE/STATUS/CHANGE(null=전체), from/to 는 적용일(YYYY-MM-DD) 범위. */

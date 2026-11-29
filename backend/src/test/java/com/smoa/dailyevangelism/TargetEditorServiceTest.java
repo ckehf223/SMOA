@@ -127,6 +127,41 @@ class TargetEditorServiceTest {
     }
 
     @Test
+    void 기본정보_편집폼에서_과거_상신을_정정해도_이후_단계를_유지한다() {
+        var fields=new HashMap<>(Map.of("date","2026-11-26","regionCode","R1","districtCode","D1","employeeId","101",
+                "name","가상 편집","stageCode","CB","findDate","2026-11-26"));
+        long id=Long.parseLong(editor.save(writer,"dailyEvangelism",null,fields));
+        fields.put("date","2026-11-29"); fields.put("stageCode","MP");
+        fields.put("revision",editor.read(writer,"people","R1","D1",id).get("revision").toString());
+        editor.save(writer,"people",id,fields);
+        fields.put("stageCode","CA"); fields.put("stageApplyDate","2026-11-27");
+        fields.put("revision",editor.read(writer,"people","R1","D1",id).get("revision").toString());
+        editor.save(writer,"people",id,fields);
+        assertThat(editor.read(writer,"people","R1","D1",id)).containsEntry("stageCode","MP");
+        assertThat(daily.context(writer,"2026-11-27","R1","D1").targets()).filteredOn(t->t.personId().equals(Long.toString(id)))
+                .extracting(DailyEvangelismData.Target::stageCode).containsExactly("CA");
+    }
+
+    @Test
+    void 대상자_관리도_확정일_정정을_막고_후일_복귀는_기존_일보를_보존한다() {
+        var fields=new HashMap<>(Map.of("date","2026-11-27","regionCode","R1","districtCode","D1","employeeId","101",
+                "name","가상 확정","stageCode","CB","findDate","2026-11-25","failDate","2026-11-27"));
+        long id=Long.parseLong(editor.save(writer,"people",null,fields));
+        var admin=new AccessGrant(writer.account(),"pkg","관리",true,true,writer.permissions(),Map.of(),DataScope.all());
+        daily.confirm(admin,new DailyEvangelismData.ConfirmRequest("2026-11-27","R1","D1"));
+        fields.put("date","2026-11-28");
+        fields.put("revision",editor.read(writer,"people","R1","D1",id).get("revision").toString());
+        fields.put("failDate","2026-11-26");
+        assertThatThrownBy(()->editor.save(writer,"people",id,fields)).isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_CONFIRMED");
+        fields.put("failDate",""); fields.put("returnDate","2026-11-28");
+        editor.save(writer,"people",id,fields);
+        assertThat(daily.context(writer,"2026-11-27","R1","D1").targets()).filteredOn(t->t.personId().equals(Long.toString(id)))
+                .extracting(DailyEvangelismData.Target::reportGroup).containsExactly("DROP");
+        assertThat(daily.context(writer,"2026-11-28","R1","D1").targets()).filteredOn(t->t.personId().equals(Long.toString(id)))
+                .extracting(DailyEvangelismData.Target::reportGroup).containsExactly("KEEP");
+    }
+
+    @Test
     void 일보에서_만든_대상자를_관리에서_같은_정보로_편집하고_명단에서_연락처를_숨긴다() {
         var fields = new HashMap<>(Map.of("date","2026-11-28","regionCode","R1","districtCode","D1",
                 "employeeId","101","name","가상 대상","stageCode","CB","findDate","2026-11-24",

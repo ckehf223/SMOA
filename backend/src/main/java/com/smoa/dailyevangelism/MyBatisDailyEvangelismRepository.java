@@ -74,6 +74,68 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         }
     }
 
+    private static final com.fasterxml.jackson.databind.ObjectMapper SNAPSHOT_JSON =
+            new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
+
+    private Map<String,Object> snapshotQuery(DistrictKey scope, LocalDate from, LocalDate to) {
+        String identity = scope.regionCode().length() + ":" + scope.regionCode() + scope.districtCode();
+        String digest = org.apache.commons.codec.digest.DigestUtils.sha256Hex(identity);
+        String prefix = "DR1_" + digest + "_";
+        return new HashMap<>(Map.of("storageKey",compatibilityKey,"fromKey",prefix + databaseDate(from),"toKey",prefix + databaseDate(to)));
+    }
+
+    @Override
+    public void lockDistrict(DistrictKey scope) {
+        if (mapper.lockDistrict(Map.of("regionCode",scope.regionCode(),"districtCode",scope.districtCode())) == null)
+            throw ApiException.notFound("구역을 찾을 수 없습니다.");
+    }
+
+    @Override
+    public boolean isConfirmed(DistrictKey scope, LocalDate day) {
+        return mapper.confirmedDay(snapshotQuery(scope,day,day))!=null;
+    }
+
+    @Override
+    public Map<LocalDate,DailyEvangelismData.Snapshot> snapshots(DistrictKey scope, LocalDate from, LocalDate to) {
+        Map<LocalDate,DailyEvangelismData.Snapshot> days = new HashMap<>();
+        for (var row : mapper.snapshots(snapshotQuery(scope,from,to))) {
+            try {
+                days.put(storedDate(row.get("day")),SNAPSHOT_JSON.readValue(text(row,"snapshot"),DailyEvangelismData.Snapshot.class));
+            } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+                throw new IllegalStateException("확정된 일보 자료를 읽을 수 없습니다.",e);
+            }
+        }
+        return days;
+    }
+
+    @Override
+    public void confirm(DistrictKey scope, LocalDate day, DailyEvangelismData.Snapshot snapshot, AuditStamp stamp) {
+        var row = snapshotQuery(scope,day,day);
+        try {
+            row.put("snapshot",SNAPSHOT_JSON.writeValueAsString(snapshot));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException("일보를 확정할 수 없습니다.",e);
+        }
+        row.put("stamp",stamp);
+        mapper.insertConfirmation(row);
+    }
+
+    @Override
+    public List<DailyEvangelismData.DatedTarget> reportTargets(DistrictKey scope, LocalDate day) {
+        var query=targetQuery(scope,day);
+        Map<Long,List<Change>> events=new HashMap<>();
+        if (Boolean.TRUE.equals(query.get("journalAvailable"))) {
+            for (var row : mapper.scopedJournal(query)) {
+                long id=number(row,"personId");
+                var date=storedDate(row.get("day"));
+                if (date!=null) events.computeIfAbsent(id,k->new java.util.ArrayList<>()).add(new Change(date,Long.toString(id),
+                        null,text(row,"kind"),text(row,"fromStage"),text(row,"toStage"),text(row,"reason"),null,null,null,null,null));
+            }
+        }
+        return mapper.targets(query).stream().map(row->DailyTargetHistory.at(person(row),row,
+                events.getOrDefault(number(row,"personId"),List.of()),day)).filter(Objects::nonNull).toList();
+    }
+
     @Override
     public List<Person> targets(DistrictKey district, LocalDate date) {
         return mapper.targets(targetQuery(district, date)).stream().map(MyBatisDailyEvangelismRepository::person).toList();
@@ -138,7 +200,15 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
 
     @Override
     public Map<String, Object> targetForm(DistrictKey district, long personId) {
+        return targetForm(district,personId,true);
+    }
+    @Override
+    public Map<String,Object> readTargetForm(DistrictKey district,long personId) {
+        return targetForm(district,personId,false);
+    }
+    private Map<String,Object> targetForm(DistrictKey district,long personId,boolean lock) {
         var data = new HashMap<String,Object>();
+        data.put("lockTarget",lock);
         data.put("regionCode", district.regionCode());
         data.put("districtCode", district.districtCode());
         data.put("personId", personId);
@@ -208,10 +278,23 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         values.put("type1", person.type1());
         values.put("type2", person.type2());
         values.put("fromStage", person.stageCode());
-        values.put("toStage", drop ? null : input.nextStage());
+        values.put("toStage",drop || input.restore() ? null : input.nextStage());
+        values.put("restore",input.restore());
+        values.put("preserveStage",input.preserveStage());
+        values.put("preserveLifecycle",input.preserveLifecycle());
         values.put("dropReason", input.dropReason());
         values.put("stamp", stamp);
         values.put("kind", drop ? "DROP" : "STAGE");
+        if (input.restore()) {
+            values.put("priorDropDate",databaseDate(person.failDate()));
+            if (mapper.currentDropLog(values)==null) {
+                var previous=new HashMap<>(values);
+                previous.put("date",databaseDate(person.failDate()));
+                previous.put("kind","DROP");
+                previous.put("dropReason",person.failReason());
+                mapper.insertChange(previous);
+            }
+        }
         if (mapper.updateTarget(values) != 1) throw DailyEvangelismService.stale();
         mapper.insertChange(values);
         return requiredTarget(input.district(), input.date(), person.id());

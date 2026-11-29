@@ -265,22 +265,24 @@ public class RecordsController {
     @GetMapping("/activities/items")
     public ResponseEntity<List<Map<String, Object>>> listActivities(@RequestParam(required = false) String personId,
             @RequestParam(required = false) Boolean standalone, @RequestParam(required = false) String regionCode,
+            @RequestParam(required = false) String worker, @RequestParam(required = false) String place,
             @RequestParam(required = false) String districtCode, @RequestParam(required = false) String from,
             @RequestParam(required = false) String to, @RequestParam(defaultValue = "0") int limit,
             @RequestParam(defaultValue = "0") int offset) {
         Page<Activity> page = service.listActivities(grant(),
-                new ActivityFilter(personId, standalone, regionCode, districtCode, from, to, limit, offset));
+                new ActivityFilter(personId, standalone, regionCode, districtCode, from, to, worker, place, limit, offset));
         return withTotal(page, page.items().stream().map(RecordsController::view).toList());
     }
 
     @GetMapping("/activities/page")
     public Map<String, Object> pageActivities(@RequestParam(required = false) String personId,
             @RequestParam(required = false) Boolean standalone, @RequestParam(required = false) String regionCode,
+            @RequestParam(required = false) String worker, @RequestParam(required = false) String place,
             @RequestParam(required = false) String districtCode, @RequestParam(required = false) String from,
             @RequestParam(required = false) String to, @RequestParam(defaultValue = "0") int limit,
             @RequestParam(defaultValue = "0") int offset) {
         Page<Activity> page = service.pageActivities(grant(),
-                new ActivityFilter(personId, standalone, regionCode, districtCode, from, to, limit, offset));
+                new ActivityFilter(personId, standalone, regionCode, districtCode, from, to, worker, place, limit, offset));
         return pageBody(page, page.items().stream().map(RecordsController::view).toList());
     }
 
@@ -289,14 +291,15 @@ public class RecordsController {
         return view(service.getActivity(grant(), id));
     }
 
-    /** 화면 조회와 같은 조건(대상자·독립 여부·구역·기간)의 전체 집계(페이지와 무관). */
+    /** 목록과 같은 조건에 해당하는 모든 활동을 집계한다. */
     @GetMapping("/activities/summary")
     public Map<String, Object> activitySummary(@RequestParam(required = false) String personId,
             @RequestParam(required = false) Boolean standalone, @RequestParam(required = false) String regionCode,
+            @RequestParam(required = false) String worker, @RequestParam(required = false) String place,
             @RequestParam(required = false) String districtCode, @RequestParam(required = false) String from,
             @RequestParam(required = false) String to) {
         return service.activitySummary(grant(),
-                new ActivityFilter(personId, standalone, regionCode, districtCode, from, to, 0, 0));
+                new ActivityFilter(personId, standalone, regionCode, districtCode, from, to, worker, place, 0, 0));
     }
 
     @PostMapping("/activities/items")

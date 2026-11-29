@@ -1,17 +1,8 @@
 import { h } from '../js/ui.js';
 import { programPreferenceRoute } from '../js/app-route.js';
+import { compareGridValues, gridValue } from '../js/grid-sort.js';
 
-const collator = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' });
 const sorts = new Map();
-const numeric = /^([+-]?[\d,]+(?:\.\d+)?)(?:\s*(?:건|명|회|개|%p?|점|분|인시간))?(?=$|\s*[·/])/;
-function value(cell) {
-  const text = cell.textContent.trim();
-  if (!text || ['—', '미입력', '미설정', '산출 불가'].includes(text)) return null;
-  const duration = text.match(/^(?:(\d[\d,]*)시간)\s*(?:(\d[\d,]*)분)?$/);
-  if (duration) return Number(duration[1].replaceAll(',', '')) * 60 + Number((duration[2] || '0').replaceAll(',', ''));
-  const amount = text.match(numeric);
-  return amount ? Number(amount[1].replaceAll(',', '')) : text;
-}
 
 export function prepareReportGrid(wrap, title, columns) {
   const table = wrap.querySelector('table');
@@ -32,14 +23,20 @@ export function prepareReportGrid(wrap, title, columns) {
   function sort(index, direction) {
     if (direction) sorts.set(key, { index, direction });
     else sorts.delete(key);
-    const rows = originals.filter(row => !pinned.has(row));
-    if (direction) rows.sort((a, b) => {
-      const x = value(cells.get(a)[index]), y = value(cells.get(b)[index]);
-      if (x == null || y == null) return x == null ? y == null ? 0 : 1 : -1;
-      return direction * (typeof x === 'number' && typeof y === 'number' ? x - y : collator.compare(x, y));
-    });
-    let pos = 0;
-    body.append(...originals.map(row => pinned.has(row) ? row : rows[pos++]));
+    const arranged = [];
+    let group = [];
+    function flush() {
+      if (direction) group.sort((a, b) =>
+        compareGridValues(gridValue(cells.get(a)[index]), gridValue(cells.get(b)[index]), direction));
+      arranged.push(...group);
+      group = [];
+    }
+    for (const row of originals) {
+      if (pinned.has(row)) { flush(); arranged.push(row); }
+      else group.push(row);
+    }
+    flush();
+    body.append(...arranged);
     header.forEach((th, i) => {
       const active = direction && index === i;
       if (active) th.setAttribute('aria-sort', direction === 1 ? 'ascending' : 'descending');

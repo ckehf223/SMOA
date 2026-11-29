@@ -68,7 +68,7 @@ public class RecordsService {
     }
 
     public record ActivityFilter(String personId, Boolean standalone, String regionCode, String districtCode,
-            String from, String to, int limit, int offset) {
+            String from, String to, String worker, String place, int limit, int offset) {
     }
 
     public record HistoryFilter(String personId, String from, String to, String kind, int limit, int offset) {
@@ -523,7 +523,7 @@ public class RecordsService {
     private ActivityQuery activityQuery(ActivityFilter filter, int limit, int offset) {
         return new ActivityQuery(blankToNull(filter.personId()), filter.standalone(), blankToNull(filter.regionCode()),
                 blankToNull(filter.districtCode()), optionalDate(filter.from(), "시작일"), optionalDate(filter.to(), "종료일"),
-                limit, offset);
+                text(filter.worker(), "인도자명", 100), text(filter.place(), "활동 장소", 200), limit, offset);
     }
 
     public Activity getActivity(AccessGrant grant, String id) {

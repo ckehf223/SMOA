@@ -738,6 +738,15 @@ const ACTIVITY_FIELDS = [
   { key: 'sessionKey', label: '세션', type: 'text', max: 100 },
 ];
 
+function activitySearchFields() {
+  const worker = h('input', { type: 'search', name: 'worker', maxlength: 100, placeholder: '이름 일부' });
+  const place = h('input', { type: 'search', name: 'place', maxlength: 200, placeholder: '장소명 일부' });
+  return {
+    fields: [field('인도자명(활동자)', worker), field('활동 장소', place)],
+    values: () => ({ worker: worker.value.trim(), place: place.value.trim() }),
+  };
+}
+
 async function mountActivities(ctx) {
   const root = ctx.container;
   root.classList.add('records-surface');
@@ -749,6 +758,7 @@ async function mountActivities(ctx) {
   const districtLabel = labelDistrict(districtOptions);
   const personName = (id) => (people || []).find((p) => p.id === id)?.name || '대상자 정보 없음';
   const filters = { personId: '', standalone: '', district: '', from: '', to: '' };
+  const search = activitySearchFields();
   const editor = recordDialog('activities');
   const summaryHost = h('div');
   const listHost = h('div');
@@ -757,6 +767,8 @@ async function mountActivities(ctx) {
     const params = new URLSearchParams();
     if (filters.personId) params.set('personId', filters.personId);
     if (filters.standalone) params.set('standalone', filters.standalone);
+    if (filters.worker) params.set('worker', filters.worker);
+    if (filters.place) params.set('place', filters.place);
     if (filters.from) params.set('from', filters.from);
     if (filters.to) params.set('to', filters.to);
     if (filters.district) {
@@ -862,7 +874,7 @@ async function mountActivities(ctx) {
   const to = h('input', { type: 'date' });
   const districtFilter = select([['', '전체 구역'], ...districtOptions], '');
   const apply = () => {
-    Object.assign(filters, { personId: personFilter.value, district: districtFilter.value, from: from.value, to: to.value });
+    Object.assign(filters, search.values(), { personId: personFilter.value, district: districtFilter.value, from: from.value, to: to.value });
     run(ctx, () => load(true))();
   };
   addPageToolbar(ctx, [canWrite ? h('button', { class: 'btn primary', type: 'button', onclick: () => showForm(null) }, icon('plus'), '활동 등록') : null]);
@@ -870,7 +882,7 @@ async function mountActivities(ctx) {
     onsubmit: (event) => { event.preventDefault(); apply(); },
     onreset: () => setTimeout(apply, 0),
   }, h('div', { class: 'record-filter-primary' },
-    field('대상자', personFilter), field('구역', districtFilter),
+    field('대상자', personFilter), field('구역', districtFilter), search.fields,
     h('div', { class: 'record-date-range', role: 'group', 'aria-label': '활동 날짜 범위' },
       field('시작일', from), h('span', { 'aria-hidden': 'true', text: '—' }), field('종료일', to)),
     h('button', { class: 'btn primary', type: 'submit' }, icon('search'), '조회')), dateShortcuts(ctx, from, to)));
@@ -886,6 +898,7 @@ async function mountActivityTimes(ctx, options) {
   const districts = districtsAsOptions(options.districts);
   const districtLabel = labelDistrict(districts);
   const district = select([['', '전체 구역'], ...districts], '');
+  const search = activitySearchFields();
   const from = h('input', { type: 'date', value: pastWeek });
   const to = h('input', { type: 'date', value: now });
   const rangeError = h('div', { 'aria-live': 'polite' });
@@ -972,6 +985,7 @@ async function mountActivityTimes(ctx, options) {
     }
     clear(rangeError);
     filters = new URLSearchParams();
+    for (const [key, value] of Object.entries(search.values())) if (value) filters.set(key, value);
     if (from.value) filters.set('from', from.value);
     if (to.value) filters.set('to', to.value);
     if (district.value) {
@@ -989,7 +1003,7 @@ async function mountActivityTimes(ctx, options) {
     canOpen ? reportLink() : null]);
   root.append(h('form', { class: 'panel record-filters', 'aria-label': '활동 시간 조회 조건',
     onsubmit: (event) => { event.preventDefault(); apply(); },
-  }, h('div', { class: 'record-filter-primary' }, field('구역', district),
+  }, h('div', { class: 'record-filter-primary' }, field('구역', district), search.fields,
     h('div', { class: 'record-date-range', role: 'group', 'aria-label': '활동 날짜 범위' },
       field('시작일', from), h('span', { 'aria-hidden': 'true', text: '—' }), field('종료일', to)),
     h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, icon('search'), '조회'))),

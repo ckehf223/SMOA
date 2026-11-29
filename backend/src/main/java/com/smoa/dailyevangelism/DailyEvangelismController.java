@@ -44,9 +44,19 @@ public class DailyEvangelismController {
         return reports.context(CurrentAccount.require(), date, regionCode, districtCode);
     }
 
+    @PostMapping("/data/confirm")
+    public Context confirm(@RequestBody DailyEvangelismData.ConfirmRequest input) {
+        return reports.confirm(CurrentAccount.require(),input);
+    }
+
     @PutMapping("/data/activities")
     public Context saveActivities(@RequestBody ActivityRequest input) {
         return reports.saveActivities(CurrentAccount.require(), input);
+    }
+
+    @PutMapping("/data/targets/{personId}/return")
+    public Target restore(@PathVariable String personId,@RequestBody UpdateTargetRequest input) {
+        return reports.restore(CurrentAccount.require(),personId,input);
     }
 
     @PostMapping("/data/targets")

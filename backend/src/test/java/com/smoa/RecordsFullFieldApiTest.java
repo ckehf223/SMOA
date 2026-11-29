@@ -407,6 +407,12 @@ class RecordsFullFieldApiTest extends ApiTestBase {
         user.get("/api/programs/activities/items?standalone=true").andExpect(jsonPath("$.length()").value(1))
                 .andExpect(jsonPath("$[0].memo").value("독립 활동"));
         user.get("/api/programs/activities/items?standalone=false").andExpect(jsonPath("$.length()").value(1));
+        String search = "?regionCode=R1&districtCode=D1&worker=활동&place=회";
+        user.get("/api/programs/activities/page" + search).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(standalone.get("id").asText()));
+        user.get("/api/programs/activities/summary" + search).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.standaloneActivities.minutes").value(90));
+        user.get("/api/programs/activities/items?worker=다른이름").andExpect(jsonPath("$.length()").value(0));
         user.get("/api/programs/activities/items?personId=" + personId).andExpect(jsonPath("$.length()").value(1));
         user.get("/api/programs/activities/summary").andExpect(jsonPath("$.personActivities.count").value(1))
                 .andExpect(jsonPath("$.personActivities.minutes").value(40))
@@ -420,6 +426,7 @@ class RecordsFullFieldApiTest extends ApiTestBase {
         TestClient other = loggedIn(createAccount(createPackage("R2활동", perms("activities", full()), org("R2", "D1"))));
         other.get("/api/programs/activities/items").andExpect(jsonPath("$.length()").value(0));
         other.get("/api/programs/activities/summary").andExpect(jsonPath("$.total").value(0));
+        other.get("/api/programs/activities/page" + search).andExpect(jsonPath("$.total").value(0));
     }
 
     @Test

@@ -485,6 +485,8 @@
 
     <sql id="activitySegmentFilter">
          WHERE (<include refid="scopeCond"><property name="a" value="A"/></include>)
+         <if test="f.worker != null">AND LOCATE(LOWER(#{f.worker}), LOWER(A.EMPL_NAME)) &gt; 0</if>
+         <if test="f.place != null">AND LOCATE(LOWER(#{f.place}), LOWER(A.PLACE)) &gt; 0</if>
          <if test="f.id != null">AND A.ACTIVE_ID = #{f.id}</if>
          <if test="f.regionCode != null">AND A.ORG_MSTR_CODE = #{f.regionCode}</if>
          <if test="f.districtCode != null">AND A.ORG_CODE = #{f.districtCode}</if>
@@ -541,7 +543,7 @@
             ORG_MSTR_CODE, ORG_CODE, BAN_CODE, ACTIVE_KIND_NAME, MANAGER_IND, MEMO, SESSION_KEY,
             SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM)
         VALUES (#{classification2},#{date},#{place},#{startTime},#{endTime},#{workerId},#{worker},
-            #{regionCode},#{districtCode},#{className},#{type},'N',#{memo},#{sessionKey},
+            #{regionCode},#{districtCode},#{className},#{type},CASE WHEN #{memo}='주관자' THEN 'Y' ELSE 'N' END,#{memo},#{sessionKey},
             #{stamp.userId},#{stamp.ip},#{stamp.utcNow},#{stamp.userId},#{stamp.ip},#{stamp.utcNow})
     </insert>
     <update id="updateTimeSegment">
@@ -549,7 +551,7 @@
             <if test="!linkedReport">
                 BASE_DATE = #{date}, ACTIVE_TYPE = #{classification2}, ACTIVE_KIND_NAME = #{type}, EMPL_ID = #{workerId},
                 EMPL_NAME_HAN = #{worker}, BAN_CODE = #{className}, ORG_MSTR_CODE = #{regionCode}, ORG_CODE = #{districtCode},
-                SESSION_KEY = #{sessionKey},
+                SESSION_KEY = #{sessionKey}, MANAGER_IND = CASE WHEN #{memo}='주관자' THEN 'Y' ELSE 'N' END,
             </if>
             SYS_MUSR_ID = #{stamp.userId}, SYS_MUSR_IP = #{stamp.ip},
             SYS_MUSR_DTTM = GREATEST(#{stamp.utcNow},DATE_ADD(COALESCE(SYS_MUSR_DTTM,'2000-01-01'),INTERVAL 1 SECOND))
@@ -560,6 +562,8 @@
          WHERE A.LIB_ID = #{libId}
            AND A.DEL_IND = 'N'
            AND (<include refid="scopeCond"><property name="a" value="A"/></include>)
+        <if test="f.worker != null">AND LOCATE(LOWER(#{f.worker}), LOWER(A.EMPL_NAME)) &gt; 0</if>
+        <if test="f.place != null">AND LOCATE(LOWER(#{f.place}), LOWER(A.PLACE_NAME)) &gt; 0</if>
         <if test="f.personId != null">
            AND A.TGT_ID = #{f.personId}
         </if>

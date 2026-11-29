@@ -30,9 +30,13 @@ function choice(values, empty, current = '') {
   return select([['', empty], ...values], current);
 }
 
-function sheetTable(columns, rows, emptyText) {
-  const head = h('thead', {}, h('tr', {}, columns.map(({ label, width }) =>
-    h('th', { text: label, scope: 'col', 'data-width': width }))));
+function sheetTable(columns, rows, emptyText, sortKeys, applied, sort) {
+  const head = h('thead', {}, h('tr', {}, columns.map(({ key, label, width }) => {
+    const active = applied.sort === key && key;
+    return h('th', { scope: 'col', 'data-width': width, 'aria-sort': active ? (applied.dir === 'desc' ? 'descending' : 'ascending') : null },
+      sortKeys.includes(key) ? h('button', { type: 'button', class: 'grid-sort-button', 'data-sort-key': key,
+        text: label, 'aria-label': label + ' 정렬', onclick: () => sort(key) }) : label);
+  })));
   const body = h('tbody');
   for (const row of rows) {
     body.append(h('tr', {}, columns.map(({ key, label, render, width }, index) => {
@@ -300,14 +304,14 @@ export async function mount(ctx) {
   }
 
   const primary = [
-    { label: '대상자', width: 'name', render: (r) => button(r.targetName, (event) => {
+    { key: 'targetName', label: '대상자', width: 'name', render: (r) => button(r.targetName, (event) => {
       editorTrigger = event.currentTarget;
       void showDetail(r);
     }, 'calling-sheet-target-button') },
-    { label: '콜링 상태', render: (r) => statusLabel(r.callStatus) }, short('foundDate', '찾기일', 'date'),
+    { key: 'callStatus', label: '콜링 상태', render: (r) => statusLabel(r.callStatus) }, short('foundDate', '찾기일', 'date'),
     ...(!assignmentOnly ? [short('callResult', '콜링 결과', 'text')] : []),
     short('introducerName', '인도자'), { label: '연락처', width: 'date', render: displayPhone },
-    { label: '구역', width: 'text', render: districtName },
+    { key: 'district', label: '구역', width: 'text', render: districtName },
   ];
   const extra = [
     short('sexCode', '성별', 'number'), short('ageText', '나이', 'number'), short('residence', '거주지', 'text'),
@@ -319,7 +323,7 @@ export async function mount(ctx) {
 
   function editable(key, label, width, max) {
     const date = key === 'manpikConfirmedAt';
-    return { label, width, render: row => {
+    return { key, label, width, render: row => {
       if (!opts.canWrite || row.deleted) return row[key];
       const original = date ? (row[key] || '').slice(0, 10) : row[key] || '';
       const currentValue = () => {
@@ -401,7 +405,14 @@ export async function mount(ctx) {
       page = 1;
       void load('size');
     });
-    const grid = sheetTable(columns, result.items, emptyText);
+    const grid = sheetTable(columns, result.items, emptyText, opts.sortKeys, applied, key => {
+      const dir = applied.sort === key && applied.dir === 'asc' ? 'desc' : 'asc';
+      controls.sort.value = key;
+      controls.dir.value = dir;
+      applied = { ...applied, sort: key, dir };
+      page = 1;
+      void load('sort');
+    });
     grid.id = ctx.programId + '-sheet-rows';
     const pager = tablePagination({ page, pages: pageCount, controls: grid.id, label: '콜링시트 목록 페이지',
       onPage: value => { page = value; void load('page'); } });
@@ -415,7 +426,8 @@ export async function mount(ctx) {
       narrowed && !result.items.length ? h('div', { class: 'calling-sheet-retry' }, button('조회 조건 초기화', () => activate(mainViews[0]))) : null));
     if (focusTarget && document.activeElement === document.body) {
       const pageButton = focusTarget === 'page' && !pager.hidden && pager.querySelector('[aria-current="page"]');
-      (pageButton || sizeControl.querySelector('select')).focus({ preventScroll: true });
+      const sortButton = focusTarget === 'sort' && [...grid.querySelectorAll('[data-sort-key]')].find(el => el.dataset.sortKey === applied.sort);
+      (pageButton || sortButton || sizeControl.querySelector('select')).focus({ preventScroll: true });
     }
   }
 

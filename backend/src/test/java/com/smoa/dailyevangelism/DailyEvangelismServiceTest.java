@@ -212,6 +212,57 @@ class DailyEvangelismServiceTest {
         }
     }
 
+    @Test
+    void 과거_도달일_없는_이관_단계는_관측일_이후_유지로_본다() {
+        var p=new DailyEvangelismData.Person(1L,101L,"가상","인도자","1B","MP",LocalDate.parse("2026-11-25"),null,null,"EXISTING","1",null,null);
+        var fields=Map.of("observedDate","20261128");
+        assertThat(DailyTargetHistory.at(p,fields,List.of(),LocalDate.parse("2026-11-27")).person().stageCode()).isEqualTo("CB");
+        var observed=DailyTargetHistory.at(p,fields,List.of(),LocalDate.parse("2026-11-28"));
+        assertThat(observed.person().stageCode()).isEqualTo("MP");
+        assertThat(observed.group()).isEqualTo("KEEP");
+    }
+
+    @Test
+    void 기준일_신규_유지_탈락과_과거_단계_정정이_뒤의_상신을_보존한다() {
+        var t=service.create(district,new NewTargetRequest("2026-11-27","R1","D1","가상 날짜","101","CB","2026-11-27","GC","노방"));
+        String id=t.personId();
+        assertThat(onDay(id,"2026-11-27").reportGroup()).isEqualTo("NEW");
+        assertThat(onDay(id,"2026-11-28").reportGroup()).isEqualTo("KEEP");
+        t=service.update(district,id,new UpdateTargetRequest("2026-11-29","R1","D1","MP",null,t.revision()));
+        assertThat(onDay(id,"2026-11-28").stageCode()).isEqualTo("CB");
+        t=service.update(district,id,new UpdateTargetRequest("2026-11-28","R1","D1","CA",null,t.revision()));
+        assertThat(onDay(id,"2026-11-28").stageCode()).isEqualTo("CA");
+        assertThat(onDay(id,"2026-11-29").stageCode()).isEqualTo("MP");
+        t=service.update(district,id,new UpdateTargetRequest("2026-11-28","R1","D1",null,"가상 탈락",t.revision()));
+        assertThat(onDay(id,"2026-11-28").reportGroup()).isEqualTo("DROP");
+        assertThat(service.context(district,"2026-11-29","R1","D1").targets()).noneMatch(row->row.personId().equals(id));
+        service.restore(district,id,new UpdateTargetRequest("2026-11-28","R1","D1",null,null,t.revision()));
+        assertThat(onDay(id,"2026-11-28").reportGroup()).isEqualTo("NEW");
+        assertThat(onDay(id,"2026-11-29").stageCode()).isEqualTo("MP");
+    }
+
+    private DailyEvangelismData.Target onDay(String id,String date) {
+        return service.context(district,date,"R1","D1").targets().stream().filter(t->t.personId().equals(id)).findFirst().orElseThrow();
+    }
+
+    @Test
+    void 관리자만_각_구역_일자를_확정하고_확정한_구성원과_대상자의_재작성을_막는다() {
+        var selected=new DailyEvangelismData.ConfirmRequest(DAY,"R1","D1");
+        var t=service.create(district,new NewTargetRequest(DAY,"R1","D1","확정 가상","101","CB",DAY,"GC","노방"));
+        save(DAY,new ActivityInput("101",1));
+        assertThatThrownBy(()->service.confirm(district,selected)).isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_ADMIN_REQUIRED");
+        var confirmed=service.confirm(administrator,selected);
+        assertThat(confirmed.confirmed()).isTrue();
+        assertThat(service.confirm(administrator,selected).targets()).isEqualTo(confirmed.targets());
+        assertThatThrownBy(()->save(DAY,new ActivityInput("101",4))).isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_CONFIRMED");
+        assertThatThrownBy(()->service.update(district,t.personId(),new UpdateTargetRequest(DAY,"R1","D1","MP",null,t.revision())))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_CONFIRMED");
+        service.update(district,t.personId(),new UpdateTargetRequest("2026-12-01","R1","D1","MP",null,t.revision()));
+        assertThat(onDay(t.personId(),DAY).stageCode()).isEqualTo("CB");
+        assertThat(service.summary(administrator,DAY,"R1","D1").day().statusCounts().get(1)).isEqualTo(1);
+        assertThat(service.context(administrator,DAY,"R1","D2").confirmed()).isFalse();
+    }
+
     private byte[] apply(byte[] input, String password, String from, String to) throws Exception {
         return service.applyWorkbook(administrator, from, to, "R1", "D1", new ByteArrayInputStream(input), password);
     }

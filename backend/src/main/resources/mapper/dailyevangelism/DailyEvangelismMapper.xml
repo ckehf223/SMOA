@@ -8,11 +8,11 @@
         #{stamp.userId}, #{stamp.ip}, #{stamp.utcNow}, #{stamp.userId}, #{stamp.ip}, #{stamp.utcNow}
     </sql>
     <sql id="effectiveEmployee">
-        r.EFF_DATE_FROM = (
+        (r.EFF_DATE_FROM = (
             SELECT MAX(e.EFF_DATE_FROM) FROM PSMSTR e
-             WHERE e.EMPL_ID = r.EMPL_ID
-               AND e.EFF_DATE_FROM &lt;= #{from} AND e.EFF_DATE_TO &gt;= #{from}
-        )
+             WHERE e.EMPL_ID = r.EMPL_ID AND e.EFF_DATE_FROM &lt;= #{from} AND e.EFF_DATE_TO &gt;= #{from}
+        ) OR (#{from} &lt; r.EFF_DATE_FROM AND r.SYS_RUSR_ID='desktop-org-migration'
+            AND NOT EXISTS (SELECT 1 FROM PSMSTR earlier WHERE earlier.EMPL_ID=r.EMPL_ID AND earlier.EFF_DATE_FROM &lt; r.EFF_DATE_FROM)))
     </sql>
     <sql id="activityRosterOrder">
         <if test="rosterSort">r.ROSTER_SORT_NO IS NULL, r.ROSTER_SORT_NO,</if>
@@ -31,11 +31,12 @@
         SELECT a.BASE_DATE AS date, a.EMPL_ID AS employeeId, a.ACTIVE_LOG_TYPE AS status,
                r.EMPL_NAME_HAN AS name, r.BAN_CODE AS className
           FROM LOCAL_ACTIVE_LOG a
-          JOIN PSMSTR r ON r.EMPL_ID = a.EMPL_ID AND r.EFF_DATE_FROM = (
+          JOIN PSMSTR r ON r.EMPL_ID = a.EMPL_ID AND (r.EFF_DATE_FROM = (
                SELECT MAX(e.EFF_DATE_FROM) FROM PSMSTR e
                 WHERE e.EMPL_ID = a.EMPL_ID
                   AND e.EFF_DATE_FROM &lt;= a.BASE_DATE AND e.EFF_DATE_TO &gt;= a.BASE_DATE
-          )
+          ) OR (a.BASE_DATE &lt; r.EFF_DATE_FROM AND r.SYS_RUSR_ID='desktop-org-migration'
+                AND NOT EXISTS (SELECT 1 FROM PSMSTR earlier WHERE earlier.EMPL_ID=r.EMPL_ID AND earlier.EFF_DATE_FROM &lt; r.EFF_DATE_FROM)))
           LEFT JOIN CDBASE b ON b.PATTERN_ID = 'PS02' AND b.BASE_CODE = r.BAN_CODE
          WHERE a.BASE_DATE BETWEEN #{from} AND #{to}
            AND r.ORG_MSTR_CODE = #{regionCode} AND r.ORG_CODE = #{districtCode}
@@ -145,8 +146,35 @@
         )
     </sql>
 
+    <select id="lockDistrict" resultType="string">
+        SELECT ORG_CODE FROM ORGDTL WHERE ORG_MSTR_CODE=#{regionCode} AND ORG_CODE=#{districtCode} FOR UPDATE
+    </select>
+    <select id="confirmedDay" resultType="string">
+        SELECT CONFIG_CODE FROM SYSCFG WHERE LIB_ID=#{storageKey} AND CONFIG_CODE=#{fromKey} FOR UPDATE
+    </select>
+    <select id="snapshots" resultType="map">
+        SELECT RIGHT(CONFIG_CODE,8) AS day,CONFIG_VALUE AS snapshot FROM SYSCFG
+         WHERE LIB_ID=#{storageKey} AND CONFIG_CODE BETWEEN #{fromKey} AND #{toKey}
+    </select>
+    <insert id="insertConfirmation">
+        INSERT INTO SYSCFG (LIB_ID,CONFIG_CODE,CONFIG_NAME,CONFIG_VALUE,<include refid="auditColumns"/>)
+        VALUES (#{storageKey},#{fromKey},'전도일보 확정',#{snapshot},<include refid="auditValues"/>)
+    </insert>
+    <select id="scopedJournal" resultType="map">
+        SELECT j.PERSON_ID AS personId,j.BASE_DATE AS day,j.EVENT_KIND AS kind,j.FROM_STAGE AS fromStage,
+               j.TO_STAGE AS toStage,j.FAIL_RSN AS reason
+          <include refid="targetTables"/>
+          JOIN DAILY_EVANGELISM_TARGET_LOG j ON j.PERSON_ID=p.PERSON_ID
+         WHERE <include refid="targetScope"/>
+         ORDER BY j.PERSON_ID,j.LOG_ID
+    </select>
+
     <select id="targets" resultType="map">
-        SELECT <include refid="targetColumns"/> <include refid="targetTables"/>
+        SELECT <include refid="targetColumns"/>,p.MP_DATE AS manpikDate,p.CA_DATE AS findADate,p.HB_DATE AS habBDate,
+               p.HA_DATE AS habADate,p.YD_DATE AS youngTtaDate,p.BS_DATE AS bokshinDate,p.SC_DATE AS cardReceivedDate,
+               p.SD_DATE AS centerRegisteredDate,DATE_FORMAT(p.SYS_RUSR_DTTM + INTERVAL 9 HOUR,'%Y%m%d') AS registeredDate,
+               DATE_FORMAT(COALESCE(p.SYS_MUSR_DTTM,p.SYS_RUSR_DTTM) + INTERVAL 9 HOUR,'%Y%m%d') AS observedDate
+               <include refid="targetTables"/>
          WHERE <include refid="targetScope"/>
            AND (p.FIND_DATE IS NULL OR p.FIND_DATE = '' OR p.FIND_DATE &lt;= #{from})
          ORDER BY source = 'YEOBEAK' AND p.STATUS_CODE = 'NEW' DESC, p.FAIL_DATE IS NULL DESC,
@@ -257,7 +285,7 @@
          WHERE p.PERSON_ID = #{personId}
            AND EXISTS (SELECT 1 <include refid="com.smoa.module.mapper.RecordsMapper.canonicalPeopleSource"/>
                        WHERE T.id = p.PERSON_ID AND T.ORG_MSTR_CODE = #{regionCode} AND T.ORG_CODE = #{districtCode})
-         FOR UPDATE
+         <if test="lockTarget == null or lockTarget">FOR UPDATE</if>
     </select>
 
     <update id="saveTargetForm">
@@ -314,9 +342,10 @@
         UPDATE PERSON_MSTR
          SET
          <choose>
-             <when test="kind == 'DROP'">FAIL_DATE = #{date}, FAIL_RSN = #{dropReason},</when>
+             <when test="restore"><if test="!preserveLifecycle">FAIL_DATE = NULL, FAIL_RSN = NULL,</if></when>
+             <when test="kind == 'DROP'"><if test="!preserveLifecycle">FAIL_DATE = #{date}, FAIL_RSN = #{dropReason},</if></when>
              <otherwise>
-                 STATUS_CODE = #{toStage},
+                 <if test="!preserveStage">STATUS_CODE = #{toStage},</if>
                  <if test="firstFinding">FIND_DATE = #{date},</if>
                  <if test="hasMilestone">
                      <include refid="milestoneColumn"/> = COALESCE(NULLIF(<include refid="milestoneColumn"/>, ''), #{date}),
@@ -324,7 +353,7 @@
              </otherwise>
          </choose>
          SYS_MUSR_ID = #{stamp.userId}, SYS_MUSR_IP = #{stamp.ip},
-         SYS_MUSR_DTTM = GREATEST(#{stamp.utcNow}, DATE_ADD(SYS_MUSR_DTTM, INTERVAL 1 SECOND))
+         SYS_MUSR_DTTM = GREATEST(#{stamp.utcNow}, DATE_ADD(COALESCE(SYS_MUSR_DTTM,'2000-01-01'), INTERVAL 1 SECOND))
          WHERE PERSON_ID = #{personId}
     </update>
 
@@ -377,11 +406,12 @@
                <include refid="introducerName"/> AS employeeName, r.BAN_CODE AS className, p.FIND_DATE AS findDate,
                p.TYPE1 AS type1, p.TYPE2 AS type2
           FROM snapshots p
-          LEFT JOIN PSMSTR r ON r.EMPL_ID = p.EMPL_ID AND r.EFF_DATE_FROM = (
+          LEFT JOIN PSMSTR r ON r.EMPL_ID = p.EMPL_ID AND (r.EFF_DATE_FROM = (
                SELECT MAX(e.EFF_DATE_FROM) FROM PSMSTR e
                 WHERE e.EMPL_ID = p.EMPL_ID
                   AND e.EFF_DATE_FROM &lt;= p.BASE_DATE AND e.EFF_DATE_TO &gt;= p.BASE_DATE
-          )
+          ) OR (p.BASE_DATE &lt; r.EFF_DATE_FROM AND r.SYS_RUSR_ID='desktop-org-migration'
+                AND NOT EXISTS (SELECT 1 FROM PSMSTR earlier WHERE earlier.EMPL_ID=r.EMPL_ID AND earlier.EFF_DATE_FROM &lt; r.EFF_DATE_FROM)))
          WHERE p.BASE_DATE BETWEEN #{from} AND #{to}
            AND (<include refid="introducerScope"/>)
            <if test="journalAvailable">

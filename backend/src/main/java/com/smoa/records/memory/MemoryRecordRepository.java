@@ -187,11 +187,17 @@ public class MemoryRecordRepository implements RecordRepository {
                 .filter(a -> !a.deleted())
                 .filter(a -> blank(q.personId()) || q.personId().equals(a.personId()))
                 .filter(a -> q.standalone() == null || q.standalone() == a.standalone())
+                .filter(a -> matchesActivityText(a.str(ActivityField.WORKER), q.worker()))
+                .filter(a -> matchesActivityText(a.str(ActivityField.PLACE), q.place()))
                 .filter(a -> blank(q.regionCode()) || q.regionCode().equals(a.str(ActivityField.REGION_CODE)))
                 .filter(a -> blank(q.districtCode()) || q.districtCode().equals(a.str(ActivityField.DISTRICT_CODE)))
                 .filter(a -> blank(q.from()) || a.date().compareTo(q.from()) >= 0)
                 .filter(a -> blank(q.to()) || a.date().compareTo(q.to()) <= 0)
                 .sorted(Comparator.comparing(Activity::date).thenComparing(a -> Long.parseLong(a.id())));
+    }
+
+    private static boolean matchesActivityText(String value, String term) {
+        return blank(term) || value != null && value.toLowerCase(Locale.ROOT).contains(term.toLowerCase(Locale.ROOT));
     }
 
     @Override

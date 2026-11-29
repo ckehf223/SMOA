@@ -230,7 +230,7 @@ class BusinessServiceTest {
         when(reference.isActive(DISTRICT)).thenReturn(true);
         when(reference.activeDistricts()).thenReturn(Set.of(DISTRICT));
         var write = new BusinessWriteService(mapper, service, mock(RecordsMapper.class), mock(RecordRepository.class),
-                library, new ScopeEnforcer(reference));
+                library, new ScopeEnforcer(reference), mock(com.smoa.dailyevangelism.DailyEvangelismService.class));
         var input = new GoalPeriodInput("R1", "D1", "1B", LocalDate.of(2026, 11, 2), LocalDate.of(2026, 11, 8),
                 Map.of("CB", IntNode.valueOf(8), "MP", IntNode.valueOf(0), "SD", NullNode.getInstance()), "version");
         when(mapper.insertGoal(anyMap())).thenAnswer(call -> {
@@ -271,7 +271,7 @@ class BusinessServiceTest {
         when(mapper.selectMatchingGoalPeriods(anyMap())).thenReturn(List.of(Map.of("id", "7", "version", "current", "MP", 8L)));
         when(mapper.updateGoalPeriod(anyMap())).thenReturn(1);
         var write = new BusinessWriteService(mapper, service, mock(RecordsMapper.class), mock(RecordRepository.class),
-                library, new ScopeEnforcer(reference));
+                library, new ScopeEnforcer(reference), mock(com.smoa.dailyevangelism.DailyEvangelismService.class));
         var input = new BusinessWriteService.GoalBatchInput(null, null, null, true, true,
                 LocalDate.of(2026, 11, 2), LocalDate.of(2026, 11, 8), Map.of("CB", IntNode.valueOf(5)));
         assertThat(write.copyGoalPeriods(grant(), input)).containsEntry("updated", 2);
@@ -283,9 +283,38 @@ class BusinessServiceTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void 전주_전체_반_복사는_반마다_서로_다른_목표와_0건을_복사한다() {
+        when(reference.activeDistricts()).thenReturn(Set.of(DISTRICT));
+        when(reference.isActive(DISTRICT)).thenReturn(true);
+        when(mapper.selectGoals(anyMap())).thenReturn(List.of(
+                Map.of("goalType", "BAN", "regionCode", "R1", "districtCode", "D1", "className", "1B",
+                        "from", "20261102", "to", "20261108", "CB", 0L),
+                Map.of("goalType", "BAN", "regionCode", "R1", "districtCode", "D1", "className", "2B",
+                        "from", "20261102", "to", "20261108", "CB", 8L, "MP", 3L),
+                Map.of("goalType", "BAN", "regionCode", "R1", "districtCode", "D1", "className", "3B",
+                        "from", "20261101", "to", "20261108", "CB", 45L),
+                Map.of("goalType", "GU", "regionCode", "R1", "districtCode", "D1", "from", "20261102",
+                        "to", "20261108", "CB", 90L)));
+        when(mapper.selectMatchingGoalPeriods(anyMap())).thenReturn(List.of(Map.of("id", "7", "version", "current", "HB", 4L)));
+        when(mapper.updateGoalPeriod(anyMap())).thenReturn(1);
+        var write = new BusinessWriteService(mapper, service, mock(RecordsMapper.class), mock(RecordRepository.class),
+                library, new ScopeEnforcer(reference), mock(com.smoa.dailyevangelism.DailyEvangelismService.class));
+        var input = new BusinessWriteService.PreviousGoalInput(null, null, null, true, true, true,
+                LocalDate.of(2026, 11, 9), LocalDate.of(2026, 11, 15));
+        assertThat(write.copyPreviousGoalPeriods(grant(), input)).containsEntry("matched", 2).containsEntry("updated", 2);
+        ArgumentCaptor<Map<String, Object>> updated = ArgumentCaptor.forClass(Map.class);
+        verify(mapper, times(2)).updateGoalPeriod(updated.capture());
+        assertThat(updated.getAllValues()).allSatisfy(row -> assertThat(row).containsEntry("startDate", "20261109")
+                .containsEntry("endDate", "20261115"));
+        assertThat(updated.getAllValues().getFirst()).containsEntry("className", "1B").containsEntry("targets", Map.of("CB", 0L, "HB", 4L));
+        assertThat(updated.getAllValues().getLast()).containsEntry("className", "2B").containsEntry("targets", Map.of("CB", 8L, "MP", 3L, "HB", 4L));
+    }
+
+    @Test
     void 단계_목표에_정수가_아닌_값이_하나라도_있으면_쓰기_전에_거부한다() {
         var write = new BusinessWriteService(mapper, service, mock(RecordsMapper.class), mock(RecordRepository.class),
-                library, new ScopeEnforcer(reference));
+                library, new ScopeEnforcer(reference), mock(com.smoa.dailyevangelism.DailyEvangelismService.class));
         var input = new GoalPeriodInput("R1", "D1", null, LocalDate.of(2026, 11, 2), LocalDate.of(2026, 11, 8),
                 Map.of("CB", IntNode.valueOf(8), "SD", DoubleNode.valueOf(1.5)), null);
         assertThatThrownBy(() -> write.saveGoalPeriod(grant(), null, input))

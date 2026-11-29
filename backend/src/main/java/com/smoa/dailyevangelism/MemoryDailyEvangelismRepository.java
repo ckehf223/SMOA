@@ -157,6 +157,26 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
         }
     }
 
+    private final Map<DistrictKey,Map<LocalDate,DailyEvangelismData.Snapshot>> confirmed = new java.util.HashMap<>();
+
+    @Override public void lockDistrict(DistrictKey district) {}
+    @Override public synchronized boolean isConfirmed(DistrictKey district, LocalDate day) {
+        return confirmed.getOrDefault(district,Map.of()).containsKey(day);
+    }
+    @Override public synchronized Map<LocalDate,DailyEvangelismData.Snapshot> snapshots(DistrictKey district, LocalDate from, LocalDate to) {
+        var result=new java.util.HashMap<LocalDate,DailyEvangelismData.Snapshot>();
+        confirmed.getOrDefault(district,Map.of()).forEach((d,s)->{ if (!d.isBefore(from) && !d.isAfter(to)) result.put(d,s); });
+        return result;
+    }
+    @Override public synchronized void confirm(DistrictKey district, LocalDate day, DailyEvangelismData.Snapshot snapshot, AuditStamp stamp) {
+        confirmed.computeIfAbsent(district,k->new java.util.HashMap<>()).putIfAbsent(day,snapshot);
+    }
+    @Override public synchronized List<DailyEvangelismData.DatedTarget> reportTargets(DistrictKey district, LocalDate day) {
+        var events=changes.stream().map(StoredChange::change).collect(java.util.stream.Collectors.groupingBy(Change::personId));
+        return targets(district,day).stream().map(p->DailyTargetHistory.at(p,profiles.getOrDefault(p.id(),Map.of()),
+                events.getOrDefault(Long.toString(p.id()),List.of()),day)).filter(java.util.Objects::nonNull).toList();
+    }
+
     @Override
     public synchronized List<Person> targets(DistrictKey district, LocalDate date) {
         return people.values().stream().filter(row -> district.equals(row.district()))
@@ -210,11 +230,13 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
                 && DailyEvangelismRules.findingStage(input.nextStage())
                 ? input.date() : before.findDate();
         var row = new Person(before.id(), before.employeeId(), before.name(), before.employeeName(), before.className(),
-                input.nextStage(), found, drop ? input.date() : null, input.dropReason(), before.source(),
+                drop || input.restore() || input.preserveStage() ? before.stageCode() : input.nextStage(), found,
+                input.preserveLifecycle() || !drop && !input.restore() ? before.failDate() : drop ? input.date() : null,
+                input.preserveLifecycle() || !drop && !input.restore() ? before.failReason() : input.dropReason(), before.source(),
                 Long.toString(Long.parseLong(before.revision()) + 1), before.type1(), before.type2());
         people.put(row.id(), new StoredPerson(input.district(), row));
         changes.add(new StoredChange(input.district(), new Change(input.date(), Long.toString(row.id()), row.name(),
-                drop ? "DROP" : "STAGE", before.stageCode(), drop ? null : row.stageCode(), input.dropReason(),
+                drop ? "DROP" : "STAGE", input.person().stageCode(), drop || input.restore() ? null : input.nextStage(), input.dropReason(),
                 row.employeeName(), row.className(), row.findDate(), row.type1(), row.type2())));
         return row;
     }

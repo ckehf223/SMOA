@@ -65,7 +65,8 @@ export async function mount(ctx) {
   let targetSearch = '';
   let focusedTarget = initialView === 'targets' && initial.districtCode && /^[1-9][0-9]{0,18}$/.test(initialTarget) ? initialTarget : '';
   let reportRequest = 0;
-  const canWrite = Boolean(ctx.permissions?.write);
+  const writeGranted = Boolean(ctx.permissions?.write);
+  let canWrite = writeGranted;
   const canExport = Boolean(ctx.permissions?.export);
   const activityDraft = new Map();
   const activityOptions = () => context?.activityOptions?.length
@@ -88,6 +89,7 @@ export async function mount(ctx) {
     if (!sameScope) focusedTarget = '';
     void load({ date: date.value, regionCode, districtCode }, { keepDraft: sameScope });
   } }, field('일보 일자', date), districtField, h('div', { class: 'daily-report-filter-actions' }, today, query));
+  const confirmation = h('div', {class:'daily-confirm-controls'});
   const tabButtons = views.map(([key, label], index) => h('button', { type: 'button', id: `daily-report-tab-${key}`,
     class: 'btn', role: 'tab', 'aria-controls': content.id, onclick: () => activateTab(index),
     onkeydown: (event) => {
@@ -98,7 +100,7 @@ export async function mount(ctx) {
       activateTab(next, true);
     } }, icon({ activities: 'activity', targets: 'people', report: 'file' }[key]), label));
   const tabs = h('div', { class: 'daily-report-tabs', role: 'tablist', 'aria-label': '전도 일보 보기' }, tabButtons);
-  clear(ctx.container).append(filter, status, tabs, content);
+  clear(ctx.container).append(filter, status, confirmation, tabs, content);
 
   function activateTab(index, focus = false) {
     if (loading || saving) return;
@@ -137,6 +139,8 @@ export async function mount(ctx) {
         data = await ctx.api.get(API + '/data/context?' + scopeQuery(next));
       }
       context = data;
+      canWrite = writeGranted && !data.confirmed;
+      if (data.confirmed) activityDraft.clear();
       scope = { ...next, date: data.date };
       if (!keepDraft) {
         activityDraft.clear();
@@ -264,6 +268,12 @@ export async function mount(ctx) {
     if (kind === 'new' || kind === 'create' || kind === 'edit') {
       return openTargetEditor(ctx,scope,target?.personId,() => load(scope, {keepDraft:true}));
     }
+    if (kind === 'return') {
+      editor(ctx,'대상자 복귀',[h('p',{text:`${scope.date} 일보에서 ${target.name} 대상자를 복귀 처리합니다.`})],
+        () => ctx.api.put(API + '/data/targets/' + encodeURIComponent(target.personId) + '/return',
+          { ...scope, revision:target.revision }), () => load(scope,{ keepDraft:true }));
+      return;
+    }
     const dropping = kind === 'drop';
     const alternatives = context.stages.filter(stage => stage.code !== target.stageCode).map(stage => [stage.code, stage.name]);
     const control = dropping
@@ -310,7 +320,7 @@ export async function mount(ctx) {
       const actions = canWrite ? h('div', { class: 'actions daily-report-target-actions' },
         action('정보 수정', () => editTarget('edit',target), 'small'),
         !dropped && context.stages.some(({ code }) => code !== target.stageCode) ? action('단계 변경', () => editTarget('stage', target), 'small') : null,
-        dropped ? null : action('탈락', () => editTarget('drop', target), 'small danger')) : null;
+        dropped ? action('복귀', () => editTarget('return',target), 'small') : action('탈락', () => editTarget('drop', target), 'small danger')) : null;
       const source = target.source === 'YEOBEAK' ? h('span', { class: 'badge', text: '여백 신청' }) : null;
       const stage = target.stageName ? badge(target.stageName, 'workflow-stage stage-tone-' +
         (Math.max(0, context.stages.findIndex(({ code }) => code === target.stageCode)) % 5)) : null;
@@ -324,15 +334,21 @@ export async function mount(ctx) {
     function filterTargets() {
       const results = rows.filter(([target]) => anyText(target, search.value, ['name', 'introducer', 'stageName', 'dropReason']));
       resultCount.textContent = `${count(results.length)}명`;
+      const kinds = [['NEW','신규'],['KEEP','유지'],['DROP','탈락']];
       const groups = new Map(context.stages.map(stage => [stage.code, { label: stage.name, rows: [] }]));
       for (const [target, row] of results) {
-        if (!groups.has(target.stageCode)) groups.set(target.stageCode, { label: target.stageName || '단계 미지정', rows: [] });
-        groups.get(target.stageCode).rows.push(row);
+        if (!groups.has(target.stageCode)) groups.set(target.stageCode, {label:target.stageName || '단계 미지정',rows:[]});
+        groups.get(target.stageCode).rows.push({row,kind:target.reportGroup || (target.status === 'DROPPED' ? 'DROP' : 'KEEP')});
       }
       clear(destination);
       for (const group of groups.values()) {
-        if (group.rows.length) destination.append(h('details', { open: true }, h('summary', { text: group.label + ' · ' + count(group.rows.length) + '명' }),
-          h('ul', { class: 'daily-report-list' }, group.rows)));
+        if (!group.rows.length && (search.value.trim() || focusedTarget)) continue;
+        const sections = kinds.map(([code,label]) => ({label,entries:group.rows.filter(item=>item.kind === code)}));
+        const summary = sections.map(({label,entries})=>label + ' ' + count(entries.length)).join(' · ');
+        destination.append(h('details',{open:Boolean(group.rows.length),class:'daily-stage-results'},
+          h('summary',{},h('strong',{text:group.label}),h('span',{class:'daily-stage-counts',text:summary})),
+          sections.filter(({entries})=>entries.length).map(({label,entries})=>h('section',{class:'daily-stage-group'},
+            h('h4',{text:label + ' ' + count(entries.length) + '명'}), h('ul',{class:'daily-report-list'},entries.map(item=>item.row))))));
       }
       if (!results.length) destination.append(notice('info', focusedTarget ? '선택한 대상자를 현재 구역에서 찾을 수 없습니다.'
         : search.value.trim() ? '검색 조건에 맞는 대상자가 없습니다.' : '선택한 구역의 대상자가 없습니다.'));
@@ -487,6 +503,33 @@ export async function mount(ctx) {
       if (active) content.setAttribute('aria-labelledby', button.id);
     });
     clear(content);
+    clear(confirmation);
+    if (scope.districtCode && context) {
+      if (context.confirmed) confirmation.append(notice('info','관리자가 확정한 일보입니다.'));
+      else if (writeGranted && ctx.me?.admin) {
+        const confirmDay = action('일보 확정', async () => {
+          if (saving || loading) return;
+          if (activityDraft.size) {
+            ctx.toast('구성원 활동을 먼저 저장해 주세요.','error');
+            return;
+          }
+          if (!confirmAction(scope.date + ' ' + (context.districts.find(row=>row.regionCode===scope.regionCode && row.districtCode===scope.districtCode)?.name || '') +
+              ' 일보를 확정하시겠습니까? 확정 후에는 해당 일보를 수정할 수 없습니다.')) return;
+          saving = true;
+          setLoading(true);
+          try {
+            await ctx.api.post(API + '/data/confirm',scope);
+            await load(scope);
+          } catch (error) {
+            status.replaceChildren(notice('error',errorMessage(error)));
+          } finally {
+            saving = false;
+            setLoading(false);
+          }
+        },'primary');
+        confirmation.append(confirmDay);
+      }
+    }
     if (view === 'targets' && context) {
       const pending = focusedTarget ? null : renderPendingIntake();
       if (pending) content.append(pending);

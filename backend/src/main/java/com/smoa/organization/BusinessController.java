@@ -214,6 +214,11 @@ public class BusinessController {
         return write.copyGoalPeriods(CurrentAccount.require(), input);
     }
 
+    @PostMapping("/goals/data/periods/copy-previous-week")
+    public Map<String, Integer> copyPreviousGoalPeriods(@RequestBody BusinessWriteService.PreviousGoalInput input) {
+        return write.copyPreviousGoalPeriods(CurrentAccount.require(), input);
+    }
+
     @PutMapping("/goals/data/periods/{id}")
     public Map<String, String> updateGoalPeriod(@PathVariable String id, @RequestBody GoalPeriodInput input) {
         return write.saveGoalPeriod(CurrentAccount.require(), id, input);

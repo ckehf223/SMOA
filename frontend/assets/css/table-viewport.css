@@ -155,14 +155,22 @@
   cursor: col-resize;
   touch-action: none;
 }
-.smoa-grid .grid-resizer::after {
-  content: '';
-  position: absolute;
-  inset: 22% 2px 22% auto;
-  border-inline-end: 2px solid color-mix(in srgb, var(--muted) 55%, transparent);
+.smoa-grid .grid-sort-button {
+  all: unset;
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+  cursor: pointer;
 }
-.smoa-grid .grid-resizer:is(:hover, :focus-visible)::after,
-.smoa-grid.grid-resizing .grid-active-column .grid-resizer::after { border-color: var(--primary); inset-block: 0; }
+.smoa-grid th[aria-sort] .grid-sort-button::after {
+  position: absolute;
+  inset-inline-start: calc(100% + 1px);
+  content: '↑';
+  color: var(--primary);
+  font-size: .72em;
+}
+.smoa-grid th[aria-sort="descending"] .grid-sort-button::after { content: '↓'; }
+.smoa-grid .grid-sort-button:focus-visible { outline: 2px solid var(--primary); }
 .smoa-grid :is(.grid-resizer, .grid-heading):focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .smoa-grid.grid-moving th { cursor: grabbing !important; }
 .smoa-grid .grid-active-column { background-color: var(--design-table-hover, var(--panel)) !important; }

@@ -188,6 +188,7 @@ export function createGridColumns(table) {
   }
   return {
     headers, cols: columns.cols, get order() { return order.slice(); }, apply, step,
+    columnOf(cell) { return originalStart.get(cell); },
     canMove(source, target, side = 'before') {
       const next = insertion(source, target, side);
       return valid(next) && next.some((leaf, i) => leaf !== order[i]);

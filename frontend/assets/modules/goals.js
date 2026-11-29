@@ -179,7 +179,7 @@ function goalEditor(ctx, data, filters, refresh, original, weekStart, classMode)
     cancel.disabled = close.disabled = saving;
     const active = settled && validScope(readScope()) && !saving;
     stageInputs.forEach(({ control }) => { control.disabled = !active || copying; });
-    copy.disabled = !active || copying || Boolean(beforeCopy) || copyingToAll(readScope());
+    copy.disabled = !active || copying || Boolean(beforeCopy);
     undo.disabled = !active || copying;
     submit.disabled = !active || copying;
   }
@@ -224,7 +224,7 @@ function goalEditor(ctx, data, filters, refresh, original, weekStart, classMode)
     }
     if (copyingToAll(scope)) {
       settled = true;
-      currentStatus.textContent = '입력한 단계 목표를 선택 범위에 각각 복사합니다. 빈칸은 기존 목표를 유지합니다.';
+      currentStatus.textContent = '전주 복사를 누르면 구역·반별 지난주 목표를 이 기간에 각각 저장합니다.';
       refreshControls();
       return;
     }
@@ -257,6 +257,31 @@ function goalEditor(ctx, data, filters, refresh, original, weekStart, classMode)
     const request = lookup;
     const snapshot = rawTargets();
     const previousLabel = previous.from + ' ~ ' + previous.to;
+    if (copyingToAll(scope)) {
+      if (!confirmAction(`${previousLabel}의 구역·반별 목표를 이 기간에 각각 저장합니다. 복사되는 단계의 기존 값은 바뀝니다. 계속하시겠습니까?`)) return;
+      saving = true;
+      refreshControls();
+      copyStatus.textContent = '지난주 목표를 복사해 저장하고 있습니다.';
+      try {
+        const { matched, updated } = await ctx.api.post(PERIOD_ENDPOINT + '/copy-previous-week', {
+          ...scope, classMode: mode.value === 'class', allDistricts: !scope.districtCode,
+          allClasses: mode.value === 'class' && !scope.className,
+        });
+        if (!matched) {
+          copyStatus.textContent = previousLabel + '에 선택 범위의 목표가 없습니다.';
+          return;
+        }
+        ctx.toast(updated ? `${number(updated)}개 구역·반의 목표를 복사해 저장했습니다.` : '이 기간의 목표가 이미 지난주 값과 같습니다.', 'ok');
+        dialog.close();
+        try { await refresh(); } catch (error) { ctx.toast(errorMessage(error), 'error'); }
+      } catch (error) {
+        copyStatus.textContent = errorMessage(error);
+      } finally {
+        saving = false;
+        refreshControls();
+      }
+      return;
+    }
     copying = true;
     refreshControls();
     copyStatus.textContent = previousLabel + ' 목표를 확인하고 있습니다.';

@@ -69,12 +69,12 @@ public class RegionalActivityStore {
 
     public record StoredMonth(Map<String, StoredEntry> members) {}
 
-    record Rules(Map<DistrictKey, Map<String, String>> aliases, Map<DistrictKey, Set<String>> excluded) {
-        String displayName(DistrictKey district, String name) {
+    public record Rules(Map<DistrictKey, Map<String, String>> aliases, Map<DistrictKey, Set<String>> excluded) {
+        public String displayName(DistrictKey district, String name) {
             return district == null ? name : aliases.getOrDefault(district, Map.of()).getOrDefault(normalize(name), name);
         }
 
-        boolean hides(DistrictKey district, String name) {
+        public boolean hides(DistrictKey district, String name) {
             return district != null && excluded.getOrDefault(district, Set.of()).contains(normalize(displayName(district, name)));
         }
     }
@@ -117,7 +117,7 @@ public class RegionalActivityStore {
         return parse(mapper.selectRegionalActivitySetting(library.id(), RULES_KEY), RuleView.class, EMPTY_RULES);
     }
 
-    Rules readRules() {
+    public Rules readRules() {
         var input = loadRules();
         if (input.excludedText().isEmpty() && input.aliasesText().isEmpty()) return new Rules(Map.of(), Map.of());
         return compile(input.excludedText(), input.aliasesText(), false);

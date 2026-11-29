@@ -1,5 +1,6 @@
 import { h, select } from './ui.js';
 import { attachHeaderGrid } from './header-grid.js';
+import { pinnedGridRow } from './grid-sort.js';
 import { programPreferenceRoute } from './app-route.js';
 
 export const TABLE_PAGE_SIZES = Object.freeze([10, 25, 50, 100]);
@@ -7,7 +8,6 @@ export const TABLE_PAGE_SIZES = Object.freeze([10, 25, 50, 100]);
 const STORAGE_PREFIX = 'smoa.table.page-size.';
 const TABLES = '.table-wrap > table, .table-scroll > table, .calling-sheet-scroll > table';
 const PAGE_HIDDEN = 'data-table-page-hidden';
-const TOTAL_ROW = /^(합계|총계|전체 합계|조회 합계|조회 범위 합계|구역 소계|소계)$/;
 let nextViewportId = 0;
 
 export function readTablePageSize(key, fallback = 25, allowedSizes = TABLE_PAGE_SIZES) {
@@ -89,10 +89,8 @@ function rowGroups(table) {
   return [...table.tBodies].map((body) => {
     const data = [], pinned = [], headings = [];
     for (const row of body.rows) {
-      const first = row.querySelector(':scope > [data-grid-first]') || row.cells[0];
       if (row.classList.contains('member-history-subtotal')) headings.push(row);
-      else if (row.hasAttribute('data-report-pinned') || first && (TOTAL_ROW.test(first.textContent.trim()) ||
-          row.cells.length === 1 && (first.colSpan > 1 || first.classList.contains('muted')))) pinned.push(row);
+      else if (pinnedGridRow(row)) pinned.push(row);
       else data.push(row);
     }
     return { data, pinned, headings };
