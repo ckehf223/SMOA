@@ -522,17 +522,20 @@ function statsPanel(summary) {
     const callers = summary.byCallerRound.filter(c => c.round === r.round);
     const best = Math.max(0, ...callers.map(c => c.successes));
     const names = callers.filter(c => c.successes === best).map(c => c.caller).join(' · ');
-    return h('article', { class: 'panel calling-metric' }, h('strong', { text: r.roundLabel }),
-      h('p', { class: 'calling-metric-value', text: best ? names : '만픽 없음' }),
-      h('span', { class: 'calling-metric-foot', text: best ? number(best) + '건' : '시도 ' + number(r.count) + '건' }));
+    return h('li', { class: 'calling-round-leader' }, h('span', { class: 'calling-round-label', text: r.roundLabel }),
+      h('div', { class: 'calling-round-result' },
+        h('strong', { class: best ? 'calling-round-winner' : 'muted', text: best ? names : '만픽 없음' }),
+        h('span', { class: 'calling-round-count', text: best ? number(best) + '건' : '시도 ' + number(r.count) + '건' })));
   });
   const patterns = summary.patterns;
   const weekLabel = row => ['월', '화', '수', '목', '금', '토', '일'][row.period - 1] + '요일';
   const byAge = { key: 'age', label: '나이대' };
   return h('div', { class: 'calling-stats' },
-    h('section', { class: 'panel calling-panel' }, h('div', { class: 'calling-panel-head' }, h('h2', { text: '차수별 최다 만픽 콜링자' })),
-      winners.length ? h('div', { class: 'calling-metrics' }, winners) : h('p', { class: 'muted', text: '선택한 기간에 콜링 기록이 없습니다.' })),
     h('section', { class: 'calling-metrics', 'aria-label': '콜링 요약' }, metrics.map(metric)),
+    h('section', { class: 'panel calling-panel calling-round-panel', 'aria-labelledby': 'calling-round-leaders-title' },
+      h('div', { class: 'calling-panel-head' }, h('h2', { id: 'calling-round-leaders-title', text: '차수별 최다 만픽 콜링자' })),
+      winners.length ? h('ul', { class: 'calling-round-leaders', role: 'list', tabindex: 0, 'aria-labelledby': 'calling-round-leaders-title' }, winners)
+        : h('p', { class: 'muted calling-round-empty', text: '선택한 기간에 콜링 기록이 없습니다.' })),
     patterns ? h('section', { class: 'calling-patterns' },
       h('p', { class: 'muted', text: '만픽률은 해당 조건의 만픽 건수를 콜링 시도 건수로 나눈 비율입니다. 같은 대상자의 재콜링도 한 건씩 셉니다.' }),
       h('div', { class: 'calling-breakdowns' },

@@ -182,6 +182,30 @@
 .calling-metric-value { color: var(--calling-accent); font-size: clamp(21px, 3.5cqi, 30px); line-height: 1.15; font-variant-numeric: tabular-nums; }
 .calling-metric-value small { margin-inline-start: 6px; color: var(--muted); font-size: 12px; font-weight: 500; }
 .calling-metric-foot { color: var(--muted); font-size: 12px; }
+.calling-round-leaders {
+  display: flex;
+  flex-wrap: nowrap;
+  margin: 0 var(--calling-inset) 12px;
+  padding: 0 0 4px;
+  list-style: none;
+  overflow-x: auto;
+  overscroll-behavior-inline: contain;
+  border-block-start: 1px solid var(--line);
+}
+.calling-round-leader {
+  flex: 1 0 max-content;
+  min-inline-size: 8rem;
+  max-inline-size: 21rem;
+  padding: 8px 12px;
+}
+.calling-round-leader:first-child { padding-inline-start: 0; }
+.calling-round-leader + .calling-round-leader { border-inline-start: 1px solid var(--line); }
+.calling-round-label { display: block; margin-block-end: 4px; color: var(--muted); font-size: 12px; font-weight: 650; }
+.calling-round-result { display: flex; align-items: baseline; gap: 8px; }
+.calling-round-result strong { min-inline-size: 0; overflow-wrap: anywhere; font-size: 14px; line-height: 1.35; }
+.calling-round-winner { color: var(--calling-accent); }
+.calling-round-count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.calling-round-empty { margin: 0 var(--calling-inset) 12px; }
 .calling-breakdowns-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .calling-breakdown .calling-panel-head { min-height: 51px; }
 .calling-breakdown table { table-layout: fixed; min-width: 257px; }
