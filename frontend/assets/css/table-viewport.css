@@ -1,0 +1,72 @@
+.table-view-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  min-inline-size: 0;
+  padding: 8px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.table-view-actions, .table-view-pagination, .table-page-size {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-inline-size: 0;
+}
+
+.table-view-actions { margin-inline-start: auto; }
+.table-view-count { font-variant-numeric: tabular-nums; }
+.table-page-size { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.table-page-size select {
+  inline-size: auto;
+  min-block-size: 34px;
+  padding: 4px 9px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--input, var(--panel));
+  color: var(--text);
+  font: inherit;
+}
+
+.table-view-controls[hidden], .table-view-pagination[hidden] { display: none; }
+
+.shell-body .table-scroll-viewport, .shell-body .record-timeline-scroll {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  max-block-size: min(57dvh, 32rem);
+  overflow: auto;
+  overscroll-behavior-inline: contain;
+}
+
+.shell-body .table-scroll-viewport > table > thead {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+}
+
+.table-scroll-viewport > table > thead > tr > th {
+  background-color: var(--design-table-head, var(--panel));
+  box-shadow: 0 1px var(--line);
+}
+
+.table-scroll-viewport:focus-visible, .record-timeline-scroll:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.table-scroll-viewport tr[data-table-page-hidden] { display: none !important; }
+
+@media (max-width: 600px) {
+  .shell-body .table-scroll-viewport.mobile-record-list,
+  .shell-body .record-timeline-scroll {
+    max-block-size: min(54dvh, 26rem);
+    overflow: auto;
+  }
+
+  .shell-body .table-scroll-viewport.mobile-record-list > table > thead { position: absolute; }
+  .table-page-size select, .table-view-pagination .btn { min-block-size: 40px; }
+}

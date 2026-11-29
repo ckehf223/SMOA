@@ -1,4 +1,5 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
+import { readTablePageSize, tablePageSizeSelect } from '../js/table-viewport.js';
 import { calendarPeriod, reportCards, reportNumber, reportPeriod, reportTable, useReportLayout } from './report-view.js';
 
 const decimal = new Intl.NumberFormat('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
@@ -89,27 +90,39 @@ function showBasis(ctx, host, base, data, row, cell, trigger) {
   }
   if (row !== data.total && data.grouping === 'district' && !row.districtCode) query.set('withoutDistrict', 'true');
   if (typeof row.className === 'string') query.set('className', row.className);
+  const pageSizeKey = 'stagePerformance.strengthBasis';
+  let pageSize = readTablePageSize(pageSizeKey, 50);
+
   const heading = h('h2', { id: 'stage-strength-basis-title', tabindex: '-1', text: `${row.label} · ${cell.label} 산정 내역` });
   const content = h('div', { class: 'stage-strength-basis-content', 'aria-live': 'polite' });
+  const sizeControl = tablePageSizeSelect(pageSizeKey, pageSize, (size) => {
+    pageSize = size;
+    void load(1);
+  });
   const close = h('button', { type: 'button', class: 'btn', text: '닫기', onclick: () => dialog.close() });
   const dialog = h('dialog', { class: 'panel stage-strength-dialog', 'aria-labelledby': heading.id,
     onclose: () => { dialog.remove(); if (trigger.isConnected) trigger.focus(); } },
-    h('header', {}, heading, close), content);
+    h('header', {}, heading, h('div', { class: 'actions' }, sizeControl, close)), content);
+  let request = 0;
   host.append(dialog);
   dialog.showModal();
   heading.focus();
   void load(1);
 
   async function load(page) {
+    const id = ++request;
     query.set('page', page);
+    query.set('size', pageSize);
     clear(content).append(notice('info', '산정 내역을 불러오는 중입니다.'));
     try {
       const basis = await ctx.api.get(`${base}/data/strength-basis?${query}`);
-      if (!dialog.isConnected) return;
+      if (id !== request || !dialog.isConnected) return;
+      const grid = reportTable('단계에 포함된 대상자', [{ key: 'date', label: '단계 날짜' }, { key: 'name', label: '대상자' },
+        { key: 'district', label: '구역' }, { key: 'className', label: '반' }], basis.rows, '산정 내역이 없습니다.');
+      grid.querySelector('.table-wrap').dataset.tablePaging = 'external';
       clear(content).append(
         h('p', { class: 'muted', text: `${data.period.from} ~ ${data.period.to} · ${count(basis.total)} · 대상자 단계 날짜` }),
-        reportTable('단계에 포함된 대상자', [{ key: 'date', label: '단계 날짜' }, { key: 'name', label: '대상자' },
-          { key: 'district', label: '구역' }, { key: 'className', label: '반' }], basis.rows, '산정 내역이 없습니다.'));
+        grid);
       if (basis.total > basis.size) {
         const pages = Math.ceil(basis.total / basis.size);
         const previous = h('button', { type: 'button', class: 'btn', disabled: page <= 1, text: '이전', onclick: () => load(page - 1) });
@@ -119,7 +132,7 @@ function showBasis(ctx, host, base, data, row, cell, trigger) {
         if (page > 1) heading.focus();
       }
     } catch (error) {
-      if (dialog.isConnected) clear(content).append(notice('error', errorMessage(error)));
+      if (id === request && dialog.isConnected) clear(content).append(notice('error', errorMessage(error)));
     }
   }
 }

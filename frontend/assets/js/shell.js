@@ -5,6 +5,7 @@ import { menuPath, menuTree } from './menu-layout.js';
 import { MODULES } from './modules.js';
 import { installProgramFinder } from './program-finder.js';
 import { installDatePickers } from './date-picker.js';
+import { installTableViewports } from './table-viewport.js';
 import { clear, errorMessage, h, notice, toast } from './ui.js';
 
 const navEl = document.getElementById('nav');
@@ -280,4 +281,5 @@ async function start() {
 }
 
 installDatePickers();
+installTableViewports();
 start();

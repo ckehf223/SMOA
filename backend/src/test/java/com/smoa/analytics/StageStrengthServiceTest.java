@@ -1,6 +1,7 @@
 package com.smoa.analytics;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -21,6 +22,7 @@ import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
 
 import com.smoa.access.AccessGrant;
+import com.smoa.common.ApiException;
 import com.smoa.module.mapper.AnalyticsMapper;
 import com.smoa.module.mapper.StageStrengthMapper;
 import com.smoa.permission.DataScope;
@@ -101,6 +103,27 @@ class StageStrengthServiceTest {
         assertThat(basis.total()).isEqualTo(1);
         assertThat(basis.rows()).containsExactly(new StageStrengthService.BasisRow("2026-11-23", "가상 대상 ***-****-1234", "1구역", "1반"));
         verify(mapper).countBasis(anyMap(), any(), eq(List.of(district)), eq(false), eq(detail));
+    }
+
+    @Test
+    void selectedBasisPageSizeBoundsOffsetsAndResponse() {
+        var district = new DistrictKey("R1", "D1");
+        when(enforcer.effectiveScope(grant)).thenReturn(DataScope.org(List.of(district)));
+        when(performance.dashboardSchema()).thenReturn(Map.of());
+        when(analytics.districtNames(any())).thenReturn(Map.of(district, "1구역"));
+        when(analytics.classNames()).thenReturn(Map.of());
+        var detail = new StageStrengthService.DetailFilter("findings", null, false, 25, 50);
+        when(mapper.countBasis(anyMap(), any(), eq(List.of(district)), eq(false), eq(detail))).thenReturn(72L);
+        when(mapper.selectBasis(anyMap(), any(), eq(List.of(district)), eq(false), eq(detail))).thenReturn(List.of());
+
+        var basis = service.basis(grant, "2026-11-01", "2026-11-23", null, null, "findings", null, false, 3, 25);
+
+        assertThat(basis.page()).isEqualTo(3);
+        assertThat(basis.size()).isEqualTo(25);
+        assertThat(basis.total()).isEqualTo(72);
+        verify(mapper).selectBasis(anyMap(), any(), eq(List.of(district)), eq(false), eq(detail));
+        assertThatThrownBy(() -> service.basis(grant, null, null, null, null, "findings", null, false, 1, 101))
+                .isInstanceOf(ApiException.class);
     }
 
     @Test

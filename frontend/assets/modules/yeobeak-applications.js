@@ -1,8 +1,8 @@
+import { readTablePageSize, tablePageSizeSelect } from '../js/table-viewport.js';
 import { badge, clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { mobileRecordList } from './mobile-record-list.js';
 
 const BASE = '/api/programs/yeobeakApplications';
-const PAGE_SIZE = 25;
 const PLACES = ['잠실', '건대', '군자', '천호'];
 const ASSIGNMENTS = [['all', '전체'], ['assigned', '배정됨'], ['unassigned', '미배정']];
 const dateTimeFormat = new Intl.DateTimeFormat('ko-KR', {
@@ -82,6 +82,13 @@ export async function mount(ctx) {
   const results = h('div', { class: 'ya-results' });
   let currentRequest = 0;
   let hasResults = false;
+  let activeCriteria;
+  const sizeKey = `${ctx.programId}:접수 목록`;
+  let pageSize = readTablePageSize(sizeKey);
+  const sizeControl = tablePageSizeSelect(sizeKey, pageSize, (value) => {
+    pageSize = value;
+    void load(1, activeCriteria || queryValues());
+  });
 
   const updateBounds = () => {
     from.max = to.value;
@@ -111,12 +118,13 @@ export async function mount(ctx) {
   h('div', { class: 'ya-filter-actions' }, submit, reset));
 
   root.append(form, status, h('section', { class: 'panel ya-list', 'aria-labelledby': heading.id },
-    h('header', { class: 'ya-list-head' }, heading, resultCount), criteriaLabel, results));
+    h('header', { class: 'ya-list-head' }, heading, h('div', { class: 'actions' }, resultCount, sizeControl)), criteriaLabel, results));
   await load(1, queryValues());
 
   async function load(page, criteria, focusResults = false) {
     const id = ++currentRequest;
-    const query = new URLSearchParams({ page, size: PAGE_SIZE });
+    activeCriteria = criteria;
+    const query = new URLSearchParams({ page, size: pageSize });
     for (const [key, value] of Object.entries(criteria)) if (value) query.set(key, value);
     submit.disabled = true;
     results.setAttribute('aria-busy', 'true');
@@ -173,6 +181,7 @@ export async function mount(ctx) {
       { label: '배정 구역', render: assignment },
     ], items), 0);
     grid.classList.add('ya-table');
+    grid.dataset.tablePaging = 'external';
 
     clear(results).append(grid);
     if (pages > 1) {

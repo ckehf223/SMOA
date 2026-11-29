@@ -132,25 +132,33 @@ public class StageStrengthService {
     @Transactional(readOnly = true)
     public Basis basis(AccessGrant grant, String from, String to, String region, String district, String stage,
             String className, boolean withoutDistrict, int page) {
+        return basis(grant, from, to, region, district, stage, className, withoutDistrict, page, null);
+    }
+
+    @Transactional(readOnly = true)
+    public Basis basis(AccessGrant grant, String from, String to, String region, String district, String stage,
+            String className, boolean withoutDistrict, int page, Integer requestedSize) {
         Query query = AnalyticsService.period(from, to, region, district);
         Metric metric = STAGES.stream().filter(item -> item.key().equals(stage)).findFirst().orElseThrow(StageStrengthService::invalid);
-        if (page < 1 || page > 100_000 || className != null && className.length() > 60 || withoutDistrict && region != null) throw invalid();
+        int size = requestedSize == null ? DETAIL_SIZE : requestedSize;
+        if (page < 1 || page > 100_000 || size < 1 || size > 100 || className != null && className.length() > 60
+                || withoutDistrict && region != null) throw invalid();
         DataScope scope = enforcer.effectiveScope(grant);
         boolean unassigned = scope.type() == ScopeType.ALL && region == null;
-        if (!hasScope(scope, query) || withoutDistrict && !unassigned) return new Basis(metric, 0, page, DETAIL_SIZE, List.of());
-        var detail = new DetailFilter(stage, className == null ? null : classKey(className), withoutDistrict, DETAIL_SIZE, (page - 1) * DETAIL_SIZE);
+        if (!hasScope(scope, query) || withoutDistrict && !unassigned) return new Basis(metric, 0, page, size, List.of());
+        var detail = new DetailFilter(stage, className == null ? null : classKey(className), withoutDistrict, size, (page - 1) * size);
         var filter = filter(query, false, query.from());
         var allowed = List.copyOf(scope.districts());
         var schema = performance.dashboardSchema();
         long total = mapper.countBasis(schema, filter, allowed, unassigned, detail);
-        if (total <= detail.offset()) return new Basis(metric, total, page, DETAIL_SIZE, List.of());
+        if (total <= detail.offset()) return new Basis(metric, total, page, size, List.of());
         Map<DistrictKey, String> districts = analytics.districtNames(scope);
         Map<String, String> classes = analytics.classNames();
         var rows = mapper.selectBasis(schema, filter, allowed, unassigned, detail).stream()
                 .map(value -> new BasisRow(dateLabel(text(value, "eventDate")), PhoneMasker.maskForDisplay(text(value, "personName")),
                         districtLabel(districts, districtKey(value)), classLabel(classKey(text(value, "className")), classes)))
                 .toList();
-        return new Basis(metric, total, page, DETAIL_SIZE, rows);
+        return new Basis(metric, total, page, size, rows);
     }
 
     private static Filter filter(Query query, boolean byClass, String start) {

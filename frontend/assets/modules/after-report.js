@@ -1,11 +1,11 @@
 import { action, districtKey, input, queryValues } from './business-ui.js';
 import { mobileRecordList } from './mobile-record-list.js';
+import { readTablePageSize, tablePageSizeSelect } from '../js/table-viewport.js';
 import { clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 
 const LABELS = { ORGANIZER: '주관자', PARTICIPANT: '활동자' };
 const SCORES = [['1', '1 아니다'], ['2', '2 때때로'], ['3', '3 그렇다']];
 const CHECKS = [['yes', '예'], ['no', '아니오']];
-const PAGE_SIZE = 50;
 const MAX_RANGES = 24;
 const MAX_COUNT = 9_999_999_999_999;
 const CSS_PATH = '/assets/css/after-report.css';
@@ -90,6 +90,14 @@ export async function mount(ctx) {
   let activeView = 'records';
   let applied = {};
   let requestId = 0;
+  const sizeKey = `${ctx.programId}:사후 보고 목록`;
+  let size = readTablePageSize(sizeKey, 50);
+  const listCount = h('span', { class: 'muted' });
+  const listContent = h('div');
+  const sizeControl = tablePageSizeSelect(sizeKey, size, (value) => {
+    size = value;
+    void load(1);
+  });
 
   function selectView(view, focus = false) {
     if (view !== activeView) {
@@ -109,6 +117,9 @@ export async function mount(ctx) {
     const tabId = `after-report-tab-${view}`;
     const panelAttrs = all ? { id: `after-report-panel-${view}`, role: 'tabpanel', 'aria-labelledby': tabId } : {};
     const panel = h('section', { class: 'panel after-report-list', ...panelAttrs, hidden: !active, 'aria-live': 'polite' });
+    if (view === 'records') panel.append(
+      h('header', { class: 'after-report-list-header' }, h('h3', { text: '사후 보고 목록' }),
+        h('div', { class: 'actions' }, listCount, sizeControl)), listContent);
     results.set(view, panel);
     if (!tabs) return;
     const button = h('button', {
@@ -157,15 +168,16 @@ export async function mount(ctx) {
     const view = activeView;
     const result = results.get(view);
     const records = view === 'records';
-    const params = new URLSearchParams(records ? { page, size: PAGE_SIZE } : {});
+    const params = new URLSearchParams(records ? { page, size } : {});
     Object.entries(applied).forEach(([key, value]) => { if (value) params.set(key, value); });
     const query = params.size ? `?${params}` : '';
     clear(status).append(notice('info', records ? '사후 보고를 조회하는 중입니다.' : '사후 보고를 집계하는 중입니다.'));
-    result.hidden = true;
+    if (!records || !sizeControl.contains(document.activeElement)) result.hidden = true;
+    result.setAttribute('aria-busy', 'true');
     try {
       const data = await ctx.api.get(`${base}/${records ? 'page' : 'analysis'}${query}`);
       if (token !== requestId || !root.isConnected) return;
-      if (records) renderList(result, data);
+      if (records) renderList(data);
       else clear(result).append(
         h('header', { class: 'after-report-list-header' }, h('h3', { text: VIEWS[view] })),
         analysisTable(view, data),
@@ -175,10 +187,12 @@ export async function mount(ctx) {
     } catch (error) {
       if (token !== requestId || !root.isConnected) return;
       clear(status).append(notice('error', errorMessage(error)), action('다시 시도', () => load(page)));
+    } finally {
+      if (token === requestId || view !== activeView) result.removeAttribute('aria-busy');
     }
   }
 
-  function renderList(result, { items, total, page, size }) {
+  function renderList({ items, total, page, size }) {
     const columns = [
       { label: '활동일', key: 'date' },
       { label: '구역', render: districtLabel },
@@ -192,17 +206,15 @@ export async function mount(ctx) {
     ];
     const list = mobileRecordList(reportTable(columns, items, '사후 보고 조회 결과', '조회 조건에 맞는 보고가 없습니다.'),
       columns.findIndex(({ key }) => key === 'name'));
+    list.dataset.tablePaging = 'external';
     const lastPage = Math.max(1, Math.ceil(total / size));
     const previous = action('이전', () => load(page - 1), 'small');
     const next = action('다음', () => load(page + 1), 'small');
     previous.disabled = page === 1;
     next.disabled = page >= lastPage;
-    clear(result).append(
-      h('header', { class: 'after-report-list-header' }, h('h3', { text: '사후 보고 목록' }),
-        h('span', { class: 'muted', text: `${total.toLocaleString('ko-KR')}건` })),
-      list,
-    );
-    if (lastPage > 1) result.append(h('div', { class: 'after-report-list-footer', role: 'group', 'aria-label': '페이지 이동' },
+    listCount.textContent = `${total.toLocaleString('ko-KR')}건`;
+    clear(listContent).append(list);
+    if (lastPage > 1) listContent.append(h('div', { class: 'after-report-list-footer', role: 'group', 'aria-label': '페이지 이동' },
       previous, h('span', { text: `${page} / ${lastPage}` }), next));
   }
 

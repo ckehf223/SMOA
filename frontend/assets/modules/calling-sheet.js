@@ -1,4 +1,5 @@
 import { clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
+import { readTablePageSize, tablePageSizeSelect } from '../js/table-viewport.js';
 
 const BASE = '/api/programs/callingSheet';
 const SORT_LABELS = {
@@ -43,7 +44,7 @@ function sheetTable(columns, rows, emptyText) {
   if (!rows.length) body.append(h('tr', {}, h('td', {
     colspan: columns.length, class: 'calling-sheet-empty muted', text: emptyText,
   })));
-  return h('div', { class: 'calling-sheet-scroll', role: 'region',
+  return h('div', { class: 'calling-sheet-scroll', role: 'region', 'data-table-paging': 'external',
     'aria-label': '콜링시트 조회 결과', tabindex: 0 },
   h('table', { class: 'data calling-sheet-grid' }, head, body));
 }
@@ -99,6 +100,8 @@ export async function mount(ctx) {
   const roundViews = opts.defaultRounds.map(({ code, label }) => ({ label: `${label}콜링`, values: { roundCode: code } }));
   let activeView = mainViews[0];
   let page = 1;
+  const pageSizeKey = 'callingSheet.items';
+  let pageSize = readTablePageSize(pageSizeKey);
   let request = 0;
   let applied = {};
 
@@ -194,10 +197,10 @@ export async function mount(ctx) {
     }
   }
 
-  async function load() {
+  async function load(keepSizeFocus = false) {
     const token = ++request;
-    const query = parameters({ ...applied, page, size: 25 });
     const chart = activeView.mode === 'chart';
+    const query = parameters(chart ? applied : { ...applied, page, size: pageSize });
     if (exportResults) exportResults.disabled = true;
     listHost.setAttribute('aria-busy', 'true');
     clear(listHost).append(h('div', { role: 'status' }, notice('info', '콜링시트를 조회하고 있습니다.')));
@@ -207,12 +210,12 @@ export async function mount(ctx) {
       if (chart) renderStats(result);
       else if (page > 1 && !result.items.length) {
         page = Math.min(page - 1, Math.max(1, Math.ceil(result.total / result.size)));
-        await load();
-      } else renderList(result);
+        await load(keepSizeFocus);
+      } else renderList(result, keepSizeFocus);
       if (token === request && exportResults) exportResults.disabled = false;
     } catch (err) {
       if (token === request && root.isConnected) clear(listHost).append(notice('error', errorMessage(err)),
-        h('div', { class: 'calling-sheet-retry' }, button('다시 조회', load)));
+        h('div', { class: 'calling-sheet-retry' }, button('다시 조회', () => load(keepSizeFocus))));
     } finally {
       if (token === request) listHost.setAttribute('aria-busy', 'false');
     }
@@ -252,7 +255,7 @@ export async function mount(ctx) {
     ...opts.defaultRounds.map(({ code, label }) => ({ label: `${label} 콜링자`, render: (r) => displayName(r.rounds.find((round) => round.code === code)) })),
   ];
 
-  function renderList(result) {
+  function renderList(result, keepSizeFocus) {
     const columns = [...primary, ...(activeView.mode === 'table' ? [] : extra), short('assignedUserName', '콜링 담당')];
     const picked = new Set();
     const rowCheckBoxes = [];
@@ -296,16 +299,25 @@ export async function mount(ctx) {
     const first = result.total ? (page - 1) * result.size + 1 : 0;
     const last = result.total ? first + result.items.length - 1 : 0;
     const resultRange = result.total ? ` · ${first}~${last}번째` : '';
+    const sizeControl = tablePageSizeSelect(pageSizeKey, pageSize, (size) => {
+      pageSize = size;
+      page = 1;
+      void load(true);
+    });
     clear(listHost).append(h('section', { class: 'panel calling-sheet-results', 'aria-label': '콜링시트 결과' },
       h('div', { class: 'list-summary calling-sheet-list-summary' },
         h('p', { role: 'status', text: `${activeView.label} · ${result.total.toLocaleString('ko-KR')}건${resultRange}` }),
         h('div', { class: 'row calling-sheet-list-actions' },
+          sizeControl,
           h('div', { class: 'row calling-sheet-pagination', role: 'group', 'aria-label': '페이지 이동' },
             before, h('span', { text: `${page} / ${pageCount}` }), after),
           batch && result.items.length ? h('label', { class: 'calling-sheet-page-selection' }, selectPage, '현재 페이지 전체 선택') : null, batch)),
       result.items.length ? h('p', { class: 'calling-sheet-scroll-hint muted', text: '표를 좌우로 밀면 더 많은 열을 볼 수 있습니다.' }) : null,
       sheetTable(columns, result.items, emptyText),
       narrowed && !result.items.length ? h('div', { class: 'calling-sheet-retry' }, button('조회 조건 초기화', () => activate(mainViews[0]))) : null));
+    if (keepSizeFocus && document.activeElement === document.body) {
+      sizeControl.querySelector('select').focus({ preventScroll: true });
+    }
   }
 
   function closeEditor() {

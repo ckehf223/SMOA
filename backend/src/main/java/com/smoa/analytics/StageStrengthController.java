@@ -44,8 +44,9 @@ class StageStrengthController {
     public Basis basis(@RequestParam(required = false) String from, @RequestParam(required = false) String to,
             @RequestParam(required = false) String regionCode, @RequestParam(required = false) String districtCode,
             @RequestParam String stage, @RequestParam(required = false) String className,
-            @RequestParam(defaultValue = "false") boolean withoutDistrict, @RequestParam(defaultValue = "1") int page) {
-        return service.basis(CurrentAccount.require(), from, to, regionCode, districtCode, stage, className, withoutDistrict, page);
+            @RequestParam(defaultValue = "false") boolean withoutDistrict, @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) Integer size) {
+        return service.basis(CurrentAccount.require(), from, to, regionCode, districtCode, stage, className, withoutDistrict, page, size);
     }
 
     @GetMapping("/export/strength.xlsx")

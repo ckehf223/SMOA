@@ -1,5 +1,6 @@
 import { clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { ApiError, refreshCsrf } from '../js/api.js';
+import { readTablePageSize, tablePageSizeSelect } from '../js/table-viewport.js';
 import { mobileRecordList } from './mobile-record-list.js';
 import { calendarPeriod } from './report-view.js';
 
@@ -207,13 +208,19 @@ function pageFoot(offset, limit, total, load) {
 function reportPanel(ctx, summary, usedQuery) {
   const { totals, connected } = summary;
   const pairBox = h('div');
+  const pairPageSizeKey = 'callingManage.connectedPairs';
+  let pairPageSize = readTablePageSize(pairPageSizeKey, 10);
+  const pairPageControl = tablePageSizeSelect(pairPageSizeKey, pairPageSize, (size) => {
+    pairPageSize = size;
+    pairs(0);
+  });
   function pairs(offset) {
-    const size = 8;
-    clear(pairBox).append(callingTable([
+    const grid = callingTable([
       { key: 'caller', label: '콜링자' }, { label: '인도자', render: (row) => row.introducer || '미입력' },
-    ], connected.slice(offset, offset + size), '연결된 콜링자와 인도자',
-    { emptyText: '조회 조건에 맞는 연결 기록이 없습니다.' }));
-    if (connected.length > size) pairBox.append(pageFoot(offset, size, connected.length, pairs));
+    ], connected.slice(offset, offset + pairPageSize), '연결된 콜링자와 인도자',
+    { emptyText: '조회 조건에 맞는 연결 기록이 없습니다.' });
+    grid.dataset.tablePaging = 'external';
+    clear(pairBox).append(grid, pageFoot(offset, pairPageSize, connected.length, pairs));
   }
   pairs(0);
   return h('section', { class: 'panel calling-panel', 'aria-labelledby': 'calling-report-title' },
@@ -231,7 +238,8 @@ function reportPanel(ctx, summary, usedQuery) {
           ctx.api.download(manage + '/export/report.xlsx?' + usedQuery, 'SMOA-콜링-결과보고.xlsx')), 'small') : null)),
     h('div', { class: 'calling-report-grid' },
       h('section', {}, h('h3', { text: '차수별 연결 결과' }), callingTable(roundColumns(0), summary.byRound, '차수별 연결 결과')),
-      h('section', {}, h('h3', { text: '연결된 콜링자·인도자' }), pairBox)));
+      h('section', {}, h('div', { class: 'calling-report-head' }, h('h3', { text: '연결된 콜링자·인도자' }),
+        pairPageControl), pairBox)));
 }
 
 function formMaker(ctx, options, host, record, afterSave) {
@@ -576,8 +584,10 @@ export async function mount(ctx) {
   const formHost = h('div');
   const filters = buildFilters(options, stats, () => load());
   let committed = filters.query();
+  const pageSizeKey = 'callingManage.records';
+  let pageSize = readTablePageSize(pageSizeKey);
   let requestId = 0;
-  const load = async (offset = 0, reuse = false, retryParams) => {
+  const load = async (offset = 0, reuse = false, retryParams, keepSizeFocus = false) => {
     const currentRequest = ++requestId;
     const params = retryParams || (reuse ? committed : filters.query());
     if (exportResults) exportResults.disabled = true;
@@ -594,18 +604,26 @@ export async function mount(ctx) {
       }
       const pageParams = new URLSearchParams(params);
       pageParams.set('offset', offset);
-      pageParams.set('limit', 30);
+      pageParams.set('limit', pageSize);
       pageParams.set('includeSummary', 'true');
       const page = await ctx.api.get(apiRoot + '/page?' + pageParams);
       if (currentRequest !== requestId) return;
-      if (!page.items.length && offset) return load(0, reuse, params);
+      if (!page.items.length && offset) return load(0, reuse, params, keepSizeFocus);
       committed = params;
       if (exportResults) exportResults.disabled = false;
+      const grid = recordTable(ctx, page.items, options, formHost, refresh);
+      grid.dataset.tablePaging = 'external';
+      const sizeControl = tablePageSizeSelect(pageSizeKey, pageSize, (size) => {
+        pageSize = size;
+        void load(0, true, undefined, true);
+      });
       clear(results).append(reportPanel(ctx, page.summary, params),
         h('section', { class: 'panel calling-panel calling-history' },
-          h('div', { class: 'calling-panel-head' }, h('h2', { text: '콜링 기록' })),
-          recordTable(ctx, page.items, options, formHost, refresh), pageFoot(page.offset, page.limit, page.total,
-            (next) => load(next, true))));
+          h('div', { class: 'calling-panel-head calling-report-head' }, h('h2', { text: '콜링 기록' }), sizeControl),
+          grid, pageFoot(page.offset, page.limit, page.total, (next) => load(next, true))));
+      if (keepSizeFocus && document.activeElement === document.body) {
+        sizeControl.querySelector('select').focus({ preventScroll: true });
+      }
     } catch (error) {
       if (currentRequest === requestId) clear(results).append(notice('error', errorMessage(error)),
         h('div', { class: 'calling-retry' }, button('다시 조회', () => load(offset, reuse, params))));

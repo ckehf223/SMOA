@@ -3,6 +3,7 @@
 // 구역 선택지와 자료 범위·권한은 서버가 정한다. 화면은 응답을 그대로 그린다.
 // 연락처: 원문은 화면에 나오지 않는다(서버가 끝 네 자리만 돌려준다). 수정 폼에 원문을 미리 채우지 않고, 연락처는 전용 입력으로만 보낸다.
 import { mountNotConnected } from '../js/placeholder.js';
+import { readTablePageSize, tablePageSizeSelect } from '../js/table-viewport.js';
 import { badge, clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { mobileRecordList } from './mobile-record-list.js';
 
@@ -186,12 +187,22 @@ function addPageToolbar(root, actions) {
 }
 
 function pageList(ctx, host, query, unit, render, title) {
-  const limit = 50;
+  const sizeKey = `${ctx.programId}:${title || '목록'}`;
+  let limit = readTablePageSize(sizeKey, 50);
   let offset = 0;
   let requestId = 0;
   const status = h('div', { class: 'record-list-status' });
   const content = h('div');
-  host.replaceChildren(status, content);
+  const countBadge = h('span', { class: 'badge' });
+  const pageSize = tablePageSizeSelect(sizeKey, limit, (value) => {
+    limit = value;
+    void load(0);
+  });
+  const toolbar = h('header', { class: 'record-list-head' },
+    title ? h('h3', { text: title }) : null,
+    h('div', { class: 'actions' }, title ? countBadge : null, pageSize));
+  const panel = h('section', { class: 'panel record-list', tabindex: -1, hidden: true }, toolbar, content);
+  host.replaceChildren(status, panel);
 
   async function load(next = offset) {
     const id = ++requestId;
@@ -211,9 +222,10 @@ function pageList(ctx, host, query, unit, render, title) {
       if (!page.items.length && next > 0) return load(0);
       offset = page.offset;
       renderPage(page);
+      panel.hidden = false;
       clear(status);
       if (focusPage && document.activeElement === document.body) {
-        content.querySelector('.record-list')?.focus({ preventScroll: true });
+        panel.focus({ preventScroll: true });
       }
     } catch (error) {
       if (id === requestId) status.replaceChildren(recordFeedback(ctx, error, () => load(next), content.hasChildNodes()));
@@ -231,11 +243,12 @@ function pageList(ctx, host, query, unit, render, title) {
   function renderPage(page) {
     const total = page.total.toLocaleString('ko-KR');
     const range = page.items.length ? ` · ${(offset + 1).toLocaleString('ko-KR')}–${(offset + page.items.length).toLocaleString('ko-KR')}` : '';
-    const pageCount = Math.max(1, Math.ceil(page.total / limit));
-    const current = Math.floor(offset / limit) + 1;
+    const pageLimit = page.limit || limit;
+    const pageCount = Math.max(1, Math.ceil(page.total / pageLimit));
+    const current = Math.floor(offset / pageLimit) + 1;
     const visiblePages = [...new Set([1, current - 1, current, current + 1, pageCount])]
       .filter((value) => value > 0 && value <= pageCount).sort((a, b) => a - b);
-    const pageButton = (label, target, attrs) => action(label, run(ctx, () => load((target - 1) * limit)), 'small', attrs);
+    const pageButton = (label, target, attrs) => action(label, run(ctx, () => load((target - 1) * pageLimit)), 'small', attrs);
     const pageButtons = visiblePages.flatMap((value, index) => [
       value - visiblePages[index - 1] > 1 ? h('span', { 'aria-hidden': 'true', text: '…' }) : null,
       pageButton(String(value), value, { 'aria-label': value + '쪽', 'aria-current': value === current ? 'page' : null, disabled: value === current }),
@@ -246,9 +259,10 @@ function pageList(ctx, host, query, unit, render, title) {
         pageButton('이전', current - 1, { disabled: current <= 1 }),
         ...pageButtons,
         pageButton('다음', current + 1, { disabled: current >= pageCount })));
-    clear(content).append(h('section', { class: 'panel record-list', tabindex: -1 },
-      title ? h('header', { class: 'record-list-head' }, h('h3', { text: title }), h('span', { class: 'badge', text: total + unit })) : null,
-      render(page.items), footer));
+    countBadge.textContent = total + unit;
+    const grid = render(page.items);
+    grid.dataset.tablePaging = 'external';
+    clear(content).append(grid, footer);
   }
 
   return { load, reset: () => load(0) };
@@ -261,31 +275,48 @@ function detailGrid(entries) {
 
 function detailTimeline(ctx, title, kind, personId, empty, render, historyKind) {
   if (!ctx.me?.permissions?.[kind]?.read) return null;
-  const entries = h('div', { class: 'record-timeline' });
-  const loadMore = action('더 보기', () => void load(), 'small', { hidden: true });
-  const status = h('p', { class: 'muted', role: 'status' });
+  const sizeKey = `${ctx.programId}:상세:${kind}:${historyKind || title}`;
+  let limit = readTablePageSize(sizeKey, 10);
   let offset = 0;
-  async function load() {
+  let requestId = 0;
+  let retryFirstPage = false;
+  const entries = h('div', { class: 'record-timeline record-timeline-scroll', tabindex: 0, role: 'region', 'aria-label': title });
+  const pageSize = tablePageSizeSelect(sizeKey, limit, (value) => {
+    limit = value;
+    void load(true);
+  });
+  const loadMore = action('더 보기', () => void load(retryFirstPage), 'small', { hidden: true });
+  const status = h('p', { class: 'muted', role: 'status' });
+  async function load(reset = false) {
+    const id = ++requestId;
     loadMore.disabled = true;
     status.textContent = '불러오는 중…';
-    const query = new URLSearchParams({ personId, offset, limit: 10 });
+    const query = new URLSearchParams({ personId, offset: reset ? 0 : offset, limit });
     if (historyKind) query.set('kind', historyKind);
     try {
       const page = await ctx.api.get('/api/programs/' + kind + '/page?' + query);
-      if (!entries.isConnected) return;
+      if (id !== requestId || !entries.isConnected) return;
       const rows = page.items;
+      if (reset) {
+        clear(entries);
+        entries.scrollTop = 0;
+        offset = 0;
+      }
       entries.append(...rows.map(render));
       offset += rows.length;
+      retryFirstPage = false;
       status.textContent = offset ? '' : empty;
       loadMore.hidden = !rows.length || offset >= page.total;
     } catch (error) {
+      if (id !== requestId || !entries.isConnected) return;
+      retryFirstPage = reset;
       status.textContent = errorMessage(error);
       loadMore.hidden = false;
     } finally {
-      loadMore.disabled = false;
+      if (id === requestId) loadMore.disabled = false;
     }
   }
-  const disclosure = h('details', { class: 'record-detail-section' }, h('summary', { text: title }), entries, status, loadMore);
+  const disclosure = h('details', { class: 'record-detail-section' }, h('summary', { text: title }), pageSize, entries, status, loadMore);
   disclosure.addEventListener('toggle', () => { if (disclosure.open && !offset && !loadMore.disabled) void load(); });
   return disclosure;
 }

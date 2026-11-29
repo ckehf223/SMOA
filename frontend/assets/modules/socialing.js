@@ -1,4 +1,5 @@
 import { badge, clear, field, h, select, table } from '../js/ui.js';
+import { readTablePageSize, tablePageSizeSelect } from '../js/table-viewport.js';
 import { column, districtKey, districtSelect, input, mountData } from './business-ui.js';
 import { calendarPeriod, reportCards, reportNumber, reportTable, useReportLayout } from './report-view.js';
 import { mobileRecordList } from './mobile-record-list.js';
@@ -6,7 +7,6 @@ import { mobileRecordList } from './mobile-record-list.js';
 const rate = (row) => row.total ? `${(100 * row.converted / row.total).toFixed(1)}%` : '—';
 const district = (row) => [row.regionName, row.districtName].filter(Boolean).join(' / ') || '—';
 const programName = (row) => row.programName || '모임 미지정';
-const pageSize = 30;
 
 function currentDates() {
   const today = new Date(Date.now() + 9 * 3600 * 1000);
@@ -76,6 +76,14 @@ function analysis(data) {
 
 function intakes(data) {
   const host = h('section', { class: 'report-block' });
+  const content = h('div');
+  const pageSizeKey = 'socialingManage.intakes';
+  let pageSize = readTablePageSize(pageSizeKey);
+  const sizeControl = tablePageSizeSelect(pageSizeKey, pageSize, (size) => {
+    pageSize = size;
+    render(0);
+  });
+  host.append(h('header', { class: 'list-summary' }, h('h3', { text: '소셜링 명단' }), sizeControl), content);
   const headings = [
     column('name', '이름'), column('programName', '모임', programName),
     column('date', '유입일', (row) => row.date || '—'),
@@ -87,6 +95,7 @@ function intakes(data) {
   function render(offset) {
     const rows = data.items.slice(offset, offset + pageSize);
     const grid = mobileRecordList(table(headings, rows, '조회 조건에 맞는 소셜링 접수가 없습니다.'), 0);
+    grid.dataset.tablePaging = 'external';
     const buttons = h('div', { class: 'actions' });
     if (data.items.length > pageSize) {
       const step = (label, start, disabled) => h('button', {
@@ -100,7 +109,7 @@ function intakes(data) {
         step('다음', offset + pageSize, offset + pageSize >= data.items.length));
     }
     const range = rows.length ? ` · ${reportNumber(offset + 1)}–${reportNumber(offset + rows.length)}` : '';
-    clear(host).append(h('h3', { text: '소셜링 명단' }), grid,
+    clear(content).append(grid,
       h('div', { class: 'list-summary', tabindex: -1 },
         h('p', { class: 'muted', role: 'status', text: `전체 ${reportNumber(data.total)}명${range}` }), buttons));
   }
