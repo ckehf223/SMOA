@@ -55,7 +55,7 @@
 .daily-change-date { grid-column: 4; grid-row: 1; white-space: nowrap; font-size: 13px; }
 .daily-change-detail { grid-column: 3; grid-row: 1; margin: 0; overflow-wrap: anywhere; }
 .daily-comparison-period { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-block: -4px 10px; }
-.daily-report-comparison table.data :is(th, td):not(:first-child) { text-align: end; font-variant-numeric: tabular-nums; }
+.daily-report-comparison table.data { font-variant-numeric: tabular-nums; }
 .daily-report-target-search { margin-bottom: 8px; }
 .daily-report-target-search .field { max-width: 360px; }
 .daily-report-target-actions { flex-shrink: 0; justify-content: flex-end; }

@@ -86,8 +86,8 @@ export function reportGrid(title, columns, rows, empty) {
   scroll.setAttribute('aria-label', title);
   scroll.setAttribute('role', 'region');
   scroll.tabIndex = 0;
-  const settings = rows.length ? prepareReportGrid(scroll, title, columns) : null;
+  prepareReportGrid(scroll, title, columns);
   if (columns.length < 6 || !rows.length) return scroll;
   return h('div', { class: 'report-wide-grid' },
-    settings, h('p', { class: 'muted report-scroll-hint', text: '표를 옆으로 밀어 나머지 열 보기' }), scroll);
+    h('p', { class: 'muted report-scroll-hint', text: '표를 옆으로 밀어 나머지 열 보기' }), scroll);
 }

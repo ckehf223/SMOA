@@ -26,7 +26,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }
-.identity-admin .identity-list td:last-child .actions { flex-wrap: wrap; margin: 0; }
+.identity-admin .identity-list td .actions { flex-wrap: wrap; margin: 0; }
 .identity-admin .identity-help > p { margin-block-end: 0; color: var(--muted); }
 .identity-admin .identity-help > summary { cursor: pointer; }
 .identity-admin .identity-dialog {
@@ -59,8 +59,4 @@
   }
   .identity-admin .identity-dialog .grid2 { grid-template-columns: minmax(0, 1fr); }
   .identity-admin .identity-dialog-actions > .btn { flex: 1 1 0; }
-}
-
-@media (max-width: 600px) {
-  .identity-admin .identity-list { overflow: clip; }
 }

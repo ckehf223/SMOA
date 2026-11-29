@@ -14,13 +14,12 @@
 .stage-flow-more > summary { width: fit-content; color: var(--design-action); cursor: pointer; font-weight: 650; }
 .stage-flow-more[open] > summary { margin-bottom: .8rem; }
 .stage-flow-more p { margin: .75rem 0 0; }
-.stage-flow th:not(:first-child), .stage-flow td:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.stage-flow table { font-variant-numeric: tabular-nums; }
 .stage-flow .stage-result { overflow: hidden; padding: 0; margin: 0; }
 .stage-result > header { padding: 16px 20px 12px; }
 .stage-result > header h3 { margin: 0; }
 .stage-result > header p { margin: 4px 0 0; font-size: 12px; }
 .stage-result > p { margin: 0; padding: 9px 20px; font-size: 12px; }
-.stage-result .report-wide-grid > .report-column-settings { margin-inline: 20px; }
 @container stage-filters (max-width: 800px) {
   .stage-flow-primary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .stage-flow-primary .report-period { grid-column: span 2; }

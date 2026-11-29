@@ -214,16 +214,11 @@
 
 .regional-grid .data {
   width: 100%;
-  min-width: 430px;
   margin: 0;
   border-collapse: separate;
   border-spacing: 0;
   font-variant-numeric: tabular-nums;
 }
-
-.regional-grid-districts .data, .regional-grid-preview .data { min-width: 625px; }
-.regional-grid-roster .data { min-width: 520px; }
-.regional-grid-transitions .data { min-width: 355px; }
 
 .regional-grid .data thead th {
   position: sticky;
@@ -249,15 +244,11 @@
 .regional-grid .data tbody tr:last-child > * { border-block-end: 0; }
 
 .regional-grid .data tbody th {
-  text-align: start;
   font-weight: 650;
   overflow-wrap: anywhere;
 }
 
 .regional-grid .data tbody td { color: var(--muted); }
-.regional-grid:is(.regional-grid-breakdown, .regional-grid-districts, .regional-grid-daily) :is(td, thead th):not(:first-child) {
-  text-align: end;
-}
 
 .regional-grid .data .report-column-sort {
   display: inline-flex;

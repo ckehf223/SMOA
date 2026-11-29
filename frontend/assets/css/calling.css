@@ -66,7 +66,6 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.calling-panel table.data .calling-numeric { text-align: right; }
 .calling-rate, .calling-report-total {
   color: var(--calling-accent);
   font-weight: 650;
@@ -102,10 +101,9 @@
 .calling-record-notes,
 .calling-result-text { overflow-wrap: anywhere; white-space: pre-wrap; }
 .calling-result-text { max-width: 22ch; }
-.calling-record-notes { min-width: 10ch; max-width: 28ch; max-height: 6em; overflow: auto; }
+.calling-record-notes { min-width: 0; max-width: 100%; max-height: 6em; overflow: auto; }
 .calling-record-subline { display: block; max-width: 20ch; margin-top: 2px; }
-.calling-row-actions { flex-wrap: nowrap; }
-.btn.calling-target-link { padding: 0; border: 0; min-height: 0; color: var(--primary); font-weight: 600; text-align: left; }
+.btn.calling-target-link { padding: 0; border: 0; min-height: 0; color: var(--primary); font-weight: 600; text-align: center; }
 
 /* 원본의 팝업형 기록·일보 입력 화면. */
 .calling-dialog,
@@ -202,8 +200,8 @@
 .calling-lag-metrics dt { color: var(--muted); font-size: 12px; }
 .calling-lag-metrics dd { margin: 4px 0 0; color: var(--calling-accent); font-variant-numeric: tabular-nums; font-weight: 650; }
 .calling-lag-count { margin: 0; padding: 8px var(--calling-inset); font-size: 13px; }
-.calling-rate-cell { display: flex; justify-content: flex-end; align-items: center; gap: 8px; white-space: nowrap; }
-.calling-rate-cell progress { width: min(9cqi, 100px); height: 6px; accent-color: var(--calling-accent); }
+.calling-rate-cell { display: flex; justify-content: center; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.calling-rate-cell progress { width: min(9cqi, 100%, 100px); height: 6px; accent-color: var(--calling-accent); }
 .calling-copy-source { position: fixed; width: 1px; height: 1px; left: -100vw; }
 
 @container calling-module (max-width: 940px) {

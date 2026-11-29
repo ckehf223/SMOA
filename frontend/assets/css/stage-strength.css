@@ -71,7 +71,7 @@
 
 .stage-strength-cell {
   display: grid;
-  min-width: 4.4rem;
+  justify-items: center;
   gap: 0.15rem;
   font-variant-numeric: tabular-nums;
 }
@@ -89,8 +89,7 @@
   border: 0;
   background: none;
   color: var(--primary, #155e9d);
-  justify-self: start;
-  min-block-size: 2rem;
+  min-block-size: 22px;
   padding: 0 0.2rem;
   cursor: pointer;
   font: inherit;
@@ -151,5 +150,3 @@
 .stage-strength-scope select { width: 100%; }
 .stage-strength-display-controls { padding: 12px 0 0; }
 .stage-strength .report-block { margin: 0; padding: clamp(12px, 1.7vw, 22px); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
-.stage-strength-cell { justify-items: end; font-variant-numeric: tabular-nums; }
-.stage-strength-cell .stage-strength-count { justify-self: end; min-block-size: 22px; }

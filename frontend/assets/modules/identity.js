@@ -4,6 +4,7 @@ import { badge, clear, confirmAction, errorMessage, field, h, notice, select, ta
 import { menuEditor } from './menu-editor.js';
 import { icon } from '../js/icons.js';
 import { mountPackages } from './permission-packages.js';
+import { mobileRecordList } from './mobile-record-list.js';
 
 const ACTION_LABEL = { access: '접근', read: '조회', write: '저장', export: '내보내기' };
 const normalize = (value) => String(value ?? '').normalize('NFKC').trim().toLocaleLowerCase('ko-KR');
@@ -31,10 +32,8 @@ export async function mount(ctx) {
     ctx.container.append(notice('warn', '이 프로그램의 화면이 아직 없습니다.'));
     return;
   }
-  for (const sheet of ['identity-admin', 'mobile-record-list']) {
-    const href = `/assets/css/${sheet}.css`;
-    if (!document.querySelector(`link[href="${href}"]`)) document.head.append(h('link', { rel: 'stylesheet', href }));
-  }
+  const href = '/assets/css/identity-admin.css';
+  if (!document.querySelector(`link[href="${href}"]`)) document.head.append(h('link', { rel: 'stylesheet', href }));
   ctx.container.classList.add('identity-admin');
   const loading = notice('info', '관리 항목을 불러오는 중입니다.');
   ctx.container.append(loading);
@@ -66,19 +65,8 @@ function managementList({ rows, fields, columns, state, entity, add, groupOption
     });
     count.textContent = `${found.length.toLocaleString('ko-KR')}${entity === '계정' ? '개' : '건'} / 전체 ${rows.length.toLocaleString('ko-KR')}${entity === '계정' ? '개' : '건'}`;
     const grid = table(columns, found, rows.length ? '검색 조건에 해당하는 항목이 없습니다.' : `등록된 ${entity}이 없습니다.`);
-    grid.classList.add('identity-list', 'mobile-record-list');
-    grid.querySelector('table').setAttribute('role', 'table');
-    for (const row of grid.querySelectorAll('tr')) row.setAttribute('role', 'row');
-    for (const header of grid.querySelectorAll('th')) header.setAttribute('scope', 'col');
-    for (const row of grid.querySelectorAll('tbody tr')) {
-      [...row.cells].forEach((cell, index) => {
-        cell.setAttribute('role', 'cell');
-        if (cell.hasAttribute('colspan')) cell.classList.add('mobile-record-empty');
-        else if (index === 0) cell.classList.add('mobile-record-primary');
-        else if (index === row.cells.length - 1) cell.classList.add('mobile-record-actions');
-        else cell.prepend(h('span', { class: 'mobile-record-label', 'aria-hidden': 'true', text: cell.dataset.label }));
-      });
-    }
+    grid.classList.add('identity-list');
+    mobileRecordList(grid, 0);
     clear(list).append(grid);
   }
   search.addEventListener('input', renderList);

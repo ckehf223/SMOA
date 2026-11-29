@@ -91,6 +91,90 @@
 
 .table-scroll-viewport tr[data-table-page-hidden] { display: none !important; }
 
+/* Column widths belong to the colgroup. Feature-specific cell widths must not
+   move a data value away from the center of its own header. */
+.shell-body .table-scroll-viewport:has(> .smoa-grid) {
+  inline-size: fit-content;
+  max-inline-size: 100%;
+}
+.table-scroll-viewport > table.smoa-grid {
+  table-layout: fixed;
+  min-inline-size: 0 !important;
+  max-inline-size: none !important;
+  border-spacing: 0;
+}
+.table-scroll-viewport > .smoa-grid > :is(thead, tbody, tfoot) > tr > :is(th, td) {
+  width: auto !important;
+  min-inline-size: 0 !important;
+  max-inline-size: none !important;
+  text-align: center !important;
+  vertical-align: middle;
+  border-inline-end: 1px solid var(--line);
+}
+.table-scroll-viewport > .smoa-grid > :is(tbody, tfoot) > tr > :is(th, td) {
+  position: static !important;
+  padding-inline: 6px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.table-scroll-viewport > .smoa-grid > thead > tr > th {
+  position: relative !important;
+  inset: auto;
+  overflow: hidden;
+  padding-inline: 10px;
+  white-space: nowrap;
+  cursor: grab;
+  touch-action: pan-y;
+  user-select: none;
+}
+.smoa-grid .grid-heading {
+  display: inline-flex;
+  inline-size: max-content;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+.smoa-grid .grid-heading .report-column-sort {
+  position: relative;
+  display: inline-flex;
+  justify-content: center;
+  inline-size: auto;
+  max-inline-size: none;
+  white-space: nowrap;
+  cursor: inherit;
+}
+.smoa-grid .grid-heading .report-column-sort::after {
+  position: absolute;
+  inset-inline-start: calc(100% + 3px);
+  align-self: center;
+}
+.smoa-grid .grid-resizer {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 0;
+  z-index: 2;
+  inline-size: 10px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.smoa-grid .grid-resizer::after {
+  content: '';
+  position: absolute;
+  inset: 22% 2px 22% auto;
+  border-inline-end: 2px solid color-mix(in srgb, var(--muted) 55%, transparent);
+}
+.smoa-grid .grid-resizer:is(:hover, :focus-visible)::after,
+.smoa-grid.grid-resizing .grid-active-column .grid-resizer::after { border-color: var(--primary); inset-block: 0; }
+.smoa-grid :is(.grid-resizer, .grid-heading):focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.smoa-grid.grid-moving th { cursor: grabbing !important; }
+.smoa-grid .grid-active-column { background-color: var(--design-table-hover, var(--panel)) !important; }
+.smoa-grid .grid-drop-before { box-shadow: inset 3px 0 var(--primary) !important; }
+.smoa-grid .grid-drop-after { box-shadow: inset -3px 0 var(--primary) !important; }
+.smoa-grid :is(th, td) .actions { justify-content: center; flex-wrap: wrap; }
+.smoa-grid :is(th, td) :is(button, input, select, textarea, img) { max-inline-size: 100%; min-inline-size: 0; }
+.smoa-grid :is(td, th[scope="row"]) button { white-space: normal; overflow-wrap: anywhere; }
+
 @media (max-width: 600px) {
   .shell-body .table-scroll-viewport.mobile-record-list,
   .shell-body .record-timeline-scroll {
@@ -98,7 +182,7 @@
     overflow: auto;
   }
 
-  .shell-body .table-scroll-viewport.mobile-record-list > table > thead { position: absolute; }
+  .smoa-grid .grid-resizer { inline-size: 13px; }
   .table-page-size select { min-block-size: 40px; }
   .table-view-pagination .btn { min-block-size: 44px; }
 }

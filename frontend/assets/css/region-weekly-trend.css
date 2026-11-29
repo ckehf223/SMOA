@@ -88,8 +88,7 @@
 .region-weekly-trend .region-trend-dot { fill: var(--panel); stroke: var(--trend-first); stroke-width: 1.5; }
 .region-weekly-trend .region-trend-dot.secondary { stroke: var(--trend-second); }
 .region-weekly-trend .region-trend-dot.prior { fill: none; stroke-dasharray: 2 2; }
-.region-weekly-trend .region-trend-summary td:first-child { overflow-wrap: anywhere; }
-.region-weekly-trend .region-trend-cell { display: inline-flex; gap: 3px 6px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.region-weekly-trend .region-trend-cell { display: inline-flex; justify-content: center; gap: 3px 6px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
 .region-weekly-trend .region-trend-cell small { color: var(--muted); }
 .region-weekly-trend .region-trend-actions { display: flex; grid-column: 1 / -1; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
 .region-trend-actions .btn { white-space: nowrap; }

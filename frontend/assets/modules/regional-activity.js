@@ -84,10 +84,8 @@ function grid(title, columns, items, options = {}) {
       const label = h('th', { scope: 'row' }, ...cell.childNodes);
       cell.replaceWith(label);
     }
-    prepareReportGrid(wrap, title, columns);
-  } else {
-    for (const cell of wrap.querySelectorAll('thead th')) cell.scope = 'col';
   }
+  prepareReportGrid(wrap, title, columns);
   return wrap;
 }
 

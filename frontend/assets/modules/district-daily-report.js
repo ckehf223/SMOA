@@ -51,19 +51,18 @@ function reportSection(definition, rows, total, period) {
   const heading = h('div', { class: 'district-report-section-title' }, h('h3', { tabindex: '-1', text: title }), h('p', { text: range }));
   const primary = h('tr', {}, h('th', { class: 'district-column-name', scope: 'col', rowspan: hasSubheaders ? 2 : 1, text: '구역' }),
     groups.map(([, label, measures]) => measures?.length > 1
-      ? h('th', { class: 'district-column-start', scope: 'colgroup', colspan: measures.length, text: label })
-      : h('th', { class: 'district-column-start', scope: 'col', rowspan: hasSubheaders ? 2 : 1,
+      ? h('th', { scope: 'colgroup', colspan: measures.length, text: label })
+      : h('th', { scope: 'col', rowspan: hasSubheaders ? 2 : 1,
         text: measures ? `${label} ${measures[0][1]}` : label })));
   const secondary = hasSubheaders ? h('tr', {}, groups.flatMap(([, , measures]) => measures?.length > 1
-    ? measures.map(([, label], index) => h('th', { class: index === 0 ? 'district-column-start' : '', scope: 'col', text: label })) : [])) : null;
+    ? measures.map(([, label]) => h('th', { scope: 'col', text: label })) : [])) : null;
 
   function makeRow(row, isTotal) {
     const name = h('th', { class: 'district-column-name', scope: 'row' }, row.districtName || (isTotal ? '합계' : row.districtCode),
       !isTotal && regions.size > 1 && row.regionName ? h('small', { text: row.regionName }) : null);
-    const cells = groups.flatMap(([group, , measures]) => (measures || [[null]]).map(([type], index) => {
+    const cells = groups.flatMap(([group, , measures]) => (measures || [[null]]).map(([type]) => {
       const value = metric(type ? row[key]?.[group]?.[type] : row[key]?.[group], type);
-      const css = [index === 0 ? 'district-column-start' : '', value === '—' ? 'district-column-unavailable' : ''].filter(Boolean).join(' ');
-      return h('td', { class: css, text: value });
+      return h('td', { class: value === '—' ? 'district-column-unavailable' : '', text: value });
     }));
     return h('tr', {}, name, cells);
   }

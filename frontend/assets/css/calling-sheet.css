@@ -60,32 +60,17 @@
 }
 .calling-sheet-grid { font-variant-numeric: tabular-nums; }
 .calling-sheet-module .calling-sheet-grid :is(th, td) {
-  min-width: 6.5rem;
   vertical-align: middle;
   border-inline-end: 1px solid var(--line);
 }
 .calling-sheet-grid thead th {
-  position: sticky;
-  top: 0;
-  z-index: 2;
   background: var(--design-table-head);
 }
-.calling-sheet-grid :is(thead th:first-child, tbody th[scope="row"]) {
-  position: sticky;
-  inset-inline-start: 0;
-  z-index: 1;
-  box-shadow: 1px 0 var(--line);
-}
-.calling-sheet-grid thead th:first-child { z-index: 3; }
 .calling-sheet-grid tbody th[scope="row"] { background: var(--panel); }
 .calling-sheet-grid tbody tr:nth-child(even) th[scope="row"] { background: var(--design-table-row); }
 .calling-sheet-grid tbody tr:hover th[scope="row"] { background: var(--design-table-hover); }
-.calling-sheet-grid [data-width="name"] { min-width: 7.5rem; }
 .calling-sheet-module .calling-sheet-grid [data-width="selection"] {
-  width: 3.25rem;
-  min-width: 3.25rem;
   padding-inline: 3px;
-  text-align: center;
 }
 .calling-sheet-selection {
   display: grid;
@@ -94,14 +79,8 @@
   cursor: pointer;
 }
 .calling-sheet-selection input { width: 18px; height: 18px; margin: 0; }
-.calling-sheet-grid [data-width="number"] { min-width: 4.5rem; text-align: center; }
-.calling-sheet-grid [data-width="date"] { min-width: 7.5rem; white-space: nowrap; }
-.calling-sheet-grid [data-width="text"] { min-width: 9rem; }
-.calling-sheet-grid [data-width="long"] { min-width: 13rem; }
-.calling-sheet-cell { max-width: 25ch; overflow-wrap: anywhere; white-space: pre-wrap; }
-[data-width="name"] .calling-sheet-cell { max-width: 14ch; }
-[data-width="date"] .calling-sheet-cell { white-space: nowrap; max-width: none; }
-[data-width="long"] .calling-sheet-cell { max-width: 32ch; max-height: 6.5em; overflow: auto; }
+.calling-sheet-cell { overflow-wrap: anywhere; white-space: pre-wrap; }
+[data-width="long"] .calling-sheet-cell { max-height: 6.5em; overflow: auto; }
 .calling-sheet-target-button {
   padding: 3px 0;
   border: 0;
@@ -109,7 +88,7 @@
   color: var(--design-action, var(--primary));
   font: inherit;
   font-weight: 700;
-  text-align: left;
+  text-align: center;
   white-space: normal;
   overflow-wrap: anywhere;
   cursor: pointer;
@@ -131,8 +110,6 @@
   .calling-sheet-views { padding-inline: 7px; }
   .calling-sheet-basic-fields > .field:first-child { grid-column: 1 / -1; }
   .calling-sheet-module:not(.calling-sheet-assignment-mode) .calling-sheet-basic-fields > .field:last-child { grid-column: 1 / -1; }
-  .calling-sheet-grid [data-width="name"] { min-width: 6rem; }
-  [data-width="name"] .calling-sheet-cell { max-width: 10ch; }
   .calling-sheet-module :is(.calling-sheet-views, .calling-sheet-filters, .calling-sheet-results, .calling-sheet-editor) .btn {
     min-height: 44px;
   }

@@ -140,8 +140,6 @@
   margin-top: 2px;
 }
 
-.goal-period-cell { white-space: nowrap; }
-
 .goal-matrix { margin-bottom: max(16px, var(--display-section-gap, 16px)); }
 
 .goal-matrix .table-wrap,
@@ -153,10 +151,7 @@
 }
 
 .goal-matrix .table-wrap { outline-offset: 3px; }
-.goal-matrix thead th:nth-child(n + 3) { text-align: center; }
-.goal-matrix td:nth-child(n + 3) { min-width: 78px; text-align: center; }
 .goal-matrix-values { display: grid; justify-items: center; gap: 4px; }
-.goal-matrix-values small { white-space: nowrap; }
 
 .goal-entry-wide,
 .goal-entry-targets { grid-column: 1 / -1; }

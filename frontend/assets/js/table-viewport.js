@@ -1,4 +1,5 @@
 import { h, select } from './ui.js';
+import { attachHeaderGrid } from './header-grid.js';
 
 export const TABLE_PAGE_SIZES = Object.freeze([10, 25, 50, 100]);
 
@@ -87,7 +88,7 @@ function rowGroups(table) {
   return [...table.tBodies].map((body) => {
     const data = [], pinned = [], headings = [];
     for (const row of body.rows) {
-      const [first] = row.cells;
+      const first = row.querySelector(':scope > [data-grid-first]') || row.cells[0];
       if (row.classList.contains('member-history-subtotal')) headings.push(row);
       else if (row.hasAttribute('data-report-pinned') || first && (TOTAL_ROW.test(first.textContent.trim()) ||
           row.cells.length === 1 && (first.colSpan > 1 || first.classList.contains('muted')))) pinned.push(row);
@@ -132,6 +133,7 @@ function buildControls(table, viewport, title, key) {
       const focus = pager?.contains(document.activeElement);
       const replacement = tablePagination({ page: page + 1, pages: pageCount, controls: viewport.id,
         label: title + ' 페이지 이동', onPage: (target) => { page = target - 1; draw(true); } });
+      if (pager) replacement.style.inlineSize = pager.style.inlineSize;
       pager?.replaceWith(replacement);
       pager = replacement;
       if (focus) pager.querySelector('[aria-current="page"]')?.focus({ preventScroll: true });
@@ -167,6 +169,7 @@ function buildControls(table, viewport, title, key) {
 /** Share sizing and scrolling across mounted programs, including their asynchronous detail dialogs. */
 export function installTableViewports(root = document.body) {
   const tables = new WeakMap();
+  const grids = new WeakMap();
 
   function refresh(table) {
     if (!root.contains(table) || !table.matches(TABLES)) return;
@@ -179,13 +182,24 @@ export function installTableViewports(root = document.body) {
     if (!viewport.hasAttribute('aria-label') && !viewport.hasAttribute('aria-labelledby')) {
       viewport.setAttribute('aria-label', title);
     }
+    if (!table.tHead?.rows.length) return;
+    let grid = grids.get(table);
+    if (grid) grid.refresh();
+    else {
+      const key = preferenceKey(table, viewport, title);
+      grid = { ...attachHeaderGrid(table, key), key };
+      grids.set(table, grid);
+      // Old report page sizes could be keyed by the user's reordered column names.
+      if (table.dataset.originalColumns) preferenceKey(table, viewport, title);
+    }
     if (viewport.closest('[data-table-paging="external"]')) {
       tables.get(table)?.remove();
       tables.delete(table);
       return;
     }
-    if (!tables.has(table)) tables.set(table, buildControls(table, viewport, title, preferenceKey(table, viewport, title)));
+    if (!tables.has(table)) tables.set(table, buildControls(table, viewport, title, grid.key));
     tables.get(table).update();
+    grid.fitControls();
   }
 
   function collect(node, found, selector = TABLES) {
@@ -201,7 +215,7 @@ export function installTableViewports(root = document.body) {
     const found = new Set(), removed = new Set();
     for (const change of changes) {
       const target = change.target;
-      if (target instanceof Element && target.matches('tbody, table')) {
+      if (target instanceof Element && target.matches('thead, tbody, tfoot, tr, table')) {
         const table = target.closest(TABLES);
         if (table) found.add(table);
       }
@@ -209,6 +223,7 @@ export function installTableViewports(root = document.body) {
       for (const node of change.removedNodes) collect(node, removed, 'table');
     }
     for (const table of removed) {
+      if (!root.contains(table)) grids.get(table)?.suspend();
       const state = tables.get(table);
       if (state && (!root.contains(table) || state.viewport !== table.parentElement)) {
         state.remove();

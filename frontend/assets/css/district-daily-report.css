@@ -24,8 +24,9 @@
 .district-report-sheet table.data tbody th { font-weight: 700; }
 .district-report-sheet table.data tfoot { position: sticky; inset-block-end: 0; z-index: 2; }
 .district-report-sheet table.data td { min-inline-size: 3.35rem; text-align: end; font-variant-numeric: tabular-nums; }
-.district-report-sheet table.data .district-column-start { border-inline-start: 1px solid var(--line); }
-.district-report-sheet table.data .district-column-name { position: sticky; inset-inline-start: 0; z-index: 1; min-inline-size: 5rem; text-align: start; box-shadow: 1px 0 var(--line); }
+.district-report-sheet table.data colgroup + colgroup { border-inline-start: 1px solid var(--line); }
+.district-report-sheet table.data .district-column-name { min-inline-size: 5rem; text-align: start; }
+.district-report-sheet table.data .district-column-name:first-child { position: sticky; inset-inline-start: 0; z-index: 1; box-shadow: 1px 0 var(--line); }
 .district-report-sheet table.data tbody .district-column-name { background: var(--panel); }
 .district-report-sheet table.data tbody tr:nth-child(even) .district-column-name { background: var(--design-table-row, var(--panel)); }
 .district-report-sheet table.data .district-column-name small { display: block; color: var(--muted); font-weight: 400; }

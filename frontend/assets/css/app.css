@@ -171,7 +171,6 @@ table.data tbody tr:hover { background: var(--design-table-hover); }
 .dashboard-reading-trend meter { writing-mode: vertical-lr; direction: rtl; flex: 1 1 0; width: 1px; height: 100%; }
 .dashboard-reading-detail { margin-top: 10px; }
 .perm-grid td, .perm-grid th { text-align: center; }
-.perm-grid td:first-child, .perm-grid th:first-child { text-align: left; }
 .check-list { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .check-list label { display: flex; align-items: center; gap: 6px; }
 
@@ -192,12 +191,11 @@ table.data tbody tr:hover { background: var(--design-table-hover); }
 .package-section-header { margin-bottom: 10px; }
 .package-section-header > :is(h3, h4) { margin: 0; }
 .package-list table.data td { padding: 0; vertical-align: middle; }
-.package-list table.data td:last-child { padding-inline: 8px; }
-.package-list table.data th:last-child, .package-list table.data td:last-child { width: 1%; text-align: center; }
-.package-list table.data td[colspan] { padding: 10px; text-align: left; }
+.package-list table.data td[data-label="계정"] { padding-inline: 8px; }
+.package-list table.data td[colspan] { padding: 10px; }
 .package-select {
   display: grid;
-  justify-items: start;
+  justify-items: center;
   gap: 3px;
   width: 100%;
   padding: 8px 10px;
@@ -206,7 +204,7 @@ table.data tbody tr:hover { background: var(--design-table-hover); }
   background: transparent;
   color: inherit;
   font: inherit;
-  text-align: left;
+  text-align: center;
   overflow-wrap: anywhere;
   cursor: pointer;
 }
@@ -227,8 +225,7 @@ table.data tbody tr:hover { background: var(--design-table-hover); }
 .package-status { display: flex; align-items: center; gap: 6px; min-height: 40px; }
 .package-editor-section { margin-block: 18px; }
 .package-editor .perm-grid th, .package-editor .perm-grid td { vertical-align: middle; padding-inline: 6px; }
-.package-editor .perm-grid td:first-child { overflow-wrap: anywhere; }
-.package-editor .perm-grid td:last-child { width: 1%; }
+.package-program-name { overflow-wrap: anywhere; }
 .package-program-name > small { display: block; }
 .package-scope > legend { font-weight: 700; padding: 0; margin-bottom: 10px; }
 .package-districts { margin-top: 10px; }

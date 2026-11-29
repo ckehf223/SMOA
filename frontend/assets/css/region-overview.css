@@ -223,32 +223,14 @@
 .region-summary-panel table.data td { color: var(--muted); }
 .region-summary-panel table.data th { padding-block: 8px; }
 
-.region-summary-panel table.data :is(th, td):not(:first-child) {
-  min-inline-size: 5.25rem;
-  text-align: end;
-}
-
-.region-summary-panel table.data :is(th, td):first-child {
-  position: sticky;
-  inset-inline-start: 0;
-  z-index: 1;
-  min-inline-size: 5.65rem;
-  border-inline-end: 1px solid var(--line);
-}
-
-.region-summary-panel table.data td:first-child {
-  max-inline-size: 10rem;
-  background: var(--panel);
+.region-summary-panel table.data td[data-label="구역"] {
   color: var(--ink);
   font-weight: 700;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
-.region-summary-panel table.data tbody tr:nth-child(even) td:first-child { background: var(--design-table-row); }
-.region-summary-panel table.data tbody tr:hover td:first-child { background: var(--design-table-hover); }
-.region-summary-panel table.data td:first-child .report-group-link { color: inherit; }
-.region-summary-panel th:not(:first-child) .report-column-sort { flex-direction: row-reverse; }
+.region-summary-panel .report-group-link { color: inherit; }
 
 .region-summary-panel [data-direction="up"] { color: var(--design-rate-ink); }
 .region-summary-panel [data-direction="down"] { color: var(--region-negative); }
@@ -256,21 +238,19 @@
 .region-change-cell {
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-  min-inline-size: 6.5rem;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 2px 6px;
 }
 
 .region-change-cell strong {
-  min-inline-size: 4ch;
   white-space: nowrap;
 }
 
 .region-change-track {
   position: relative;
-  flex: 1 1 55px;
-  min-inline-size: 45px;
-  max-inline-size: 110px;
+  flex: 0 1 55px;
+  max-inline-size: 100%;
   block-size: 14px;
 }
 
@@ -318,13 +298,8 @@
   .region-kpi > strong { margin-block: 6px 3px; font-size: clamp(21px, 6cqi, 30px); }
   .region-summary-panel { padding: 12px; }
   .region-summary-number { font-size: 27px; }
-  .region-summary-panel table.data { table-layout: fixed; }
   .region-summary-panel table.data :is(th, td) { padding-inline: 5px; font-size: 12px; }
-  .region-summary-panel table.data :is(th, td):first-child { min-inline-size: 2.85rem; }
-  .region-summary-panel table.data :is(th, td):not(:first-child) { min-inline-size: 0; }
-  .region-summary-panel table.data th { white-space: normal; word-break: keep-all; }
   .region-summary-panel table.data th .report-column-sort { max-inline-size: 100%; gap: .2em; }
-  .region-summary-panel table.data td:first-child:has(button) { padding-block: 0; }
-  .region-change-cell { min-inline-size: 0; }
+  .region-summary-panel table.data td:has(.report-group-link) { padding-block: 0; }
   .region-change-track { display: none; }
 }
