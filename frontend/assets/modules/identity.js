@@ -127,7 +127,8 @@ async function mountPrograms(ctx) {
   let menuSelection = null;
   let renderId = 0;
   const listState = { search: '', active: '' };
-  async function render(selection = menuSelection) {
+  const treeState = { expanded: new Set(), scrollTop: 0 };
+  async function render(selection = menuSelection, focusMenu = false) {
     const id = ++renderId;
     menuSelection = selection;
     const [programs, layout, modules] = await Promise.all([
@@ -153,10 +154,19 @@ async function mountPrograms(ctx) {
         }
       },
     }, icon(key === 'layout' ? 'flow' : 'file'), label);
-    root.append(h('div', { class: 'actions menu-edit-tabs', role: 'group', 'aria-label': '관리 화면 선택' },
-      tab('layout', '메뉴 배치'), tab('programs', '프로그램 정보')));
+    const tabs = h('div', { class: 'actions menu-edit-tabs', role: 'group', 'aria-label': '관리 화면 선택' },
+      tab('layout', '메뉴 배치'), tab('programs', '프로그램 정보'));
+    root.append(tabs);
     if (view === 'layout') {
-      root.append(menuEditor({ ...ctx, menuSelection }, programs, layout, render, (group, trigger) => showForm(null, trigger, group)));
+      root.append(menuEditor({ ...ctx, menuSelection }, programs, layout, {
+        refresh: render,
+        treeState,
+        onSelect: (key) => { menuSelection = key; },
+        setTabsBusy: (busy) => { for (const tabButton of tabs.children) tabButton.disabled = busy; },
+        addProgram: (group, trigger) => showForm(null, trigger, group),
+        editProgramInfo: (id, trigger) => showForm(programs.find((program) => program.programId === id), trigger),
+      }));
+      if (focusMenu) root.querySelector('#menu-edit-title')?.focus();
       return;
     }
     const placement = new Map(layout.placements.map((item) => [item.programId, item]));
@@ -203,7 +213,8 @@ async function mountPrograms(ctx) {
           if (editing) await ctx.api.patch(`/api/admin/programs/${encodeURIComponent(program.programId)}`, body);
           else await ctx.api.post('/api/admin/programs', { programId: id.value.trim(), group, category: 'BUSINESS', ...body });
         }, success: '프로그램을 저장했습니다.', done: async () => {
-          await render(view === 'layout' && !editing ? 'program:' + id.value.trim() : menuSelection);
+          const inLayout = view === 'layout';
+          await render(inLayout ? 'program:' + (program?.programId || id.value.trim()) : menuSelection, inLayout);
           root.querySelector('input[type="search"]')?.focus({ preventScroll: true });
           await ctx.refreshMenus?.();
         },

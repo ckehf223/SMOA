@@ -1,3 +1,87 @@
+.menu-edit-tabs { margin-block-end: 14px; }
+.menu-edit-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 16px;
+  align-items: start;
+}
+.menu-edit-layout > .panel { min-width: 0; margin: 0; padding: clamp(10px, 1.5vw, 20px); }
+.menu-edit-navigation > h3 { margin-block: 0 10px; }
+.menu-edit-tools { margin-block-end: 12px; }
+.menu-edit-viewport {
+  max-block-size: min(62dvh, 38rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-block: 3px;
+  border-block-start: 1px solid var(--line);
+}
+.menu-edit-tree, .menu-edit-children { list-style: none; margin: 0; padding: 0; }
+.menu-edit-children {
+  margin-inline-start: 15px;
+  padding-inline-start: 8px;
+  border-inline-start: 1px solid var(--line);
+}
+.menu-edit-row { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 2px; margin-block: 2px; }
+.menu-edit-node, .menu-edit-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-block-size: 34px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.menu-edit-node { padding: 5px 8px; }
+.menu-edit-toggle { justify-content: center; padding: 0; color: var(--muted); }
+.menu-edit-toggle[aria-expanded="true"] .ico { transform: rotate(90deg); }
+.menu-edit-node:hover, .menu-edit-toggle:hover { background: var(--design-control-hover); }
+.menu-edit-node:focus-visible, .menu-edit-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
+.menu-edit-node[aria-pressed="true"] {
+  border-color: var(--design-region-ink);
+  background: var(--design-region-tint);
+  color: var(--design-region-ink);
+}
+.menu-edit-group { font-weight: 700; }
+.menu-edit-row .ico { flex: none; width: 15px; height: 15px; }
+.menu-edit-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.menu-edit-empty { padding: 10px 8px; }
+.menu-edit-fields { position: sticky; top: 14px; }
+.menu-edit-back.btn { display: none; }
+.menu-edit-header { display: flex; gap: 10px; align-items: center; margin-block-end: 16px; }
+.menu-edit-symbol {
+  display: grid;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--design-region-tint);
+  color: var(--design-region-ink);
+}
+.menu-edit-title-block { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.menu-edit-title-block h3, .menu-edit-title-block p, .menu-edit-order p { margin: 0; }
+.menu-edit-title-block p, .menu-edit-child-count { font-size: 12px; }
+.menu-edit-header > :is(.badge, .menu-edit-child-count) { flex: none; }
+.menu-edit-form-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.menu-edit-form-fields .field { min-width: 0; margin: 0; }
+.menu-edit-form-fields :is(input, select) { width: 100%; min-width: 0; }
+.menu-edit-form > .actions { margin-block-start: 12px; }
+.menu-edit-order, .menu-edit-program-info {
+  margin-block: 14px 0;
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--line);
+}
+.menu-edit-order { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+.menu-edit-order p { display: flex; gap: 8px; align-items: baseline; }
+.menu-edit-program-info { display: grid; gap: 6px; font-size: 12px; }
+.menu-edit-program-info > div { display: grid; grid-template-columns: minmax(5.5rem, .35fr) minmax(0, 1fr); gap: 8px; }
+.menu-edit-program-info dt { color: var(--muted); }
+.menu-edit-program-info dd { margin: 0; overflow-wrap: anywhere; }
+
 .identity-admin .identity-search {
   display: grid;
   grid-template-columns: minmax(12rem, 1fr) repeat(2, minmax(0, 9rem)) auto;
@@ -45,6 +129,14 @@
 .identity-admin .package-list .package-select { min-height: 44px; }
 
 @media (max-width: 760px) {
+  .menu-edit-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .menu-edit-viewport { max-block-size: 15rem; }
+  .menu-edit-row { grid-template-columns: 44px minmax(0, 1fr); }
+  .menu-edit-layout :is(.btn, .menu-edit-node, .menu-edit-toggle) { min-block-size: 44px; }
+  .menu-edit-fields { position: static; }
+  .menu-edit-back.btn { display: inline-flex; margin-block-end: 12px; }
+  .menu-edit-form-fields { grid-template-columns: minmax(0, 1fr); }
+  .menu-edit-form-fields :is(input, select) { font-size: 16px; }
   .identity-admin .identity-search,
   .identity-admin .identity-search:not(:has(select[aria-label="패키지 필터"])) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
