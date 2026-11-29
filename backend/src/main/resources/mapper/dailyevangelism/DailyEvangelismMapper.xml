@@ -1,0 +1,328 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smoa.dailyevangelism.DailyEvangelismMapper">
+    <sql id="auditColumns">
+        SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM
+    </sql>
+    <sql id="auditValues">
+        #{stamp.userId}, #{stamp.ip}, #{stamp.utcNow}, #{stamp.userId}, #{stamp.ip}, #{stamp.utcNow}
+    </sql>
+    <sql id="effectiveEmployee">
+        r.EFF_DATE_FROM = (
+            SELECT MAX(e.EFF_DATE_FROM) FROM PSMSTR e
+             WHERE e.EMPL_ID = r.EMPL_ID
+               AND e.EFF_DATE_FROM &lt;= #{from} AND e.EFF_DATE_TO &gt;= #{from}
+        )
+    </sql>
+    <sql id="activityRosterOrder">
+        <if test="rosterSort">r.ROSTER_SORT_NO IS NULL, r.ROSTER_SORT_NO,</if>
+        b.SORT_NO IS NULL, b.SORT_NO, r.BAN_CODE, r.EMPL_NAME_HAN, r.EMPL_ID
+    </sql>
+    <select id="roster" resultType="map">
+        SELECT r.EMPL_ID AS employeeId, r.EMPL_NAME_HAN AS name, COALESCE(b.CODE_NAME_HAN, r.BAN_CODE) AS className
+          FROM PSMSTR r
+          LEFT JOIN CDBASE b ON b.PATTERN_ID = 'PS02' AND b.BASE_CODE = r.BAN_CODE
+         WHERE r.ORG_MSTR_CODE = #{regionCode} AND r.ORG_CODE = #{districtCode}
+           AND <include refid="effectiveEmployee"/>
+         ORDER BY <include refid="activityRosterOrder"/>
+    </select>
+
+    <select id="activity" resultType="map">
+        SELECT a.BASE_DATE AS date, a.EMPL_ID AS employeeId, a.ACTIVE_LOG_TYPE AS status,
+               r.EMPL_NAME_HAN AS name, r.BAN_CODE AS className
+          FROM LOCAL_ACTIVE_LOG a
+          JOIN PSMSTR r ON r.EMPL_ID = a.EMPL_ID AND r.EFF_DATE_FROM = (
+               SELECT MAX(e.EFF_DATE_FROM) FROM PSMSTR e
+                WHERE e.EMPL_ID = a.EMPL_ID
+                  AND e.EFF_DATE_FROM &lt;= a.BASE_DATE AND e.EFF_DATE_TO &gt;= a.BASE_DATE
+          )
+          LEFT JOIN CDBASE b ON b.PATTERN_ID = 'PS02' AND b.BASE_CODE = r.BAN_CODE
+         WHERE a.BASE_DATE BETWEEN #{from} AND #{to}
+           AND r.ORG_MSTR_CODE = #{regionCode} AND r.ORG_CODE = #{districtCode}
+         ORDER BY a.BASE_DATE, <include refid="activityRosterOrder"/>
+    </select>
+
+    <insert id="upsertActivity">
+        INSERT INTO LOCAL_ACTIVE_LOG (BASE_DATE, EMPL_ID, ACTIVE_LOG_TYPE, <include refid="auditColumns"/>)
+        VALUES (#{from}, #{employeeId}, #{status}, <include refid="auditValues"/>)
+        ON DUPLICATE KEY UPDATE ACTIVE_LOG_TYPE = VALUES(ACTIVE_LOG_TYPE), SYS_MUSR_ID = VALUES(SYS_MUSR_ID),
+            SYS_MUSR_IP = VALUES(SYS_MUSR_IP), SYS_MUSR_DTTM = VALUES(SYS_MUSR_DTTM)
+    </insert>
+
+    <delete id="deleteActivity">
+        DELETE FROM LOCAL_ACTIVE_LOG WHERE BASE_DATE = #{from} AND EMPL_ID = #{employeeId}
+    </delete>
+
+    <select id="intakeAvailable" resultType="boolean">
+        SELECT COUNT(*) = 8 FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'CALLING_SHEET'
+           AND COLUMN_NAME IN ('PERSON_ID', 'APPLICATION_ID', 'ORG_MSTR_CODE', 'ORG_CODE', 'CALL_STATUS',
+                               'EMPL_ID', 'EMPL_NAME_HAN', 'ROW_VERSION')
+    </select>
+
+    <select id="journalAvailable" resultType="boolean">
+        SELECT EXISTS (
+            SELECT 1 FROM information_schema.TABLES
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'DAILY_EVANGELISM_TARGET_LOG'
+        )
+    </select>
+
+    <select id="introducerColumns" resultType="map">
+        SELECT SUM(COLUMN_NAME IN ('INTRO_ORG_MSTR_CODE', 'INTRO_ORG_CODE')) = 2 AS introducerCodes,
+               SUM(COLUMN_NAME IN ('INTRO_ORG_NAME', 'INTRO_DISTRICT_NAME')) = 2 AS introducerNames,
+               SUM(COLUMN_NAME = 'INTRO_EMPL_NAME') = 1 AS introducerEmployeeName
+          FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'PERSON_MSTR'
+    </select>
+
+    <sql id="introducerName">
+        <choose>
+            <when test="introducerEmployeeName">COALESCE(r.EMPL_NAME_HAN, p.INTRO_EMPL_NAME)</when>
+            <otherwise>r.EMPL_NAME_HAN</otherwise>
+        </choose>
+    </sql>
+
+    <sql id="introducerScope">
+        (r.ORG_MSTR_CODE = #{regionCode} AND r.ORG_CODE = #{districtCode})
+        <if test="introducerCodes">
+            OR (p.EMPL_ID IS NULL AND p.INTRO_ORG_MSTR_CODE = #{regionCode} AND p.INTRO_ORG_CODE = #{districtCode})
+        </if>
+        <if test="introducerNames">
+            OR (p.EMPL_ID IS NULL
+                <if test="introducerCodes">
+                AND (COALESCE(p.INTRO_ORG_MSTR_CODE, '') = '' OR COALESCE(p.INTRO_ORG_CODE, '') = '')
+                </if>
+                AND EXISTS (
+                    SELECT 1 FROM ORGMSTR o JOIN ORGDTL d ON d.ORG_MSTR_CODE = o.ORG_MSTR_CODE
+                     WHERE o.USE_IND = 'Y' AND d.USE_IND = 'Y'
+                       AND d.ORG_MSTR_CODE = #{regionCode} AND d.ORG_CODE = #{districtCode}
+                       AND TRIM(o.ORG_MSTR_NAME_HAN) = TRIM(p.INTRO_ORG_NAME)
+                       AND TRIM(d.ORG_NAME_HAN) = TRIM(p.INTRO_DISTRICT_NAME)
+                )
+                AND (SELECT COUNT(*) FROM ORGMSTR o JOIN ORGDTL d ON d.ORG_MSTR_CODE = o.ORG_MSTR_CODE
+                     WHERE o.USE_IND = 'Y' AND d.USE_IND = 'Y'
+                       AND TRIM(o.ORG_MSTR_NAME_HAN) = TRIM(p.INTRO_ORG_NAME)
+                       AND TRIM(d.ORG_NAME_HAN) = TRIM(p.INTRO_DISTRICT_NAME)) = 1)
+        </if>
+    </sql>
+
+    <sql id="targetColumns">
+        p.PERSON_ID AS personId, p.EMPL_ID AS employeeId, p.NAME AS name, p.STATUS_CODE AS stageCode,
+        p.FIND_DATE AS findDate, p.FAIL_DATE AS failDate, p.FAIL_RSN AS dropReason, p.TYPE1 AS type1, p.TYPE2 AS type2,
+        <include refid="introducerName"/> AS employeeName, r.BAN_CODE AS className,
+        CONCAT(COALESCE(DATE_FORMAT(p.SYS_MUSR_DTTM, '%Y%m%d%H%i%s'), ''), ':', COALESCE(p.STATUS_CODE, ''),
+            ':', COALESCE(p.FAIL_DATE, '')) AS revision,
+        CASE
+            <if test="intakeAvailable">
+            WHEN EXISTS (
+                SELECT 1 FROM CALLING_SHEET s WHERE s.PERSON_ID = p.PERSON_ID AND s.APPLICATION_ID IS NOT NULL
+            ) THEN 'YEOBEAK'
+            </if>
+            <if test="journalAvailable">
+            WHEN EXISTS (
+                SELECT 1 FROM DAILY_EVANGELISM_TARGET_LOG l WHERE l.PERSON_ID = p.PERSON_ID AND l.EVENT_KIND = 'NEW'
+            ) THEN 'MANUAL'
+            </if>
+            WHEN p.PERSON_ID IS NOT NULL THEN 'EXISTING'
+        END AS source
+    </sql>
+
+    <sql id="targetTables">
+        FROM PERSON_MSTR p
+        LEFT JOIN PSMSTR r ON r.EMPL_ID = p.EMPL_ID AND <include refid="effectiveEmployee"/>
+    </sql>
+
+    <sql id="targetScope">
+        (
+            <include refid="introducerScope"/>
+            <if test="intakeAvailable">
+            OR (p.EMPL_ID IS NULL AND EXISTS (
+                SELECT 1 FROM CALLING_SHEET s
+                 WHERE s.PERSON_ID = p.PERSON_ID AND s.APPLICATION_ID IS NOT NULL
+                   AND s.ORG_MSTR_CODE = #{regionCode} AND s.ORG_CODE = #{districtCode}
+            ))
+            </if>
+        )
+    </sql>
+
+    <select id="targets" resultType="map">
+        SELECT <include refid="targetColumns"/> <include refid="targetTables"/>
+         WHERE <include refid="targetScope"/>
+           AND (p.FIND_DATE IS NULL OR p.FIND_DATE = '' OR p.FIND_DATE &lt;= #{from})
+         ORDER BY source = 'YEOBEAK' AND p.STATUS_CODE = 'NEW' DESC, p.FAIL_DATE IS NULL DESC,
+                  p.FIND_DATE DESC, p.NAME, p.PERSON_ID
+    </select>
+
+    <select id="lockTarget" resultType="map">
+        SELECT <include refid="targetColumns"/> <include refid="targetTables"/>
+         WHERE p.PERSON_ID = #{personId} AND <include refid="targetScope"/>
+         FOR UPDATE
+    </select>
+
+    <sql id="pendingScope">
+        p.EMPL_ID IS NULL AND p.STATUS_CODE = 'NEW' AND COALESCE(p.FAIL_DATE, '') = ''
+        AND EXISTS (
+            SELECT 1 FROM CALLING_SHEET s
+             WHERE s.PERSON_ID = p.PERSON_ID AND s.APPLICATION_ID IS NOT NULL AND s.CALL_STATUS = 'NEW'
+               AND COALESCE(s.ORG_MSTR_CODE, '') = '' AND COALESCE(s.ORG_CODE, '') = ''
+        )
+    </sql>
+
+    <select id="pendingIntake" resultType="map">
+        SELECT <include refid="targetColumns"/> FROM PERSON_MSTR p LEFT JOIN PSMSTR r ON 1 = 0
+         WHERE <include refid="pendingScope"/>
+         ORDER BY p.SYS_RUSR_DTTM, p.PERSON_ID
+    </select>
+
+    <select id="lockPendingIntake" resultType="map">
+        SELECT <include refid="targetColumns"/> FROM PERSON_MSTR p LEFT JOIN PSMSTR r ON 1 = 0
+         WHERE p.PERSON_ID = #{personId} AND <include refid="pendingScope"/>
+         FOR UPDATE
+    </select>
+
+    <update id="assignIntakeSheet">
+        UPDATE CALLING_SHEET
+           SET EMPL_ID = #{employeeId}, EMPL_NAME_HAN = #{employeeName},
+               ORG_MSTR_CODE = #{regionCode}, ORG_CODE = #{districtCode}, ROW_VERSION = ROW_VERSION + 1,
+               SYS_MUSR_ID = #{stamp.userId}, SYS_MUSR_IP = #{stamp.ip}, SYS_MUSR_DTTM = #{stamp.utcNow}
+         WHERE PERSON_ID = #{personId} AND APPLICATION_ID IS NOT NULL AND CALL_STATUS = 'NEW'
+           AND COALESCE(ORG_MSTR_CODE, '') = '' AND COALESCE(ORG_CODE, '') = ''
+    </update>
+
+    <update id="assignIntakeTarget">
+        UPDATE PERSON_MSTR SET EMPL_ID = #{employeeId}, SYS_MUSR_ID = #{stamp.userId}, SYS_MUSR_IP = #{stamp.ip},
+           SYS_MUSR_DTTM = GREATEST(#{stamp.utcNow}, DATE_ADD(SYS_MUSR_DTTM, INTERVAL 1 SECOND))
+         WHERE PERSON_ID = #{personId} AND EMPL_ID IS NULL AND STATUS_CODE = 'NEW'
+    </update>
+
+    <sql id="milestoneColumn">
+        <choose>
+            <when test="toStage == 'MP'">MP_DATE</when>
+            <when test="toStage == 'CA'">CA_DATE</when>
+            <when test="toStage == 'HB'">HB_DATE</when>
+            <when test="toStage == 'HA'">HA_DATE</when>
+            <when test="toStage == 'YD'">YD_DATE</when>
+            <when test="toStage == 'BB' or toStage == 'BA'">BS_DATE</when>
+            <when test="toStage == 'SC'">SC_DATE</when>
+            <when test="toStage == 'SD'">SD_DATE</when>
+        </choose>
+    </sql>
+
+    <sql id="milestoneBinding">
+        <bind name="hasMilestone"
+              value="toStage == 'MP' or toStage == 'CA' or toStage == 'HB' or toStage == 'HA' or toStage == 'YD'
+                     or toStage == 'BB' or toStage == 'BA' or toStage == 'SC' or toStage == 'SD'"/>
+    </sql>
+
+    <insert id="insertTarget" useGeneratedKeys="true" keyProperty="personId" keyColumn="PERSON_ID">
+        <include refid="milestoneBinding"/>
+        INSERT INTO PERSON_MSTR (
+            EMPL_ID, NAME, FIND_DATE, TYPE1, TYPE2, STATUS_CODE,
+            <if test="hasMilestone">
+                <include refid="milestoneColumn"/>,
+            </if>
+            <include refid="auditColumns"/>
+        ) VALUES (
+            #{employeeId}, #{name}, #{findDate}, #{type1}, #{type2}, #{toStage},
+            <if test="hasMilestone">
+                #{date},
+            </if>
+            <include refid="auditValues"/>
+        )
+    </insert>
+
+    <update id="updateTarget">
+        <include refid="milestoneBinding"/>
+        UPDATE PERSON_MSTR
+         SET
+         <choose>
+             <when test="kind == 'DROP'">FAIL_DATE = #{date}, FAIL_RSN = #{dropReason},</when>
+             <otherwise>
+                 STATUS_CODE = #{toStage},
+                 <if test="firstFinding">FIND_DATE = #{date},</if>
+                 <if test="hasMilestone">
+                     <include refid="milestoneColumn"/> = COALESCE(NULLIF(<include refid="milestoneColumn"/>, ''), #{date}),
+                 </if>
+             </otherwise>
+         </choose>
+         SYS_MUSR_ID = #{stamp.userId}, SYS_MUSR_IP = #{stamp.ip},
+         SYS_MUSR_DTTM = GREATEST(#{stamp.utcNow}, DATE_ADD(SYS_MUSR_DTTM, INTERVAL 1 SECOND))
+         WHERE PERSON_ID = #{personId}
+    </update>
+
+    <insert id="insertChange">
+        INSERT INTO DAILY_EVANGELISM_TARGET_LOG (
+            PERSON_ID, BASE_DATE, ORG_MSTR_CODE, ORG_CODE, EVENT_KIND, PERSON_NAME, EMPL_NAME_HAN, BAN_CODE,
+            FIND_DATE, TYPE1, TYPE2, FROM_STAGE, TO_STAGE, FAIL_RSN, <include refid="auditColumns"/>
+        ) VALUES (
+            #{personId}, #{date}, #{regionCode}, #{districtCode}, #{kind}, #{name}, #{employeeName}, #{className},
+            #{findDate}, #{type1}, #{type2}, #{fromStage}, #{toStage}, #{dropReason}, <include refid="auditValues"/>
+        )
+    </insert>
+
+    <select id="listChanges" resultType="map">
+        SELECT BASE_DATE AS date, PERSON_ID AS personId, PERSON_NAME AS name, EVENT_KIND AS action,
+               FROM_STAGE AS fromStage, TO_STAGE AS toStage, FAIL_RSN AS dropReason, EMPL_NAME_HAN AS employeeName,
+               BAN_CODE AS className, FIND_DATE AS findDate, TYPE1 AS type1, TYPE2 AS type2
+          FROM DAILY_EVANGELISM_TARGET_LOG
+         WHERE ORG_MSTR_CODE = #{regionCode} AND ORG_CODE = #{districtCode}
+           AND BASE_DATE BETWEEN #{from} AND #{to}
+         ORDER BY BASE_DATE, LOG_ID
+    </select>
+
+    <select id="listHistoricalChanges" resultType="map">
+        WITH milestones(ordinal, eventKind, stage) AS (
+            SELECT 0, 'NEW', 'CB' UNION ALL SELECT 1, 'STAGE', 'CA' UNION ALL SELECT 2, 'STAGE', 'MP'
+            UNION ALL SELECT 3, 'STAGE', 'HB' UNION ALL SELECT 4, 'STAGE', 'HA' UNION ALL SELECT 5, 'STAGE', 'YD'
+            UNION ALL SELECT 6, 'STAGE', 'BS' UNION ALL SELECT 7, 'STAGE', 'SC'
+            UNION ALL SELECT 8, 'STAGE', 'SD' UNION ALL SELECT 9, 'DROP', NULL
+        ), snapshots AS (
+            SELECT p.PERSON_ID, p.NAME, p.EMPL_ID, p.FIND_DATE, p.TYPE1, p.TYPE2, p.STATUS_CODE, p.FAIL_RSN,
+                   <if test="introducerCodes">p.INTRO_ORG_MSTR_CODE, p.INTRO_ORG_CODE,</if>
+                   <if test="introducerNames">p.INTRO_ORG_NAME, p.INTRO_DISTRICT_NAME,</if>
+                   <if test="introducerEmployeeName">p.INTRO_EMPL_NAME,</if>
+                   m.eventKind, m.stage, m.ordinal,
+                   CASE m.ordinal WHEN 0 THEN p.FIND_DATE WHEN 1 THEN p.CA_DATE WHEN 2 THEN p.MP_DATE
+                       WHEN 3 THEN p.HB_DATE WHEN 4 THEN p.HA_DATE WHEN 5 THEN p.YD_DATE WHEN 6 THEN p.BS_DATE
+                       WHEN 7 THEN p.SC_DATE WHEN 8 THEN p.SD_DATE WHEN 9 THEN p.FAIL_DATE END AS BASE_DATE
+              FROM PERSON_MSTR p CROSS JOIN milestones m
+        )
+        SELECT p.BASE_DATE AS date, p.PERSON_ID AS personId, p.NAME AS name, p.eventKind AS action,
+               CASE WHEN p.eventKind = 'DROP' THEN p.STATUS_CODE ELSE NULL END AS fromStage,
+               p.stage AS toStage, CASE WHEN p.eventKind = 'DROP' THEN p.FAIL_RSN ELSE NULL END AS dropReason,
+               <include refid="introducerName"/> AS employeeName, r.BAN_CODE AS className, p.FIND_DATE AS findDate,
+               p.TYPE1 AS type1, p.TYPE2 AS type2
+          FROM snapshots p
+          LEFT JOIN PSMSTR r ON r.EMPL_ID = p.EMPL_ID AND r.EFF_DATE_FROM = (
+               SELECT MAX(e.EFF_DATE_FROM) FROM PSMSTR e
+                WHERE e.EMPL_ID = p.EMPL_ID
+                  AND e.EFF_DATE_FROM &lt;= p.BASE_DATE AND e.EFF_DATE_TO &gt;= p.BASE_DATE
+          )
+         WHERE p.BASE_DATE BETWEEN #{from} AND #{to}
+           AND (<include refid="introducerScope"/>)
+           <if test="journalAvailable">
+           AND NOT EXISTS (
+               SELECT 1 FROM DAILY_EVANGELISM_TARGET_LOG l WHERE l.PERSON_ID = p.PERSON_ID AND (
+                    (p.eventKind = 'NEW' AND l.EVENT_KIND = 'NEW')
+                    OR (p.eventKind = 'NEW' AND l.EVENT_KIND = 'STAGE' AND l.BASE_DATE = p.BASE_DATE AND l.TO_STAGE = 'CB')
+                    OR (p.eventKind = 'STAGE' AND l.BASE_DATE = p.BASE_DATE AND l.TO_STAGE = p.stage)
+                    OR (p.eventKind = 'STAGE' AND p.stage = 'BS' AND l.BASE_DATE = p.BASE_DATE AND l.TO_STAGE IN ('BB','BA'))
+                    OR (p.eventKind = 'DROP' AND l.EVENT_KIND = 'DROP' AND l.BASE_DATE = p.BASE_DATE)
+               )
+           )
+           </if>
+         ORDER BY p.BASE_DATE, p.PERSON_ID, p.ordinal
+    </select>
+
+    <select id="selectWeekStart" resultType="string">
+        SELECT CONFIG_VALUE FROM SYSCFG
+         WHERE LIB_ID = #{storageKey} AND CONFIG_CODE IN ('WEEK_START', 'weekStart')
+         ORDER BY CONFIG_CODE = 'WEEK_START' DESC LIMIT 1
+    </select>
+
+    <select id="selectCodes" resultType="map">
+        SELECT BASE_CODE AS code, CODE_NAME_HAN AS name FROM CDBASE
+         WHERE PATTERN_ID = #{group}
+         ORDER BY SORT_NO, BASE_CODE
+    </select>
+</mapper>

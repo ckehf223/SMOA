@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
@@ -14,10 +15,11 @@ import org.junit.jupiter.api.Test;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.smoa.permission.PermissionPackage;
 import com.smoa.program.Program;
+import com.smoa.program.ProgramAction;
 import com.smoa.support.ApiTestBase;
 import com.smoa.support.TestClient;
 
-/** 프로그램 정보 관리: 시드 24+1 개, 불변 ID, UUID/대문자/하이픈 ID, 미등록 모듈·경로 거부, 등록 후 패키지 권한 부여. */
+/** 프로그램 정보 관리: 기본 카탈로그, 불변 ID, UUID/대문자/하이픈 ID, 미등록 모듈·경로 거부, 등록 후 패키지 권한 부여. */
 class ProgramAdminApiTest extends ApiTestBase {
 
     private static Map<String, Object> body(String id, String path) {
@@ -41,10 +43,17 @@ class ProgramAdminApiTest extends ApiTestBase {
         assertThat(ids).contains("dashboard", "regionData", "memberData", "classData", "findingStats", "diagnostics",
                 "stagePerformance", "socialingManage", "socialingStats", "callingManage", "callingStats", "people",
                 "activities", "regionalActivity", "stages", "history", "reports", "daily", "goals", "settings",
-                "organization", "codes", "users", "permissions", "programs", "callingSheet");
+                "organization", "codes", "users", "permissions", "programs", "callingSheet", "dailyEvangelism",
+                "districtDailyReport", "yeobeakApplications");
         // 모든 시드 프로그램은 등록된 모듈을 가리킨다
         list.forEach(p -> assertThat(p.get("moduleId").asText()).isNotBlank());
-        admin.get("/api/admin/modules").andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(10));
+        admin.get("/api/admin/modules").andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(13));
+        assertThat(programs.findById("yeobeakApplications")).map(Program::actions).contains(Set.of(ProgramAction.READ));
+        JsonNode menus = admin.json(admin.get("/api/auth/me").andExpect(status().isOk())).get("menus");
+        Map<String, String> groups = new LinkedHashMap<>();
+        menus.forEach(menu -> groups.put(menu.get("programId").asText(), menu.get("group").asText()));
+        assertThat(groups).containsEntry("dailyEvangelism", "기록관리").containsEntry("districtDailyReport", "데이터현황")
+                .containsEntry("yeobeakApplications", "기록관리");
     }
 
     @Test

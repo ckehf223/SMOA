@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smoa.regiontrend.RegionTrendMapper">
+    <sql id="windows">
+        trendWindows AS (
+        <foreach collection="windows" item="window" separator=" UNION ALL ">
+            SELECT #{window.index} AS periodIndex, CAST(#{window.from} AS CHAR(8)) AS firstDay,
+                   CAST(#{window.to} AS CHAR(8)) AS lastDay
+        </foreach>
+        )
+    </sql>
+
+    <select id="hasStockSnapshots" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM information_schema.TABLES
+                        WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = 'district_daily_stock')
+    </select>
+
+    <select id="selectFacts" resultType="map">
+        WITH <include refid="windows"/>,
+            <include refid="com.smoa.module.mapper.AnalyticsMapper.dashboardPeopleSource"/>,
+            stages(stageIndex) AS (
+                SELECT 0 UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4
+                UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8
+            ), dated AS (
+                SELECT R.PERSON_ID, R.ORG_MSTR_CODE, R.ORG_CODE, R.FAIL_DATE, E.stageIndex,
+                       CASE E.stageIndex
+                           WHEN 0 THEN R.FIND_DATE WHEN 1 THEN R.MP_DATE WHEN 2 THEN R.CA_DATE
+                           WHEN 3 THEN R.HB_DATE WHEN 4 THEN R.HA_DATE WHEN 5 THEN R.YD_DATE
+                           WHEN 6 THEN R.BS_DATE WHEN 7 THEN R.SC_DATE WHEN 8 THEN R.SD_DATE
+                       END AS stageDate
+                  FROM dashboard_people R CROSS JOIN stages E
+                 WHERE <include refid="com.smoa.module.mapper.RecordsMapper.scopeCond">
+                     <property name="a" value="R"/>
+                 </include>
+            ), milestones AS (
+                SELECT PERSON_ID, ORG_MSTR_CODE, ORG_CODE, stageIndex, stageDate,
+                       CASE WHEN FAIL_DATE REGEXP '^[1-9][0-9]{3}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])$'
+                                 AND CAST(RIGHT(FAIL_DATE, 2) AS UNSIGNED) &lt;= DAY(LAST_DAY(CONCAT(LEFT(FAIL_DATE, 6), '01')))
+                            THEN FAIL_DATE END AS confirmedFailDate
+                  FROM dated
+                 WHERE stageDate REGEXP '^[1-9][0-9]{3}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])$'
+                   AND CAST(RIGHT(stageDate, 2) AS UNSIGNED) &lt;= DAY(LAST_DAY(CONCAT(LEFT(stageDate, 6), '01')))
+                   AND stageDate &lt;= (SELECT MAX(lastDay) FROM trendWindows)
+            ), holdings AS (
+                SELECT W.periodIndex, M.ORG_MSTR_CODE, M.ORG_CODE, M.stageIndex,
+                       ROW_NUMBER() OVER (
+                           PARTITION BY W.periodIndex, M.PERSON_ID ORDER BY M.stageDate DESC, M.stageIndex DESC
+                       ) AS stageRank
+                  FROM trendWindows W JOIN milestones M ON M.stageDate &lt;= W.lastDay
+                 WHERE M.confirmedFailDate IS NULL OR M.confirmedFailDate &gt; W.lastDay
+            )
+        SELECT W.periodIndex, M.ORG_MSTR_CODE AS regionCode, M.ORG_CODE AS districtCode,
+               M.stageIndex, 'arrival' AS kind, COUNT(*) AS amount
+          FROM trendWindows W JOIN milestones M ON M.stageDate BETWEEN W.firstDay AND W.lastDay
+         GROUP BY W.periodIndex, M.ORG_MSTR_CODE, M.ORG_CODE, M.stageIndex
+        UNION ALL
+        SELECT H.periodIndex, H.ORG_MSTR_CODE AS regionCode, H.ORG_CODE AS districtCode,
+               H.stageIndex, 'stock' AS kind, COUNT(*) AS amount
+          FROM holdings H WHERE H.stageRank = 1
+         GROUP BY H.periodIndex, H.ORG_MSTR_CODE, H.ORG_CODE, H.stageIndex
+    </select>
+
+    <select id="selectStockSnapshots" resultType="map">
+        WITH <include refid="windows"/>
+        SELECT W.periodIndex, S.ORG_MSTR_CODE AS regionCode, S.ORG_CODE AS districtCode,
+               S.STOCK_CODE AS metric, S.STOCK_COUNT AS amount
+          FROM trendWindows W JOIN DISTRICT_DAILY_STOCK S ON S.BASE_DATE = W.lastDay
+         WHERE <include refid="com.smoa.module.mapper.RecordsMapper.scopeCond">
+             <property name="a" value="S"/>
+         </include>
+    </select>
+</mapper>

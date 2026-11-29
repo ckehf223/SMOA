@@ -52,6 +52,7 @@
         T.JOB_CODE AS employment,
         T.STAGE_CODE AS stageId,
         T.STATUS_CODE AS status,
+        NULL AS dropoutDate,
         T.APPOINTMENT_TEXT AS appointment,
         T.NOTES AS notes,
         T.CUSTOM_JSON AS custom,
@@ -99,12 +100,6 @@
 
     <!-- ================= 공통코드 / 참조 ================= -->
 
-    <select id="selectLibrary" resultType="map">
-        SELECT L.LIB_ID AS libId, (L.USE_IND = 'Y') AS active
-          FROM LIBMSTR L
-         WHERE L.LIB_ID = #{libId}
-    </select>
-
     <select id="selectCodeItems" resultType="map">
         SELECT D.GROUP_CODE AS groupCode,
                D.ITEM_CODE AS itemCode,
@@ -134,6 +129,147 @@
     </select>
 
     <!-- ================= 대상자 ================= -->
+
+    <select id="selectCanonicalPeopleShape" resultType="map">
+        SELECT MAX(TABLE_NAME = 'TGMSTR') AS legacy,
+               SUM(TABLE_NAME = 'PERSON_MSTR' AND COLUMN_NAME IN ('PERSON_ID', 'EMPL_ID', 'FIND_DATE', 'STATUS_CODE')) = 4 AS canonical,
+               MAX(TABLE_NAME = 'PERSON_MSTR' AND COLUMN_NAME = 'PHONE_LAST4') AS maskedContact,
+               MAX(TABLE_NAME = 'PERSON_MSTR' AND COLUMN_NAME = 'SEX_CODE') AS sexCode,
+               MAX(TABLE_NAME = 'PERSON_MSTR' AND COLUMN_NAME = 'FIND_TOOL') AS findTool,
+               MAX(TABLE_NAME = 'PERSON_MSTR' AND COLUMN_NAME = 'INTRO_EMPL_NAME') AS introName,
+               MAX(TABLE_NAME = 'PERSON_MSTR' AND COLUMN_NAME = 'INTRO_CLASS_NAME') AS introClass,
+               MAX(TABLE_NAME = 'PERSON_MSTR' AND COLUMN_NAME = 'SOURCE_TYPE1') AS sourceType1,
+               SUM(TABLE_NAME = 'PERSON_MSTR' AND COLUMN_NAME IN ('INTRO_ORG_MSTR_CODE','INTRO_ORG_CODE')) = 2 AS introScope,
+               MAX(TABLE_NAME = 'PSMSTR' AND COLUMN_NAME = 'EMPL_CODE') AS employeeCode,
+               SUM(TABLE_NAME = 'CALLING_SHEET' AND COLUMN_NAME IN ('PERSON_ID', 'PHONE_LAST4', 'APPLICATION_ID', 'SYS_RUSR_ID')) = 4 AS intakeContact
+          FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('PERSON_MSTR', 'TGMSTR', 'PSMSTR', 'CALLING_SHEET')
+    </select>
+
+    <select id="selectCanonicalPeopleCodes" resultType="map">
+        SELECT CASE PATTERN_ID WHEN 'JD01' THEN 'STAGE' ELSE PATTERN_ID END AS groupCode,
+               BASE_CODE AS itemCode, CODE_NAME_HAN AS itemName, SORT_NO AS sortOrder, 1 AS active
+          FROM CDBASE
+        UNION ALL
+        SELECT 'STAGE', 'NEW', '접수 대기', -1, 1
+         WHERE NOT EXISTS (SELECT BASE_CODE FROM CDBASE WHERE PATTERN_ID = 'JD01' AND BASE_CODE = 'NEW')
+         ORDER BY groupCode, sortOrder, itemCode
+    </select>
+
+    <sql id="canonicalPeopleFindDate">
+        CASE WHEN p.FIND_DATE REGEXP '^[1-9][0-9]{3}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])$'
+             THEN CASE WHEN DATE_ADD(STR_TO_DATE(p.FIND_DATE, '%Y%m%d'), INTERVAL 0 DAY) IS NOT NULL
+                  THEN p.FIND_DATE END
+        END
+    </sql>
+
+    <sql id="canonicalPeopleSource">
+        FROM (
+            SELECT p.PERSON_ID AS id, p.NAME AS name, p.AGE AS age,
+                   <if test="shape.sexCode">COALESCE(g.CODE_NAME_HAN, p.SEX_CODE) AS gender,</if>
+                   <include refid="canonicalPeopleFindDate"/> AS foundDate,
+                   p.FIND_TIME AS foundTime,
+                   COALESCE(<if test="shape.sourceType1">NULLIF(TRIM(p.SOURCE_TYPE1), ''),</if>
+                            t1.CODE_NAME_HAN, p.TYPE1) AS classification1,
+                   COALESCE(t2.CODE_NAME_HAN, p.TYPE2) AS classification2,
+                   p.FIND_PLACE AS place, p.RESIDENCE AS residence, p.TEACHER_NAME AS teacher, p.FAIL_RSN AS reason,
+                   <if test="shape.findTool">p.FIND_TOOL AS tool,</if>
+                   p.EMPL_ID AS introducerId,
+                   <choose>
+                     <when test="shape.employeeCode">e.EMPL_CODE AS introducerCode,</when>
+                     <otherwise>CAST(e.EMPL_ID AS CHAR) AS introducerCode,</otherwise>
+                   </choose>
+                   <choose>
+                     <when test="shape.introName">COALESCE(e.EMPL_NAME_HAN, p.INTRO_EMPL_NAME) AS introducerName,</when>
+                     <otherwise>e.EMPL_NAME_HAN AS introducerName,</otherwise>
+                   </choose>
+                   COALESCE(br.CODE_NAME_HAN, e.BAN_CODE<if test="shape.introClass">, p.INTRO_CLASS_NAME</if>) AS className,
+                   COALESCE(j.CODE_NAME_HAN, NULLIF(e.JOB_CODE, '0')) AS employment,
+                   <choose>
+                     <when test="shape.introScope">
+                       COALESCE(s.ORG_MSTR_CODE, d.ORG_MSTR_CODE) AS ORG_MSTR_CODE,
+                       COALESCE(s.ORG_CODE, d.ORG_CODE) AS ORG_CODE,
+                     </when>
+                     <otherwise>d.ORG_MSTR_CODE AS ORG_MSTR_CODE, d.ORG_CODE AS ORG_CODE,</otherwise>
+                   </choose>
+                   p.STATUS_CODE AS stageId,
+                   CASE WHEN p.FAIL_DATE REGEXP '^[1-9][0-9]{3}(0[1-9]|1[0-2])(0[1-9]|[12][0-9]|3[01])$'
+                        AND DATE_ADD(STR_TO_DATE(p.FAIL_DATE, '%Y%m%d'), INTERVAL 0 DAY) IS NOT NULL
+                        THEN 'dropped' ELSE 'active' END AS status,
+                   NULLIF(p.FAIL_DATE, '') AS dropoutDate,
+                   p.REMARK AS notes, p.MP_DATE AS manpikDate, p.CA_DATE AS findADate, p.HB_DATE AS habBDate,
+                   p.HA_DATE AS habADate, p.YD_DATE AS youngTtaDate, p.BS_DATE AS bokshinDate,
+                   p.SC_DATE AS cardReceivedDate, p.SD_DATE AS centerRegisteredDate,
+                   COALESCE(
+                       <if test="shape.maskedContact">CASE WHEN p.PHONE_LAST4 REGEXP '^[0-9]{4}$' THEN p.PHONE_LAST4 END,</if>
+                       <if test="shape.intakeContact">
+                           CASE WHEN p.SYS_RUSR_ID = 'YEOBEAK' THEN (
+                               SELECT CASE WHEN COUNT(DISTINCT q.PHONE_LAST4) = 1 THEN MAX(q.PHONE_LAST4) END
+                                 FROM CALLING_SHEET q
+                                WHERE q.PERSON_ID = p.PERSON_ID AND q.SYS_RUSR_ID = 'YEOBEAK'
+                                  AND q.APPLICATION_ID IS NOT NULL AND q.PHONE_LAST4 REGEXP '^[0-9]{4}$'
+                           ) END,
+                       </if>
+                       NULL, NULL
+                   ) AS phoneLast4,
+                   0 AS rowVersion, DATE_FORMAT(p.SYS_RUSR_DTTM, '%Y-%m-%dT%H:%i:%sZ') AS createdAt,
+                   DATE_FORMAT(p.SYS_MUSR_DTTM, '%Y-%m-%dT%H:%i:%sZ') AS updatedAt
+              FROM PERSON_MSTR p
+              LEFT JOIN PSMSTR e ON e.EMPL_ID = p.EMPL_ID AND e.EFF_DATE_FROM = (
+                  SELECT MAX(r.EFF_DATE_FROM) FROM PSMSTR r WHERE r.EMPL_ID = p.EMPL_ID
+                   AND r.EFF_DATE_FROM &lt;= (<include refid="canonicalPeopleFindDate"/>)
+                   AND r.EFF_DATE_TO &gt;= p.FIND_DATE
+              )
+              LEFT JOIN ORGDTL d ON d.ORG_MSTR_CODE = e.ORG_MSTR_CODE AND d.ORG_CODE = e.ORG_CODE
+              <if test="shape.introScope">
+                LEFT JOIN ORGDTL s ON s.ORG_MSTR_CODE = p.INTRO_ORG_MSTR_CODE AND s.ORG_CODE = p.INTRO_ORG_CODE
+              </if>
+              <if test="shape.sexCode">
+                LEFT JOIN CDBASE g ON g.PATTERN_ID = 'PS04' AND g.BASE_CODE = p.SEX_CODE
+              </if>
+              LEFT JOIN CDBASE br ON br.PATTERN_ID = 'PS02' AND br.BASE_CODE = e.BAN_CODE
+              LEFT JOIN CDBASE j ON j.PATTERN_ID = 'PS03' AND j.BASE_CODE = e.JOB_CODE
+              LEFT JOIN CDBASE t1 ON t1.PATTERN_ID = 'AT03' AND t1.BASE_CODE = p.TYPE1
+              LEFT JOIN CDBASE t2 ON t2.PATTERN_ID = 'AT02' AND t2.BASE_CODE = p.TYPE2
+        ) T
+    </sql>
+
+    <sql id="canonicalPeopleScope">
+         WHERE (<include refid="scopeCond"><property name="a" value="T"/></include>)
+    </sql>
+
+    <sql id="canonicalPeopleFilters">
+        <include refid="canonicalPeopleScope"/>
+        <if test="f.regionCode != null">AND T.ORG_MSTR_CODE = #{f.regionCode}</if>
+        <if test="f.districtCode != null">AND T.ORG_CODE = #{f.districtCode}</if>
+        <if test="f.stageId != null">AND T.stageId = #{f.stageId}</if>
+        <if test="f.status != null">AND T.status = #{f.status}</if>
+        <if test="f.phoneLast4 != null">AND T.phoneLast4 = #{f.phoneLast4}</if>
+        <if test="f.foundFrom != null">AND T.foundDate &gt;= DATE_FORMAT(#{f.foundFrom}, '%Y%m%d')</if>
+        <if test="f.foundTo != null">AND T.foundDate &lt;= DATE_FORMAT(#{f.foundTo}, '%Y%m%d')</if>
+        <if test="f.q != null">
+            AND (LOCATE(#{f.q}, COALESCE(T.name, '')) &gt; 0
+              OR LOCATE(#{f.q}, COALESCE(T.introducerName, '')) &gt; 0
+              OR LOCATE(#{f.q}, COALESCE(T.teacher, '')) &gt; 0
+              OR CAST(T.id AS CHAR) = #{f.q})
+        </if>
+    </sql>
+
+    <select id="selectCanonicalPeople" resultType="map">
+        SELECT T.*, T.ORG_MSTR_CODE AS regionCode, T.ORG_CODE AS districtCode
+        <include refid="canonicalPeopleSource"/><include refid="canonicalPeopleFilters"/>
+        ORDER BY T.name, T.id LIMIT #{f.limit} OFFSET #{f.offset}
+    </select>
+
+    <select id="countCanonicalPeople" resultType="long">
+        SELECT COUNT(*) <include refid="canonicalPeopleSource"/><include refid="canonicalPeopleFilters"/>
+    </select>
+
+    <select id="selectCanonicalPerson" resultType="map">
+        SELECT T.*, T.ORG_MSTR_CODE AS regionCode, T.ORG_CODE AS districtCode
+        <include refid="canonicalPeopleSource"/><include refid="canonicalPeopleScope"/>
+        AND T.id = #{id}
+    </select>
 
     <!-- 목록·건수·내보내기가 같은 조건을 쓰도록 한 곳에 둔다(조건이 어긋나면 총건수가 틀린다). -->
     <sql id="personFilter">
@@ -306,6 +442,76 @@
     </update>
 
     <!-- ================= 활동 ================= -->
+
+    <select id="selectActivityStorage" resultType="map">
+        SELECT (SELECT COUNT(*) = 5 FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = 'actmstr'
+                   AND COLUMN_NAME IN ('ACT_ID', 'LIB_ID', 'ACT_DATE', 'TGT_ID', 'DEL_IND')) AS legacy,
+               (SELECT COUNT(*) = 9 FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = 'active_mstr'
+                   AND COLUMN_NAME IN ('ACTIVE_ID', 'ACTIVE_TYPE', 'BASE_DATE', 'PLACE', 'START_TIME', 'END_TIME',
+                                       'EMPL_ID', 'EMPL_NAME_HAN', 'MANAGER_IND')) AS segments,
+               (SELECT COUNT(*) = 1 FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = 'active_mstr' AND COLUMN_NAME = 'SOURCE_REPORT_ID')
+               AND (SELECT COUNT(*) = 8 FROM information_schema.COLUMNS
+                     WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) IN ('manager_report', 'active_report')
+                       AND COLUMN_NAME IN ('REPORT_ID', 'BASE_DATE', 'ORG_MSTR_CODE', 'ORG_CODE')) AS activityReportScope,
+               (SELECT COUNT(*) = 4 FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = 'active_mstr'
+                   AND COLUMN_NAME IN ('ORG_MSTR_CODE', 'ORG_CODE', 'BAN_CODE', 'SESSION_KEY')) AS activityImportScope,
+               (SELECT COUNT(*) = 1 FROM information_schema.COLUMNS
+                 WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = 'active_mstr'
+                   AND COLUMN_NAME = 'ACTIVE_KIND_NAME') AS activityKind
+    </select>
+
+    <sql id="activitySegmentSource">
+        WITH <include refid="com.smoa.module.mapper.AnalyticsMapper.dashboardActivitySource"/>
+    </sql>
+
+    <sql id="activitySegmentFilter">
+         WHERE (<include refid="scopeCond"><property name="a" value="A"/></include>)
+         <if test="f.id != null">AND A.ACTIVE_ID = #{f.id}</if>
+         <if test="f.regionCode != null">AND A.ORG_MSTR_CODE = #{f.regionCode}</if>
+         <if test="f.districtCode != null">AND A.ORG_CODE = #{f.districtCode}</if>
+    </sql>
+
+    <select id="selectActivitySegments" resultType="map">
+        <include refid="activitySegmentSource"/>
+        SELECT CAST(A.ACTIVE_ID AS CHAR) AS id,
+               DATE_ADD(STR_TO_DATE(A.BASE_DATE, '%Y%m%d'), INTERVAL 0 DAY) AS `date`,
+               CASE WHEN A.START_TIME REGEXP '^([01][0-9]|2[0-3])[0-5][0-9]$'
+                    THEN CONCAT(LEFT(A.START_TIME, 2), ':', RIGHT(A.START_TIME, 2)) END AS startTime,
+               CASE WHEN A.END_TIME REGEXP '^([01][0-9]|2[0-3])[0-5][0-9]$'
+                    THEN CONCAT(LEFT(A.END_TIME, 2), ':', RIGHT(A.END_TIME, 2)) END AS endTime,
+               A.DURATION_MINUTES AS minutes, A.EMPL_ID AS workerId, A.EMPL_NAME AS worker, A.BAN_CODE AS className,
+               A.ORG_MSTR_CODE AS regionCode, A.ORG_CODE AS districtCode, A.PLACE AS place,
+               A.CLASS2_CODE AS classification2,
+               COALESCE(NULLIF(A.ACTIVITY_KIND, ''), CASE WHEN A.CLASS2_CODE IN ('LB', '노방') THEN '노방'
+                    ELSE COALESCE(NULLIF(c.CODE_NAME_HAN, ''), NULLIF(A.CLASS2_CODE, '')) END) AS type,
+               CASE WHEN A.IS_DESKTOP THEN 'DESKTOP' WHEN A.MANAGER_IND = 'Y' THEN 'ORGANIZER'
+                    WHEN A.MANAGER_IND = 'N' THEN 'PARTICIPANT' END AS reportRole,
+               0 AS rowVersion
+          FROM dashboard_activity A
+          LEFT JOIN CDBASE c ON c.PATTERN_ID = 'AT02' AND c.BASE_CODE = A.CLASS2_CODE
+          LEFT JOIN ORGMSTR r ON r.ORG_MSTR_CODE = A.ORG_MSTR_CODE
+          LEFT JOIN ORGDTL d ON d.ORG_MSTR_CODE = A.ORG_MSTR_CODE AND d.ORG_CODE = A.ORG_CODE
+        <include refid="activitySegmentFilter"/>
+         ORDER BY A.BASE_DATE DESC, r.SORT_NO IS NULL, r.SORT_NO, A.ORG_MSTR_CODE,
+                  d.SORT_NO IS NULL, d.SORT_NO, A.ORG_CODE, A.START_TIME DESC, A.ACTIVE_ID DESC
+         LIMIT #{f.limit} OFFSET #{f.offset}
+    </select>
+
+    <select id="countActivitySegments" resultType="long">
+        <include refid="activitySegmentSource"/>
+        SELECT COUNT(*) FROM dashboard_activity A <include refid="activitySegmentFilter"/>
+    </select>
+
+    <select id="summarizeActivitySegments" resultType="map">
+        <include refid="activitySegmentSource"/>
+        SELECT COUNT(*) AS count, COALESCE(SUM(A.DURATION_MINUTES), 0) AS minutes,
+               COUNT(*) - COUNT(A.DURATION_MINUTES) AS missingTimeCount
+          FROM dashboard_activity A <include refid="activitySegmentFilter"/>
+    </select>
 
     <sql id="activityFilter">
          WHERE A.LIB_ID = #{libId}
@@ -612,9 +818,16 @@
            AND T.LIB_ID = #{libId}
     </insert>
 
-    <select id="lockLibrary" resultType="string">
-        SELECT L.LIB_ID FROM LIBMSTR L WHERE L.LIB_ID = #{libId} FOR UPDATE
-    </select>
+    <insert id="lockBusinessWrites">
+        INSERT INTO SYSCFG (
+            LIB_ID, CONFIG_CODE, CONFIG_NAME,
+            SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM
+        ) VALUES (
+            #{libId}, 'BUSINESS_WRITE_LOCK', '업무 저장 잠금',
+            #{stamp.userId}, #{stamp.ip}, #{stamp.utcNow}, #{stamp.userId}, #{stamp.ip}, #{stamp.utcNow}
+        )
+        ON DUPLICATE KEY UPDATE CONFIG_CODE = VALUES(CONFIG_CODE)
+    </insert>
 
     <select id="selectLastChangeLog" resultType="map">
         SELECT C.SEQ_NO AS seq, C.ENTRY_HASH AS hash

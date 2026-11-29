@@ -62,6 +62,7 @@ public class CallingSheetService {
     private static final Pattern DIGITS = Pattern.compile("\\d{1,18}");
     private static final Set<String> BODY_KEYS = new LinkedHashSet<>();
     private static final Set<String> ROUND_KEYS = Set.of("code", "label", "callerUserId", "callerName", "remove");
+    private static final Set<String> ASSIGNMENT_FIELDS = Set.of("rowVersion", "assignedUserId", "notes", "rounds");
     private static final LocalDate MIN_DATE = LocalDate.of(1900, 1, 1);
     private static final LocalDate MAX_DATE = LocalDate.of(2100, 12, 31);
 
@@ -107,10 +108,15 @@ public class CallingSheetService {
         result.put("statuses", repository.distinctValues("callStatus", scope, 200));
         result.put("results", repository.distinctValues("callResult", scope, 200));
         boolean write = grant.can(PROGRAM_ID, ProgramAction.WRITE);
+        boolean assignmentOnly = repository.assignmentOnly();
+        result.put("assignmentOnly", assignmentOnly);
         result.put("canWrite", write);
         result.put("canExport", grant.can(PROGRAM_ID, ProgramAction.EXPORT));
-        result.put("sortKeys", new TreeSet<>(SheetQuery.SORT_KEYS));
-        result.put("fields", java.util.Arrays.stream(SheetField.values()).map(f -> Map.of("key", f.key(), "label",
+        var sortKeys = new TreeSet<>(SheetQuery.SORT_KEYS);
+        if (assignmentOnly) sortKeys.remove("callResult");
+        result.put("sortKeys", sortKeys);
+        result.put("fields", java.util.Arrays.stream(SheetField.values())
+                .filter(f -> !assignmentOnly || f != SheetField.CALL_RESULT).map(f -> Map.of("key", f.key(), "label",
                 f.label(), "kind", f.kind().name(), "max", f.max())).toList());
         if (write) {
             // 쓰기 권한자에게만: 콜링 담당 선택용 활성 계정(내부 ID + 표시명만).
@@ -135,7 +141,7 @@ public class CallingSheetService {
     public SheetRow get(AccessGrant grant, long id, boolean includeDeleted) {
         requireAction(grant, ProgramAction.READ);
         if (includeDeleted) {
-            requireAction(grant, ProgramAction.WRITE);
+            requireFullWrite(grant);
         }
         return repository.find(id, ScopeSpec.of(grant, reference), includeDeleted)
                 .orElseThrow(() -> ApiException.notFound("자료를 찾을 수 없습니다."));
@@ -160,19 +166,19 @@ public class CallingSheetService {
     }
 
     public List<Lookup> targets(AccessGrant grant, String q, int limit) {
-        requireAction(grant, ProgramAction.WRITE);
+        requireFullWrite(grant);
         return repository.targets(trimOrNull(q, 100), ScopeSpec.of(grant, reference), clamp(limit, 1, 30, 20));
     }
 
     public List<Lookup> members(AccessGrant grant, String q, int limit) {
-        requireAction(grant, ProgramAction.WRITE);
+        requireFullWrite(grant);
         return repository.members(trimOrNull(q, 100), ScopeSpec.of(grant, reference), clamp(limit, 1, 30, 20));
     }
 
     // ================= 쓰기 =================
 
     public SheetRow create(AccessGrant grant, Map<String, Object> body) {
-        requireAction(grant, ProgramAction.WRITE);
+        requireFullWrite(grant);
         ScopeSpec scope = ScopeSpec.of(grant, reference);
         Parsed p = parse(body, true);
         if (p.rowVersion != null) {
@@ -253,7 +259,7 @@ public class CallingSheetService {
     }
 
     private SheetRow setDeleted(AccessGrant grant, long id, Long rowVersion, boolean deleted) {
-        requireAction(grant, ProgramAction.WRITE);
+        requireFullWrite(grant);
         if (rowVersion == null) {
             throw ApiException.badRequest("ROW_VERSION_REQUIRED", "rowVersion 이 필요합니다.");
         }
@@ -284,6 +290,7 @@ public class CallingSheetService {
 
     private Prepared prepare(AccessGrant grant, ScopeSpec scope, long id, Map<String, Object> body) {
         Parsed p = parse(body, false);
+        if (repository.assignmentOnly()) validateAssignmentPatch(body, p);
         if (p.rowVersion == null) {
             throw ApiException.badRequest("ROW_VERSION_REQUIRED", "rowVersion 이 필요합니다.");
         }
@@ -311,6 +318,10 @@ public class CallingSheetService {
         List<RoundEntry> upserts = new ArrayList<>();
         List<String> removals = new ArrayList<>();
         mergeRounds(current.rounds(), p.rounds, upserts, removals);
+        if (repository.assignmentOnly() && upserts.stream().anyMatch(round ->
+                round.callerName() != null && round.callerName().length() > 60)) {
+            throw ApiException.badRequest("INVALID_ROUNDS", "회차 담당 이름을 60자 이내로 입력하세요.");
+        }
         checkReferences(changes, upserts, p.fields.keySet(), scope);
         Set<SheetField> touched = changes.keySet();
         Parsed effective = p.restrictedTo(touched);
@@ -345,13 +356,35 @@ public class CallingSheetService {
         if (r.outcome() == Outcome.CONFLICT) {
             throw versionConflict();
         }
-        ObjectNode before = JSON.createObjectNode().put("rowVersion", p.expectedVersion());
-        ObjectNode after = JSON.createObjectNode().put("rowVersion", r.row().rowVersion());
-        ArrayNode changed = after.putArray("changed");
-        p.changed().forEach(changed::add);
-        putDistrict(after, r.row());
-        repository.appendAudit(audit("callingSheet.update", p.id(), grant, before.toString(), after.toString()), stamp);
+        if (!repository.assignmentOnly()) {
+            ObjectNode before = JSON.createObjectNode().put("rowVersion", p.expectedVersion());
+            ObjectNode after = JSON.createObjectNode().put("rowVersion", r.row().rowVersion());
+            ArrayNode changed = after.putArray("changed");
+            p.changed().forEach(changed::add);
+            putDistrict(after, r.row());
+            repository.appendAudit(audit("callingSheet.update", p.id(), grant, before.toString(), after.toString()), stamp);
+        }
         return r.row();
+    }
+
+    private void requireFullWrite(AccessGrant grant) {
+        requireAction(grant, ProgramAction.WRITE);
+        if (repository.assignmentOnly()) {
+            throw ApiException.notConnected("DB 콜링시트에서는 담당·회차 배정과 특이사항을 수정할 수 있습니다.");
+        }
+    }
+
+    private static void validateAssignmentPatch(Map<String, Object> body, Parsed patch) {
+        if (!ASSIGNMENT_FIELDS.containsAll(body.keySet())) {
+            throw ApiException.badRequest("INVALID_FIELD", "콜링 담당, 회차 배정, 특이사항만 수정할 수 있습니다.");
+        }
+        if (patch.fields.get(SheetField.NOTES) instanceof String notes && notes.length() > 2000) {
+            throw ApiException.badRequest("INVALID_FIELD", "특이사항을 2,000자 이내로 입력하세요.");
+        }
+        if (patch.rounds.stream().anyMatch(round -> !RoundEntry.DEFAULT_CODES.contains(round.code())
+                || round.labelPresent() && !RoundEntry.defaultLabel(round.code()).equals(round.label()))) {
+            throw ApiException.badRequest("INVALID_ROUNDS", "콜링시트에서 1~5차 담당을 지정할 수 있습니다.");
+        }
     }
 
     // ================= 파싱·검증 =================
@@ -647,7 +680,8 @@ public class CallingSheetService {
         if (assigned instanceof String id) {
             Account account = accounts.findById(id).filter(Account::active)
                     .orElseThrow(() -> ApiException.badRequest("INVALID_ACCOUNT", "연결할 계정을 찾을 수 없습니다."));
-            if (requested.contains(SheetField.ASSIGNED_USER_ID) && !requested.contains(SheetField.ASSIGNED_USER_NAME)) {
+            if (!repository.assignmentOnly() && requested.contains(SheetField.ASSIGNED_USER_ID)
+                    && !requested.contains(SheetField.ASSIGNED_USER_NAME)) {
                 values.put(SheetField.ASSIGNED_USER_NAME, PhoneMasker.mask(account.displayName()).text());
             }
         }
@@ -735,6 +769,10 @@ public class CallingSheetService {
             throw ApiException.forbidden("FORBIDDEN", "이 기능에 대한 권한이 없습니다.");
         }
         String sort = trimOrNull(params.get("sort"), 30);
+        String callResult = trimOrNull(params.get("callResult"), 100);
+        if (repository.assignmentOnly() && (trash || callResult != null || "callResult".equals(sort))) {
+            throw ApiException.badRequest("INVALID_QUERY", "콜링 결과는 콜링 관리에서 조회할 수 있습니다.");
+        }
         if (sort != null && !SheetQuery.SORT_KEYS.contains(sort)) {
             throw ApiException.badRequest("INVALID_QUERY", "정렬 조건이 올바르지 않습니다.");
         }
@@ -746,7 +784,7 @@ public class CallingSheetService {
             throw ApiException.badRequest("INVALID_QUERY", "페이지 범위가 올바르지 않습니다.");
         }
         return new SheetQuery(q, region, district, trimOrNull(params.get("callStatus"), 60),
-                trimOrNull(params.get("callResult"), 100), date(params.get("foundFrom")), date(params.get("foundTo")),
+                callResult, date(params.get("foundFrom")), date(params.get("foundTo")),
                 date(params.get("createdFrom")), trimOrNull(params.get("assignedUserId"), 50),
                 enumParam(params.get("assigned")), enumParam(params.get("manpik")), roundCode,
                 roundCode == null ? null : "none".equals(params.get("roundState")) ? "none" : "has", last4, trash,

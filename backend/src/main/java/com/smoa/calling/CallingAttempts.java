@@ -30,7 +30,8 @@ final class CallingAttempts {
         var district = subject.district();
         if (subject.id() != null) return digest("linked", subject.id());
         return digest("unlinked", district == null ? "" : district.regionCode(),
-                district == null ? "" : district.districtCode(), CallingRules.searchKey(subject.name()),
+                district == null ? CallingRules.searchKey(subject.reportedDistrict()) : district.districtCode(),
+                CallingRules.searchKey(subject.name()),
                 CallingRules.searchKey(subject.introducer()));
     }
 

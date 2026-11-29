@@ -12,6 +12,9 @@ public interface CallingMapper {
     List<Map<String, Object>> selectCallingRecords(Map<String, Object> params);
     List<Map<String, Object>> selectCallingOptions(Map<String, Object> params);
     Map<String, Object> selectCallingRecord(Map<String, Object> params);
+    Map<String, Object> subjectColumns();
+    List<Map<String, Object>> selectCallingSubjects(Map<String, Object> params);
+    List<Long> selectCallerEmployees(Map<String, Object> params);
     int insertCallingRecord(Map<String, Object> params);
     int updateCallingRecord(Map<String, Object> params);
     int deleteCallingRecord(Map<String, Object> params);

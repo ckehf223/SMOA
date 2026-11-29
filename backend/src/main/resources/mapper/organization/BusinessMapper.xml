@@ -23,139 +23,134 @@
         LEFT JOIN ORGDTL d ON d.ORG_MSTR_CODE = s.ORG_MSTR_CODE AND d.ORG_CODE = s.ORG_CODE
     </sql>
 
+    <sql id="regionalRosterAtLogDate">
+        ON s.EMPL_ID = a.EMPL_ID AND s.EFF_DATE_FROM = (
+            SELECT MAX(e.EFF_DATE_FROM) FROM PSMSTR e WHERE e.EMPL_ID = a.EMPL_ID
+              AND e.EFF_DATE_FROM &lt;= a.BASE_DATE AND e.EFF_DATE_TO &gt;= a.BASE_DATE
+        )
+    </sql>
+
+    <sql id="regionalLogVersion">
+        SHA2(CONCAT_WS('|', a.ACTIVE_LOG_TYPE, a.SYS_MUSR_DTTM, a.SYS_MUSR_ID), 256)
+    </sql>
+
+    <sql id="memberDisplayOrder">
+        r.SORT_NO IS NULL, r.SORT_NO, s.ORG_MSTR_CODE, d.SORT_NO IS NULL, d.SORT_NO, s.ORG_CODE,
+        <if test="rosterSort">s.ROSTER_SORT_NO IS NULL, s.ROSTER_SORT_NO,</if>
+        b.SORT_NO IS NULL, b.SORT_NO, s.BAN_CODE, s.EMPL_NAME_HAN, s.EMPL_ID
+    </sql>
+
     <select id="selectOrganizationMembers" resultType="map">
-        SELECT s.EMPL_ID AS id, s.EMPL_CODE AS code, s.EMPL_NAME_HAN AS name,
+        SELECT CAST(s.EMPL_ID AS CHAR) AS id,
+               NULLIF(s.EMPL_CODE, '') AS code,
+               s.EMPL_CODE AS storedCode, s.EMPL_NAME_HAN AS name,
                s.ORG_MSTR_CODE AS regionCode, s.ORG_CODE AS districtCode,
                r.ORG_MSTR_NAME_HAN AS regionName, d.ORG_NAME_HAN AS districtName,
-               s.BAN_CODE AS className, s.TITLE_CODE AS title, s.JOB_CODE AS job,
-               s.STATUS_CODE AS status, s.USE_IND AS useInd,
+               s.BAN_CODE AS className, COALESCE(b.CODE_NAME_HAN, s.BAN_CODE) AS classLabel,
+               s.TITLE_CODE AS title, s.JOB_CODE AS job,
+               CASE WHEN s.EFF_DATE_TO &gt;= #{memberAsOf} THEN '2' ELSE 'inactive' END AS status,
+               CASE WHEN s.EFF_DATE_TO &gt;= #{memberAsOf} THEN 'Y' ELSE 'N' END AS useInd,
+               s.EFF_DATE_FROM AS effectiveFrom, s.EFF_DATE_TO AS effectiveTo, s.MEMO AS memo,
+               (SELECT MIN(f.EFF_DATE_FROM) FROM PSMSTR f
+                 WHERE f.EMPL_ID = s.EMPL_ID AND f.EFF_DATE_FROM &gt; #{memberAsOf}) AS nextEffectiveFrom,
                DATE_FORMAT(s.SYS_MUSR_DTTM, '%Y-%m-%dT%H:%i:%s') AS version
+               <if test="rosterSort">, s.ROSTER_SORT_NO AS rosterSortNo</if>
           FROM PSMSTR s
           <include refid="districtNames"/>
-         WHERE 1 = 1
+          LEFT JOIN CDBASE b ON b.PATTERN_ID = 'PS02' AND b.BASE_CODE = s.BAN_CODE
+         WHERE s.EFF_DATE_FROM = COALESCE(
+               (SELECT MAX(e.EFF_DATE_FROM) FROM PSMSTR e
+                 WHERE e.EMPL_ID = s.EMPL_ID AND e.EFF_DATE_FROM &lt;= #{memberAsOf}
+                   AND e.EFF_DATE_TO &gt;= #{memberAsOf}),
+               (SELECT MAX(e.EFF_DATE_FROM) FROM PSMSTR e
+                 WHERE e.EMPL_ID = s.EMPL_ID AND e.EFF_DATE_FROM &lt;= #{memberAsOf}))
          <include refid="scope"><property name="a" value="s"/></include>
          <if test="id != null">AND s.EMPL_ID = #{id}</if>
-         ORDER BY r.SORT_NO, d.SORT_NO, s.BAN_CODE, s.EMPL_NAME_HAN, s.EMPL_ID
+         ORDER BY <include refid="memberDisplayOrder"/>
     </select>
 
     <select id="selectCodeGroups" resultType="map">
-        SELECT GROUP_CODE AS code, GROUP_NAME AS name, USE_IND AS useInd
-          FROM CODEMSTR
-         WHERE LIB_ID = #{libraryId}
-         ORDER BY GROUP_CODE
+        SELECT DISTINCT PATTERN_ID AS code,
+               CASE PATTERN_ID
+                   WHEN 'PS01' THEN '직책'
+                   WHEN 'PS02' THEN '반'
+                   WHEN 'PS03' THEN '직업구분'
+                   WHEN 'JD01' THEN '전도 단계'
+                   ELSE PATTERN_ID
+               END AS name, 'Y' AS useInd
+          FROM CDBASE
+         ORDER BY PATTERN_ID
     </select>
 
     <select id="selectCodes" resultType="map">
-        SELECT GROUP_CODE AS groupCode, ITEM_CODE AS code, ITEM_NAME AS name,
-               SORT_NO AS sortOrder, USE_IND AS useInd, ALIASES_JSON AS aliasesJson
-          FROM CODEDTL
-         WHERE LIB_ID = #{libraryId}
-         ORDER BY GROUP_CODE, SORT_NO, ITEM_CODE
+        SELECT PATTERN_ID AS groupCode, BASE_CODE AS code, CODE_NAME_HAN AS name,
+               SORT_NO AS sortOrder, 'Y' AS useInd, '[]' AS aliasesJson
+          FROM CDBASE
+         ORDER BY PATTERN_ID, SORT_NO, BASE_CODE
     </select>
+
+    <sql id="goalVersion">
+        SHA2(JSON_ARRAY(s.TARGET_ID, s.START_DATE, s.END_DATE, s.TYPE, s.BAN_CODE, s.ORG_MSTR_CODE, s.ORG_CODE,
+                s.CB_TARGET, s.MP_TARGET, s.CA_TARGET, s.HB_TARGET, s.HA_TARGET, s.YD_TARGET, s.BS_TARGET, s.SC_TARGET, s.SD_TARGET,
+                s.SYS_MUSR_ID, s.SYS_MUSR_DTTM), 256)
+    </sql>
+
+    <sql id="goalValues">
+        CAST(s.TARGET_ID AS CHAR) AS id, s.CB_TARGET AS CB, s.MP_TARGET AS MP, s.CA_TARGET AS CA, s.HB_TARGET AS HB, s.HA_TARGET AS HA,
+        s.YD_TARGET AS YD, s.BS_TARGET AS BS, s.SC_TARGET AS SC, s.SD_TARGET AS SD, <include refid="goalVersion"/> AS version
+    </sql>
 
     <select id="selectGoals" resultType="map">
-        SELECT CAST(s.GOAL_ID AS CHAR) AS id, s.ORG_MSTR_CODE AS regionCode, s.ORG_CODE AS districtCode,
+        SELECT <include refid="goalValues"/>, s.ORG_MSTR_CODE AS regionCode, s.ORG_CODE AS districtCode,
                r.ORG_MSTR_NAME_HAN AS regionName, d.ORG_NAME_HAN AS districtName,
-               s.BAN_CODE AS className, s.FROM_DATE AS `from`, s.TO_DATE AS `to`,
-               s.STAGE_CODE AS stageId, c.ITEM_NAME AS stageName, s.PERIOD_CODE AS periodUnit, s.TARGET_CNT AS target,
-               DATE_FORMAT(s.SYS_MUSR_DTTM, '%Y-%m-%dT%H:%i:%s') AS version
-          FROM GOALMSTR s
+               s.TYPE AS goalType, c.CODE_NAME_HAN AS classLabel, s.BAN_CODE AS className,
+               s.START_DATE AS `from`, s.END_DATE AS `to`
+          FROM TARGET_VALUE s
           <include refid="districtNames"/>
-          LEFT JOIN CODEDTL c ON c.LIB_ID = s.LIB_ID AND c.GROUP_CODE = 'STAGE' AND c.ITEM_CODE = s.STAGE_CODE
-         WHERE s.LIB_ID = #{libraryId}
+          LEFT JOIN CDBASE c ON c.PATTERN_ID = 'PS02' AND c.BASE_CODE = s.BAN_CODE
+         WHERE s.TYPE IN ('GU', 'BAN')
          <include refid="scope"><property name="a" value="s"/></include>
-         <if test="id != null">AND s.GOAL_ID = #{id}</if>
-         <if test="from != null">AND s.TO_DATE &gt;= #{from}</if>
-         <if test="to != null">AND s.FROM_DATE &lt;= #{to}</if>
+         <if test="id != null">AND s.TARGET_ID = #{id}</if>
+         <if test="from != null">AND s.END_DATE &gt;= REPLACE(#{from}, '-', '')</if>
+         <if test="to != null">AND s.START_DATE &lt;= REPLACE(#{to}, '-', '')</if>
          <if test="className != null">AND s.BAN_CODE = #{className}</if>
-         <if test="stage != null">
-            <choose>
-                <when test='stage == "*"'>AND s.STAGE_CODE IS NULL</when>
-                <otherwise>AND s.STAGE_CODE = #{stage}</otherwise>
-            </choose>
-         </if>
-         ORDER BY s.FROM_DATE DESC, r.SORT_NO, d.SORT_NO, s.BAN_CODE, s.GOAL_ID
+         ORDER BY s.START_DATE DESC, r.SORT_NO IS NULL, r.SORT_NO, s.ORG_MSTR_CODE,
+                  d.SORT_NO IS NULL, d.SORT_NO, s.ORG_CODE, c.SORT_NO IS NULL, c.SORT_NO, s.BAN_CODE, s.TARGET_ID
+         <if test="lockGoal">FOR UPDATE</if>
     </select>
 
-    <!-- Earliest observation supplies the original organization for findings if present. -->
-    <select id="selectFindingAttainments" resultType="map">
-        SELECT p.TGT_ID AS personId, CASE WHEN p.DATE_UNKNOWN_IND = 'N' THEN p.FOUND_DATE END AS `date`,
-               CASE WHEN e.ORG_MSTR_CODE IS NOT NULL AND e.ORG_CODE IS NOT NULL THEN e.ORG_MSTR_CODE
-                    WHEN d.ORG_MSTR_CODE IS NOT NULL AND d.ORG_CODE IS NOT NULL THEN d.ORG_MSTR_CODE
-                    ELSE p.ORG_MSTR_CODE END AS regionCode,
-               CASE WHEN e.ORG_MSTR_CODE IS NOT NULL AND e.ORG_CODE IS NOT NULL THEN e.ORG_CODE
-                    WHEN d.ORG_MSTR_CODE IS NOT NULL AND d.ORG_CODE IS NOT NULL THEN d.ORG_CODE
-                    ELSE p.ORG_CODE END AS districtCode,
-               COALESCE(e.BAN_CODE, d.BAN_CODE, p.BAN_CODE) AS className,
-               d.REPORT_STATUS AS firstReportStatus,
-               TIME_FORMAT(p.FOUND_TIME, '%H:%i') AS foundTime, p.EMPL_ID AS memberId,
-               p.INTRO_NAME AS workerName, p.CLASS2_CODE AS classification2,
-               p.MANPIK_DATE AS manpikDate, p.FIND_A_DATE AS findADate, p.HAB_B_DATE AS habBDate,
-               p.HAB_A_DATE AS habADate, p.YOUNG_TTA_DATE AS youngTtaDate, p.BOKSHIN_DATE AS bokshinDate,
-               p.CARD_RECEIVED_DATE AS cardReceivedDate, p.CENTER_REGISTERED_DATE AS centerRegisteredDate,
-               p.ORG_MSTR_CODE AS currentRegionCode, p.ORG_CODE AS currentDistrictCode, p.BAN_CODE AS currentClassName
-          FROM TGMSTR p
-          LEFT JOIN TGSTGLOG e ON e.STG_LOG_ID = (
-              SELECT e1.STG_LOG_ID FROM TGSTGLOG e1
-              WHERE e1.LIB_ID = p.LIB_ID AND e1.TGT_ID = p.TGT_ID AND e1.FROM_STAGE IS NULL
-              ORDER BY e1.SEQ_NO, e1.STG_LOG_ID LIMIT 1
-          ) AND p.DATE_UNKNOWN_IND = 'N'
-          LEFT JOIN DAYDTL d ON d.DAY_DTL_ID = (
-              SELECT d1.DAY_DTL_ID FROM DAYDTL d1
-               WHERE d1.LIB_ID = p.LIB_ID AND d1.TGT_ID = p.TGT_ID
-               ORDER BY d1.REPORT_DATE, d1.DAY_DTL_ID LIMIT 1
-          )
-         WHERE p.LIB_ID = #{libraryId} AND p.DEL_IND = 'N'
-         <include refid="scope"><property name="a" value="p"/></include>
-    </select>
-
-    <select id="selectDistrictActivities" resultType="map">
-        SELECT s.ACT_DATE AS `date`, TIME_FORMAT(s.START_TIME, '%H:%i') AS `start`,
-               TIME_FORMAT(s.END_TIME, '%H:%i') AS endTime, s.CLASS2_CODE AS classification2,
-               s.ORG_MSTR_CODE AS regionCode, s.ORG_CODE AS districtCode, s.EMPL_ID AS memberId,
-               s.EMPL_NAME AS workerName
-          FROM ACTMSTR s
-         WHERE s.LIB_ID = #{libraryId} AND s.DEL_IND = 'N'
-           AND s.ACT_DATE BETWEEN DATE_SUB(#{from}, INTERVAL 1 DAY) AND #{to}
+    <select id="selectMatchingGoalPeriods" resultType="map">
+        SELECT <include refid="goalValues"/>
+          FROM TARGET_VALUE s
+         WHERE s.START_DATE = #{startDate} AND s.END_DATE = #{endDate} AND s.TYPE = #{goalType}
+           AND s.ORG_MSTR_CODE &lt;=> #{newRegion} AND s.ORG_CODE &lt;=> #{newDistrict}
+           AND NULLIF(s.BAN_CODE, '') &lt;=> #{className}
          <include refid="scope"><property name="a" value="s"/></include>
-         ORDER BY s.ACT_DATE, s.ACT_ID
-    </select>
-
-    <select id="selectStageAttainments" resultType="map">
-        SELECT p.TGT_ID AS personId, e.TO_STAGE AS stageId, DATE(e.APPLY_DTTM) AS `date`,
-               e.FROM_STAGE AS fromStage, e.BASELINE_IND AS baseline, e.REASON AS reason,
-               CASE WHEN e.ORG_MSTR_CODE IS NOT NULL AND e.ORG_CODE IS NOT NULL THEN e.ORG_MSTR_CODE ELSE p.ORG_MSTR_CODE END AS regionCode,
-               CASE WHEN e.ORG_MSTR_CODE IS NOT NULL AND e.ORG_CODE IS NOT NULL THEN e.ORG_CODE ELSE p.ORG_CODE END AS districtCode,
-               COALESCE(e.BAN_CODE, p.BAN_CODE) AS className
-          FROM TGMSTR p
-          JOIN TGSTGLOG e ON e.LIB_ID = p.LIB_ID AND e.TGT_ID = p.TGT_ID
-         WHERE p.LIB_ID = #{libraryId} AND p.DEL_IND = 'N'
-           AND e.TO_STAGE IS NOT NULL
-         <include refid="scope"><property name="a" value="p"/></include>
-         ORDER BY p.TGT_ID, e.SEQ_NO, e.STG_LOG_ID
+         FOR UPDATE
     </select>
 
     <select id="selectRegionalRecords" resultType="map">
-        SELECT CAST(s.ORG_ACT_ID AS CHAR) AS id, s.EMPL_ID AS memberId,
-               s.EMPL_CODE AS memberCode, s.EMPL_NAME AS memberName,
-               s.ACT_MONTH AS `month`, s.ACT_DATE AS `date`, s.PERIOD_KEY AS period,
-               s.ACT_STATUS_CODE AS status, s.ORG_MSTR_CODE AS regionCode, s.ORG_CODE AS districtCode,
+        SELECT CONCAT(a.BASE_DATE, ':', a.EMPL_ID) AS id, CAST(a.EMPL_ID AS CHAR) AS memberId,
+               s.EMPL_NAME_HAN AS memberName, COALESCE(b.CODE_NAME_HAN, s.BAN_CODE) AS className,
+               DATE_FORMAT(STR_TO_DATE(a.BASE_DATE, '%Y%m%d'), '%Y-%m') AS `month`,
+               DATE_FORMAT(STR_TO_DATE(a.BASE_DATE, '%Y%m%d'), '%Y-%m-%d') AS `date`,
+               CASE a.ACTIVE_LOG_TYPE WHEN 'AT1' THEN 1 WHEN 'AT2' THEN 2 WHEN 'AT3' THEN 3 WHEN 'AT4' THEN 4 END AS status,
+               a.ACTIVE_LOG_TYPE AS statusCode, c.CODE_NAME_HAN AS configuredStatusName,
+               s.ORG_MSTR_CODE AS regionCode, s.ORG_CODE AS districtCode,
                r.ORG_MSTR_NAME_HAN AS regionName, d.ORG_NAME_HAN AS districtName,
-               DATE_FORMAT(s.SYS_MUSR_DTTM, '%Y-%m-%dT%H:%i:%s') AS version
-          FROM ORGACT s
+               <include refid="regionalLogVersion"/> AS version
+          FROM LOCAL_ACTIVE_LOG a
+          LEFT JOIN PSMSTR s <include refid="regionalRosterAtLogDate"/>
           <include refid="districtNames"/>
-         WHERE s.LIB_ID = #{libraryId}
+          LEFT JOIN CDBASE b ON b.PATTERN_ID = 'PS02' AND b.BASE_CODE = s.BAN_CODE
+          LEFT JOIN CDBASE c ON c.PATTERN_ID = 'AT01' AND c.BASE_CODE = a.ACTIVE_LOG_TYPE
+         WHERE 1 = 1
          <include refid="scope"><property name="a" value="s"/></include>
-         <if test="id != null">AND s.ORG_ACT_ID = #{id}</if>
-         <if test="month != null">AND s.ACT_MONTH = #{month}</if>
-         <if test="date != null">AND s.ACT_DATE = #{date}</if>
-         <if test="from != null">
-            AND (s.ACT_DATE &gt;= #{from} OR (s.ACT_DATE IS NULL AND s.ACT_MONTH &gt;= #{fromMonth}))
-         </if>
-         <if test="to != null">
-            AND (s.ACT_DATE &lt;= #{to} OR (s.ACT_DATE IS NULL AND s.ACT_MONTH &lt;= #{toMonth}))
-         </if>
-         ORDER BY s.PERIOD_KEY DESC, r.SORT_NO, d.SORT_NO, s.EMPL_NAME, s.ORG_ACT_ID
+         <if test="activityDay != null">AND a.BASE_DATE = #{activityDay}</if>
+         <if test="activityEmployee != null">AND a.EMPL_ID = #{activityEmployee}</if>
+         <if test="activityFrom != null">AND a.BASE_DATE &gt;= #{activityFrom}</if>
+         <if test="activityTo != null">AND a.BASE_DATE &lt;= #{activityTo}</if>
+         ORDER BY a.BASE_DATE DESC, <include refid="memberDisplayOrder"/>, a.EMPL_ID
     </select>
 
     <select id="selectSocialPrograms" resultType="map">
@@ -214,74 +209,88 @@
     </sql>
 
     <insert id="insertMember">
+        <selectKey keyProperty="id" resultType="long" order="BEFORE">
+            SELECT COALESCE(#{id,jdbcType=BIGINT}, COALESCE(MAX(EMPL_ID), 0) + 1) FROM PSMSTR
+        </selectKey>
         INSERT INTO PSMSTR (EMPL_ID, EMPL_CODE, EMPL_NAME_HAN, ORG_MSTR_CODE, ORG_CODE, BAN_CODE,
-                             TITLE_CODE, JOB_CODE, STATUS_CODE, USE_IND, <include refid="auditColumns"/>)
+                             TITLE_CODE, JOB_CODE, MEMO, EFF_DATE_FROM, EFF_DATE_TO,
+                             <if test="rosterSort">ROSTER_SORT_NO,</if> <include refid="auditColumns"/>)
         VALUES (#{id}, #{code}, #{name}, #{newRegion}, #{newDistrict}, #{className},
-                #{title}, #{job}, #{status}, #{useInd}, <include refid="auditValues"/>)
+                #{title}, #{job}, #{memo}, #{memberAsOf}, #{newEffectiveTo},
+                <if test="rosterSort">#{rosterSortNo,jdbcType=INTEGER},</if>
+                #{stamp.userId}, #{stamp.ip}, #{stamp.utcNow}, #{stamp.userId}, #{stamp.ip},
+                GREATEST(#{stamp.utcNow}, COALESCE(DATE_ADD(#{version,jdbcType=TIMESTAMP}, INTERVAL 1 SECOND), #{stamp.utcNow})))
     </insert>
 
     <update id="updateMember">
         UPDATE PSMSTR s
          SET s.EMPL_CODE = #{code}, s.EMPL_NAME_HAN = #{name}, s.ORG_MSTR_CODE = #{newRegion},
-             s.ORG_CODE = #{newDistrict}, s.BAN_CODE = #{className}, s.TITLE_CODE = #{title}, s.JOB_CODE = #{job},
-             s.STATUS_CODE = #{status}, s.USE_IND = #{useInd}, <include refid="auditUpdate"/>
-         WHERE s.EMPL_ID = #{id} AND s.SYS_MUSR_DTTM = #{version}
+             s.ORG_CODE = #{newDistrict}, s.BAN_CODE = #{className}, s.TITLE_CODE = #{title},
+             s.JOB_CODE = #{job}, <include refid="auditUpdate"/>
+         WHERE s.EMPL_ID = #{id} AND s.EFF_DATE_FROM = #{effectiveFrom} AND s.SYS_MUSR_DTTM = #{version}
          <include refid="scope"><property name="a" value="s"/></include>
     </update>
 
     <update id="archiveMember">
-        UPDATE PSMSTR s SET s.USE_IND = 'N', <include refid="auditUpdate"/>
-         WHERE s.EMPL_ID = #{id} AND s.SYS_MUSR_DTTM = #{version}
+        UPDATE PSMSTR s SET s.EFF_DATE_TO = #{previousDay}, <include refid="auditUpdate"/>
+         WHERE s.EMPL_ID = #{id} AND s.EFF_DATE_FROM = #{effectiveFrom} AND s.SYS_MUSR_DTTM = #{version}
          <include refid="scope"><property name="a" value="s"/></include>
     </update>
 
-    <select id="countDuplicateGoals" resultType="int">
-        SELECT COUNT(*) FROM GOALMSTR
-         WHERE LIB_ID = #{libraryId}
-           AND ((#{newDistrict} IS NULL AND ORG_CODE IS NULL) OR (ORG_MSTR_CODE = #{newRegion} AND ORG_CODE = #{newDistrict}))
-           AND BAN_CODE &lt;=> #{className} AND STAGE_CODE &lt;=> #{stageId}
-           AND FROM_DATE = #{from} AND TO_DATE = #{to}
-         <if test="id != null">AND GOAL_ID != #{id}</if>
-    </select>
-
-    <insert id="insertGoal" useGeneratedKeys="true" keyProperty="id" keyColumn="GOAL_ID">
-        INSERT INTO GOALMSTR (LIB_ID, ORG_MSTR_CODE, ORG_CODE, BAN_CODE, FROM_DATE, TO_DATE,
-                              STAGE_CODE, PERIOD_CODE, TARGET_CNT, <include refid="auditColumns"/>)
-        VALUES (#{libraryId}, #{newRegion}, #{newDistrict}, #{className}, #{from}, #{to},
-                #{stageId}, #{periodUnit}, #{target}, <include refid="auditValues"/>)
+    <insert id="insertGoal" useGeneratedKeys="true" keyProperty="newGoalId" keyColumn="TARGET_ID">
+        INSERT INTO TARGET_VALUE (ORG_MSTR_CODE, ORG_CODE, BAN_CODE, START_DATE, END_DATE, TYPE,
+            CB_TARGET, MP_TARGET, CA_TARGET, HB_TARGET, HA_TARGET, YD_TARGET, BS_TARGET, SC_TARGET, SD_TARGET, <include refid="auditColumns"/>)
+        VALUES (#{newRegion}, #{newDistrict}, #{className}, #{startDate}, #{endDate}, #{goalType},
+            #{targets.CB,jdbcType=BIGINT}, #{targets.MP,jdbcType=BIGINT}, #{targets.CA,jdbcType=BIGINT},
+            #{targets.HB,jdbcType=BIGINT}, #{targets.HA,jdbcType=BIGINT}, #{targets.YD,jdbcType=BIGINT},
+            #{targets.BS,jdbcType=BIGINT}, #{targets.SC,jdbcType=BIGINT}, #{targets.SD,jdbcType=BIGINT}, <include refid="auditValues"/>)
     </insert>
 
     <update id="updateGoal">
-        UPDATE GOALMSTR s
-         SET s.ORG_MSTR_CODE = #{newRegion}, s.ORG_CODE = #{newDistrict}, s.BAN_CODE = #{className},
-             s.FROM_DATE = #{from}, s.TO_DATE = #{to}, s.STAGE_CODE = #{stageId}, s.PERIOD_CODE = #{periodUnit},
-             s.TARGET_CNT = #{target}, <include refid="auditUpdate"/>
-         WHERE s.LIB_ID = #{libraryId} AND s.GOAL_ID = #{id} AND s.SYS_MUSR_DTTM = #{version}
+        UPDATE TARGET_VALUE s
+           SET s.CB_TARGET = CASE WHEN #{stageId} = 'CB' THEN #{target,jdbcType=BIGINT} WHEN #{clearStage} = 'CB' THEN NULL ELSE s.CB_TARGET END,
+               s.MP_TARGET = CASE WHEN #{stageId} = 'MP' THEN #{target,jdbcType=BIGINT} WHEN #{clearStage} = 'MP' THEN NULL ELSE s.MP_TARGET END,
+               s.CA_TARGET = CASE WHEN #{stageId} = 'CA' THEN #{target,jdbcType=BIGINT} WHEN #{clearStage} = 'CA' THEN NULL ELSE s.CA_TARGET END,
+               s.HB_TARGET = CASE WHEN #{stageId} = 'HB' THEN #{target,jdbcType=BIGINT} WHEN #{clearStage} = 'HB' THEN NULL ELSE s.HB_TARGET END,
+               s.HA_TARGET = CASE WHEN #{stageId} = 'HA' THEN #{target,jdbcType=BIGINT} WHEN #{clearStage} = 'HA' THEN NULL ELSE s.HA_TARGET END,
+               s.YD_TARGET = CASE WHEN #{stageId} = 'YD' THEN #{target,jdbcType=BIGINT} WHEN #{clearStage} = 'YD' THEN NULL ELSE s.YD_TARGET END,
+               s.BS_TARGET = CASE WHEN #{stageId} = 'BS' THEN #{target,jdbcType=BIGINT} WHEN #{clearStage} = 'BS' THEN NULL ELSE s.BS_TARGET END,
+               s.SC_TARGET = CASE WHEN #{stageId} = 'SC' THEN #{target,jdbcType=BIGINT} WHEN #{clearStage} = 'SC' THEN NULL ELSE s.SC_TARGET END,
+               s.SD_TARGET = CASE WHEN #{stageId} = 'SD' THEN #{target,jdbcType=BIGINT} WHEN #{clearStage} = 'SD' THEN NULL ELSE s.SD_TARGET END,
+               <include refid="auditUpdate"/>
+         WHERE s.TARGET_ID = #{id} AND <include refid="goalVersion"/> = #{version}
          <include refid="scope"><property name="a" value="s"/></include>
     </update>
 
-    <delete id="deleteGoal">
-        DELETE s FROM GOALMSTR s
-         WHERE s.LIB_ID = #{libraryId} AND s.GOAL_ID = #{id} AND s.SYS_MUSR_DTTM = #{version}
+    <update id="updateGoalPeriod">
+        UPDATE TARGET_VALUE s
+           SET s.CB_TARGET = #{targets.CB,jdbcType=BIGINT}, s.MP_TARGET = #{targets.MP,jdbcType=BIGINT},
+               s.CA_TARGET = #{targets.CA,jdbcType=BIGINT}, s.HB_TARGET = #{targets.HB,jdbcType=BIGINT},
+               s.HA_TARGET = #{targets.HA,jdbcType=BIGINT}, s.YD_TARGET = #{targets.YD,jdbcType=BIGINT},
+               s.BS_TARGET = #{targets.BS,jdbcType=BIGINT}, s.SC_TARGET = #{targets.SC,jdbcType=BIGINT},
+               s.SD_TARGET = #{targets.SD,jdbcType=BIGINT}, <include refid="auditUpdate"/>
+         WHERE s.TARGET_ID = #{id} AND <include refid="goalVersion"/> = #{version}
          <include refid="scope"><property name="a" value="s"/></include>
-    </delete>
+    </update>
 
-    <insert id="insertRegionalRecord" useGeneratedKeys="true" keyProperty="id" keyColumn="ORG_ACT_ID">
-        INSERT INTO ORGACT (LIB_ID, EMPL_ID, EMPL_CODE, EMPL_NAME, ACT_MONTH, ACT_DATE, PERIOD_KEY,
-                            ACT_STATUS_CODE, ORG_MSTR_CODE, ORG_CODE, <include refid="auditColumns"/>)
-        VALUES (#{libraryId}, #{memberId}, #{memberCode}, #{memberName}, #{month}, #{date}, #{period},
-                #{status}, #{newRegion}, #{newDistrict}, <include refid="auditValues"/>)
+    <insert id="insertRegionalRecord">
+        INSERT INTO LOCAL_ACTIVE_LOG (BASE_DATE, EMPL_ID, ACTIVE_LOG_TYPE, <include refid="auditColumns"/>)
+        VALUES (#{activityDay}, #{activityEmployee}, #{activityCode}, <include refid="auditValues"/>)
     </insert>
 
     <update id="updateRegionalRecord">
-        UPDATE ORGACT s SET s.ACT_STATUS_CODE = #{status}, <include refid="auditUpdate"/>
-         WHERE s.LIB_ID = #{libraryId} AND s.ORG_ACT_ID = #{id} AND s.SYS_MUSR_DTTM = #{version}
+        UPDATE LOCAL_ACTIVE_LOG a JOIN PSMSTR s <include refid="regionalRosterAtLogDate"/>
+           SET a.ACTIVE_LOG_TYPE = #{activityCode}, a.SYS_MUSR_ID = #{stamp.userId},
+               a.SYS_MUSR_IP = #{stamp.ip}, a.SYS_MUSR_DTTM = #{stamp.utcNow}
+         WHERE a.BASE_DATE = #{activityDay} AND a.EMPL_ID = #{activityEmployee}
+           AND <include refid="regionalLogVersion"/> = #{version}
          <include refid="scope"><property name="a" value="s"/></include>
     </update>
 
     <delete id="deleteRegionalRecord">
-        DELETE s FROM ORGACT s
-         WHERE s.LIB_ID = #{libraryId} AND s.ORG_ACT_ID = #{id} AND s.SYS_MUSR_DTTM = #{version}
+        DELETE a FROM LOCAL_ACTIVE_LOG a JOIN PSMSTR s <include refid="regionalRosterAtLogDate"/>
+         WHERE a.BASE_DATE = #{activityDay} AND a.EMPL_ID = #{activityEmployee}
+           AND <include refid="regionalLogVersion"/> = #{version}
          <include refid="scope"><property name="a" value="s"/></include>
     </delete>
 </mapper>

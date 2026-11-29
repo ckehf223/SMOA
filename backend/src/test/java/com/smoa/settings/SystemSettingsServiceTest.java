@@ -4,8 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -22,34 +22,29 @@ import com.smoa.module.mapper.RecordsMapper;
 import com.smoa.permission.ActionPermission;
 import com.smoa.permission.DataScope;
 import com.smoa.permission.DistrictKey;
-import com.smoa.records.RecordRepository;
-import com.smoa.settings.persistence.LibrarySettingsMapper;
+import com.smoa.settings.persistence.SystemSettingsMapper;
 
-class LibrarySettingsServiceTest {
-    private static final String LIBRARY = "fixture-library";
-    private final LibrarySettingsMapper mapper = mock(LibrarySettingsMapper.class);
+class SystemSettingsServiceTest {
+    private static final String STORAGE_KEY = "fixture-storage";
+    private final SystemSettingsMapper mapper = mock(SystemSettingsMapper.class);
     private final LibraryContext library = mock(LibraryContext.class);
     private final RecordsMapper records = mock(RecordsMapper.class);
-    private final RecordRepository audit = mock(RecordRepository.class);
-    private final LibrarySettingsService service = new LibrarySettingsService(library, mapper, records, audit);
+    private final SystemSettingsService service = new SystemSettingsService(library, mapper, records);
 
     @Test
-    void 지정_구역_계정은_편집_권한이_있어도_자료실_설정을_저장할_수_없다() {
+    void 지정_구역_계정은_편집_권한이_있어도_주_시작_요일을_저장할_수_없다() {
         var grant = grant(DataScope.org(List.of(new DistrictKey("R1", "D1"))));
         assertThatThrownBy(() -> service.save(grant, 1, "default"))
                 .isInstanceOf(ApiException.class).extracting("code").isEqualTo("SETTING_WRITE_SCOPE");
-        verifyNoInteractions(mapper, records, audit);
+        verifyNoInteractions(mapper, records);
     }
 
     @Test
-    void 현재_설정에_맞는_버전만_저장하며_변경_전후_요일을_기록한다() {
-        when(library.id()).thenReturn(LIBRARY);
-        when(records.lockLibrary(LIBRARY)).thenReturn(List.of(LIBRARY));
-        var earlier = Map.<String, Object>of("libraryName", "검증 자료실", "configCode", "weekStart",
-                "weekStart", "\"0\"", "updatedAt", "2026-11-26T01:00:00");
-        var changed = Map.<String, Object>of("libraryName", "검증 자료실", "configCode", "WEEK_START",
-                "weekStart", "1", "updatedAt", "2026-11-26T01:00:01");
-        when(mapper.selectLibraryWeekSettings(LIBRARY)).thenReturn(earlier, earlier, changed);
+    void 잠금을_잡은_뒤_현재_버전이_일치할_때_변경한다() {
+        when(library.id()).thenReturn(STORAGE_KEY);
+        var earlier = Map.<String, Object>of("configCode", "weekStart", "weekStart", "\"0\"", "updatedAt", "2026-11-26T01:00:00");
+        var changed = Map.<String, Object>of("configCode", "WEEK_START", "weekStart", "1", "updatedAt", "2026-11-26T01:00:01");
+        when(mapper.selectWeekStart(STORAGE_KEY)).thenReturn(earlier, earlier, changed);
         var grant = grant(DataScope.all());
 
         assertThatThrownBy(() -> service.save(grant, 1, "default"))
@@ -57,8 +52,20 @@ class LibrarySettingsServiceTest {
         var saved = service.save(grant, 1, "weekStart:2026-11-26T01:00:00");
         assertThat(saved.weekStart()).isEqualTo(1);
         assertThat(saved.revision()).isEqualTo("WEEK_START:2026-11-26T01:00:01");
-        verify(mapper).saveLibraryWeekStart(eq(LIBRARY), eq("1"), any());
-        verify(audit).appendHistory(any(), eq("{\"weekStart\":0}"), eq("{\"weekStart\":1}"));
+        var order = inOrder(records, mapper);
+        order.verify(records).lockBusinessWrites(eq(STORAGE_KEY), any());
+        order.verify(mapper).selectWeekStart(STORAGE_KEY);
+        order.verify(records).lockBusinessWrites(eq(STORAGE_KEY), any());
+        order.verify(mapper).selectWeekStart(STORAGE_KEY);
+        order.verify(mapper).saveWeekStart(eq(STORAGE_KEY), eq("1"), any());
+        order.verify(mapper).selectWeekStart(STORAGE_KEY);
+        order.verifyNoMoreInteractions();
+    }
+
+    @Test
+    void 저장된_설정이_없으면_일요일을_표시한다() {
+        when(library.id()).thenReturn(STORAGE_KEY);
+        assertThat(service.read(grant(DataScope.all()))).isEqualTo(new SystemSettingsService.View(0, "default", true));
     }
 
     private static AccessGrant grant(DataScope scope) {

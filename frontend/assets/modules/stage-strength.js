@@ -1,0 +1,196 @@
+import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
+import { calendarPeriod, reportCards, reportNumber, reportPeriod, reportTable, useReportLayout } from './report-view.js';
+
+const decimal = new Intl.NumberFormat('ko-KR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const count = (value) => Number.isFinite(value) ? `${reportNumber(value)}건` : '—';
+const decimalCount = (value) => Number.isFinite(value) ? `${decimal.format(value)}건` : '—';
+const percentage = (value) => Number.isFinite(value) ? `${decimal.format(value)}%` : '—';
+const deviation = (value) => Number.isFinite(value) ? `${value > 0 ? '+' : ''}${percentage(value)}` : '—';
+const workers = (value) => `${reportNumber(value)}명`;
+const direction = (value) => value > 0 ? 'above' : value < 0 ? 'below' : null;
+const defaultDate = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+const groupKey = (row, grouping) => grouping === 'class' ? 'class:' + (row.className || '')
+  : 'district:' + (row.regionCode || '') + '|' + (row.districtCode || '');
+
+function tierList(groups) {
+  if (!groups.length) return h('p', { class: 'muted', text: '해당 없음' });
+  return h('ul', { class: 'stage-strength-tier' }, groups.map(({ row, stage }) =>
+    h('li', {}, h('strong', { text: row.label }), h('span', { text: `${count(stage.count)} · ${deviation(stage.deviation)}` }))));
+}
+
+function benchmarkPanel(rows, data, stageIndex) {
+  const benchmark = data.benchmarks[stageIndex];
+  const ranked = rows.filter((row) => row.benchmarkEligible)
+    .map((row) => ({ row, stage: row.stages[stageIndex] }))
+    .sort((first, second) => second.stage.count - first.stage.count);
+  const label = data.grouping === 'class' ? '반' : '구역';
+  const leaders = ranked.filter(({ stage }) => stage.deviation > 0).slice(0, 2);
+  const followers = ranked.filter(({ stage }) => stage.deviation < 0).reverse().slice(0, 2);
+  return h('section', { class: 'panel stage-strength-panel' },
+    h('h2', { text: `${benchmark.label} 강약 비교` }),
+    h('p', { class: 'muted', text: `${reportNumber(benchmark.groups)}개 ${label}의 신규 건수를 기준으로 비교합니다.` }),
+    h('div', { class: 'stage-strength-benchmarks' },
+      h('article', {}, h('h3', { text: `${label} 평균` }), h('strong', { text: decimalCount(benchmark.average) }),
+        h('p', { class: 'muted', text: `활동자 100명당 ${decimalCount(benchmark.per100)}` })),
+      h('article', { 'data-strength': 'above' }, h('h3', { text: `평균보다 높은 ${label}` }), tierList(leaders)),
+      h('article', { 'data-strength': 'below' }, h('h3', { text: `평균보다 낮은 ${label}` }), tierList(followers))));
+}
+
+function extrema(row) {
+  const compared = row.stages.filter((stage) => Number.isFinite(stage.deviation))
+    .sort((first, second) => second.deviation - first.deviation);
+  return { label: row.label, strong: compared[0], weak: compared.length > 1 ? compared.at(-1) : null };
+}
+
+function strengthLabel(stage) {
+  return stage ? `${stage.label} · ${count(stage.count)} · ${deviation(stage.deviation)}` : '—';
+}
+
+function renderResults(host, data, stageIndex, visibleKey, openBasis) {
+  const shown = visibleKey === '' ? data.rows : data.rows.filter((row) => groupKey(row, data.grouping) === visibleKey);
+  const stage = data.total.stages[stageIndex];
+  const groups = [...shown, data.total];
+  const groupLabel = data.grouping === 'class' ? '반' : '구역';
+  const columns = [{ key: 'label', label: groupLabel }, { label: '고유 활동자', render: (row) => workers(row.workers) },
+    ...data.total.stages.map((metric, index) => ({ label: metric.label, render: (row) => {
+      const cell = row.stages[index];
+      const button = cell.count ? h('button', { class: 'stage-strength-count', type: 'button', text: count(cell.count),
+        'aria-label': `${row.label} ${cell.label} ${count(cell.count)} 산정 내역`,
+        onclick: (event) => openBasis(data, row, cell, event.currentTarget) }) : h('strong', { text: count(cell.count) });
+      return h('span', { class: 'stage-strength-cell', 'data-strength': direction(cell.deviation) },
+        button, h('small', { text: percentage(cell.rate), title: '직전 단계 대비 기간 실적 비율' }),
+        row === data.total ? null : h('small', { class: 'stage-strength-deviation', text: deviation(cell.deviation), title: '조직 평균 건수 대비 차이' }));
+    } }))];
+  clear(host).append(
+    reportCards([[stage.label + ' 신규 실적', count(stage.count)], ['권한 범위 고유 활동자', workers(data.total.workers)],
+      ['활동자 100명당', decimalCount(stage.per100)]], '단계별 조회 요약'),
+    reportTable('기간별 단계 실적과 향상률', columns, groups, '조회 조건에 해당하는 자료가 없습니다.',
+      '신규 건수, 직전 단계 대비 비율, 조직 평균 건수 대비 차이를 표시합니다. 건수를 누르면 산정 내역이 열립니다.'),
+    h('p', { class: 'muted stage-strength-basis-note', text: '비율은 같은 기간의 두 단계 건수를 비교하므로 100%를 넘을 수 있습니다. 분모가 0건이면 —로 표시합니다.' }),
+    benchmarkPanel(data.rows, data, stageIndex),
+    reportTable(`${groupLabel}별 강점과 보완 단계`, [
+      { key: 'label', label: groupLabel },
+      { label: '평균 대비 가장 높은 단계', render: ({ strong }) => strengthLabel(strong) },
+      { label: '평균 대비 가장 낮은 단계', render: ({ weak }) => strengthLabel(weak) },
+    ], shown.map(extrema), '비교할 조직 자료가 없습니다.'),
+    reportTable(`${stage.label} 활동자 100명당 실적`, [
+      { key: 'label', label: groupLabel },
+      { label: '신규 건수', render: (row) => count(row.stages[stageIndex].count) },
+      { label: '고유 활동자', render: (row) => workers(row.workers) },
+      { label: '활동자 100명당 건수', render: (row) => decimalCount(row.stages[stageIndex].per100) },
+    ], shown, '비교할 조직 자료가 없습니다.', '같은 사람의 활동시간 기록이 여러 건이어도 한 명으로 집계합니다.'));
+}
+
+function showBasis(ctx, host, base, data, row, cell, trigger) {
+  const query = new URLSearchParams({ from: data.period.from, to: data.period.to, stage: cell.key });
+  if (row.regionCode || data.period.regionCode) {
+    query.set('regionCode', row.regionCode || data.period.regionCode);
+    query.set('districtCode', row.districtCode || data.period.districtCode);
+  }
+  if (row !== data.total && data.grouping === 'district' && !row.districtCode) query.set('withoutDistrict', 'true');
+  if (typeof row.className === 'string') query.set('className', row.className);
+  const heading = h('h2', { id: 'stage-strength-basis-title', tabindex: '-1', text: `${row.label} · ${cell.label} 산정 내역` });
+  const content = h('div', { class: 'stage-strength-basis-content', 'aria-live': 'polite' });
+  const close = h('button', { type: 'button', class: 'btn', text: '닫기', onclick: () => dialog.close() });
+  const dialog = h('dialog', { class: 'panel stage-strength-dialog', 'aria-labelledby': heading.id,
+    onclose: () => { dialog.remove(); if (trigger.isConnected) trigger.focus(); } },
+    h('header', {}, heading, close), content);
+  host.append(dialog);
+  dialog.showModal();
+  heading.focus();
+  void load(1);
+
+  async function load(page) {
+    query.set('page', page);
+    clear(content).append(notice('info', '산정 내역을 불러오는 중입니다.'));
+    try {
+      const basis = await ctx.api.get(`${base}/data/strength-basis?${query}`);
+      if (!dialog.isConnected) return;
+      clear(content).append(
+        h('p', { class: 'muted', text: `${data.period.from} ~ ${data.period.to} · ${count(basis.total)} · 대상자 단계 날짜` }),
+        reportTable('단계에 포함된 대상자', [{ key: 'date', label: '단계 날짜' }, { key: 'name', label: '대상자' },
+          { key: 'district', label: '구역' }, { key: 'className', label: '반' }], basis.rows, '산정 내역이 없습니다.'));
+      if (basis.total > basis.size) {
+        const pages = Math.ceil(basis.total / basis.size);
+        const previous = h('button', { type: 'button', class: 'btn', disabled: page <= 1, text: '이전', onclick: () => load(page - 1) });
+        const next = h('button', { type: 'button', class: 'btn', disabled: page >= pages, text: '다음', onclick: () => load(page + 1) });
+        content.append(h('nav', { class: 'stage-strength-pagination', 'aria-label': '산정 내역 페이지' },
+          previous, h('span', { text: `${reportNumber(page)} / ${reportNumber(pages)}` }), next));
+        if (page > 1) heading.focus();
+      }
+    } catch (error) {
+      if (dialog.isConnected) clear(content).append(notice('error', errorMessage(error)));
+    }
+  }
+}
+
+export async function mountStageStrength(ctx, container) {
+  const root = h('div', { class: 'stage-strength' });
+  useReportLayout(root);
+  if (!document.querySelector('link[href="/assets/css/stage-strength.css"]')) {
+    document.head.append(h('link', { rel: 'stylesheet', href: '/assets/css/stage-strength.css' }));
+  }
+  const base = '/api/programs/stagePerformance';
+  const calendar = await ctx.api.get('/api/auth/calendar');
+  const [start, end] = calendarPeriod('month', calendar.weekStart, defaultDate());
+  const from = h('input', { type: 'date', value: start, required: true });
+  const to = h('input', { type: 'date', value: end, required: true });
+  const grouping = select([['district', '구역별'], ['class', '반별']], 'district', { 'aria-label': '비교 단위' });
+  const queryPanel = h('div', { class: 'stage-strength-result' });
+  const status = h('p', { class: 'muted', role: 'status' });
+  const search = h('button', { type: 'submit', class: 'btn primary', text: '조회' });
+  const download = h('button', { type: 'button', class: 'btn', text: '엑셀 내보내기', disabled: true, onclick: async () => {
+    const query = new URLSearchParams(applied);
+    if (selectedGroup) query.set('displayGroup', selectedGroup);
+    try { await ctx.api.download(`${base}/export/strength.xlsx?${query}`, 'stage-strength.xlsx'); }
+    catch (error) { ctx.toast(errorMessage(error), 'error'); }
+  } });
+  const filters = h('form', { class: 'panel stage-strength-controls', 'aria-label': '단계 강약 조회 조건',
+    onsubmit: (event) => { event.preventDefault(); void load(); } }, reportPeriod(from, to, calendar), field('비교 단위', grouping),
+    h('div', { class: 'report-filter-actions' }, search, ctx.permissions.export ? download : null));
+  let applied = '';
+  let selectedStage = 'findings';
+  let selectedGroup = '';
+  grouping.addEventListener('change', () => { selectedGroup = ''; filters.requestSubmit(); });
+  root.append(filters, status, queryPanel);
+  container.append(root);
+  await load();
+
+  async function load() {
+    if (search.disabled) return;
+    const query = new URLSearchParams({ from: from.value, to: to.value, grouping: grouping.value });
+    search.disabled = true;
+    grouping.disabled = true;
+    download.disabled = true;
+    status.textContent = '단계 강약을 불러오는 중입니다.';
+    queryPanel.setAttribute('aria-busy', 'true');
+    try {
+      const data = await ctx.api.get(`${base}/data/strength?${query}`);
+      if (!root.isConnected) return;
+      const compare = select(data.total.stages.map((item) => [item.key, item.label]), selectedStage, { 'aria-label': '비교할 단계' });
+      const label = data.grouping === 'class' ? '반' : '구역';
+      if (!data.rows.some((row) => groupKey(row, data.grouping) === selectedGroup)) selectedGroup = '';
+      const visible = select([['', `전체 ${label}`], ...data.rows.map((item) => [groupKey(item, data.grouping), item.label])], selectedGroup, { 'aria-label': `표시 ${label}` });
+      const results = h('div', { class: 'stage-strength-result' });
+      const render = () => {
+        selectedStage = compare.value;
+        selectedGroup = visible.value;
+        const stageIndex = Math.max(0, data.total.stages.findIndex((item) => item.key === selectedStage));
+        renderResults(results, data, stageIndex, visible.value, (summary, row, cell, trigger) => showBasis(ctx, root, base, summary, row, cell, trigger));
+      };
+      compare.addEventListener('change', render);
+      visible.addEventListener('change', render);
+      clear(queryPanel).append(h('div', { class: 'stage-strength-display-controls' }, field('비교할 단계', compare), field(`표시 ${label}`, visible)), results);
+      render();
+      applied = query.toString();
+      download.disabled = false;
+      status.textContent = `${data.period.from} ~ ${data.period.to} · ${reportNumber(data.rows.length)}개 ${label}`;
+    } catch (error) {
+      if (root.isConnected) status.textContent = errorMessage(error);
+    } finally {
+      search.disabled = false;
+      grouping.disabled = false;
+      queryPanel.removeAttribute('aria-busy');
+    }
+  }
+}

@@ -1,70 +1,60 @@
 package com.smoa.afterreport;
 
 import java.io.IOException;
-import java.nio.file.Path;
 import java.time.LocalDate;
-import java.util.LinkedHashMap;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 import java.util.function.Consumer;
+import java.util.stream.IntStream;
 
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smoa.afterreport.AfterReportData.Draft;
 import com.smoa.afterreport.AfterReportData.Filter;
 import com.smoa.afterreport.AfterReportData.Payload;
 import com.smoa.afterreport.AfterReportData.ReportKey;
 import com.smoa.afterreport.AfterReportData.Role;
 import com.smoa.afterreport.AfterReportData.Row;
+import com.smoa.afterreport.AfterReportData.TimeRange;
 import com.smoa.common.ApiException;
-import com.smoa.config.LibraryContext;
-import com.smoa.config.SmoaProperties;
-import com.smoa.crypto.ContactCrypto;
 import com.smoa.permission.DistrictKey;
 
 @Repository
 @Profile({"local", "prod"})
 class MyBatisAfterReportRepository implements AfterReportRepository {
-    private static final ObjectMapper JSON = new ObjectMapper();
-    private final AfterReportMapper mapper;
-    private final String libraryId;
-    private final ContactCrypto crypto;
+    private static final DateTimeFormatter CLOCK = DateTimeFormatter.ofPattern("HH:mm");
 
-    MyBatisAfterReportRepository(AfterReportMapper mapper, LibraryContext library, SmoaProperties properties) {
+    private final AfterReportMapper mapper;
+    private final AfterReportIngressService ingress;
+
+    MyBatisAfterReportRepository(AfterReportMapper mapper, AfterReportIngressService ingress) {
         this.mapper = mapper;
-        this.libraryId = library.id();
-        String keyFile = properties.contact().keyFile();
-        this.crypto = keyFile == null || keyFile.isBlank() ? null : ContactCrypto.fromKeyFile(Path.of(keyFile.strip()));
+        this.ingress = ingress;
     }
 
     @Override
     @Transactional(readOnly = true)
     public Results find(Filter filter) {
-        if (filter.districts().isEmpty()) {
-            return new Results(List.of(), 0);
-        }
-        long total = mapper.count(libraryId, filter);
+        if (!filter.hasScope()) return new Results(List.of(), 0);
+        long total = mapper.count(filter);
         return new Results(total > filter.offset()
-                ? mapper.find(libraryId, filter).stream().map(this::decode).toList() : List.of(), total);
+                ? mapper.find(filter).stream().map(row -> decode(row, true)).toList() : List.of(), total);
     }
 
     @Override
     @Transactional(readOnly = true)
     public void visit(Filter filter, Consumer<Row> visitor) {
-        if (filter.districts().isEmpty()) {
-            return;
-        }
-        try (var rows = mapper.scan(libraryId, filter)) {
-            for (var row : rows) {
-                visitor.accept(decode(row));
-            }
-        } catch (IOException failure) {
+        if (!filter.hasScope()) return;
+        try (var rows = mapper.scan(filter)) {
+            // The analysis only uses counts and checklist answers.
+            for (var row : rows) visitor.accept(decode(row, false));
+        } catch (IOException error) {
             throw storageUnavailable();
         }
     }
@@ -72,62 +62,93 @@ class MyBatisAfterReportRepository implements AfterReportRepository {
     @Override
     @Transactional
     public Row save(Draft draft) {
-        ReportKey key = draft.key();
-        String token = UUID.randomUUID().toString();
-        Map<String, Object> values = new LinkedHashMap<>();
-        values.put("libraryId", libraryId);
-        values.put("regionCode", key.district().regionCode());
-        values.put("districtCode", key.district().districtCode());
-        values.put("date", key.date());
-        values.put("slot", key.slot());
-        values.put("token", token);
-        values.put("payload", encode(draft.payload(), key, token));
-        values.put("accountId", draft.accountId());
-        if (key.role() == Role.ORGANIZER) {
-            mapper.upsertOrganizer(values);
-            return decode(mapper.findOrganizer(libraryId, key));
-        }
-        mapper.insertParticipant(values);
-        long id = ((Number) values.get("id")).longValue();
-        return decode(mapper.findParticipant(libraryId, id, key));
+        var receipt = ingress.saveFromSmoa(draft);
+        return decode(mapper.findSaved(Long.parseLong(receipt.reportId()), draft.key()), true);
     }
 
-    private String encode(Payload payload, ReportKey key, String token) {
-        ContactCrypto cipher = requiredCrypto();
+    private static Row decode(Map<String, Object> row, boolean includeTimes) {
+        if (row == null) throw storageUnavailable();
+        String region = text(row, "regionCode");
+        String district = text(row, "districtCode");
+        var scope = DistrictKey.valid(region, district) ? new DistrictKey(region, district) : null;
+        Role role = Role.valueOf(text(row, "reportRole"));
+        boolean organizer = role == Role.ORGANIZER;
+        var key = new ReportKey(LocalDate.parse(text(row, "baseDate"), DateTimeFormatter.BASIC_ISO_DATE),
+                text(row, "slotCode"), scope, role);
+        var times = includeTimes ? timeRanges(row) : List.<TimeRange>of();
+        var checklist = organizer ? IntStream.rangeClosed(1, 4)
+                .mapToObj(i -> organizerAnswer(text(row, "answer" + i))).toList() : null;
+        var scores = organizer ? null : IntStream.rangeClosed(1, 4)
+                .mapToObj(i -> participantAnswer(text(row, "answer" + i))).toList();
+        Long findings = number(row, "findings");
+        String remarks = text(row, "note");
+        var payload = new Payload(text(row, "location"), text(row, "reportName"), times, findings == null ? 0 : findings,
+                number(row, "headcount"), number(row, "personalFindings"), text(row, "potionName"), checklist,
+                organizer ? remarks : null, scores, organizer ? null : remarks);
+        String id = (organizer ? "M" : "A") + text(row, "reportId");
+        return new Row(id, key, payload, text(row, "updatedAt"));
+    }
+
+    private static List<TimeRange> timeRanges(Map<String, Object> row) {
+        String segments = text(row, "segments");
+        if (segments == null) {
+            TimeRange range = timeRange(text(row, "startTime"), text(row, "endTime"));
+            return range == null ? List.of() : List.of(range);
+        }
+        List<TimeRange> ranges = new ArrayList<>();
+        for (String segment : segments.split(",")) {
+            String[] limits = segment.split("-", -1);
+            if (limits.length == 2) {
+                TimeRange range = timeRange(limits[0], limits[1]);
+                if (range != null) ranges.add(range);
+            }
+        }
+        return List.copyOf(ranges);
+    }
+
+    private static TimeRange timeRange(String start, String end) {
+        if (start == null || end == null) return null;
+        String formattedStart = time(start);
+        String formattedEnd = time(end);
+        return formattedStart == null || formattedEnd == null ? null : new TimeRange(formattedStart, formattedEnd);
+    }
+
+    private static String time(String raw) {
         try {
-            return cipher.seal(JSON.writeValueAsString(payload), aad(key, token));
-        } catch (JsonProcessingException | ContactCrypto.ContactCryptoException e) {
-            throw storageUnavailable();
+            String value = raw.strip();
+            return LocalTime.parse(value.length() == 4 ? value.substring(0, 2) + ":" + value.substring(2) : value)
+                    .format(CLOCK);
+        } catch (java.time.format.DateTimeParseException error) {
+            return null;
         }
     }
 
-    private Row decode(Map<String, Object> row) {
-        ContactCrypto cipher = requiredCrypto();
-        if (row == null) {
-            throw storageUnavailable();
-        }
-        try {
-            ReportKey key = new ReportKey(LocalDate.parse((String) row.get("reportDate")),
-                    (String) row.get("slotCode"), new DistrictKey((String) row.get("regionCode"),
-                            (String) row.get("districtCode")), Role.valueOf((String) row.get("reportRole")));
-            String payload = cipher.open((String) row.get("payload"), List.of(aad(key, (String) row.get("token"))));
-            return new Row(String.valueOf(row.get("reportId")), key, JSON.readValue(payload, Payload.class),
-                    (String) row.get("updatedAt"));
-        } catch (JsonProcessingException | RuntimeException e) {
-            throw storageUnavailable();
-        }
+    private static Boolean organizerAnswer(String raw) {
+        if (raw == null) return null;
+        return switch (raw.strip().toLowerCase(java.util.Locale.ROOT)) {
+            case "예", "y", "1", "true" -> true;
+            case "아니오", "n", "0", "false" -> false;
+            default -> null;
+        };
     }
 
-    private ContactCrypto requiredCrypto() {
-        if (crypto == null) {
-            throw storageUnavailable();
-        }
-        return crypto;
+    private static Integer participantAnswer(String raw) {
+        if (raw == null) return null;
+        return switch (raw.strip()) {
+            case "1" -> 1;
+            case "2" -> 2;
+            case "3" -> 3;
+            default -> null;
+        };
     }
 
-    private String aad(ReportKey key, String token) {
-        return String.join("\n", "SMOA:AFTRPT:V1", libraryId, key.district().regionCode(),
-                key.district().districtCode(), key.date().toString(), key.slot(), key.role().name(), token);
+    private static String text(Map<String, Object> row, String key) {
+        Object value = row.get(key);
+        return value == null ? null : value.toString();
+    }
+
+    private static Long number(Map<String, Object> row, String key) {
+        return row.get(key) instanceof Number number ? number.longValue() : null;
     }
 
     private static ApiException storageUnavailable() {

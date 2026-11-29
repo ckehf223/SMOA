@@ -1,5 +1,7 @@
 import { clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { ApiError, refreshCsrf } from '../js/api.js';
+import { mobileRecordList } from './mobile-record-list.js';
+import { calendarPeriod } from './report-view.js';
 
 const manage = '/api/programs/callingManage';
 const integer = new Intl.NumberFormat('ko-KR');
@@ -65,16 +67,19 @@ function callingTable(columns, rows, label, { rowHeader = 0, emptyText } = {}) {
 
 function openEditor(host, title, form, focus) {
   const opener = document.activeElement;
+  const heading = h('h2', { id: 'calling-dialog-title', tabindex: '-1', text: title });
+  const closeButton = button('×', () => { if (form.dataset.saving !== 'true') dialog.close(); }, 'ghost calling-dialog-close', { 'aria-label': '닫기' });
   const dialog = h('dialog', { class: 'panel calling-dialog', 'aria-labelledby': 'calling-dialog-title' },
-    h('header', { class: 'calling-dialog-head' }, h('h2', { id: 'calling-dialog-title', text: title })),
-    form);
+    h('header', { class: 'calling-dialog-head' }, heading, closeButton), form);
+  dialog.addEventListener('cancel', (event) => { if (form.dataset.saving === 'true') event.preventDefault(); });
   dialog.addEventListener('close', () => {
     dialog.remove();
     if (opener?.isConnected) opener.focus();
   }, { once: true });
   clear(host).append(dialog);
   dialog.showModal();
-  focus.focus();
+  if (matchMedia('(pointer: coarse)').matches) heading.focus();
+  else focus.focus();
 }
 
 function run(ctx, task) {
@@ -100,13 +105,7 @@ async function copyText(value) {
 function presetDates(key, options) {
   const day = options.today || seoulDay();
   if (key === 'today') return [day, day];
-  if (key === 'month') return [day.slice(0, 7) + '-01', day];
-  if (key === 'week') {
-    const local = new Date(day + 'T00:00:00Z');
-    local.setUTCDate(local.getUTCDate() - (local.getUTCDay() - (options.weekStart ?? 0) + 7) % 7);
-    return [local.toISOString().slice(0, 10), day];
-  }
-  return ['', ''];
+  return calendarPeriod(key, options.weekStart, day);
 }
 
 function buildFilters(options, isStats, submit) {
@@ -118,6 +117,10 @@ function buildFilters(options, isStats, submit) {
   const round = isStats ? select([...empty('전체 차수'), ...options.rounds.map(r => [r.value, r.label])], '') : null;
   let active = 'all';
   const periods = [['today', '오늘'], ['week', '금주'], ['month', '금월'], ['all', '전체']];
+  const submitFilters = () => {
+    to.setCustomValidity(from.value && to.value && from.value > to.value ? '종료일은 시작일과 같거나 이후여야 합니다.' : '');
+    if (to.reportValidity()) submit();
+  };
   const setPeriod = (key) => {
     active = key;
     for (const el of presets.children) el.setAttribute('aria-pressed', String(el.dataset.period === active));
@@ -128,12 +131,15 @@ function buildFilters(options, isStats, submit) {
       from.value = start;
       to.value = end;
       setPeriod(key);
-      submit();
+      submitFilters();
     }, 'small', { 'data-period': key, 'aria-pressed': String(key === active) })));
-  for (const el of [from, to]) el.addEventListener('change', () => setPeriod(''));
+  for (const el of [from, to]) el.addEventListener('change', () => {
+    setPeriod('');
+    to.setCustomValidity('');
+  });
   const form = h('form', { class: 'panel calling-filters', 'aria-label': '콜링 조회 조건', onsubmit: (event) => {
     event.preventDefault();
-    submit();
+    submitFilters();
   } },
   h('div', { class: 'calling-filter-fields' },
     h('label', { class: 'field calling-filter-search' }, h('span', { class: 'field-label', text: '검색' }), search),
@@ -145,7 +151,7 @@ function buildFilters(options, isStats, submit) {
     search.value = from.value = to.value = caller.value = district.value = '';
     if (round) round.value = '';
     setPeriod('all');
-    submit();
+    submitFilters();
   }, 'small ghost')));
   return { form, caller, query() {
     const params = new URLSearchParams();
@@ -229,34 +235,49 @@ function reportPanel(ctx, summary, usedQuery) {
 }
 
 function formMaker(ctx, options, host, record, afterSave) {
-  const selected = h('input', { type: 'text', readonly: true, value: record?.personName || '' });
-  const introducer = h('input', { type: 'text', readonly: true, value: record?.introducer || '' });
-  const area = h('input', { type: 'text', readonly: true, value: record?.districtName || '' });
+  const selectedName = h('strong', { text: record?.personName || '' });
+  const selectedMeta = h('p', { class: 'muted' });
   const selectionStatus = h('p', { class: 'calling-target-name muted', role: 'status',
     text: record?.personUnlinked ? '대상자 미연결' : null });
+  const selected = h('div', { class: 'calling-selected-target', role: 'group', 'aria-label': '선택한 대상자',
+    hidden: !record, tabindex: '-1' }, selectedName, selectedMeta, selectionStatus);
+  const setMeta = ({ code, introducer, districtName }) => {
+    selectedMeta.textContent = [code, introducer && `인도자 ${introducer}`, districtName].filter(Boolean).join(' · ');
+    selectedMeta.hidden = !selectedMeta.textContent;
+  };
+  if (record) setMeta({ ...record, code: record.personCode });
   const lookup = h('input', { type: 'search', maxlength: 100, placeholder: '이름 또는 식별번호', autocomplete: 'off' });
-  const results = h('div', { class: 'calling-target-results' });
+  const results = h('div', { class: 'calling-target-results', 'aria-live': 'polite' });
   let target = null;
   let request = 0;
-  const search = run(ctx, async () => {
+  const search = async () => {
     const id = ++request;
     clear(results).append(notice('info', '대상자를 조회하고 있습니다.'));
-    const found = await ctx.api.get(manage + '/targets?' + new URLSearchParams({ q: lookup.value.trim() }));
-    if (id !== request) return;
-    clear(results).append(table([
-      { key: 'name', label: '이름' }, { key: 'code', label: '식별번호' },
-      { key: 'introducer', label: '인도자' }, { key: 'districtName', label: '구역' },
-      { key: 'findingDate', label: '찾은 날짜' },
-      { label: '선택', render: (row) => button('선택', () => {
+    try {
+      const found = await ctx.api.get(manage + '/targets?' + new URLSearchParams({ q: lookup.value.trim() }));
+      if (id !== request || !results.isConnected) return;
+      const choose = (row) => {
         target = row;
-        selected.value = [row.name, row.code].filter(Boolean).join(' · ');
-        introducer.value = row.introducer || '';
-        area.value = row.districtName || '';
-        selectionStatus.textContent = (row.name || '대상자') + ' 선택';
+        selectedName.textContent = row.name;
+        setMeta(row);
+        selectionStatus.textContent = '';
+        selected.hidden = false;
         clear(results);
         selected.focus();
-      }, 'small') },
-    ], found, '조회한 대상자가 없습니다.'));
+      };
+      clear(results).append(found.length ? h('ul', { class: 'calling-picker-matches', 'aria-label': '조회한 대상자' },
+        found.map(row => h('li', {}, h('div', {}, h('strong', { text: row.name }),
+          h('p', { class: 'muted', text: [row.code, row.districtName, row.introducer && `인도자 ${row.introducer}`, row.findingDate]
+            .filter(Boolean).join(' · ') })),
+        button('선택', () => choose(row), 'small', { 'aria-label': `${row.name} 대상 선택` }))))
+        : notice('info', '검색 조건에 맞는 대상자가 없습니다.'));
+    } catch (error) {
+      if (id === request && results.isConnected) clear(results).append(notice('error', errorMessage(error)), button('다시 조회', search));
+    }
+  };
+  lookup.addEventListener('input', () => {
+    request++;
+    clear(results);
   });
   lookup.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') { event.preventDefault(); search(); }
@@ -277,10 +298,12 @@ function formMaker(ctx, options, host, record, afterSave) {
   });
   const result = h('input', { type: 'text', value: record?.resultText || '', maxlength: 100, required: true, list: 'calling-known-results' });
   const notes = h('textarea', { maxlength: 5000, rows: 3, text: record?.notes || '' });
-  const status = h('div');
-  const submit = h('button', { class: 'btn primary', type: 'submit', text: record ? '수정 저장' : '콜링 기록 저장' });
+  const status = h('div', { role: 'status', tabindex: '-1' });
+  const saveLabel = record ? '수정 저장' : '콜링 기록 저장';
+  const submit = h('button', { class: 'btn primary', type: 'submit', text: saveLabel });
   const form = h('form', { class: 'calling-editor', onsubmit: async (event) => {
     event.preventDefault();
+    if (submit.disabled) return;
     if (!record && !target) {
       clear(status).append(notice('warn', '대상자를 선택해 주세요.'));
       lookup.focus();
@@ -288,27 +311,34 @@ function formMaker(ctx, options, host, record, afterSave) {
     }
     const body = { personId: target?.id, date: date.value, time: time.value, caller: caller.value, round: round.value || customRound.value,
       result: result.value, notes: notes.value, rowVersion: record?.rowVersion };
-    submit.disabled = true;
-    clear(status);
+    const dialog = form.closest('dialog');
+    const enabled = [...dialog.querySelectorAll('input, select, textarea, button')].filter(control => !control.disabled);
+    form.dataset.saving = 'true';
+    form.setAttribute('aria-busy', 'true');
+    enabled.forEach(control => { control.disabled = true; });
+    submit.textContent = '저장 중…';
+    status.textContent = '콜링 기록을 저장하고 있습니다.';
     try {
       if (record) await ctx.api.put(manage + '/items/' + encodeURIComponent(record.id), body);
       else await ctx.api.post(manage + '/items', body);
-      form.closest('dialog').close();
-      ctx.toast(record ? '콜링 기록을 수정했습니다.' : '콜링 기록을 추가했습니다.', 'ok');
-      await afterSave();
     } catch (error) {
       clear(status).append(notice('error', errorMessage(error)));
+      status.focus();
+      return;
     } finally {
-      submit.disabled = false;
+      delete form.dataset.saving;
+      form.removeAttribute('aria-busy');
+      enabled.forEach(control => { control.disabled = false; });
+      submit.textContent = saveLabel;
     }
+    dialog.close();
+    ctx.toast(record ? '콜링 기록을 수정했습니다.' : '콜링 기록을 추가했습니다.', 'ok');
+    await afterSave();
   } },
     h('div', { class: 'calling-picker' },
       h('div', { class: 'row calling-picker-search' },
         field(record ? '대상자 변경' : '대상자 검색', lookup), button('대상자 조회', search)),
-      results,
-      field(record ? '대상자명' : '대상자명 *', selected),
-      selectionStatus,
-      h('div', { class: 'calling-field-grid' }, field('인도자', introducer), field('인도자구역', area))),
+      results, selected),
     h('div', { class: 'calling-field-grid' }, field('콜링날짜 *', date), field('콜링시간', time), field('콜링자 *', caller),
       field('차수 *', round), customField, field('콜링결과 *', result)),
     field('특이사항', notes),
@@ -344,7 +374,12 @@ function recordTable(ctx, rows, options, formHost, reload) {
     row.personUnlinked ? h('small', { class: 'muted calling-record-subline', text: '대상자 미연결' }) : null,
     row.personDeleted ? h('small', { class: 'muted calling-record-subline', text: '기록 당시 정보' }) : null);
   const columns = [
-    { key: 'introducer', label: '인도자' }, { key: 'districtName', label: '인도자구역' },
+    { key: 'introducer', label: '인도자' }, { label: '인도자구역', render: (r) => {
+      const label = r.districtName || r.area;
+      if (r.districtCode) return label || r.districtCode;
+      if (!label) return h('span', { class: 'muted', text: '미확인' });
+      return h('div', {}, label, h('small', { class: 'muted calling-record-subline', text: '구역 미확인' }));
+    } },
     { label: '대상자명', render: person }, { key: 'caller', label: '콜링자' },
     { key: 'date', label: '콜링날짜' }, { label: '콜링시간', render: (r) => r.time || h('span', { class: 'muted', text: '미입력' }) },
     { key: 'roundLabel', label: '차수' }, { label: '콜링결과', render: (r) =>
@@ -363,8 +398,8 @@ function recordTable(ctx, rows, options, formHost, reload) {
         ctx.toast('콜링 기록을 삭제했습니다.', 'ok');
         await reload();
       }), 'small danger')) });
-  return callingTable(columns, rows, '콜링 기록', { rowHeader: 2,
-    emptyText: '조회 조건에 맞는 콜링 기록이 없습니다.' });
+  return mobileRecordList(callingTable(columns, rows, '콜링 기록', { rowHeader: 2,
+    emptyText: '조회 조건에 맞는 콜링 기록이 없습니다.' }), 2);
 }
 
 async function uploadPreview(file, migration) {
@@ -401,18 +436,32 @@ function importEditor(ctx, mode, host, refresh) {
   }
   function renderPreview(data) {
     const actions = h('div', { class: 'actions' });
+    const applyStatus = h('div', { role: 'status', tabindex: '-1' });
     if (data.canApply) {
       const apply = button('콜링 기록 등록', async () => {
+        if (apply.disabled) return;
         if (!confirmAction(number(data.validCount) + '개의 콜링 기록을 등록할까요?')) return;
-        apply.disabled = true;
+        const dialog = form.closest('dialog');
+        const enabled = [...dialog.querySelectorAll('input, select, textarea, button')].filter(control => !control.disabled);
+        form.dataset.saving = 'true';
+        enabled.forEach(control => { control.disabled = true; });
+        apply.textContent = '등록 중…';
+        applyStatus.textContent = '미리보기의 콜링 기록을 등록하고 있습니다.';
+        let result;
         try {
-          const result = await ctx.api.post(manage + '/import/apply', { token: data.token });
-          previewBox.closest('dialog').close();
-          ctx.toast('콜링 기록 ' + number(result.added) + '건을 등록했습니다. 중복 ' + number(result.skipped) + '건.', 'ok');
-          await refresh();
+          result = await ctx.api.post(manage + '/import/apply', { token: data.token });
         } catch (error) {
-          clear(previewBox).append(notice('error', errorMessage(error)));
+          clear(applyStatus).append(notice('error', errorMessage(error)));
+          applyStatus.focus();
+          return;
+        } finally {
+          delete form.dataset.saving;
+          enabled.forEach(control => { control.disabled = false; });
+          apply.textContent = '콜링 기록 등록';
         }
+        dialog.close();
+        ctx.toast('콜링 기록 ' + number(result.added) + '건을 등록했습니다. 중복 ' + number(result.skipped) + '건.', 'ok');
+        await refresh();
       }, 'primary');
       actions.append(apply);
     }
@@ -437,11 +486,13 @@ function importEditor(ctx, mode, host, refresh) {
         { label: '특이사항', render: (r) => h('div', { class: 'calling-record-notes', text: r.notes || '' }) },
       ], data.rows) : null,
       data.validCount > data.rows.length ? h('p', { class: 'muted', text: '미리보기에는 처음 ' + number(data.rows.length) + '건이 표시됩니다.' }) : null,
+      applyStatus,
       actions,
     ].filter(Boolean));
   }
   const form = h('form', { class: 'calling-import', onsubmit: async (event) => {
     event.preventDefault();
+    if (previewButton.disabled) return;
     previewButton.disabled = true;
     clear(previewBox).append(notice('info', '콜링 입력 자료를 확인하고 있습니다.'));
     const current = [source, date, year, caller].filter(Boolean);
@@ -526,15 +577,18 @@ export async function mount(ctx) {
   const filters = buildFilters(options, stats, () => load());
   let committed = filters.query();
   let requestId = 0;
-  const load = async (offset = 0, reuse = false) => {
+  const load = async (offset = 0, reuse = false, retryParams) => {
     const currentRequest = ++requestId;
-    const params = reuse ? committed : filters.query();
+    const params = retryParams || (reuse ? committed : filters.query());
+    if (exportResults) exportResults.disabled = true;
+    results.setAttribute('aria-busy', 'true');
     clear(results).append(notice('info', '콜링 기록을 조회하고 있습니다.'));
     try {
       if (stats) {
         const summary = await ctx.api.get(apiRoot + '/summary?' + params);
         if (currentRequest !== requestId) return;
         committed = params;
+        if (exportResults) exportResults.disabled = false;
         clear(results).append(statsPanel(summary));
         return;
       }
@@ -544,32 +598,41 @@ export async function mount(ctx) {
       pageParams.set('includeSummary', 'true');
       const page = await ctx.api.get(apiRoot + '/page?' + pageParams);
       if (currentRequest !== requestId) return;
-      if (!page.items.length && offset) return load(0, reuse);
+      if (!page.items.length && offset) return load(0, reuse, params);
       committed = params;
+      if (exportResults) exportResults.disabled = false;
       clear(results).append(reportPanel(ctx, page.summary, params),
         h('section', { class: 'panel calling-panel calling-history' },
           h('div', { class: 'calling-panel-head' }, h('h2', { text: '콜링 기록' })),
           recordTable(ctx, page.items, options, formHost, refresh), pageFoot(page.offset, page.limit, page.total,
             (next) => load(next, true))));
     } catch (error) {
-      if (currentRequest === requestId) clear(results).append(notice('error', errorMessage(error)));
+      if (currentRequest === requestId) clear(results).append(notice('error', errorMessage(error)),
+        h('div', { class: 'calling-retry' }, button('다시 조회', () => load(offset, reuse, params))));
+    } finally {
+      if (currentRequest === requestId) results.setAttribute('aria-busy', 'false');
     }
   };
   const refresh = async () => {
-    const latest = await ctx.api.get(apiRoot + '/options');
-    Object.assign(options, latest);
-    const current = filters.caller.value;
-    const choices = current && !options.callers.includes(current) ? [...options.callers, current] : options.callers;
-    clear(filters.caller).append(...select([...empty('전체 콜링자'), ...choices], current).children);
-    await load(0, true);
+    const activeRequest = requestId;
+    try {
+      Object.assign(options, await ctx.api.get(apiRoot + '/options'));
+      const current = filters.caller.value;
+      const choices = current && !options.callers.includes(current) ? [...options.callers, current] : options.callers;
+      clear(filters.caller).append(...select([...empty('전체 콜링자'), ...choices], current).children);
+    } catch {
+      ctx.toast('콜링자 선택 목록을 갱신하지 못했습니다.', 'warn');
+    }
+    if (requestId === activeRequest) await load(0, true);
   };
+  const exportResults = ctx.permissions.export ? actionButton(stats ? '집계 엑셀' : '조회 결과 엑셀', 'download', run(ctx, () =>
+    ctx.api.download(apiRoot + '/export/xlsx?' + committed, stats ? 'SMOA-콜링-현황.xlsx' : 'SMOA-콜링-기록.xlsx'))) : null;
   const actions = h('div', { class: 'actions calling-actions' },
     !stats && (ctx.permissions.write || ctx.permissions.export) ? actionButton('입력 양식', 'download', run(ctx, () =>
       ctx.api.download(manage + '/template.xlsx', 'SMOA-콜링-입력양식.xlsx'))) : null,
     ...(!stats && ctx.permissions.write ? [['report', '콜링 일보 가져오기'], ['normal', '엑셀 가져오기'], ['migration', 'MIG 엑셀 가져오기']]
       .map(([mode, title]) => actionButton(title, 'upload', () => importEditor(ctx, mode, formHost, refresh))) : []),
-    ctx.permissions.export ? actionButton(stats ? '집계 엑셀' : '조회 결과 엑셀', 'download', run(ctx, () =>
-      ctx.api.download(apiRoot + '/export/xlsx?' + committed, stats ? 'SMOA-콜링-현황.xlsx' : 'SMOA-콜링-기록.xlsx'))) : null,
+    exportResults,
     !stats && ctx.permissions.write ? actionButton('콜링 기록 추가', 'plus', () => formMaker(ctx, options, formHost, null, refresh), 'primary') : null);
   ctx.container.append(h('div', { class: 'calling-module' }, actions, filters.form, formHost, results));
   await load();

@@ -13,16 +13,16 @@ import com.smoa.audit.AuditStamp;
 import com.smoa.config.LibraryContext;
 import com.smoa.program.MenuGroupRepository;
 import com.smoa.program.MenuLayout.Group;
-import com.smoa.settings.persistence.LibrarySettingsMapper;
+import com.smoa.settings.persistence.SystemSettingsMapper;
 
 @Repository
 @Profile({"local", "prod"})
 public class MyBatisMenuGroupRepository implements MenuGroupRepository {
-    private final LibrarySettingsMapper mapper;
+    private final SystemSettingsMapper mapper;
     private final LibraryContext library;
     private final ObjectMapper json;
 
-    public MyBatisMenuGroupRepository(LibrarySettingsMapper mapper, LibraryContext library, ObjectMapper json) {
+    public MyBatisMenuGroupRepository(SystemSettingsMapper mapper, LibraryContext library, ObjectMapper json) {
         this.mapper = mapper;
         this.library = library;
         this.json = json;

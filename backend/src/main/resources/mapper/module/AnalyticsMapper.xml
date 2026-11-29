@@ -10,29 +10,206 @@
         </if>
     </sql>
 
+    <select id="dashboardSchema" resultType="map">
+        SELECT
+            EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+                    AND LOWER(TABLE_NAME) = 'psmstr' AND COLUMN_NAME = 'ROSTER_SORT_NO') AS rosterSort,
+            EXISTS (SELECT 1 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+                    AND LOWER(TABLE_NAME) = 'person_mstr' AND COLUMN_NAME = 'SEX_CODE') AS hasGender,
+            (SELECT COUNT(*) = 2 FROM information_schema.COLUMNS
+              WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = 'person_mstr'
+                AND COLUMN_NAME IN ('INTRO_ORG_MSTR_CODE', 'INTRO_ORG_CODE')) AS introducerCodes,
+            (SELECT COUNT(*) = 2 FROM information_schema.COLUMNS
+              WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = 'person_mstr'
+                AND COLUMN_NAME IN ('INTRO_ORG_NAME', 'INTRO_DISTRICT_NAME')) AS introducerNames,
+            (SELECT COUNT(*) = 1 FROM information_schema.COLUMNS
+              WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = 'person_mstr'
+                AND COLUMN_NAME = 'INTRO_EMPL_NAME') AS introducerEmployee,
+            (SELECT COUNT(*) = 1 FROM information_schema.COLUMNS
+              WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = 'person_mstr'
+                AND COLUMN_NAME = 'INTRO_CLASS_NAME') AS introducerClass,
+            (SELECT COUNT(*) = 1 FROM information_schema.COLUMNS
+              WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = 'active_mstr'
+                AND COLUMN_NAME = 'SOURCE_REPORT_ID')
+            AND (SELECT COUNT(*) = 4 FROM information_schema.COLUMNS
+                  WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) IN ('manager_report', 'active_report')
+                    AND COLUMN_NAME IN ('ORG_MSTR_CODE', 'ORG_CODE')) AS activityReportScope,
+            (SELECT COUNT(*) = 4 FROM information_schema.COLUMNS
+              WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = 'active_mstr'
+                AND COLUMN_NAME IN ('ORG_MSTR_CODE', 'ORG_CODE', 'BAN_CODE', 'SESSION_KEY')) AS activityImportScope,
+            (SELECT COUNT(*) = 1 FROM information_schema.COLUMNS
+              WHERE TABLE_SCHEMA = DATABASE() AND LOWER(TABLE_NAME) = 'active_mstr'
+                AND COLUMN_NAME = 'ACTIVE_KIND_NAME') AS activityKind
+    </select>
+
+    <sql id="dashboardPersonFindDate">
+        CASE WHEN p.FIND_DATE REGEXP '^[0-9]{8}$' AND p.FIND_DATE &lt;&gt; '00000000' THEN p.FIND_DATE END
+    </sql>
+
+    <sql id="dashboardUniqueIntroducerScope">
+        LEFT JOIN (
+            SELECT TRIM(o.ORG_MSTR_NAME_HAN) AS regionName, TRIM(d.ORG_NAME_HAN) AS districtName,
+                   MAX(d.ORG_MSTR_CODE) AS ORG_MSTR_CODE, MAX(d.ORG_CODE) AS ORG_CODE
+              FROM ORGMSTR o JOIN ORGDTL d ON d.ORG_MSTR_CODE = o.ORG_MSTR_CODE
+             WHERE o.USE_IND = 'Y' AND d.USE_IND = 'Y'
+             GROUP BY TRIM(o.ORG_MSTR_NAME_HAN), TRIM(d.ORG_NAME_HAN)
+            HAVING COUNT(*) = 1
+        ) i ON i.regionName = TRIM(p.INTRO_ORG_NAME) AND i.districtName = TRIM(p.INTRO_DISTRICT_NAME)
+    </sql>
+
+    <sql id="dashboardPeopleSource">
+        dashboard_people AS (
+            SELECT p.PERSON_ID, p.EMPL_ID, e.JOB_CODE, p.RESIDENCE,
+                   CASE WHEN TRIM(p.AGE) REGEXP '^[0-9]{1,3}$' AND CAST(p.AGE AS UNSIGNED) &lt;= 120
+                        THEN CAST(p.AGE AS UNSIGNED) END AS AGE,
+                   <choose>
+                       <when test="schema.hasGender">(SELECT COALESCE(MAX(g.CODE_NAME_HAN), p.SEX_CODE)
+                           FROM CDBASE g WHERE g.PATTERN_ID = 'PS04' AND g.BASE_CODE = p.SEX_CODE) AS GENDER,</when>
+                       <otherwise>NULL AS GENDER,</otherwise>
+                   </choose>
+                   <choose>
+                       <when test="schema.introducerEmployee">
+                           COALESCE(NULLIF(TRIM(e.EMPL_NAME_HAN), ''), NULLIF(TRIM(p.INTRO_EMPL_NAME), '')) AS EMPL_NAME,
+                       </when>
+                       <otherwise>e.EMPL_NAME_HAN AS EMPL_NAME,</otherwise>
+                   </choose>
+                   <choose>
+                       <when test="schema.introducerClass">
+                           COALESCE(NULLIF(TRIM(e.BAN_CODE), ''), NULLIF(TRIM(p.INTRO_CLASS_NAME), '')) AS BAN_CODE,
+                           COALESCE(NULLIF(TRIM(p.INTRO_CLASS_NAME), ''), NULLIF(TRIM(e.BAN_CODE), '')) AS FIND_BAN_CODE,
+                       </when>
+                       <otherwise>e.BAN_CODE AS BAN_CODE, e.BAN_CODE AS FIND_BAN_CODE,</otherwise>
+                   </choose>
+                   CASE
+                       <if test="schema.introducerCodes">
+                       WHEN TRIM(p.INTRO_ORG_MSTR_CODE) &lt;&gt; '' AND TRIM(p.INTRO_ORG_CODE) &lt;&gt; ''
+                           THEN TRIM(p.INTRO_ORG_MSTR_CODE)
+                       </if>
+                       WHEN TRIM(e.ORG_MSTR_CODE) &lt;&gt; '' AND TRIM(e.ORG_CODE) &lt;&gt; '' THEN TRIM(e.ORG_MSTR_CODE)
+                       <if test="schema.introducerNames">ELSE i.ORG_MSTR_CODE</if>
+                   END AS ORG_MSTR_CODE,
+                   CASE
+                       <if test="schema.introducerCodes">
+                       WHEN TRIM(p.INTRO_ORG_MSTR_CODE) &lt;&gt; '' AND TRIM(p.INTRO_ORG_CODE) &lt;&gt; ''
+                           THEN TRIM(p.INTRO_ORG_CODE)
+                       </if>
+                       WHEN TRIM(e.ORG_MSTR_CODE) &lt;&gt; '' AND TRIM(e.ORG_CODE) &lt;&gt; '' THEN TRIM(e.ORG_CODE)
+                       <if test="schema.introducerNames">ELSE i.ORG_CODE</if>
+                   END AS ORG_CODE,
+                   p.TYPE1 AS CLASS1_CODE, p.TYPE2 AS CLASS2_CODE, p.STATUS_CODE, p.FIND_TIME, p.FIND_PLACE,
+                   COALESCE(NULLIF(TRIM(s.CODE_NAME_HAN), ''),
+                       CASE WHEN p.STATUS_CODE = 'NEW' THEN '접수 대기' ELSE NULLIF(TRIM(p.STATUS_CODE), '') END) AS STAGE_NAME,
+                   <include refid="com.smoa.module.mapper.AnalyticsMapper.dashboardPersonFindDate"/> AS FIND_DATE,
+                   CASE WHEN <include refid="com.smoa.module.mapper.AnalyticsMapper.dashboardPersonFindDate"/> IS NOT NULL
+                        THEN CONCAT(SUBSTRING(p.FIND_DATE, 1, 4), '-', SUBSTRING(p.FIND_DATE, 5, 2), '-', RIGHT(p.FIND_DATE, 2))
+                   END AS FIND_DAY,
+                   p.MP_DATE, p.CA_DATE, p.HB_DATE, p.HA_DATE, p.YD_DATE, p.BS_DATE, p.SC_DATE, p.SD_DATE,
+                   CASE WHEN p.FAIL_DATE REGEXP '^[0-9]{8}$' AND p.FAIL_DATE &lt;&gt; '00000000'
+                        THEN p.FAIL_DATE END AS FAIL_DATE
+              FROM PERSON_MSTR p
+              LEFT JOIN PSMSTR e ON e.EMPL_ID = p.EMPL_ID AND e.EFF_DATE_FROM = (
+                   SELECT MAX(valid.EFF_DATE_FROM) FROM PSMSTR valid
+                    WHERE valid.EMPL_ID = p.EMPL_ID
+                      AND valid.EFF_DATE_FROM &lt;= COALESCE(<include refid="com.smoa.module.mapper.AnalyticsMapper.dashboardPersonFindDate"/>, REPLACE(#{f.to}, '-', ''), DATE_FORMAT(UTC_TIMESTAMP() + INTERVAL 9 HOUR, '%Y%m%d'))
+                      AND valid.EFF_DATE_TO &gt;= COALESCE(<include refid="com.smoa.module.mapper.AnalyticsMapper.dashboardPersonFindDate"/>, REPLACE(#{f.to}, '-', ''), DATE_FORMAT(UTC_TIMESTAMP() + INTERVAL 9 HOUR, '%Y%m%d'))
+              )
+              LEFT JOIN CDBASE s ON s.PATTERN_ID = 'JD01' AND s.BASE_CODE = p.STATUS_CODE
+              <if test="schema.introducerNames"><include refid="com.smoa.module.mapper.AnalyticsMapper.dashboardUniqueIntroducerScope"/></if>
+        )
+    </sql>
+
+    <sql id="dashboardActivitySource">
+        dashboard_activity AS (
+            SELECT a.ACTIVE_ID, a.EMPL_ID,
+                   COALESCE(NULLIF(TRIM(a.EMPL_NAME_HAN), ''), NULLIF(TRIM(e.EMPL_NAME_HAN), '')) AS EMPL_NAME,
+                   <choose>
+                       <when test="schema != null and schema.activityImportScope">
+                           COALESCE(NULLIF(TRIM(a.BAN_CODE), ''), NULLIF(TRIM(e.BAN_CODE), '')) AS BAN_CODE,
+                           a.SESSION_KEY,
+                       </when>
+                       <otherwise>e.BAN_CODE, NULL AS SESSION_KEY,</otherwise>
+                   </choose>
+                   <choose>
+                       <when test="schema != null and schema.activityKind">a.ACTIVE_KIND_NAME AS ACTIVITY_KIND,</when>
+                       <otherwise>NULL AS ACTIVITY_KIND,</otherwise>
+                   </choose>
+                   e.JOB_CODE, a.ACTIVE_TYPE AS CLASS2_CODE, a.BASE_DATE,
+                   a.START_TIME, a.END_TIME, a.PLACE, a.MANAGER_IND,
+                   (a.SYS_RUSR_ID = 'desktop-activity-migration') AS IS_DESKTOP,
+                   CASE
+                       <if test="schema != null and schema.activityReportScope">
+                       WHEN TRIM(m.ORG_MSTR_CODE) &lt;&gt; '' AND TRIM(m.ORG_CODE) &lt;&gt; '' THEN TRIM(m.ORG_MSTR_CODE)
+                       WHEN TRIM(u.ORG_MSTR_CODE) &lt;&gt; '' AND TRIM(u.ORG_CODE) &lt;&gt; '' THEN TRIM(u.ORG_MSTR_CODE)
+                       </if>
+                       <if test="schema != null and schema.activityImportScope">
+                       WHEN a.SYS_RUSR_ID = 'desktop-activity-migration'
+                            OR (TRIM(a.ORG_MSTR_CODE) &lt;&gt; '' AND TRIM(a.ORG_CODE) &lt;&gt; '') THEN NULLIF(TRIM(a.ORG_MSTR_CODE), '')
+                       </if>
+                       WHEN TRIM(e.ORG_MSTR_CODE) &lt;&gt; '' AND TRIM(e.ORG_CODE) &lt;&gt; '' THEN TRIM(e.ORG_MSTR_CODE)
+                   END AS ORG_MSTR_CODE,
+                   CASE
+                       <if test="schema != null and schema.activityReportScope">
+                       WHEN TRIM(m.ORG_MSTR_CODE) &lt;&gt; '' AND TRIM(m.ORG_CODE) &lt;&gt; '' THEN TRIM(m.ORG_CODE)
+                       WHEN TRIM(u.ORG_MSTR_CODE) &lt;&gt; '' AND TRIM(u.ORG_CODE) &lt;&gt; '' THEN TRIM(u.ORG_CODE)
+                       </if>
+                       <if test="schema != null and schema.activityImportScope">
+                       WHEN a.SYS_RUSR_ID = 'desktop-activity-migration'
+                            OR (TRIM(a.ORG_MSTR_CODE) &lt;&gt; '' AND TRIM(a.ORG_CODE) &lt;&gt; '') THEN NULLIF(TRIM(a.ORG_CODE), '')
+                       </if>
+                       WHEN TRIM(e.ORG_MSTR_CODE) &lt;&gt; '' AND TRIM(e.ORG_CODE) &lt;&gt; '' THEN TRIM(e.ORG_CODE)
+                   END AS ORG_CODE,
+                   CASE WHEN a.START_TIME REGEXP '^([01][0-9]|2[0-3])[0-5][0-9]$'
+                             AND a.END_TIME REGEXP '^([01][0-9]|2[0-3])[0-5][0-9]$'
+                             AND a.START_TIME &lt;&gt; a.END_TIME
+                        THEN MOD((CAST(LEFT(a.END_TIME, 2) AS SIGNED) - CAST(LEFT(a.START_TIME, 2) AS SIGNED)) * 60
+                             + CAST(RIGHT(a.END_TIME, 2) AS SIGNED) - CAST(RIGHT(a.START_TIME, 2) AS SIGNED) + 1440, 1440)
+                   END AS DURATION_MINUTES
+              FROM ACTIVE_MSTR a
+              LEFT JOIN PSMSTR e ON e.EMPL_ID = a.EMPL_ID AND e.EFF_DATE_FROM = (
+                   SELECT MAX(valid.EFF_DATE_FROM) FROM PSMSTR valid
+                    WHERE valid.EMPL_ID = a.EMPL_ID AND valid.EFF_DATE_FROM &lt;= a.BASE_DATE AND valid.EFF_DATE_TO &gt;= a.BASE_DATE
+              )
+              <if test="schema != null and schema.activityReportScope">
+              LEFT JOIN MANAGER_REPORT m ON a.MANAGER_IND = 'Y' AND m.REPORT_ID = a.SOURCE_REPORT_ID
+                   AND m.BASE_DATE = a.BASE_DATE
+              LEFT JOIN ACTIVE_REPORT u ON a.MANAGER_IND = 'N' AND u.REPORT_ID = a.SOURCE_REPORT_ID
+                   AND u.BASE_DATE = a.BASE_DATE
+              </if>
+             WHERE 1 = 1
+               <choose>
+               <when test="f.from != null and f.to != null">
+                   AND a.BASE_DATE BETWEEN REPLACE(#{f.from}, '-', '') AND REPLACE(#{f.to}, '-', '')
+               </when>
+               <when test="f.from != null">AND a.BASE_DATE &gt;= REPLACE(#{f.from}, '-', '')</when>
+               <when test="f.to != null">AND a.BASE_DATE &lt;= REPLACE(#{f.to}, '-', '')</when>
+               </choose>
+        )
+    </sql>
+
     <select id="selectPeopleMetrics" resultType="map">
         <bind name="scopeAll" value="false"/>
+        WITH <include refid="dashboardPeopleSource"/>
         SELECT R.ORG_MSTR_CODE AS regionCode, R.ORG_CODE AS districtCode,
-               NULLIF(R.STAGE_CODE, '') AS stage,
-               CASE WHEN R.DATE_UNKNOWN_IND = 'N' THEN DATE_FORMAT(R.FOUND_DATE, '%Y-%m-%d') END AS day,
-               COUNT(*) AS total, SUM(CASE WHEN R.STATUS_CODE = 'dropped' THEN 1 ELSE 0 END) AS dropped
-          FROM TGMSTR R
-         WHERE R.LIB_ID = #{libId} AND R.DEL_IND = 'N'
+               R.STAGE_NAME AS stage, R.FIND_DAY AS day,
+               COUNT(*) AS total, SUM(CASE WHEN R.FAIL_DATE IS NOT NULL THEN 1 ELSE 0 END) AS dropped
+          FROM dashboard_people R
+         WHERE 1 = 1
            <include refid="scope"/>
-         GROUP BY R.ORG_MSTR_CODE, R.ORG_CODE, R.STAGE_CODE, day
+         GROUP BY R.ORG_MSTR_CODE, R.ORG_CODE, R.STAGE_NAME, R.FIND_DAY
     </select>
 
     <select id="selectActivityMetrics" resultType="map">
         <bind name="scopeAll" value="false"/>
+        WITH <include refid="dashboardActivitySource"/>
         SELECT R.ORG_MSTR_CODE AS regionCode, R.ORG_CODE AS districtCode,
-               COUNT(*) AS total, SUM(R.ACT_MINUTES) AS minutes
-          FROM ACTMSTR R
-         WHERE R.LIB_ID = #{libId} AND R.DEL_IND = 'N'
-           AND R.ACT_DATE &gt;= #{f.from} AND R.ACT_DATE &lt;= #{f.to}
+               COUNT(*) AS total,
+               SUM(CASE WHEN R.CLASS2_CODE IN ('LB', '노방') THEN COALESCE(R.DURATION_MINUTES, 0) ELSE 0 END) AS minutes
+          FROM dashboard_activity R
+         WHERE 1 = 1
            <include refid="scope"/>
          GROUP BY R.ORG_MSTR_CODE, R.ORG_CODE
     </select>
-<sql id="performanceGroup">
+    <sql id="performanceGroup">
         <choose>
             <when test="f.mode == 'MEMBER'">
                 GROUP BY R.ORG_MSTR_CODE, R.ORG_CODE, groupKey
@@ -47,63 +224,116 @@
     </sql>
 
     <sql id="period">
-        BETWEEN #{f.from} AND #{f.to}
+        <choose>
+            <when test="f.from != null and f.to != null">BETWEEN REPLACE(#{f.from}, '-', '') AND REPLACE(#{f.to}, '-', '')</when>
+            <when test="f.from != null">BETWEEN REPLACE(#{f.from}, '-', '') AND '99991231'</when>
+            <when test="f.to != null">BETWEEN '10000101' AND REPLACE(#{f.to}, '-', '')</when>
+            <otherwise>BETWEEN '10000101' AND '99991231'</otherwise>
+        </choose>
     </sql>
 
+    <sql id="performanceDimensions">
+        <if test="f.employment != null">
+            <choose><when test="f.employment == '__unclassified__'">AND NULLIF(TRIM(R.JOB_CODE), '') IS NULL AND R.EMPL_ID IS NOT NULL</when>
+            <when test="f.employment == '__unlinked__'">AND R.EMPL_ID IS NULL</when>
+            <otherwise>AND (R.JOB_CODE = #{f.employment} OR EXISTS (SELECT 1 FROM CDBASE c
+                WHERE c.PATTERN_ID = 'PS03' AND c.BASE_CODE = #{f.employment} AND c.CODE_NAME_HAN = R.JOB_CODE))</otherwise></choose>
+        </if>
+        <if test="f.classification != null">
+            <choose><when test="f.classification == '__unclassified__'">AND NULLIF(TRIM(R.CLASS2_CODE), '') IS NULL</when>
+            <otherwise>AND (R.CLASS2_CODE = #{f.classification} OR EXISTS (
+                SELECT 1 FROM CDBASE c WHERE c.PATTERN_ID = 'AT02' AND
+                    ((c.BASE_CODE = R.CLASS2_CODE AND c.CODE_NAME_HAN = #{f.classification}) OR
+                     (c.CODE_NAME_HAN = R.CLASS2_CODE AND c.BASE_CODE = #{f.classification}))))</otherwise></choose>
+        </if>
+    </sql>
     <sql id="performanceFilter">
         <include refid="scope"/>
-        <if test="f.className != null"> AND R.BAN_CODE = #{f.className}</if>
-        <if test="f.classification != null"> AND R.CLASS2_CODE = #{f.classification}</if>
+        <if test="f.className != null">
+            <choose><when test="f.className == '__unclassified__'">AND NULLIF(TRIM(R.BAN_CODE), '') IS NULL</when>
+            <otherwise>AND (R.BAN_CODE = #{f.className} OR EXISTS (SELECT 1 FROM CDBASE c
+                WHERE c.PATTERN_ID = 'PS02' AND c.BASE_CODE = #{f.className} AND c.CODE_NAME_HAN = R.BAN_CODE))</otherwise></choose>
+        </if>
+        <include refid="performanceDimensions"/>
     </sql>
+
+    <select id="memberDisplayOrder" resultType="map">
+        <bind name="scopeAll" value="false"/>
+        SELECT CONCAT('id:', R.EMPL_ID) AS groupKey, R.ORG_MSTR_CODE AS regionCode, R.ORG_CODE AS districtCode,
+               R.ROSTER_SORT_NO AS sortOrder
+          FROM PSMSTR R
+         WHERE R.ROSTER_SORT_NO IS NOT NULL AND R.EFF_DATE_FROM = (
+                  SELECT MAX(E.EFF_DATE_FROM) FROM PSMSTR E WHERE E.EMPL_ID = R.EMPL_ID
+                    AND REPLACE(#{f.to}, '-', '') BETWEEN E.EFF_DATE_FROM AND E.EFF_DATE_TO)
+         <include refid="scope"/>
+    </select>
+
+    <select id="performanceOptions" resultType="map">
+        <bind name="scopeAll" value="false"/>
+        WITH <include refid="dashboardPeopleSource"/>, <include refid="dashboardActivitySource"/>, options AS (
+            SELECT R.ORG_MSTR_CODE, R.ORG_CODE, R.EMPL_ID, R.EMPL_NAME, R.FIND_BAN_CODE AS BAN_CODE, R.JOB_CODE, R.CLASS2_CODE
+              FROM dashboard_people R WHERE 1 = 1 <include refid="scope"/>
+            UNION ALL
+            SELECT R.ORG_MSTR_CODE, R.ORG_CODE, R.EMPL_ID, R.EMPL_NAME, R.BAN_CODE, R.JOB_CODE, R.CLASS2_CODE
+              FROM dashboard_activity R WHERE 1 = 1 <include refid="scope"/>
+            UNION ALL
+            SELECT R.ORG_MSTR_CODE, R.ORG_CODE, R.EMPL_ID, R.EMPL_NAME_HAN, R.BAN_CODE, R.JOB_CODE, NULL
+              FROM PSMSTR R WHERE REPLACE(#{f.to}, '-', '') BETWEEN R.EFF_DATE_FROM AND R.EFF_DATE_TO <include refid="scope"/>
+        )
+        SELECT DISTINCT R.ORG_MSTR_CODE AS regionCode, R.ORG_CODE AS districtCode,
+            <if test="includeNames">
+                COALESCE(CONCAT('id:', R.EMPL_ID), CONCAT('name:', NULLIF(TRIM(R.EMPL_NAME), '')), '') AS groupKey,
+                R.EMPL_NAME AS name,
+            </if>
+            R.BAN_CODE AS className, R.JOB_CODE AS employment, R.CLASS2_CODE AS classification
+          FROM options R
+         <if test="!includeNames">
+             WHERE NULLIF(TRIM(R.BAN_CODE), '') IS NOT NULL OR NULLIF(TRIM(R.JOB_CODE), '') IS NOT NULL
+                 OR NULLIF(TRIM(R.CLASS2_CODE), '') IS NOT NULL
+         </if>
+    </select>
 
     <select id="selectPerformancePeople" resultType="map">
         <bind name="scopeAll" value="false"/>
+        WITH <include refid="dashboardPeopleSource"/>, stages(idx) AS (SELECT 0 UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8), events AS (
+            SELECT P.ORG_MSTR_CODE, P.ORG_CODE, P.EMPL_ID, P.EMPL_NAME, P.JOB_CODE, P.CLASS2_CODE, g.idx,
+                   CASE WHEN g.idx = 0 THEN P.FIND_BAN_CODE ELSE P.BAN_CODE END AS BAN_CODE,
+                   CASE g.idx WHEN 0 THEN P.FIND_DATE WHEN 1 THEN P.MP_DATE WHEN 2 THEN P.CA_DATE WHEN 3 THEN P.HB_DATE WHEN 4 THEN P.HA_DATE WHEN 5 THEN P.YD_DATE WHEN 6 THEN P.BS_DATE WHEN 7 THEN P.SC_DATE WHEN 8 THEN P.SD_DATE END AS sourceDate,
+                   CASE g.idx WHEN 0 THEN P.MP_DATE WHEN 1 THEN P.CA_DATE WHEN 2 THEN P.HB_DATE WHEN 3 THEN P.HA_DATE WHEN 4 THEN P.YD_DATE WHEN 5 THEN P.BS_DATE WHEN 6 THEN P.SC_DATE WHEN 7 THEN P.SD_DATE END AS nextDate, P.CA_DATE AS findADate
+              FROM dashboard_people P CROSS JOIN stages g
+        )
         SELECT R.ORG_MSTR_CODE AS regionCode, R.ORG_CODE AS districtCode,
                <choose>
                    <when test="f.mode == 'MEMBER'">
-                       COALESCE(CONCAT('id:', NULLIF(R.EMPL_ID, '')), CONCAT('code:', NULLIF(R.INTRO_EMPL_CODE, '')),
-                         CONCAT('name:', NULLIF(TRIM(COALESCE(NULLIF(R.INTRO_NAME, ''), R.WORKER_NAME)), '')), '') AS groupKey,
-                       MAX(NULLIF(TRIM(COALESCE(NULLIF(R.INTRO_NAME, ''), R.WORKER_NAME)), '')) AS itemName,
-                   </when>
-                   <when test="f.mode == 'CLASS'">COALESCE(R.BAN_CODE, '') AS groupKey,</when>
-                   <otherwise>'' AS groupKey,</otherwise>
-               </choose>
-               SUM(CASE WHEN R.FOUND_DATE <include refid="period"/> AND R.DATE_UNKNOWN_IND = 'N' THEN 1 ELSE 0 END) AS findings,
-               SUM(CASE WHEN R.MANPIK_DATE <include refid="period"/> THEN 1 ELSE 0 END) AS manpik,
-               SUM(CASE WHEN R.FIND_A_DATE <include refid="period"/> THEN 1 ELSE 0 END) AS findA,
-               SUM(CASE WHEN R.HAB_B_DATE <include refid="period"/> THEN 1 ELSE 0 END) AS habB,
-               SUM(CASE WHEN R.HAB_A_DATE <include refid="period"/> THEN 1 ELSE 0 END) AS habA,
-               SUM(CASE WHEN R.YOUNG_TTA_DATE <include refid="period"/> THEN 1 ELSE 0 END) AS youngTta,
-               SUM(CASE WHEN R.BOKSHIN_DATE <include refid="period"/> THEN 1 ELSE 0 END) AS bokshin,
-               SUM(CASE WHEN R.CARD_RECEIVED_DATE <include refid="period"/> THEN 1 ELSE 0 END) AS cardReceived,
-               SUM(CASE WHEN R.CENTER_REGISTERED_DATE <include refid="period"/> THEN 1 ELSE 0 END) AS centerRegistered
-          FROM TGMSTR R
-         WHERE R.LIB_ID = #{libId} AND R.DEL_IND = 'N'
-           AND (R.FOUND_DATE <include refid="period"/>
-             OR R.MANPIK_DATE <include refid="period"/> OR R.FIND_A_DATE <include refid="period"/>
-             OR R.HAB_B_DATE <include refid="period"/> OR R.HAB_A_DATE <include refid="period"/>
-             OR R.YOUNG_TTA_DATE <include refid="period"/> OR R.BOKSHIN_DATE <include refid="period"/>
-             OR R.CARD_RECEIVED_DATE <include refid="period"/> OR R.CENTER_REGISTERED_DATE <include refid="period"/>)
-           <include refid="performanceFilter"/>
-         <include refid="performanceGroup"/>
-    </select>
-
-    <select id="selectPerformanceActivity" resultType="map">
-        <bind name="scopeAll" value="false"/>
-        SELECT R.ORG_MSTR_CODE AS regionCode, R.ORG_CODE AS districtCode,
-               <choose>
-                   <when test="f.mode == 'MEMBER'">
-                       COALESCE(CONCAT('id:', NULLIF(R.EMPL_ID, '')), CONCAT('code:', NULLIF(R.EMPL_CODE, '')),
-                         CONCAT('name:', NULLIF(TRIM(R.EMPL_NAME), '')), '') AS groupKey,
+                       COALESCE(CONCAT('id:', R.EMPL_ID), CONCAT('name:', NULLIF(TRIM(R.EMPL_NAME), '')), '') AS groupKey,
                        MAX(NULLIF(TRIM(R.EMPL_NAME), '')) AS itemName,
                    </when>
                    <when test="f.mode == 'CLASS'">COALESCE(R.BAN_CODE, '') AS groupKey,</when>
                    <otherwise>'' AS groupKey,</otherwise>
                </choose>
-               COUNT(*) AS activities, SUM(R.ACT_MINUTES) AS minutes
-          FROM ACTMSTR R
-         WHERE R.LIB_ID = #{libId} AND R.DEL_IND = 'N' AND R.ACT_DATE <include refid="period"/>
+               SUM(R.idx = 0) AS findings,
+               SUM(R.idx = 1) AS manpik,
+               SUM(R.idx = 2) AS findA,
+               SUM(R.idx = 3) AS habB,
+               SUM(R.idx = 4) AS habA,
+               SUM(R.idx = 5) AS youngTta,
+               SUM(R.idx = 6) AS bokshin,
+               SUM(R.idx = 7) AS cardReceived,
+               SUM(R.idx = 8) AS centerRegistered,
+               SUM(CASE WHEN R.idx = 0 AND R.nextDate REGEXP '^[0-9]{8}$' AND R.nextDate &gt;= R.sourceDate THEN 1 ELSE 0 END) AS findingsAdvanced,
+               SUM(CASE WHEN R.idx = 1 AND R.nextDate REGEXP '^[0-9]{8}$' AND R.nextDate &gt;= R.sourceDate THEN 1 ELSE 0 END) AS manpikAdvanced,
+               SUM(CASE WHEN R.idx = 2 AND R.nextDate REGEXP '^[0-9]{8}$' AND R.nextDate &gt;= R.sourceDate THEN 1 ELSE 0 END) AS findAAdvanced,
+               SUM(CASE WHEN R.idx = 3 AND R.nextDate REGEXP '^[0-9]{8}$' AND R.nextDate &gt;= R.sourceDate THEN 1 ELSE 0 END) AS habBAdvanced,
+               SUM(CASE WHEN R.idx = 4 AND R.nextDate REGEXP '^[0-9]{8}$' AND R.nextDate &gt;= R.sourceDate THEN 1 ELSE 0 END) AS habAAdvanced,
+               SUM(CASE WHEN R.idx = 5 AND R.nextDate REGEXP '^[0-9]{8}$' AND R.nextDate &gt;= R.sourceDate THEN 1 ELSE 0 END) AS youngTtaAdvanced,
+               SUM(CASE WHEN R.idx = 6 AND R.nextDate REGEXP '^[0-9]{8}$' AND R.nextDate &gt;= R.sourceDate THEN 1 ELSE 0 END) AS bokshinAdvanced,
+               SUM(CASE WHEN R.idx = 7 AND R.nextDate REGEXP '^[0-9]{8}$' AND R.nextDate &gt;= R.sourceDate THEN 1 ELSE 0 END) AS cardReceivedAdvanced,
+               SUM(CASE WHEN R.idx = 0 AND R.findADate REGEXP '^[0-9]{8}$' AND R.findADate &gt;= R.sourceDate THEN 1 ELSE 0 END) AS findingsToFindA
+          FROM events R
+         WHERE R.sourceDate <include refid="period"/>
            <include refid="performanceFilter"/>
          <include refid="performanceGroup"/>
     </select>
+
+
 </mapper>

@@ -12,6 +12,8 @@
   <link rel="stylesheet" href="/assets/design/dashboard.css">
   <link rel="stylesheet" href="/assets/css/desktop-details.css">
   <link rel="stylesheet" href="/assets/css/workspace-layout.css">
+  <link rel="stylesheet" href="/assets/css/program-finder.css">
+  <link rel="stylesheet" href="/assets/css/date-picker.css">
   <script src="/assets/design/theme.js"></script>
 </head>
 <body class="shell-body">
@@ -20,9 +22,13 @@
       <div class="brand">
         <img src="/assets/design/smoa-mark.png" class="brand-mark" alt="" width="36" height="36">
         <div><strong class="brand-name">SMOA</strong><div class="brand-sub">업무 화면</div></div>
+        <button id="nav-close" class="btn small nav-close" type="button" aria-label="메뉴 닫기">닫기</button>
       </div>
       <nav id="nav" class="sidenav" aria-label="업무 메뉴"></nav>
       <div class="sidebar-bottom">
+        <details id="mobile-display" class="mobile-display" hidden>
+          <summary>화면 설정</summary>
+        </details>
         <div class="operator">
           <span class="avatar" id="avatar" aria-hidden="true"></span>
           <div class="operator-text"><strong id="who"></strong><small id="permission-package"></small></div>
@@ -30,19 +36,33 @@
         <button id="logout" class="btn small" type="button">로그아웃</button>
       </div>
     </aside>
-    <button id="nav-backdrop" class="nav-backdrop" type="button" aria-label="메뉴 닫기" hidden></button>
-    <div class="workarea">
+    <div id="nav-backdrop" class="nav-backdrop" aria-hidden="true" hidden></div>
+    <div id="workarea" class="workarea">
       <header class="topbar">
+        <button id="nav-toggle" class="btn small nav-toggle" type="button" aria-controls="sidebar" aria-expanded="false">메뉴</button>
         <div class="breadcrumb" aria-label="현재 위치">
-          <button id="nav-toggle" class="btn small nav-toggle" type="button" aria-controls="sidebar" aria-expanded="false">메뉴</button>
           <span id="crumb-group" hidden></span><span id="crumb-separator" aria-hidden="true" hidden>/</span><strong id="crumb"></strong>
         </div>
         <span id="dev-badge" class="badge warn" hidden>가상 자료 모드</span>
-        <div class="top-status" data-display-controls></div>
+        <button id="program-find" class="btn small program-find" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" disabled>
+          <span class="program-find-icon" aria-hidden="true"></span><span class="program-find-label">메뉴 검색</span>
+          <kbd aria-hidden="true">Ctrl K</kbd>
+        </button>
+        <div id="display-controls" class="top-status" data-display-controls></div>
       </header>
       <main id="main" class="main" tabindex="-1"><p class="muted">불러오는 중…</p></main>
     </div>
   </div>
+  <dialog id="program-finder" class="program-finder" aria-labelledby="program-finder-title">
+    <header class="program-finder-head">
+      <h2 id="program-finder-title">업무 메뉴 찾기</h2>
+      <button id="program-finder-close" class="btn small" type="button">닫기</button>
+    </header>
+    <label class="program-finder-field" for="program-finder-input">메뉴 또는 분류 이름</label>
+    <input id="program-finder-input" type="search" role="combobox" aria-autocomplete="list" aria-controls="program-finder-results" aria-expanded="false" autocomplete="off" placeholder="예: 전도일보, 콜링, 데이터현황">
+    <p id="program-finder-status" class="program-finder-status muted" role="status" aria-live="polite"></p>
+    <div id="program-finder-results" class="program-finder-results" role="listbox" aria-label="열 수 있는 업무 메뉴"></div>
+  </dialog>
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
   <script type="module" src="/assets/js/shell.js"></script>
 </body>

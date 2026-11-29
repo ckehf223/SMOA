@@ -40,7 +40,8 @@ export async function request(method, url, body, options = {}) {
   if (method !== 'GET' && method !== 'HEAD') {
     if (!csrf) await refreshCsrf();
     headers[csrf.header] = csrf.token;
-    if (body !== undefined) {
+    if (body instanceof FormData) init.body = body;
+    else if (body !== undefined) {
       headers['Content-Type'] = 'application/json';
       init.body = JSON.stringify(body);
     }

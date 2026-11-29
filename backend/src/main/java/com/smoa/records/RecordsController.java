@@ -85,7 +85,12 @@ public class RecordsController {
         return result;
     }
 
-    @GetMapping({"/activities/options", "/history/options"})
+    @GetMapping("/activities/options")
+    public Map<String, Object> activityOptions() {
+        return Map.of("districts", visibleDistricts(grant()), "timeSegmentsOnly", service.activitiesAreTimeSegments());
+    }
+
+    @GetMapping("/history/options")
     public Map<String, Object> districtOptions() {
         return Map.of("districts", visibleDistricts(grant()));
     }
@@ -377,6 +382,7 @@ public class RecordsController {
         m.put("id", a.id());
         m.put("personId", a.personId());
         m.put("standalone", a.standalone());
+        m.put("reportRole", a.reportRole());
         for (ActivityField field : ActivityField.values()) {
             Object v = a.values().get(field);
             if (v != null && field != ActivityField.DELETED) {

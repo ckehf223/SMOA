@@ -49,7 +49,7 @@ class CallingParityTest {
     private final RecordRepository records = mock(RecordRepository.class);
     private final ReferenceRepository reference = mock(ReferenceRepository.class);
     private final CallingService service = new CallingService(calling, records, reference, new ScopeEnforcer(reference), new MemoryUnitOfWork());
-    private final CallingImportService importer = new CallingImportService(service, calling, records, reference, new ScopeEnforcer(reference));
+    private final CallingImportService importer = new CallingImportService(service, calling, reference, new ScopeEnforcer(reference));
 
     CallingParityTest() {
         when(reference.activeDistricts()).thenReturn(Set.of(FIRST, OTHER));
@@ -137,20 +137,53 @@ class CallingParityTest {
     }
 
     @Test
-    void mapperScopesBothTheSnapshotAndTheCurrentProfileWithCompositeKeys() throws Exception {
+    void mapperScopesTheCanonicalSnapshotAndTargetLookupWithCompositeKeys() throws Exception {
         String resource = "mapper/module/CallingMapper.xml";
         var config = new Configuration();
         try (var stream = getClass().getClassLoader().getResourceAsStream(resource)) {
             new XMLMapperBuilder(stream, config, resource, config.getSqlFragments()).parse();
         }
         var sql = config.getMappedStatement("com.smoa.module.mapper.CallingMapper.selectCallingRecords")
-                .getBoundSql(Map.of("libId", "SYN", "all", false, "unassigned", false, "districts",
+                .getBoundSql(Map.of("all", false, "unassigned", false, "districts",
                         List.of(Map.of("regionCode", FIRST.regionCode(), "districtCode", FIRST.districtCode())), "limit", 30));
-        assertThat(sql.getSql().replaceAll("\\s+", " ")).contains("t.ORG_MSTR_CODE = ? AND t.ORG_CODE = ?",
-                "c.ORG_MSTR_CODE = ? AND c.ORG_CODE = ?", "c.LIB_ID = ?", "WHERE h.LIB_ID = c.LIB_ID");
+        assertThat(sql.getSql().replaceAll("\\s+", " ")).contains("FROM CALLING c",
+                "c.ORG_MSTR_CODE = ? AND c.ORG_CODE = ?").doesNotContain("CALLMSTR", "LIB_ID", "CHGLOG");
+        var person = config.getMappedStatement("com.smoa.module.mapper.CallingMapper.selectCallingSubjects")
+                .getBoundSql(Map.of("scopeCodes", true, "introName", true, "districtName", true, "day", "20261129",
+                        "all", false, "unassigned", false, "districts",
+                        List.of(Map.of("regionCode", FIRST.regionCode(), "districtCode", FIRST.districtCode())), "limit", 30));
+        assertThat(person.getSql().replaceAll("\\s+", " ")).contains("FROM PERSON_MSTR p", "e.EFF_DATE_FROM",
+                "p.INTRO_ORG_MSTR_CODE", "t.ORG_MSTR_CODE = ? AND t.ORG_CODE = ?").doesNotContain("TGMSTR");
         var unassigned = config.getMappedStatement("com.smoa.module.mapper.CallingMapper.selectCallingRecord")
-                .getBoundSql(Map.of("libId", "SYN", "id", "2", "all", false, "unassigned", false, "districts", List.of()));
-        assertThat(unassigned.getSql().replaceAll("\\s+", " ")).contains("WHERE c.LIB_ID = ? AND ( (1 = 0 ) ) AND c.CALL_ID = CAST(? AS UNSIGNED)");
+                .getBoundSql(Map.of("id", "2", "all", false, "unassigned", false, "districts", List.of()));
+        assertThat(unassigned.getSql().replaceAll("\\s+", " ")).contains("WHERE (1 = 0 ) AND c.CALL_ID = CAST(? AS UNSIGNED)");
+    }
+
+    @Test
+    void canonicalRowsKeepTrueFifthLegacyExtraCustomAndOptionalClockDistinct() {
+        var fields = new java.util.HashMap<String, Object>(Map.of("id", 2L, "rowVersion", 1L,
+                "personName", "가상 대상", "caller", "가상담당", "callDate", "20261129", "result", "기타",
+                "resultRaw", "초기 결과", "reportedDistrict", "미등록 구역"));
+        fields.put("roundCode", "EXTRA");
+        fields.put("roundName", "5차");
+        var old = MyBatisCallingRepository.row(fields);
+        assertThat(old.round().label()).isEqualTo("추가회차");
+        assertThat(old.time()).isNull();
+        assertThat(old.outcome().original()).isEqualTo("초기 결과");
+        assertThat(old.subject().reportedDistrict()).isEqualTo("미등록 구역");
+
+        fields.put("roundCode", "5");
+        fields.put("callTime", "091707");
+        var fifth = MyBatisCallingRepository.row(fields);
+        assertThat(fifth.round().label()).isEqualTo("5차");
+        assertThat(fifth.time()).isEqualTo(java.time.LocalTime.of(9, 17, 7));
+
+        fields.put("roundCode", "U0123456789012345678");
+        fields.put("roundName", "별도 회차");
+        fields.put("callTime", "0917");
+        var custom = MyBatisCallingRepository.row(fields);
+        assertThat(custom.round().label()).isEqualTo("별도 회차");
+        assertThat(custom.time()).isEqualTo(java.time.LocalTime.of(9, 17));
     }
 
     @Test
@@ -192,7 +225,7 @@ class CallingParityTest {
     }
 
     @Test
-    void reportWithUnmatchedTargetCanBeConvertedButCannotBeApplied() throws Exception {
+    void reportWithUnmatchedTargetAndKnownDistrictCanBeConvertedAndApplied() throws Exception {
         var account = grant(DataScope.org(Set.of(FIRST)), true);
         String source = """
                 ☎ 콜링 배분
@@ -206,10 +239,10 @@ class CallingParityTest {
                 """;
         var input = new CallingImportService.ReportBody(source, null, "2026", null);
         var preview = importer.report(account, "session", input);
-        assertThat(preview.canApply()).isFalse();
+        assertThat(preview.canApply()).isTrue();
         assertThat(preview.canExport()).isTrue();
+        assertThat(preview.unlinkedCount()).isEqualTo(1);
         assertThat(preview.warnings()).hasSize(1);
-        assertThatThrownBy(() -> importer.apply(account, "session", preview.token())).isInstanceOf(ApiException.class);
         var candidate = importer.convert(account, "session", preview.token());
         assertThat(candidate).hasSize(1).first().satisfies(r -> {
             assertThat(r.roundLabel()).isEqualTo("5차");
@@ -229,7 +262,11 @@ class CallingParityTest {
             assertThat(book.getSheetAt(0).getRow(0).getPhysicalNumberOfCells()).isEqualTo(9);
             assertThat(book.getSheetAt(0).getDataValidations()).hasSize(2);
         }
-        assertThat(service.page(account, Map.of()).total()).isZero();
+        assertThat(importer.apply(account, "session", preview.token()).added()).isEqualTo(1);
+        assertThat(service.page(account, Map.of()).items()).singleElement().satisfies(row -> {
+            assertThat(row.personUnlinked()).isTrue();
+            assertThat(row.districtCode()).isEqualTo(FIRST.districtCode());
+        });
     }
 
     @Test

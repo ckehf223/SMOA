@@ -1,10 +1,15 @@
-import { clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
+import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
+import { reportCards, reportGrid, reportNumber, useReportLayout } from './report-view.js';
+import { diagnosticActivity } from './diagnostic-activity.js';
+import { demographicsView, periodReview, staffingView } from './diagnostic-groups.js';
 
 const BASE = '/api/programs/diagnostics';
 const col = (key, label) => ({ key, label });
 const button = (text, onclick) => h('button', { class: 'btn', type: 'button', text, onclick });
 const periodNames = ['선택 기간', '직전 기간', '두 기간 전'];
-const percent = (rate) => rate == null ? '—' : `${(100 * rate).toLocaleString('ko-KR', { maximumFractionDigits: 2 })}%`;
+const percent = (rate) => Number.isFinite(rate) ? `${(100 * rate).toLocaleString('ko-KR', { maximumFractionDigits: 2 })}%` : '—';
+const count = (value) => Number.isFinite(value) ? `${reportNumber(value)}건` : '—';
+const share = (part, whole) => Number.isFinite(part) && whole > 0 ? part / whole : null;
 const dateRange = (period) => `${period.from} ~ ${period.to}`;
 
 function section(title, ...content) {
@@ -12,106 +17,193 @@ function section(title, ...content) {
 }
 
 export async function mount(ctx) {
+  useReportLayout(ctx.container);
+  if (!document.querySelector('link[href="/assets/css/analysis-detail.css"]')) {
+    document.head.append(h('link', { rel: 'stylesheet', href: '/assets/css/analysis-detail.css' }));
+  }
+  ctx.container.classList.add('detail-analysis', 'diagnostics-analysis');
   const districts = await ctx.api.get(`${BASE}/options`);
   if (!ctx.container.isConnected) return;
   const now = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeZone: 'Asia/Seoul' }).format(new Date());
   const anchor = h('input', { type: 'date', max: now, value: now, required: true });
-  const kind = select([['week', '주별'], ['month', '월별']], 'week');
-  const district = select([['', '전체 구역'], ...districts.map((d) => [JSON.stringify([d.regionCode, d.districtCode]), d.name])], '');
-  const content = h('div', { 'aria-live': 'polite' });
+  const anchorField = field('주 기준일', anchor);
+  const kind = select([['week', '주별'], ['month', '월별']], 'week', { 'aria-label': '기간 단위' });
+  const district = select([['', '전체 구역'], ...districts.map((d) => [JSON.stringify([d.regionCode, d.districtCode]), d.name])], '',
+    { 'aria-label': '구역' });
+  const status = h('div');
+  const content = h('div', { class: 'detail-results' });
   const submit = h('button', { class: 'btn primary', type: 'submit', text: '조회' });
   let lastQuery = null;
   let latest = 0;
+  let active = 0;
+  let queryPending = false;
+  let venuePending = false;
+  const locationFilters = { place: '', hour: '', weekday: '', district: '' };
+  function venueQuery(params, weekday, localDistrict, exporting = false) {
+    const filters = new URLSearchParams(params);
+    if (weekday) filters.set('weekday', weekday);
+    if (localDistrict && !filters.has('regionCode')) {
+      const [region, district] = JSON.parse(localDistrict);
+      filters.set(exporting ? 'venueRegionCode' : 'regionCode', region);
+      filters.set(exporting ? 'venueDistrictCode' : 'districtCode', district);
+    }
+    return filters;
+  }
   const download = ctx.permissions?.export ? button('진단 엑셀', async () => {
-    try { await ctx.api.download(`${BASE}/export/summary.xlsx?${lastQuery}`, '통계 진단.xlsx'); }
+    const filters = active === 1 ? venueQuery(lastQuery, locationFilters.weekday, locationFilters.district, true) : new URLSearchParams(lastQuery);
+    if (active === 1) {
+      if (locationFilters.place) filters.set('place', JSON.parse(locationFilters.place));
+      if (locationFilters.hour) filters.set('hour', locationFilters.hour);
+    }
+    try { await ctx.api.download(`${BASE}/export/summary.xlsx?${filters}`, '통계 진단.xlsx'); }
     catch (error) { ctx.toast(errorMessage(error), 'error'); }
   }) : null;
 
+  function updateDownload() {
+    if (download) download.disabled = !lastQuery || queryPending || (active === 1 && venuePending);
+  }
+
   async function load() {
+    const selectedDay = kind.value === 'month' ? anchor.value + '-01' : anchor.value;
+    if (!anchor.value || !anchor.validity.valid) return;
     const token = ++latest;
-    const params = new URLSearchParams({ anchor: anchor.value, kind: kind.value });
+    const params = new URLSearchParams({ anchor: selectedDay, kind: kind.value });
     if (district.value) {
       const [region, code] = JSON.parse(district.value);
       params.set('regionCode', region);
       params.set('districtCode', code);
     }
     submit.disabled = true;
-    if (download) download.disabled = true;
-    clear(content).append(notice('info', '기간별 통계와 기록 누락을 조회하는 중입니다.'));
+    queryPending = true;
+    updateDownload();
+    content.setAttribute('aria-busy', 'true');
+    clear(status).append(notice('info', '기간별 통계와 기록 누락을 조회하는 중입니다.'));
     try {
       const result = await ctx.api.get(`${BASE}/data/summary?${params}`);
       if (token !== latest || !ctx.container.isConnected) return;
-      render(result);
+      render(result, params);
+      nextPeriod.disabled = result.periods[0].period.to >= now;
       lastQuery = params;
+      clear(status);
     } catch (error) {
-      if (token === latest) clear(content).append(notice('error', errorMessage(error)));
+      if (token === latest) clear(status).append(notice('error', errorMessage(error)),
+        ...(lastQuery ? [h('p', { class: 'muted', text: '아래에는 이전 조회 결과가 표시됩니다.' })] : []));
     } finally {
       if (token === latest) {
         submit.disabled = false;
-        if (download) download.disabled = lastQuery !== params;
+        content.removeAttribute('aria-busy');
+        queryPending = false;
+        updateDownload();
       }
     }
   }
 
-  function render(data) {
-    const tabList = h('div', { class: 'row', role: 'group', 'aria-label': '통계 진단 보기' });
+  function render(data, params) {
+    const tabList = h('div', { class: 'detail-switch', role: 'group', 'aria-label': '통계 진단 보기' });
     const tabBody = h('div');
-    const views = [['기간 비교', () => comparisons(data)], ['장소·시간대', () => locations(data.locations)],
-      ['단계 관찰', () => cohorts(data)]];
+    const views = [['기간 비교', () => comparisons(data)], ['장소·시간대', () => diagnosticActivity(data.activity,
+      locationFilters, async (weekday, localDistrict) => {
+        const filters = venueQuery(params, weekday, localDistrict);
+        return ctx.api.get(`${BASE}/data/venue?${filters}`);
+      }, params.has('regionCode') ? [] : districts, (pending) => {
+        venuePending = pending;
+        updateDownload();
+      })],
+      ['단계 관찰', () => cohorts(data)], ['반별 인력', () => staffingView(data.staffing)],
+      ['대상자 구성', () => demographicsView(data.demographics)]];
     const tabs = views.map(([label], index) => button(label, () => show(index)));
     function show(index) {
+      active = index;
+      venuePending = false;
       tabs.forEach((tab, i) => {
-        tab.classList.toggle('primary', index === i);
         tab.setAttribute('aria-pressed', String(index === i));
       });
       clear(tabBody).append(views[index][1]());
+      updateDownload();
     }
     tabList.append(...tabs);
-    clear(content).append(tabList, tabBody);
-    show(0);
+    const selected = districts.find((row) => row.regionCode === params.get('regionCode') && row.districtCode === params.get('districtCode'));
+    const [current, prior] = data.periods;
+    clear(content).append(h('div', { class: 'detail-scope' }, h('strong', { text: current ? dateRange(current.period) : '선택 기간' }),
+      h('span', { text: `${selected?.name || '전체 구역'} · ${params.get('kind') === 'month' ? '월별' : '주별'}` })),
+    ...(current ? [summaryCards(current, prior)] : []), tabList, tabBody);
+    show(active);
   }
 
-  ctx.container.append(h('form', { class: 'panel row dashboard-reading-filters', onsubmit: (event) => {
+  function shift(direction) {
+    const month = kind.value === 'month';
+    const date = new Date((anchor.value ? month ? anchor.value + '-01' : anchor.value : now) + 'T00:00:00Z');
+    if (direction === 0) date.setTime(Date.parse(now + 'T00:00:00Z'));
+    else if (month) date.setUTCMonth(date.getUTCMonth() + direction);
+    else date.setUTCDate(date.getUTCDate() + direction * 7);
+    const day = date.toISOString().slice(0, 10);
+    anchor.value = (day > now ? now : day).slice(0, month ? 7 : 10);
+    void load();
+  }
+  const currentPeriod = button('이번 주', () => shift(0));
+  const nextPeriod = button('다음 기간', () => shift(1));
+  const unitButtons = Array.from(kind.options, option => button(option.text, () => {
+    if (kind.value === option.value) return;
+    kind.value = option.value;
+    kind.dispatchEvent(new Event('change'));
+  }));
+  const displayUnit = () => unitButtons.forEach((item, i) => item.setAttribute('aria-pressed', String(i === kind.selectedIndex)));
+  displayUnit();
+  let lastDay = now;
+  kind.addEventListener('change', () => {
+    const value = anchor.value || now;
+    const month = kind.value === 'month';
+    if (month) lastDay = value;
+    anchor.type = month ? 'month' : 'date';
+    anchor.max = now.slice(0, month ? 7 : 10);
+    anchor.value = month ? value.slice(0, 7) : lastDay.startsWith(value) ? lastDay : value.slice(0, 7) + '-01';
+    anchorField.querySelector('.field-label').textContent = month ? '조회월' : '주 기준일';
+    currentPeriod.textContent = month ? '이번 달' : '이번 주';
+    displayUnit();
+    void load();
+  });
+  for (const control of [anchor, district]) control.addEventListener('change', () => void load());
+  ctx.container.append(h('form', { class: 'panel detail-filters diagnostics-filters', 'aria-label': '통계 진단 조회 조건', onsubmit: (event) => {
     event.preventDefault(); void load();
-  } }, field('기준일', anchor), field('기간 단위', kind), field('구역', district), submit, download), content);
+  } }, h('div', { class: 'diagnostic-period-group' },
+    h('div', { class: 'diagnostic-period-unit', role: 'group', 'aria-label': '기간 단위' }, unitButtons),
+    anchorField, h('div', { class: 'detail-presets' }, button('이전 기간', () => shift(-1)), currentPeriod, nextPeriod)),
+    h('div', { class: 'diagnostic-period-scope' }, field('구역', district), h('div', { class: 'detail-actions' }, submit, download))), status, content);
   await load();
+}
+
+function summaryCards(current, prior) {
+  const q = current.quality;
+  const difference = (key) => Number.isFinite(current[key]) && Number.isFinite(prior?.[key])
+    ? current[key] - prior[key] : null;
+  const delta = (key) => {
+    const value = difference(key);
+    return value == null ? null : `직전 기간 대비 ${value > 0 ? '+' : ''}${count(value)}`;
+  };
+  return reportCards([
+    ['노방 찾기', count(current.roadFindings), delta('roadFindings')],
+    ['노방 활동', count(current.roadActivities), delta('roadActivities')],
+    ['찾기 시각 누락', count(q?.findingsWithoutTime), `노방 찾기 대비 ${percent(share(q?.findingsWithoutTime, current.roadFindings))}`],
+    ['활동 시각 누락', count(q?.activitiesWithoutTime), `노방 활동 대비 ${percent(share(q?.activitiesWithoutTime, current.roadActivities))}`],
+  ], '선택 기간 통계 진단 요약');
 }
 
 function comparisons(data) {
   const rows = data.periods.map((row, index) => ({ ...row, label: periodNames[index], range: dateRange(row.period), ...row.quality }));
-  return section('기간 비교', table([col('label', '구분'), col('range', '조회 기간'), col('roadFindings', '노방 찾기'), col('roadActivities', '노방 활동'),
+  return h('div', { class: 'detail-view-stack' }, periodReview(data.periods), section('기간 비교', h('p', { class: 'muted', text: '한 기록이 여러 항목에서 누락으로 집계될 수 있습니다.' }),
+    reportGrid('기간 비교', [col('label', '구분'), col('range', '조회 기간'), col('roadFindings', '노방 찾기'), col('roadActivities', '노방 활동'),
     col('findingsWithoutTime', '찾기 시각 누락'), col('findingsWithoutPlace', '찾기 장소 누락'), col('activitiesWithoutTime', '활동 시각 누락'),
-    col('activitiesWithoutPlace', '활동 장소 누락'), col('activitiesWithoutWorker', '활동자 누락')], rows));
+    col('activitiesWithoutPlace', '활동 장소 누락'), col('activitiesWithoutWorker', '활동자 누락')], rows)));
 }
 
 function cohorts(data) {
   const rows = data.periods.flatMap((row, index) => row.cohorts.map((value) => ({ ...value, period: periodNames[index] })));
-  return section('단계 관찰', h('p', { class: 'muted', text: `관찰 기준일 ${data.asOf}. 기준 일수가 지난 인원으로 도달 비율을 계산합니다.` }),
-    table([col('period', '기간'), col('label', '단계'), col('days', '기준 일수'), col('started', '전체'),
+  return section('단계 관찰', h('p', { class: 'muted', text: `관찰 기준일 ${data.asOf}. 도달 비율은 기준 일수 내 도달 ÷ 관찰 완료입니다. 관찰 완료가 0이면 —로 표시합니다.` }),
+    reportGrid('단계 관찰', [col('period', '기간'), col('label', '단계'), col('days', '기준 일수'), col('started', '전체'),
       col('completed', '관찰 완료'), col('observing', '관찰 중'), col('reached', '기간 내 도달'),
-      { label: '도달 비율', render: (row) => percent(row.rate) }], rows));
-}
-
-function locations(rows) {
-  const place = select([['', '전체 장소'], ...Array.from(new Set(rows.map((row) => row.place)))], '');
-  const hours = select([['', '전체 시간대'], ...Array.from({ length: 24 }, (_, n) => [String(n), `${String(n).padStart(2, '0')}시`]), ['unknown', '시각 미입력']], '');
-  const result = h('div');
-  let page = 0;
-  function render() {
-    const filtered = rows.filter((r) => (!place.value || r.place === place.value) && (!hours.value || String(r.hour ?? 'unknown') === hours.value));
-    const size = 40;
-    const prev = button('이전', () => { page--; render(); });
-    const next = button('다음', () => { page++; render(); });
-    const pageCount = Math.max(1, Math.ceil(filtered.length / size));
-    prev.disabled = page === 0;
-    next.disabled = page + 1 === pageCount;
-    clear(result).append(table([col('district', '구역'), col('place', '장소'),
-      { label: '시간대', render: (r) => r.hour == null ? '시각 미입력' : `${String(r.hour).padStart(2, '0')}시` },
-      col('records', '활동 기록'), col('workers', '활동자'), col('minutes', '인분'), col('findings', '찾기'),
-    ], filtered.slice(page * size, (page + 1) * size), '선택한 조건에 해당하는 장소·시간대 기록이 없습니다.'),
-    h('div', { class: 'row' }, prev, h('span', { text: `${page + 1} / ${pageCount} · ${filtered.length}개` }), next));
-  }
-  for (const field of [place, hours]) field.addEventListener('change', () => { page = 0; render(); });
-  render();
-  return section('장소·시간대', h('div', { class: 'row' }, field('장소', place), field('시간대', hours)), result);
+      { label: '도달 비율', render: (row) => percent(row.rate) }], rows),
+    h('details', { class: 'detail-fold' }, h('summary', { text: '선택 기간의 구역·반별 도달 내역' }),
+      reportGrid('구역·반별 도달 내역', [col('district', '구역'), col('className', '찾기 당시 반'), col('label', '단계'),
+        col('started', '출발'), col('completed', '관찰 완료'), col('reached', '도달'), col('observing', '관찰 중'),
+        { label: '도달률', render: r => percent(r.rate) }], data.groupCohorts.map(r => ({ ...r, ...r.cohort })))));
 }

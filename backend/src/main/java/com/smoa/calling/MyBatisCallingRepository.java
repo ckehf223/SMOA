@@ -1,8 +1,13 @@
 package com.smoa.calling;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -24,6 +29,10 @@ import com.smoa.permission.ScopeType;
 @Repository
 @Profile({"local", "prod"})
 class MyBatisCallingRepository implements CallingRepository {
+    private static final DateTimeFormatter COMPACT_DATE = DateTimeFormatter.BASIC_ISO_DATE;
+    private static final DateTimeFormatter MINUTE_CLOCK = DateTimeFormatter.ofPattern("HHmm");
+    private static final DateTimeFormatter SECOND_CLOCK = DateTimeFormatter.ofPattern("HHmmss");
+
     private final CallingMapper mapper;
     private final RecordsMapper records;
     private final LibraryContext library;
@@ -37,8 +46,8 @@ class MyBatisCallingRepository implements CallingRepository {
     @Override
     public List<CallingRecord> select(DataScope scope, Range range, int limit) {
         var params = scope(scope);
-        params.put("from", range.from());
-        params.put("to", range.to());
+        params.put("from", compact(range.from()));
+        params.put("to", compact(range.to()));
         params.put("region", range.regionCode());
         params.put("district", range.districtCode());
         params.put("limit", limit);
@@ -59,22 +68,40 @@ class MyBatisCallingRepository implements CallingRepository {
     }
 
     @Override
+    public boolean usesCanonicalSchema() {
+        return true;
+    }
+
+    @Override
+    public List<Subject> subjects(DataScope scope, String id, String query, LocalDate day, int limit) {
+        var params = scope(scope);
+        var columns = mapper.subjectColumns();
+        params.put("scopeCodes", enabled(columns, "scopeCodes"));
+        params.put("introName", enabled(columns, "introName"));
+        params.put("districtName", enabled(columns, "districtName"));
+        params.put("id", id);
+        params.put("query", query == null ? null : "%" + query.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%");
+        params.put("day", compact(day));
+        params.put("limit", limit);
+        return mapper.selectCallingSubjects(params).stream().map(MyBatisCallingRepository::subject).toList();
+    }
+
+    @Override
     public int weekStart() {
         String value = mapper.selectCallingWeekStart(library.id());
         if (value == null) return 0;
-        var weekday = java.util.regex.Pattern.compile("^\\s*\"?([0-6])\"?\\s*$").matcher(value);
+        var weekday = java.util.regex.Pattern.compile("^\\s*\\\"?([0-6])\\\"?\\s*$").matcher(value);
         return weekday.matches() ? Integer.parseInt(weekday.group(1)) : 0;
     }
 
     @Override
     public void lock() {
-        if (records.lockLibrary(library.id()).isEmpty()) throw new IllegalStateException("콜링 자료실을 찾을 수 없습니다.");
+        records.lockBusinessWrites(library.id(), AuditStamp.current());
     }
 
     @Override
     public String insert(CallingRecord record) {
         var params = fields(record);
-        params.put("libId", library.id());
         if (mapper.insertCallingRecord(params) != 1 || params.get("id") == null) {
             throw new IllegalStateException("콜링 기록을 저장하지 못했습니다.");
         }
@@ -99,9 +126,8 @@ class MyBatisCallingRepository implements CallingRepository {
         return mapper.deleteCallingRecord(params) == 1;
     }
 
-    private Map<String, Object> scope(DataScope dataScope) {
+    private static Map<String, Object> scope(DataScope dataScope) {
         Map<String, Object> params = new HashMap<>();
-        params.put("libId", library.id());
         params.put("all", dataScope.unrestricted());
         params.put("unassigned", dataScope.type() == ScopeType.ALL);
         params.put("districts", dataScope.districts().stream().sorted()
@@ -109,28 +135,30 @@ class MyBatisCallingRepository implements CallingRepository {
         return params;
     }
 
-    private static Map<String, Object> fields(CallingRecord record) {
+    private Map<String, Object> fields(CallingRecord record) {
         Map<String, Object> params = new HashMap<>();
         Subject subject = record.subject();
         DistrictKey key = subject.district();
+        String date = compact(record.date());
+        var callerIds = mapper.selectCallerEmployees(Map.of("caller", record.caller(), "date", date));
         params.put("personId", subject.id());
         params.put("personName", subject.name());
-        params.put("personCode", subject.code());
         params.put("introducer", subject.introducer());
+        params.put("introducerId", subject.introducerId());
         params.put("regionCode", key == null ? null : key.regionCode());
         params.put("districtCode", key == null ? null : key.districtCode());
-        params.put("className", subject.className());
-        params.put("foundDate", subject.foundDate());
-        params.put("date", record.date());
-        params.put("time", record.time());
+        params.put("reportedDistrict", subject.reportedDistrict());
+        params.put("foundDate", compact(subject.foundDate()));
+        params.put("date", date);
+        LocalTime time = record.time();
+        params.put("time", time == null ? null : time.format(time.getSecond() == 0 ? MINUTE_CLOCK : SECOND_CLOCK));
         params.put("caller", record.caller());
-        params.put("roundNo", record.round().number());
-        params.put("roundName", record.round().name());
+        params.put("callerId", callerIds.size() == 1 ? callerIds.getFirst() : null);
+        params.put("roundCode", roundCode(record.round()));
+        params.put("roundName", record.round().label());
         params.put("result", record.outcome().result());
-        params.put("originalResult", record.outcome().original());
-        params.put("reportedResult", record.outcome().reported());
+        params.put("resultRaw", record.outcome().display());
         params.put("notes", record.notes());
-        params.put("attemptHash", CallingAttempts.hash(record));
         AuditStamp stamp = AuditStamp.current();
         params.put("sysUserId", stamp.userId());
         params.put("sysIp", stamp.ip());
@@ -138,31 +166,65 @@ class MyBatisCallingRepository implements CallingRepository {
         return params;
     }
 
-    private static CallingRecord row(Map<String, Object> row) {
+    private static Subject subject(Map<String, Object> row) {
         String region = value(row, "regionCode");
         String district = value(row, "districtCode");
         var key = DistrictKey.valid(region, district) ? new DistrictKey(region, district) : null;
-        var subject = new Subject(value(row, "personId"), value(row, "personName"), value(row, "personCode"),
-                value(row, "introducer"), key, value(row, "className"), date(row, "foundDate"),
-                Boolean.TRUE.equals(row.get("personDeleted")) || "1".equals(value(row, "personDeleted")));
+        String id = value(row, "personId");
+        return new Subject(id, value(row, "personName"), id, value(row, "introducer"), key, value(row, "className"),
+                date(row, "foundDate"), false, value(row, "introducerId"), value(row, "reportedDistrict"));
+    }
+
+    static CallingRecord row(Map<String, Object> row) {
         String result = value(row, "result");
-        String original = value(row, "originalResult");
-        var outcome = new Outcome(CallingRules.RESULTS.contains(result == null ? "" : result) ? result : "기타",
-                original != null ? original : CallingRules.RESULTS.contains(result == null ? "" : result) ? null : result,
-                value(row, "reportedResult"));
-        String time = value(row, "callTime");
-        return new CallingRecord(value(row, "id"), ((Number) row.get("rowVersion")).longValue(), subject,
-                date(row, "callDate"), time == null ? null : LocalTime.parse(time),
-                value(row, "caller"), round(row), outcome, value(row, "notes"));
+        String raw = value(row, "resultRaw");
+        boolean known = result != null && CallingRules.RESULTS.contains(result);
+        String canonical = known ? result : "기타";
+        if (raw == null && !known) raw = result;
+        boolean hasSourceResult = raw != null && !raw.equals(canonical);
+        var outcome = new Outcome(canonical, hasSourceResult && canonical.equals("기타") ? raw : null,
+                hasSourceResult && !canonical.equals("기타") ? raw : null);
+        String clock = value(row, "callTime");
+        LocalTime time = clock == null || clock.isBlank() ? null
+                : LocalTime.parse(clock, clock.length() == 4 ? MINUTE_CLOCK : SECOND_CLOCK);
+        return new CallingRecord(value(row, "id"), ((Number) row.get("rowVersion")).longValue(), subject(row),
+                date(row, "callDate"), time, value(row, "caller"), round(row), outcome, value(row, "notes"));
     }
 
     private static Round round(Map<String, Object> row) {
-        return new Round(((Number) row.get("roundNo")).intValue(), CallingRules.mask(value(row, "roundName")));
+        String code = value(row, "roundCode");
+        if ("EXTRA".equals(code)) return new Round(5, null);
+        if ("5".equals(code)) return new Round(5, "5차");
+        if (code != null && code.matches("[0-4]")) return new Round(Integer.parseInt(code), null);
+        String raw = value(row, "roundName");
+        return raw != null && !raw.isBlank() ? CallingRules.parseRound(raw, false)
+                : new Round(5, CallingRules.mask(code));
+    }
+
+    private static String roundCode(Round round) {
+        if (round.name() == null) return round.number() == 5 ? "EXTRA" : Integer.toString(round.number());
+        if ("5차".equals(round.name())) return "5";
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(CallingRules.searchKey(round.name()).getBytes(StandardCharsets.UTF_8));
+            return "U" + HexFormat.of().formatHex(digest).substring(0, 19);
+        } catch (NoSuchAlgorithmException impossible) {
+            throw new IllegalStateException("SHA-256 unavailable", impossible);
+        }
+    }
+
+    private static boolean enabled(Map<String, Object> row, String key) {
+        Object value = row.get(key);
+        return Boolean.TRUE.equals(value) || value instanceof Number number && number.intValue() == 1;
+    }
+
+    private static String compact(LocalDate date) {
+        return date == null ? null : date.format(COMPACT_DATE);
     }
 
     private static LocalDate date(Map<String, Object> row, String key) {
         String value = value(row, key);
-        return value == null ? null : LocalDate.parse(value);
+        return value == null || value.isBlank() ? null : LocalDate.parse(value, COMPACT_DATE);
     }
 
     private static String value(Map<String, Object> row, String key) {

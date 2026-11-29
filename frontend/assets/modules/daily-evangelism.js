@@ -1,0 +1,492 @@
+import { clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
+import { action, anyText, districtKey, districtSelect, editor, input } from './business-ui.js';
+import { reportScopeFromQuery } from './report-view.js';
+
+const API = '/api/programs/dailyEvangelism';
+const ACTIVITY = [['1', '적극적 활동자'], ['2', '전도비 후원자'], ['3', '소극적 활동자'], ['4', '비활동자']];
+const VIEWS = [['activities', '구성원 활동'], ['targets', '대상자'], ['report', '일보·주간 보고']];
+const TARGET_ACTION = { NEW: '신규 등록', STAGE: '단계 변경', DROP: '탈락' };
+const seoulDay = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+const count = (value) => value == null ? '—' : value.toLocaleString('ko-KR');
+const difference = (value) => value > 0 ? '+' + count(value) : count(value);
+
+function heading(title, ...content) {
+  return h('div', { class: 'daily-report-heading' }, h('h3', { text: title, tabindex: '-1' }), content);
+}
+
+function scopeQuery(scope) {
+  return new URLSearchParams(Object.entries(scope).filter(([, value]) => value));
+}
+
+function dateRange({ from, to }) {
+  return from === to ? from : `${from} ~ ${to}`;
+}
+
+function reportCopy(ctx, text, label) {
+  const reportText = h('textarea', { readOnly: true, rows: 7, 'aria-label': label, value: text });
+  const status = h('p', { role: 'status', class: 'muted' });
+  const preview = h('details', { class: 'daily-report-copy' }, h('summary', { text: '보고문 보기' }), reportText, status);
+  const button = action('보고문 복사', async () => {
+    try {
+      await navigator.clipboard.writeText(reportText.value);
+      status.textContent = '';
+      ctx.toast('보고문을 복사했습니다.', 'ok');
+    } catch {
+      preview.open = true;
+      reportText.focus();
+      reportText.select();
+      status.textContent = '선택한 보고문을 복사해 주세요.';
+    }
+  });
+  return { preview, button };
+}
+
+export async function mount(ctx) {
+  if (!document.getElementById('daily-evangelism-style')) {
+    document.head.append(h('link', { id: 'daily-evangelism-style', rel: 'stylesheet', href: '/assets/css/daily-evangelism.css' }));
+  }
+  ctx.container.classList.add('daily-evangelism');
+
+  const initial = reportScopeFromQuery(ctx.initialQuery);
+  const initialView = ctx.initialQuery?.get('tab');
+  const initialTarget = ctx.initialQuery?.get('targetId') || '';
+  let scope = { date: initial.date || seoulDay(), regionCode: initial.districtCode ? initial.regionCode : '',
+    districtCode: initial.districtCode };
+  let context;
+  let view = VIEWS.some(([key]) => key === initialView) ? initialView : 'activities';
+  let loading = false;
+  let saving = false;
+  let lastSave = '';
+  let rosterSearch = '';
+  let rosterFilter = '';
+  let targetSearch = '';
+  let focusedTarget = initialView === 'targets' && initial.districtCode && /^[1-9][0-9]{0,18}$/.test(initialTarget) ? initialTarget : '';
+  let reportRequest = 0;
+  const canWrite = Boolean(ctx.permissions?.write);
+  const canExport = Boolean(ctx.permissions?.export);
+  const activityDraft = new Map();
+  const activityOptions = () => context?.activityOptions?.length
+    ? context.activityOptions.map(({ status, name }) => [String(status), name]) : ACTIVITY;
+  const date = input('date', scope.date, { type: 'date', required: true });
+  const district = districtSelect([], 'district', '', '구역을 선택하세요');
+  district.required = true;
+  const districtField = field('구역', district);
+  districtField.classList.add('daily-district-field');
+  const status = h('div', { role: 'status' });
+  const content = h('div', { id: 'daily-report-content', class: 'daily-report-view', role: 'tabpanel' });
+  const query = h('button', { type: 'submit', class: 'btn primary', text: '조회' });
+  const today = action('오늘', () => { date.value = seoulDay(); }, 'ghost');
+  const filter = h('form', { class: 'panel daily-report-scope', 'aria-label': '일보 조회 조건', onsubmit: (event) => {
+    event.preventDefault();
+    if (!district.value || saving || loading) return;
+    const [regionCode, districtCode] = JSON.parse(district.value);
+    const sameScope = date.value === scope.date && regionCode === scope.regionCode && districtCode === scope.districtCode;
+    if (!sameScope && activityDraft.size && !confirmAction('저장하지 않은 활동 상태가 있습니다. 조회 조건을 바꾸시겠습니까?')) return;
+    if (!sameScope) focusedTarget = '';
+    void load({ date: date.value, regionCode, districtCode }, { keepDraft: sameScope });
+  } }, field('일보 일자', date), districtField, h('div', { class: 'daily-report-filter-actions' }, today, query));
+  const tabButtons = VIEWS.map(([key, label], index) => h('button', { type: 'button', id: `daily-report-tab-${key}`,
+    class: 'btn', role: 'tab', 'aria-controls': content.id, text: label, onclick: () => activateTab(index),
+    onkeydown: (event) => {
+      const move = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+      const next = move ? (index + move + VIEWS.length) % VIEWS.length : { Home: 0, End: VIEWS.length - 1 }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      activateTab(next, true);
+    } }));
+  const tabs = h('div', { class: 'daily-report-tabs', role: 'tablist', 'aria-label': '전도 일보 보기' }, tabButtons);
+  clear(ctx.container).append(filter, status, tabs, content);
+
+  function activateTab(index, focus = false) {
+    if (loading || saving) return;
+    const [key] = VIEWS[index];
+    if (view !== key) {
+      view = key;
+      renderView();
+    }
+    if (focus) tabButtons[index].focus();
+  }
+
+  function renderControls() {
+    const districts = (context?.districts || []).map((row) => ({ ...row, districtName: row.name }));
+    district.replaceChildren(...districtSelect(districts, 'district', districtKey(scope), '구역을 선택하세요').children);
+    district.value = districtKey(scope);
+    date.value = scope.date;
+  }
+
+  function setLoading(value) {
+    loading = value;
+    date.disabled = district.disabled = query.disabled = today.disabled = value;
+    for (const button of tabButtons) button.disabled = value;
+    content.setAttribute('aria-busy', String(value));
+    content.inert = value;
+  }
+
+  async function load(next = scope, { chooseSingleDistrict = false, keepDraft = false } = {}) {
+    const hadContext = Boolean(context);
+    setLoading(true);
+    status.replaceChildren(notice('info', '전도 일보를 조회하는 중입니다.'));
+    try {
+      let data = await ctx.api.get(API + '/data/context?' + scopeQuery(next));
+      if (chooseSingleDistrict && data.districts.length === 1) {
+        const { regionCode, districtCode } = data.districts[0];
+        next = { date: data.date, regionCode, districtCode };
+        data = await ctx.api.get(API + '/data/context?' + scopeQuery(next));
+      }
+      context = data;
+      scope = { ...next, date: data.date };
+      if (!keepDraft) {
+        activityDraft.clear();
+        lastSave = '';
+        rosterSearch = '';
+        rosterFilter = '';
+        targetSearch = '';
+      }
+      clear(status);
+      renderControls();
+      renderView();
+    } catch (error) {
+      status.replaceChildren(notice('error', errorMessage(error)),
+        action('다시 시도', () => load(next, { chooseSingleDistrict, keepDraft })));
+      if (hadContext) renderControls();
+      else clear(content);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function renderActivities() {
+    const total = context.members.length;
+    const saveStatus = h('div', { class: 'daily-save-message', role: 'status', tabindex: '-1',
+      text: activityDraft.size ? `${count(activityDraft.size)}명 변경` : lastSave || '변경 사항 없음' });
+    const progress = h('progress', { max: Math.max(total, 1), 'aria-label': '활동 상태 기록률' });
+    const completion = h('strong');
+    const search = input('q', rosterSearch, { type: 'search', placeholder: '이름 또는 반', maxlength: 100 });
+    const filterStatus = select([['', '전체'], ['unrecorded', '미기록만'],
+      ...(canWrite ? [['edited', '변경한 구성원만']] : [])], rosterFilter);
+    const noMembers = h('p', { class: 'daily-empty', hidden: true });
+    const fields = [];
+    const save = h('button', { type: 'submit', class: 'btn primary', text: '활동 상태 저장', disabled: !activityDraft.size });
+
+    function updateProgress() {
+      const recorded = context.members.filter(({ employeeId, status }) => activityDraft.has(employeeId)
+        ? activityDraft.get(employeeId) !== '' : status != null).length;
+      progress.value = recorded;
+      completion.textContent = `${count(recorded)} / ${count(total)}명 기록`;
+    }
+
+    const rows = context.members.map((member) => {
+      const stored = member.status == null ? '' : String(member.status);
+      const current = activityDraft.has(member.employeeId) ? activityDraft.get(member.employeeId) : stored;
+      const value = canWrite ? select([['', '미기록'], ...activityOptions()], current, { 'aria-label': `${member.name} 활동 상태` })
+        : h('span', { class: 'badge', text: activityOptions().find(([key]) => key === stored)?.[1] || '미기록' });
+      const row = h('li', { 'data-edited': String(current !== stored) }, h('div', {}, h('strong', { text: member.name }),
+        member.className ? h('span', { class: 'muted', text: member.className }) : null), value);
+      if (canWrite) {
+        fields.push(value);
+        value.addEventListener('change', () => {
+          if (value.value === stored) activityDraft.delete(member.employeeId);
+          else activityDraft.set(member.employeeId, value.value);
+          save.disabled = !activityDraft.size;
+          row.dataset.edited = String(value.value !== stored);
+          saveStatus.textContent = activityDraft.size ? `${count(activityDraft.size)}명 변경` : lastSave || '변경 사항 없음';
+          updateProgress();
+          if (rosterFilter) {
+            filterRows();
+            if (row.hidden) filterStatus.focus({ preventScroll: true });
+          }
+        });
+      }
+      return row;
+    });
+    updateProgress();
+    function filterRows() {
+      let visible = 0;
+      rows.forEach((row, index) => {
+        const member = context.members[index];
+        const edited = activityDraft.has(member.employeeId);
+        const recorded = edited ? activityDraft.get(member.employeeId) !== '' : member.status != null;
+        const matchesStatus = rosterFilter === 'unrecorded' ? !recorded : rosterFilter === 'edited' ? edited : true;
+        row.hidden = !matchesStatus || !anyText(member, rosterSearch.trim(), ['name', 'className']);
+        if (!row.hidden) visible++;
+      });
+      noMembers.textContent = rosterSearch.trim() ? '검색 조건에 맞는 구성원이 없습니다.'
+        : rosterFilter === 'edited' ? '변경한 구성원이 없습니다.' : '미기록 구성원이 없습니다.';
+      noMembers.hidden = visible > 0 || total === 0;
+    }
+    search.addEventListener('input', () => {
+      rosterSearch = search.value;
+      filterRows();
+    });
+    filterStatus.addEventListener('change', () => {
+      rosterFilter = filterStatus.value;
+      filterRows();
+    });
+    filterRows();
+    const form = h('form', { onsubmit: async (event) => {
+      event.preventDefault();
+      if (saving || loading || !activityDraft.size) return;
+      saving = true;
+      save.disabled = true;
+      save.textContent = '저장 중…';
+      for (const control of fields) control.disabled = true;
+      try {
+        const activities = Array.from(activityDraft, ([employeeId, value]) => ({ employeeId, status: value ? Number(value) : null }));
+        context = await ctx.api.put(API + '/data/activities', { ...scope, activities });
+        activityDraft.clear();
+        lastSave = `${count(activities.length)}명 저장됨`;
+        renderView();
+        content.querySelector('.daily-save-message')?.focus({ preventScroll: true });
+      } catch (error) {
+        saveStatus.replaceChildren(notice('error', errorMessage(error)));
+        save.disabled = false;
+        save.textContent = '활동 상태 저장';
+        for (const control of fields) control.disabled = false;
+      } finally {
+        saving = false;
+      }
+    } }, rows.length ? h('ul', { class: 'daily-report-list daily-roster' }, rows) : h('p', { class: 'daily-empty', text: '선택한 일자의 구역 명부가 없습니다.' }),
+    noMembers, canWrite && rows.length ? h('div', { class: 'daily-save-bar' }, saveStatus, save) : null);
+    return h('section', { class: 'panel daily-activity-panel' }, heading('구성원 활동 상태'), rows.length ? h('div', { class: 'daily-roster-toolbar' },
+      h('div', { class: 'daily-roster-progress' }, completion, progress), field('구성원 검색', search),
+      field('활동 상태 보기', filterStatus)) : null, form);
+  }
+
+  function editTarget(kind, target) {
+    const creating = kind === 'create';
+    const dropping = kind === 'drop';
+    const stages = context.stages.map(({ code, name }) => [code, name]);
+    const fields = creating ? [
+      field('대상자 이름', input('name', '', { required: true, maxlength: 100 })),
+      field('찾기일', input('findDate', scope.date, { type: 'date', max: scope.date, required: true })),
+      field('인도자', select([['', '인도자 선택'], ...context.members.map(({ employeeId, name, className }) =>
+        [employeeId, [name, className].filter(Boolean).join(' · ')])], '', { name: 'employeeId', required: true })),
+      field('분류1', select([['', '선택 안 함'], ...(context.type1Options || []).map(({ code, name }) => [code, name])], '', { name: 'type1' })),
+      field('분류2', select([['', '선택 안 함'], '노방', '소셜링', '온라인', '세미나', '기타'], '', { name: 'type2' })),
+    ] : [h('p', { class: 'muted', text: [target.name, target.stageName].filter(Boolean).join(' · ') })];
+    fields.push(dropping
+      ? field('탈락 사유', h('textarea', { name: 'dropReason', required: true, maxlength: 255, rows: 3 }))
+      : field('전도 단계', select([['', '단계 선택'], ...stages.filter(([code]) => creating || code !== target.stageCode)], '',
+        { name: 'stageCode', required: true })));
+
+    editor(ctx, creating ? '대상자 등록' : dropping ? '대상자 탈락' : '전도 단계 변경', fields, async (values) => {
+      if (creating) {
+        return ctx.api.post(API + '/data/targets', { ...scope, ...values });
+      }
+      return ctx.api.put(API + '/data/targets/' + encodeURIComponent(target.personId), { ...scope, ...values, revision: target.revision });
+    }, () => load(scope, { keepDraft: true }));
+  }
+
+  function renderPendingIntake() {
+    const pending = context.pendingIntake || [];
+    if (!pending.length) return null;
+    const available = canWrite && scope.districtCode && context.members.length;
+    const districtName = context.districts.find((row) => districtKey(row) === districtKey(scope))?.name;
+    const assign = (target) => {
+      const assignee = select([['', '인도자 선택'], ...context.members.map(({ employeeId, name, className }) =>
+        [employeeId, [name, className].filter(Boolean).join(' · ')])], '', { name: 'employeeId', required: true });
+      editor(ctx, '여백 신청 배정', [
+        h('p', { class: 'muted', text: `${target.name} · ${districtName}` }),
+        field('인도자', assignee),
+      ], ({ employeeId }) => ctx.api.put(API + '/data/targets/' + encodeURIComponent(target.personId) + '/intake-assignment', {
+        ...scope, employeeId, revision: target.revision,
+      }), () => load(scope, { keepDraft: true }));
+    };
+    return h('section', { class: 'panel' }, heading('여백 미배정 신청', h('p', { class: 'muted', text: `${count(pending.length)}명` })),
+      canWrite && !available ? h('p', { class: 'muted', text: '인도자를 지정할 수 있는 구역과 일자를 조회하세요.' }) : null,
+      h('ul', { class: 'daily-report-list' }, pending.map((target) => h('li', {}, h('div', {}, h('strong', { text: target.name })),
+        available ? action('인도자 배정', () => assign(target), 'small') : null))));
+  }
+
+  function renderTargets() {
+    const search = input('q', targetSearch, { type: 'search', placeholder: '이름 또는 단계 검색', maxlength: 100 });
+    const destination = h('div');
+    const resultCount = h('p', { class: 'muted', role: 'status' });
+    const addTarget = canWrite ? action('대상자 등록', () => editTarget('create'), 'primary') : null;
+    if (addTarget) addTarget.disabled = !context.stages.length || !context.members.length;
+    const rows = context.targets.filter((target) => !focusedTarget || target.personId === focusedTarget).map((target) => {
+      const dropped = target.status === 'DROPPED';
+      const actions = canWrite && !dropped ? h('div', { class: 'actions daily-report-target-actions' },
+        context.stages.some(({ code }) => code !== target.stageCode) ? action('단계 변경', () => editTarget('stage', target), 'small') : null,
+        action('탈락', () => editTarget('drop', target), 'small danger')) : null;
+      const source = target.source === 'YEOBEAK' ? h('span', { class: 'badge', text: '여백 신청' }) : null;
+      const stage = target.stageName ? h('span', { class: 'muted', text: target.stageName }) : null;
+      const drop = dropped ? h('span', { class: 'badge error', text: '탈락' }) : null;
+      return [target, h('li', {}, h('div', {}, h('strong', { text: target.name }), source, stage, drop,
+        target.introducer ? h('span', { class: 'muted', text: `인도자 ${target.introducer}` }) : null,
+        target.findDate ? h('span', { class: 'muted', text: target.findDate }) : null,
+        dropped && target.dropReason ? h('span', { class: 'muted', text: target.dropReason }) : null), actions)];
+    });
+
+    function filterTargets() {
+      const results = rows.filter(([target]) => anyText(target, search.value, ['name', 'introducer', 'stageName', 'dropReason']));
+      resultCount.textContent = `${count(results.length)}명`;
+      clear(destination).append(results.length ? h('ul', { class: 'daily-report-list' }, results.map(([, row]) => row))
+        : notice('info', focusedTarget ? '선택한 대상자를 현재 구역에서 찾을 수 없습니다.'
+          : search.value.trim() ? '검색 조건에 맞는 대상자가 없습니다.' : '선택한 구역의 대상자가 없습니다.'));
+    }
+    search.addEventListener('input', () => {
+      targetSearch = search.value;
+      filterTargets();
+    });
+    filterTargets();
+    const stageNotice = canWrite && !context.stages.length ? notice('info', '사용할 전도 단계가 등록되면 대상자를 등록하거나 단계를 변경할 수 있습니다.') : null;
+    const rosterNotice = canWrite && !context.members.length ? notice('info', '선택한 일자의 구역 명부가 있어야 대상자의 인도자를 지정할 수 있습니다.') : null;
+    const allTargets = focusedTarget ? action('전체 대상자 보기', () => {
+      focusedTarget = '';
+      targetSearch = '';
+      renderView();
+      content.querySelector('.daily-report-target-search input')?.focus();
+    }, 'small') : null;
+    return h('section', { class: 'panel' }, heading(focusedTarget ? '선택한 대상자' : '대상자', resultCount, allTargets || addTarget),
+      stageNotice, rosterNotice, focusedTarget ? null
+        : h('div', { class: 'daily-report-target-search' }, field('대상자 검색', search)), destination);
+  }
+
+  function renderPeriod(period, label, id) {
+    const kinds = [
+      ['활동자', period.activeCount],
+      ...activityOptions().map(([code, name]) => [name, period.statusCounts?.[code]]),
+    ];
+    const changes = period.changes || [];
+    const copy = period.reportText ? reportCopy(ctx, period.reportText, `${label} 문구`) : null;
+    const large = changes.length > 6;
+    const changeList = h('ul', { class: 'daily-change-list' }, changes.map((row) => {
+      const detail = row.action === 'DROP' ? row.dropReason : [row.fromStage, row.toStage].filter(Boolean).join(' → ');
+      return h('li', {}, h('strong', { text: row.name }),
+        h('span', { class: 'badge', text: TARGET_ACTION[row.action] || row.action }),
+        h('span', { class: 'muted daily-change-date', text: row.date }),
+        detail ? h('p', { class: 'daily-change-detail', text: detail }) : null);
+    }));
+    const changeContent = large ? h('details', { class: 'daily-report-changes' },
+      h('summary', { text: `대상자 변경 기록 ${count(changes.length)}건` }),
+      h('div', { class: 'daily-change-scroll', role: 'region', 'aria-label': `${label} 대상자 변경 기록`, tabindex: 0 }, changeList))
+      : changes.length ? changeList : h('p', { class: 'daily-empty', text: '대상자 변경 기록이 없습니다.' });
+    return h('section', { id, class: 'panel daily-report-section' }, heading(label, h('p', { class: 'daily-report-period', text: dateRange(period) })),
+      h('dl', { class: 'daily-report-counts' }, kinds.map(([name, value]) => h('div', {}, h('dt', { text: name }), h('dd', { text: count(value) })))),
+      copy ? h('div', { class: 'daily-report-text-actions' }, copy.button, copy.preview) : null,
+      changeContent);
+  }
+
+  function renderComparison(week, previous, comparison) {
+    const compare = (name, current, before) => ({
+      name, current, before, delta: current == null || before == null ? null : current - before,
+    });
+    const activity = compare('활동자', week.activeCount, previous.activeCount);
+    activity.delta = comparison?.activeDifference ?? activity.delta;
+    const rows = [activity, ...activityOptions().map(([code, name]) =>
+      compare(name, week.statusCounts?.[code], previous.statusCounts?.[code])),
+    ...Object.entries(TARGET_ACTION).map(([code, name]) => compare(name,
+      week.changes?.filter(({ action }) => action === code).length, previous.changes?.filter(({ action }) => action === code).length))];
+    return h('section', { id: 'daily-report-comparison', class: 'panel daily-report-section daily-report-comparison' }, heading('전주 비교'),
+      h('p', { class: 'daily-comparison-period daily-report-period' },
+        h('span', { text: `이번 주 ${dateRange(week)}` }), h('span', { text: `지난주 ${dateRange(previous)}` })), table([
+      { key: 'name', label: '항목' },
+      { label: '이번 주', render: ({ current }) => count(current) },
+      { label: '지난주', render: ({ before }) => count(before) },
+      { label: '증감', render: ({ delta }) => difference(delta) },
+    ], rows));
+  }
+
+  function renderExport() {
+    const from = input('from', `${scope.date.slice(0, 7)}-01`, { type: 'date', required: true });
+    const to = input('to', scope.date, { type: 'date', required: true });
+    const workbook = h('input', { type: 'file', name: 'file', accept: '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    const password = h('input', { type: 'password', name: 'password', autocomplete: 'off', disabled: true });
+    const passwordField = field('파일 열기 암호 (선택)', password, '암호로 보호된 엑셀이면 입력하세요.');
+    passwordField.classList.add('daily-report-template');
+    passwordField.hidden = true;
+    workbook.addEventListener('change', () => {
+      password.value = '';
+      passwordField.hidden = password.disabled = !workbook.files.length;
+    });
+    const exportStatus = h('div', { role: 'status' });
+    const fileField = field('기존 누적 엑셀 (선택)', workbook);
+    fileField.classList.add('daily-report-template');
+    const button = h('button', { type: 'submit', class: 'btn primary', text: '엑셀 다운로드' });
+    const form = h('form', { class: 'daily-report-export', onsubmit: async (event) => {
+      event.preventDefault();
+      if (button.disabled) return;
+      clear(exportStatus);
+      if (from.value > to.value) {
+        exportStatus.append(notice('error', '종료일은 시작일과 같거나 뒤여야 합니다.'));
+        return;
+      }
+      const { regionCode, districtCode } = scope;
+      const params = scopeQuery({ from: from.value, to: to.value, regionCode, districtCode });
+      button.disabled = true;
+      workbook.disabled = password.disabled = true;
+      try {
+        const filename = `SMOA-전도일보-${from.value}-${to.value}.xlsx`;
+        const file = workbook.files[0];
+        if (file) {
+          const body = new FormData();
+          body.append('file', file);
+          if (password.value) body.append('password', password.value);
+          await ctx.api.download(API + '/export/cumulative?' + params, filename, body);
+          password.value = '';
+        } else await ctx.api.download(API + '/export/cumulative?' + params, filename);
+      } catch (error) {
+        exportStatus.append(notice('error', errorMessage(error)));
+      } finally {
+        button.disabled = false;
+        workbook.disabled = false;
+        password.disabled = !workbook.files.length;
+      }
+    } }, field('시작일', from), field('종료일', to), fileField, passwordField, button);
+    return h('section', { id: 'daily-export', class: 'panel daily-report-section' }, heading('누적 엑셀'), form, exportStatus);
+  }
+
+  async function showReport(id) {
+    const report = h('div', {}, notice('info', '일보와 주간 보고를 조회하는 중입니다.'));
+    const choices = [['daily-period-day', '일일 보고'], ['daily-period-week', '주간 보고'], ['daily-report-comparison', '전주 비교']];
+    if (canExport) choices.push(['daily-export', '누적 엑셀']);
+    const buttons = choices.map(([sectionId, label]) => {
+      const button = action(label, () => {
+        const section = content.querySelector(`#${sectionId}`);
+        section?.scrollIntoView({ block: 'start' });
+        section?.querySelector('h3').focus({ preventScroll: true });
+      }, 'ghost');
+      button.disabled = sectionId !== 'daily-export';
+      return button;
+    });
+    content.append(h('nav', { class: 'daily-report-jumps', 'aria-label': '보고서 이동' }, buttons), report);
+    if (canExport) content.append(renderExport());
+    try {
+      const summary = await ctx.api.get(API + '/data/summary?' + scopeQuery(scope));
+      if (reportRequest !== id) return;
+      clear(report).append(renderPeriod(summary.day, '일일 보고', 'daily-period-day'), renderPeriod(summary.week, '주간 보고', 'daily-period-week'),
+        renderComparison(summary.week, summary.previousWeek, summary.weeklyComparison));
+      buttons.forEach((button) => { button.disabled = false; });
+    } catch (error) {
+      if (reportRequest !== id) return;
+      clear(report).append(notice('error', errorMessage(error)), action('다시 조회', renderView));
+    }
+  }
+
+  function renderView() {
+    const id = ++reportRequest;
+    tabButtons.forEach((button, index) => {
+      const active = VIEWS[index][0] === view;
+      button.setAttribute('aria-selected', String(active));
+      button.tabIndex = active ? 0 : -1;
+      if (index === 0) button.textContent = activityDraft.size ? `구성원 활동 (${count(activityDraft.size)})` : VIEWS[0][1];
+      if (active) content.setAttribute('aria-labelledby', button.id);
+    });
+    clear(content);
+    if (view === 'targets' && context) {
+      const pending = focusedTarget ? null : renderPendingIntake();
+      if (pending) content.append(pending);
+      if (scope.districtCode) {
+        content.append(renderTargets());
+        return;
+      }
+    }
+    if (!scope.districtCode) {
+      content.append(notice('info', context?.districts.length ? '구역과 일자를 선택한 뒤 조회하세요.' : '조회할 수 있는 구역이 없습니다.'));
+    } else if (view === 'activities') content.append(renderActivities());
+    else void showReport(id);
+  }
+
+  await load(scope, { chooseSingleDistrict: !scope.districtCode });
+}

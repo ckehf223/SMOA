@@ -12,27 +12,27 @@ import com.smoa.common.ApiException;
 import com.smoa.security.CurrentAccount;
 
 @RestController
-@RequestMapping("/api/programs/settings/data/library")
+@RequestMapping("/api/programs/settings/data/week-start")
 @Profile({"local", "prod"})
-public class LibrarySettingsController {
-    private final LibrarySettingsService settings;
+public class SystemSettingsController {
+    private final SystemSettingsService settings;
 
-    public LibrarySettingsController(LibrarySettingsService settings) {
+    public SystemSettingsController(SystemSettingsService settings) {
         this.settings = settings;
     }
 
     @GetMapping
-    public LibrarySettingsService.View read() {
+    public SystemSettingsService.View read() {
         return settings.read(CurrentAccount.require());
     }
 
     @PutMapping
-    public LibrarySettingsService.View save(@RequestBody JsonNode input) {
+    public SystemSettingsService.View save(@RequestBody JsonNode input) {
         var weekStart = input.path("weekStart");
         var revision = input.path("revision");
         if (!input.isObject() || input.size() != 2 || !weekStart.isIntegralNumber() || !weekStart.canConvertToInt()
                 || !revision.isTextual() || revision.textValue().length() > 150) {
-            throw ApiException.badRequest("INVALID_LIBRARY_SETTINGS", "주 시작 요일과 조회 정보를 확인해 주세요.");
+            throw ApiException.badRequest("INVALID_WEEK_START_SETTINGS", "주 시작 요일과 조회 정보를 확인해 주세요.");
         }
         return settings.save(CurrentAccount.require(), weekStart.intValue(), revision.textValue());
     }

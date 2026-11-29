@@ -1,4 +1,5 @@
 import { action, districtKey, input, queryValues } from './business-ui.js';
+import { mobileRecordList } from './mobile-record-list.js';
 import { clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 
 const LABELS = { ORGANIZER: '주관자', PARTICIPANT: '활동자' };
@@ -6,7 +7,7 @@ const SCORES = [['1', '1 아니다'], ['2', '2 때때로'], ['3', '3 그렇다']
 const CHECKS = [['yes', '예'], ['no', '아니오']];
 const PAGE_SIZE = 50;
 const MAX_RANGES = 24;
-const MAX_COUNT = 2147483647;
+const MAX_COUNT = 9_999_999_999_999;
 const CSS_PATH = '/assets/css/after-report.css';
 const VIEWS = {
   records: '전체 기록',
@@ -77,7 +78,7 @@ export async function mount(ctx) {
   if (!root.isConnected) return;
   const districtChoices = options.districts.map((district) => [districtKey(district), district.label]);
   const districtLabels = new Map(districtChoices);
-  const districtLabel = (report) => districtLabels.get(districtKey(report)) ?? report.districtCode;
+  const districtLabel = (report) => districtLabels.get(districtKey(report)) ?? report.districtCode ?? '미지정';
   const from = input('from', '', { type: 'date', min: '0001-01-01', max: '9999-12-31' });
   const to = input('to', '', { type: 'date', min: '0001-01-01', max: '9999-12-31' });
   const scope = emptyChoice('권한 내 전체 구역', districtChoices, { name: 'scope' });
@@ -186,10 +187,11 @@ export async function mount(ctx) {
       { label: '활동 장소', key: 'location' },
       { label: '성명', key: 'name' },
       { label: organizer ? '전체 찾기' : '찾기', key: 'findings' },
-      { label: '상세', render: (report) => action('보기', (event) => showReport(
+      { label: '관리', render: (report) => action('상세 보기', (event) => showReport(
         ctx, options, report, districtLabel(report), event.currentTarget), 'small') },
     ];
-    const list = reportTable(columns, items, '사후 보고 조회 결과', '조회 조건에 맞는 보고가 없습니다.');
+    const list = mobileRecordList(reportTable(columns, items, '사후 보고 조회 결과', '조회 조건에 맞는 보고가 없습니다.'),
+      columns.findIndex(({ key }) => key === 'name'));
     const lastPage = Math.max(1, Math.ceil(total / size));
     const previous = action('이전', () => load(page - 1), 'small');
     const next = action('다음', () => load(page + 1), 'small');
@@ -199,9 +201,9 @@ export async function mount(ctx) {
       h('header', { class: 'after-report-list-header' }, h('h3', { text: '사후 보고 목록' }),
         h('span', { class: 'muted', text: `${total.toLocaleString('ko-KR')}건` })),
       list,
-      lastPage > 1 ? h('div', { class: 'after-report-list-footer', role: 'group', 'aria-label': '페이지 이동' },
-        previous, h('span', { text: `${page} / ${lastPage}` }), next) : null,
     );
+    if (lastPage > 1) result.append(h('div', { class: 'after-report-list-footer', role: 'group', 'aria-label': '페이지 이동' },
+      previous, h('span', { text: `${page} / ${lastPage}` }), next));
   }
 
   await load(1);
@@ -238,7 +240,7 @@ function formSection(title, ...elements) {
 }
 
 function countField(name, required) {
-  return input(name, '', { type: 'text', inputmode: 'numeric', maxlength: 10, required });
+  return input(name, '', { type: 'text', inputmode: 'numeric', maxlength: 13, required });
 }
 
 function checklist(questions, organizer) {
@@ -399,17 +401,22 @@ function showEditor(ctx, options, districts, scope, organizer, trigger, refresh)
       payload.participantScores = selections.map(Number);
       payload.remarks = notes.value.trim() || null;
     }
-    submit.disabled = true;
-    cancel.disabled = true;
-    status.textContent = '';
+    const enabled = [...form.querySelectorAll('input, select, textarea, button')].filter(control => !control.disabled);
+    const label = submit.textContent;
+    enabled.forEach(control => { control.disabled = true; });
+    submit.textContent = '저장 중…';
+    status.textContent = '사후 보고를 저장하고 있습니다.';
+    form.setAttribute('aria-busy', 'true');
     try {
       await ctx.api.post(`/api/programs/${ctx.programId}/items`, payload);
     } catch (error) {
       if (!dialog.isConnected) return;
       status.textContent = errorMessage(error);
-      submit.disabled = false;
-      cancel.disabled = false;
       return;
+    } finally {
+      form.removeAttribute('aria-busy');
+      enabled.forEach(control => { control.disabled = false; });
+      submit.textContent = label;
     }
     if (!dialog.isConnected) return;
     dialog.close();

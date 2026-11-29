@@ -1,0 +1,242 @@
+package com.smoa.intake;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
+
+import org.apache.ibatis.builder.xml.XMLMapperBuilder;
+import org.apache.ibatis.session.Configuration;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.dao.DuplicateKeyException;
+import org.springframework.mock.env.MockEnvironment;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.smoa.account.memory.MemoryUnitOfWork;
+import com.smoa.common.ApiException;
+import com.smoa.config.SmoaProperties;
+import com.smoa.crypto.ContactVault;
+import com.smoa.intake.persistence.YeobeakIntakeMapper;
+
+class YeobeakIntakeServiceTest {
+    static final String ID = "9c3187bd-60ff-44fb-82dd-d0286a7610bd";
+    static final String VERSION = "2026-11-26-v4";
+    static final String PHONE = "01000001234";
+    static final Instant TIME = Instant.parse("2026-11-29T02:00:01.123Z");
+
+    private final YeobeakIntakeMapper mapper = mock(YeobeakIntakeMapper.class);
+    private final AtomicReference<Map<String, Object>> stored = new AtomicReference<>();
+    private ContactVault vault;
+    private YeobeakIntakeService service;
+
+    @BeforeEach
+    void configure() {
+        MockEnvironment environment = new MockEnvironment();
+        environment.setActiveProfiles("local-memory");
+        vault = new ContactVault(new SmoaProperties(null, null, null, null, new SmoaProperties.Contact("")), environment);
+        service = new YeobeakIntakeService(mapper, new MemoryUnitOfWork(), vault, new ObjectMapper());
+    }
+
+    private void allowWrites() {
+        when(mapper.findConsentDocument(VERSION)).thenReturn(4L);
+        when(mapper.insertSheet(anyMap())).thenReturn(1);
+        when(mapper.insertPerson(anyMap())).thenAnswer(call -> {
+            Map<String, Object> row = call.getArgument(0);
+            row.put("personId", 77L);
+            return 1;
+        });
+        when(mapper.linkPerson(anyMap())).thenReturn(1);
+        when(mapper.insertConsent(anyMap())).thenAnswer(call -> {
+            stored.set(call.getArgument(0));
+            return 1;
+        });
+        when(mapper.archiveApplication(ID)).thenReturn(1);
+    }
+
+    @Test
+    void savesMasterCurrentSheetConsentAndArchiveAndSealsApplicantDetails() throws Exception {
+        allowWrites();
+        assertThat(service.accept(request(VERSION), "127.0.0.1")).isEqualTo(new YeobeakIntakeService.Accepted(ID, true));
+
+        var sequence = inOrder(mapper);
+        sequence.verify(mapper).insertSheet(anyMap());
+        sequence.verify(mapper).insertPerson(anyMap());
+        sequence.verify(mapper).linkPerson(anyMap());
+        sequence.verify(mapper).insertConsent(anyMap());
+        sequence.verify(mapper).archiveApplication(ID);
+        Map<String, Object> row = stored.get();
+        assertThat(row).containsEntry("personId", 77L).containsEntry("documentId", 4L)
+                .containsEntry("gender", "FM").containsEntry("birthDate", "20000101").containsEntry("phoneLast4", "1234")
+                .containsEntry("consentedAt", LocalDateTime.parse("2026-11-29T02:00:01.123"))
+                .containsEntry("notes", "별도 연락처 ***-****-4321")
+                .doesNotContainKeys("phone", "emplId", "findDate", "orgCode");
+        assertThat(vault.openForVerification((String) row.get("phoneEnvelope"), List.of(
+                YeobeakIntakeService.aad(ID, "PHONE_ENC")))).isEqualTo(PHONE);
+        var answers = request(VERSION).answers();
+        var json = new ObjectMapper();
+        var detail = json.readTree(vault.openForVerification((String) row.get("applicationDetail"), List.of(
+                YeobeakIntakeService.aad(ID, "APPLICATION_DETAIL_ENC"))));
+        assertThat(detail.size()).isEqualTo(10);
+        assertThat(detail.path("name").asText()).isEqualTo(answers.name());
+        assertThat(detail.path("birthDate").asText()).isEqualTo(answers.birthDate());
+        assertThat(detail.path("residence").asText()).isEqualTo(answers.residence());
+        assertThat(detail.path("directing").asText()).isEqualTo(answers.directing());
+        assertThat(detail.path("plans")).isEqualTo(json.valueToTree(answers.plans()));
+        assertThat(detail.path("occupation").asText()).isEqualTo(answers.occupation());
+        assertThat(detail.path("field").asText()).isEqualTo(answers.field());
+        assertThat(detail.path("availability").asText()).isEqualTo(answers.availability());
+        assertThat(detail.path("referral").asText()).isEqualTo(answers.referral());
+        assertThat(detail.path("notes").asText()).isEqualTo(answers.notes());
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {
+        "' 2000년 1월 2일 ', ' +８２ (10) 0000.１２３４ ', 20000102, 1234",
+        "20000102, 010-0000-1234, 20000102, 1234",
+        "01/02/2000, 다른 전화 사용, NULL, NULL",
+        "1999-02-29, 000, NULL, NULL",
+        "2099.12.31, 010-0000-1234 내선 101, NULL, NULL"
+    }, nullValues = "NULL")
+    void acceptsFreeFormatAnswersAndOnlyDerivesUnambiguousValues(String birthDate, String phone,
+            String canonicalBirthDate, String phoneLast4) throws Exception {
+        allowWrites();
+        assertThat(service.accept(request(birthDate, phone, List.of("없음")), "").created()).isTrue();
+        var row = stored.get();
+        assertThat(row.get("birthDate")).isEqualTo(canonicalBirthDate);
+        assertThat(row.get("phoneLast4")).isEqualTo(phoneLast4);
+        assertThat(vault.openText((String) row.get("phoneEnvelope"), YeobeakIntakeService.aad(ID, "PHONE_ENC")))
+                .isEqualTo(phone);
+        var detail = new ObjectMapper().readTree(vault.openText((String) row.get("applicationDetail"),
+                YeobeakIntakeService.aad(ID, "APPLICATION_DETAIL_ENC")));
+        assertThat(detail.path("birthDate").asText()).isEqualTo(birthDate);
+        assertThat(detail.path("plans").path("selected").get(0).asText()).isEqualTo("없음");
+    }
+
+    @Test
+    void freeFormatFieldsStillRequireNonblankAnswersAndNoneCannotBeCombined() {
+        var none = List.of("없음");
+        for (var invalid : List.of(request(" ", "010", none), request("2000", " ", none),
+                request("x".repeat(65), "010", none), request("2000", "x".repeat(65), none),
+                request("2000", "010", List.of("없음", "여행")))) {
+            assertThatThrownBy(() -> service.accept(invalid, "")).isInstanceOfSatisfying(ApiException.class,
+                    error -> assertThat(error.code()).isEqualTo("INVALID_APPLICATION"));
+        }
+        verifyNoInteractions(mapper);
+    }
+
+    @Test
+    void sameApplicationIdDoesNotWriteAgain() {
+        when(mapper.findApplication(ID)).thenReturn(ID);
+        when(mapper.findArchivedApplication(ID)).thenReturn(ID);
+        assertThat(service.accept(request(VERSION), "127.0.0.1").created()).isFalse();
+        verify(mapper, never()).insertPerson(anyMap());
+        verify(mapper, never()).insertSheet(anyMap());
+        verify(mapper, never()).insertConsent(anyMap());
+        verify(mapper, never()).archiveApplication(ID);
+    }
+
+    @Test
+    void fillsOlderArchiveFromTheOriginalReceiptOnReplay() {
+        when(mapper.findApplication(ID)).thenReturn(ID);
+        when(mapper.archiveApplication(ID)).thenReturn(1);
+        assertThat(service.accept(request(VERSION), "127.0.0.1").created()).isFalse();
+        verify(mapper).archiveApplication(ID);
+        verify(mapper, never()).insertSheet(anyMap());
+        verify(mapper, never()).insertPerson(anyMap());
+        verify(mapper, never()).insertConsent(anyMap());
+    }
+
+    @Test
+    void rejectsReplayIfTheArchiveSourceCannotBeVerified() {
+        when(mapper.findApplication(ID)).thenReturn(ID);
+        assertThatThrownBy(() -> service.accept(request(VERSION), "127.0.0.1"))
+                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.code()).isEqualTo("APPLICATION_SAVE_FAILED"));
+        verify(mapper, never()).insertSheet(anyMap());
+    }
+
+    @Test
+    void competingInitialSaveReturnsTheExistingCommittedApplication() {
+        when(mapper.findApplication(ID)).thenReturn(null, ID);
+        when(mapper.findArchivedApplication(ID)).thenReturn(ID);
+        when(mapper.findConsentDocument(VERSION)).thenReturn(4L);
+        when(mapper.insertSheet(anyMap())).thenThrow(new DuplicateKeyException("test duplicate"));
+        assertThat(service.accept(request(VERSION), "127.0.0.1").created()).isFalse();
+        verify(mapper, never()).insertPerson(anyMap());
+    }
+
+    @Test
+    void competingLegacyReplayReturnsTheArchivedOriginalApplication() {
+        when(mapper.findApplication(ID)).thenReturn(ID);
+        when(mapper.findArchivedApplication(ID)).thenReturn(null, ID);
+        when(mapper.archiveApplication(ID)).thenThrow(new DuplicateKeyException("test duplicate archive"));
+
+        assertThat(service.accept(request(VERSION), "127.0.0.1")).isEqualTo(new YeobeakIntakeService.Accepted(ID, false));
+
+        verify(mapper).archiveApplication(ID);
+        verify(mapper, never()).insertSheet(anyMap());
+        verify(mapper, never()).insertPerson(anyMap());
+        verify(mapper, never()).insertConsent(anyMap());
+    }
+
+    @Test
+    void bulkBackfillUsesTheSameGuardedSourceAsOnlineArchive() throws Exception {
+        var configuration = new Configuration();
+        String mapperResource = "mapper/intake/YeobeakIntakeMapper.xml";
+        try (var stream = getClass().getClassLoader().getResourceAsStream(mapperResource)) {
+            new XMLMapperBuilder(stream, configuration, mapperResource, configuration.getSqlFragments()).parse();
+        }
+        String statement = YeobeakIntakeMapper.class.getName() + ".archiveApplication";
+        String onlineSql = configuration.getMappedStatement(statement).getBoundSql(ID).getSql().replaceAll("\\s+", " ").strip();
+        Path drafts = Path.of("..", "db", "drafts");
+        if (!Files.isDirectory(drafts)) drafts = Path.of("db", "drafts");
+        String backfill = Files.readString(drafts.resolve("20261129-yeobeak-application-backfill.sql")).replaceAll("\\s+", " ");
+        assertThat(backfill).contains(onlineSql.replace("S.APPLICATION_ID = ?", "S.APPLICATION_ID IS NOT NULL")
+                        .replace("INSERT INTO YEOBEAK_APPLICATION", "INSERT INTO `YEOBEAK_APPLICATION`")
+                        + " AND NOT EXISTS (SELECT 1 FROM YEOBEAK_APPLICATION A WHERE A.APPLICATION_ID = S.APPLICATION_ID);")
+                .contains("AS missing_applications", "AS changed_applications");
+        assertThat(onlineSql).contains("C.TARGET_ID = S.PERSON_ID", "D.SOURCE_VERSION = BINARY S.CONSENT_VERSION",
+                "BINARY JSON_VALUE(S.PHONE_ENC, '$.aad')", "BINARY JSON_VALUE(S.APPLICATION_DETAIL_ENC, '$.aad')");
+    }
+
+    @Test
+    void rejectsUnregisteredConsentAndMissingAgreementBeforeWrites() {
+        assertThatThrownBy(() -> service.accept(new YeobeakIntakeRequest(ID, TIME, null, request(VERSION).answers()), ""))
+                .isInstanceOf(ApiException.class);
+        verifyNoInteractions(mapper);
+        assertThatThrownBy(() -> service.accept(request("unregistered"), ""))
+                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.code()).isEqualTo("CONSENT_VERSION_UNKNOWN"));
+        verify(mapper, never()).insertSheet(anyMap());
+        verify(mapper, never()).insertPerson(anyMap());
+    }
+
+    static YeobeakIntakeRequest request(String version) {
+        return request(version, "2000-01-01", PHONE, List.of("여행", "기타"), "가상 계획");
+    }
+
+    private static YeobeakIntakeRequest request(String birthDate, String phone, List<String> plans) {
+        return request(VERSION, birthDate, phone, plans, "");
+    }
+
+    private static YeobeakIntakeRequest request(String version, String birthDate, String phone, List<String> plans, String other) {
+        return new YeobeakIntakeRequest(ID, TIME, new YeobeakIntakeRequest.Consent(version, TIME),
+                new YeobeakIntakeRequest.Answers("커리어", new YeobeakIntakeRequest.Plans(plans, other),
+                        "가상 신청자", "여", phone, birthDate, "테스트동", "잠실", "학생", "테스트", "화요일",
+                        "fixture", "별도 연락처 010-0000-4321"));
+    }
+}

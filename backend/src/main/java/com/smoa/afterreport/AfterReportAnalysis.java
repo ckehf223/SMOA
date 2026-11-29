@@ -32,8 +32,8 @@ final class AfterReportAnalysis {
         if (row.key().role() == Role.PARTICIPANT) {
             List<Integer> scores = row.payload().participantScores();
             for (int index = 0; index < checklistScores.length; index++) {
-                int score = scores.get(index);
-                checklistScores[index][score - 1]++;
+                Integer score = scores.get(index);
+                if (score != null) checklistScores[index][score - 1]++;
             }
         }
     }
@@ -62,7 +62,7 @@ final class AfterReportAnalysis {
         void add(Row row) {
             if (row.key().role() == Role.ORGANIZER) {
                 organizerReports++;
-                headcount += row.payload().headcount();
+                if (row.payload().headcount() != null) headcount += row.payload().headcount();
                 organizerFindings += row.payload().findings();
             } else {
                 participantReports++;

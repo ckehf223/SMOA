@@ -4,8 +4,24 @@ import { badge, clear, confirmAction, errorMessage, field, h, notice, select, ta
 import { menuEditor } from './menu-editor.js';
 import { mountPackages } from './permission-packages.js';
 
-const ACTION_KEYS = ['access', 'read', 'write', 'export'];
 const ACTION_LABEL = { access: '접근', read: '조회', write: '저장', export: '내보내기' };
+const normalize = (value) => String(value ?? '').normalize('NFKC').trim().toLocaleLowerCase('ko-KR');
+const PASSWORD_HINT = '8~64자, UTF-8 기준 72바이트 이하. 영문(대·소문자 중 하나), 숫자(0–9), 특수문자(기호·문장부호)를 각각 포함하고 로그인 ID는 빼 주세요.';
+
+function validateNewPassword(username, password) {
+  if (password.length > 64 || Array.from(password).length < 8) {
+    throw new Error('비밀번호는 8~64자로 입력해 주세요.');
+  }
+  if (new TextEncoder().encode(password).length > 72) {
+    throw new Error('비밀번호가 72바이트를 넘습니다. 한글이나 이모지를 줄이거나 비밀번호를 짧게 입력해 주세요.');
+  }
+  if (username && password.toLowerCase().includes(username.toLowerCase())) {
+    throw new Error('비밀번호에서 로그인 ID를 빼 주세요.');
+  }
+  if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password) || !/[\p{P}\p{S}]/u.test(password)) {
+    throw new Error('비밀번호에 영문, 숫자(0–9), 특수문자(기호·문장부호)를 각각 넣어 주세요.');
+  }
+}
 
 export async function mount(ctx) {
   const views = { programs: mountPrograms, permissions: mountPackages, users: mountAccounts };
@@ -14,19 +30,104 @@ export async function mount(ctx) {
     ctx.container.append(notice('warn', '이 프로그램의 화면이 아직 없습니다.'));
     return;
   }
-  await view(ctx);
+  for (const sheet of ['identity-admin', 'mobile-record-list']) {
+    const href = `/assets/css/${sheet}.css`;
+    if (!document.querySelector(`link[href="${href}"]`)) document.head.append(h('link', { rel: 'stylesheet', href }));
+  }
+  ctx.container.classList.add('identity-admin');
+  const loading = notice('info', '관리 항목을 불러오는 중입니다.');
+  ctx.container.append(loading);
+  try { await view(ctx); }
+  finally { loading.remove(); }
 }
 
-function save(ctx, task, success, done) {
-  return async () => {
+function managementList({ rows, fields, columns, state, entity, add, groupOptions }) {
+  const searchLabel = entity + ' 검색';
+  const search = h('input', { type: 'search', value: state.search, 'aria-label': searchLabel,
+    placeholder: entity === '계정' ? '로그인 ID, 표시명, 패키지' : '이름, ID, 메뉴 경로' });
+  const active = select([['', '전체 상태'], ['active', '사용'], ['inactive', '비활성']], state.active,
+    { 'aria-label': '상태 필터' });
+  const group = groupOptions ? select([['', '전체 패키지'], ...groupOptions], state.group,
+    { 'aria-label': '패키지 필터' }) : null;
+  const count = h('p', { class: 'muted identity-search-count', role: 'status' });
+  const list = h('div');
+  function renderList() {
+    state.search = search.value;
+    state.active = active.value;
+    state.group = group?.value;
+    const terms = normalize(state.search).split(/\s+/u).filter(Boolean);
+    const found = rows.filter((row) => {
+      const text = fields(row).map(normalize).join(' ');
+      return terms.every((term) => text.includes(term))
+        && (!state.active || row.active === (state.active === 'active'))
+        && (!state.group || row.packageId === state.group);
+    });
+    count.textContent = `${found.length.toLocaleString('ko-KR')}${entity === '계정' ? '개' : '건'} / 전체 ${rows.length.toLocaleString('ko-KR')}${entity === '계정' ? '개' : '건'}`;
+    const grid = table(columns, found, rows.length ? '검색 조건에 해당하는 항목이 없습니다.' : `등록된 ${entity}이 없습니다.`);
+    grid.classList.add('identity-list', 'mobile-record-list');
+    grid.querySelector('table').setAttribute('role', 'table');
+    for (const row of grid.querySelectorAll('tr')) row.setAttribute('role', 'row');
+    for (const header of grid.querySelectorAll('th')) header.setAttribute('scope', 'col');
+    for (const row of grid.querySelectorAll('tbody tr')) {
+      [...row.cells].forEach((cell, index) => {
+        cell.setAttribute('role', 'cell');
+        if (cell.hasAttribute('colspan')) cell.classList.add('mobile-record-empty');
+        else if (index === 0) cell.classList.add('mobile-record-primary');
+        else if (index === row.cells.length - 1) cell.classList.add('mobile-record-actions');
+        else cell.prepend(h('span', { class: 'mobile-record-label', 'aria-hidden': 'true', text: cell.dataset.label }));
+      });
+    }
+    clear(list).append(grid);
+  }
+  search.addEventListener('input', renderList);
+  active.addEventListener('change', renderList);
+  group?.addEventListener('change', renderList);
+  renderList();
+  return h('section', { class: 'identity-directory', 'aria-label': entity + ' 목록' },
+    h('div', { class: 'panel identity-search', role: 'search', 'aria-label': entity + ' 목록 검색' },
+      field(searchLabel, search), field('상태', active), group ? field('권한 패키지', group) : null, add),
+    count, list);
+}
+
+function managementDialog(ctx, trigger, { title, controls, submitLabel = '저장', task, success, done }) {
+  let busy = false;
+  const status = h('div');
+  const submit = h('button', { class: 'btn primary', type: 'submit', text: submitLabel });
+  const fields = h('fieldset', { class: 'identity-dialog-fields' }, controls,
+    h('div', { class: 'actions identity-dialog-actions' }, submit,
+      h('button', { type: 'button', class: 'btn', text: '취소', onclick: () => dialog.close() })));
+  const form = h('form', { onsubmit: async (event) => {
+    event.preventDefault();
+    if (busy) return;
+    busy = true;
+    fields.disabled = true;
+    submit.textContent = '처리 중…';
+    clear(status);
     try {
       await task();
-      ctx.toast(success, 'ok');
-      await done();
     } catch (error) {
-      ctx.toast(errorMessage(error), 'error');
+      status.append(notice('error', errorMessage(error)));
+      busy = false;
+      fields.disabled = false;
+      submit.textContent = submitLabel;
+      submit.focus();
+      return;
     }
-  };
+    dialog.close();
+    ctx.toast(success, 'ok');
+    try { await done(); }
+    catch (error) { ctx.toast(errorMessage(error), 'error'); }
+  } }, fields, status);
+  const dialog = h('dialog', { class: 'panel identity-dialog', 'aria-labelledby': 'identity-dialog-title',
+    oncancel: (event) => { if (busy) event.preventDefault(); },
+    onclose: () => {
+      dialog.remove();
+      if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    } },
+  h('h3', { id: 'identity-dialog-title', text: title }), form);
+  ctx.container.append(dialog);
+  dialog.showModal();
+  fields.querySelector('input:not([disabled]), select')?.focus();
 }
 
 // ---------------------------------------------------------------- 프로그램 관리
@@ -35,6 +136,7 @@ async function mountPrograms(ctx) {
   let view = 'layout';
   let menuSelection = null;
   let renderId = 0;
+  const listState = { search: '', active: '' };
   async function render(selection = menuSelection) {
     const id = ++renderId;
     menuSelection = selection;
@@ -50,38 +152,43 @@ async function mountPrograms(ctx) {
       'aria-pressed': String(view === key),
       onclick: async () => {
         if (view === key) return;
+        const previousView = view;
         view = key;
         try {
           await render();
+          root.querySelector('.menu-edit-tabs button[aria-pressed="true"]')?.focus({ preventScroll: true });
         } catch (error) {
+          if (view === key) view = previousView;
           ctx.toast(errorMessage(error), 'error');
         }
       },
     });
-    root.append(h('div', { class: 'actions menu-edit-tabs', 'aria-label': '관리 화면 선택' },
+    root.append(h('div', { class: 'actions menu-edit-tabs', role: 'group', 'aria-label': '관리 화면 선택' },
       tab('layout', '메뉴 배치'), tab('programs', '프로그램 정보')));
     if (view === 'layout') {
       root.append(menuEditor({ ...ctx, menuSelection }, programs, layout, render));
       return;
     }
-    root.append(notice('warn', '새 화면을 추가하려면 먼저 (1) 모듈 등록(backend ModulesConfig + frontend modules.js)과 (2) 페이지 파일 '
-      + '(frontend/pages/<이름>.html)을 만든 뒤, 여기서 프로그램을 등록합니다. 프로그램 ID 는 등록 후 바꿀 수 없습니다.'));
-    const formHost = h('div');
     const placement = new Map(layout.placements.map((item) => [item.programId, item]));
-    root.append(h('div', { class: 'row' }, h('button', {
-      class: 'btn primary', type: 'button', text: '프로그램 등록', onclick: () => showForm(null),
-    })), formHost, table([
-      { label: 'ID', key: 'programId' }, { label: '이름', key: 'name' },
-      { label: '메뉴 경로', render: (p) => placement.get(p.programId)?.group || '최상위' },
-      { label: '모듈', key: 'moduleId' }, { label: '페이지', key: 'pagePath' },
-      { label: '동작', render: (p) => ['access', ...p.actions].map((a) => ACTION_LABEL[a]).join(', ') },
-      { label: '순서', render: (p) => placement.get(p.programId)?.sortOrder ?? p.sortOrder },
-      { label: '상태', render: (p) => h('span', {}, badge(p.active ? '사용' : '비활성', p.active ? 'ok' : 'error'), ' ',
-        badge(p.moduleConnected ? '데이터 연결' : '연결 준비 중', p.moduleConnected ? 'ok' : 'warn')) },
-      { label: '', render: (p) => h('button', { class: 'btn small', type: 'button', text: '수정', onclick: () => showForm(p) }) },
-    ], programs));
+    root.append(h('details', { class: 'panel identity-help' }, h('summary', { text: '프로그램 등록 준비' }),
+      h('p', { text: '백엔드 ModulesConfig와 프런트엔드 modules.js에 모듈을 등록하고 frontend/pages에 페이지를 추가하세요. 프로그램 ID는 등록 후 변경할 수 없습니다.' })),
+    managementList({ entity: '프로그램', rows: programs, state: listState,
+      fields: (p) => [p.programId, p.name, p.moduleId, p.pagePath, placement.get(p.programId)?.group || '최상위'],
+      add: h('button', { class: 'btn primary identity-add', type: 'button', text: '프로그램 등록',
+        onclick: (event) => showForm(null, event.currentTarget) }),
+      columns: [
+        { label: '이름', key: 'name' }, { label: 'ID', key: 'programId' },
+        { label: '메뉴 경로', render: (p) => placement.get(p.programId)?.group || '최상위' },
+        { label: '모듈', key: 'moduleId' }, { label: '페이지', key: 'pagePath' },
+        { label: '동작', render: (p) => ['access', ...p.actions].map((a) => ACTION_LABEL[a]).join(', ') },
+        { label: '순서', render: (p) => placement.get(p.programId)?.sortOrder ?? p.sortOrder },
+        { label: '상태', render: (p) => h('span', {}, badge(p.active ? '사용' : '비활성', p.active ? 'ok' : 'error'), ' ',
+          badge(p.moduleConnected ? '데이터 연결' : '연결 준비 중', p.moduleConnected ? 'ok' : 'warn')) },
+        { label: '관리', render: (p) => h('button', { class: 'btn small', type: 'button', text: '수정',
+          'aria-label': p.name + ' 수정', onclick: (event) => showForm(p, event.currentTarget) }) },
+      ] }));
 
-    function showForm(program) {
+    function showForm(program, trigger) {
       const editing = Boolean(program);
       const id = h('input', { type: 'text', maxlength: 64, value: program?.programId || '', disabled: editing });
       const name = h('input', { type: 'text', maxlength: 50, value: program?.name || '' });
@@ -91,30 +198,25 @@ async function mountPrograms(ctx) {
       const actionBoxes = ['read', 'write', 'export'].map((a) => h('input', {
         type: 'checkbox', value: a, checked: program ? program.actions.includes(a) : a === 'read',
       }));
-      const form = h('div', { class: 'panel' },
-        h('h3', { text: editing ? `프로그램 수정: ${program.programId}` : '프로그램 등록' }),
-        h('div', { class: 'grid2' }, field('프로그램 ID', id), field('이름', name),
-          field('페이지 경로', page), field('모듈', moduleSel)),
-        h('div', { class: 'check-list' },
-          ['read', 'write', 'export'].map((a, i) => h('label', {}, actionBoxes[i], ` ${ACTION_LABEL[a]}`)),
-          h('label', {}, active, ' 사용(활성)')),
-        h('div', { class: 'row' },
-          h('button', {
-            class: 'btn primary', type: 'button', text: '저장',
-            onclick: save(ctx, async () => {
-              const actions = actionBoxes.filter((b) => b.checked).map((b) => b.value);
-              const body = {
-                name: name.value, pagePath: page.value, moduleId: moduleSel.value, actions, active: active.checked,
-              };
-              if (editing) await ctx.api.patch(`/api/admin/programs/${encodeURIComponent(program.programId)}`, body);
-              else await ctx.api.post('/api/admin/programs', { programId: id.value.trim(), category: 'BUSINESS', ...body });
-            }, '프로그램을 저장했습니다.', async () => {
-              await render();
-              await ctx.refreshMenus?.();
-            }),
-          }),
-          h('button', { class: 'btn', type: 'button', text: '취소', onclick: () => clear(formHost) })));
-      clear(formHost).append(form);
+      managementDialog(ctx, trigger, { title: editing ? `프로그램 수정 · ${program.name}` : '프로그램 등록',
+        controls: [
+          h('div', { class: 'grid2' }, field('프로그램 ID', id), field('이름', name),
+            field('페이지 경로', page), field('모듈', moduleSel)),
+          h('div', { class: 'check-list' },
+            ['read', 'write', 'export'].map((a, i) => h('label', {}, actionBoxes[i], ` ${ACTION_LABEL[a]}`)),
+            h('label', {}, active, ' 사용(활성)')),
+        ],
+        task: async () => {
+          const actions = actionBoxes.filter((b) => b.checked).map((b) => b.value);
+          const body = { name: name.value, pagePath: page.value, moduleId: moduleSel.value, actions, active: active.checked };
+          if (editing) await ctx.api.patch(`/api/admin/programs/${encodeURIComponent(program.programId)}`, body);
+          else await ctx.api.post('/api/admin/programs', { programId: id.value.trim(), category: 'BUSINESS', ...body });
+        }, success: '프로그램을 저장했습니다.', done: async () => {
+          await render();
+          root.querySelector('input[type="search"]')?.focus({ preventScroll: true });
+          await ctx.refreshMenus?.();
+        },
+      });
     }
   }
   await render();
@@ -123,8 +225,14 @@ async function mountPrograms(ctx) {
 // ---------------------------------------------------------------- 사용자 관리
 async function mountAccounts(ctx) {
   const root = ctx.container;
+  const listState = { search: '', active: '', group: '' };
+  const pendingOtp = new Set();
+  const afterSave = async () => {
+    await render();
+    root.querySelector('input[type="search"]')?.focus({ preventScroll: true });
+  };
+
   async function render() {
-    clear(root);
     const [accounts, packages, otpPolicy] = await Promise.all([
       ctx.api.get('/api/admin/accounts'),
       ctx.api.get('/api/admin/packages'),
@@ -135,90 +243,95 @@ async function mountAccounts(ctx) {
       ? [{ label: 'OTP', render: (account) => badge(account.otpEnrolled ? '등록 완료' : '등록 대기', account.otpEnrolled ? 'ok' : 'warn') }]
       : [];
     const assignable = packages.filter((p) => p.active);
-    const formHost = h('div');
-    root.append(h('div', { class: 'row' }, h('button', { class: 'btn primary', type: 'button', text: '계정 추가', onclick: () => showForm(null) })),
-      formHost, table([
+    const groups = new Map(packages.map((item) => [item.packageId, item.name]));
+    for (const account of accounts) if (!groups.has(account.packageId)) groups.set(account.packageId, account.packageName);
+    clear(root).append(managementList({ entity: '계정', rows: accounts, state: listState,
+      fields: (a) => [a.username, a.displayName, a.packageName],
+      groupOptions: [...groups],
+      add: h('button', { class: 'btn primary identity-add', type: 'button', text: '계정 추가',
+        onclick: (event) => showForm(null, event.currentTarget) }),
+      columns: [
         { label: '로그인 ID', key: 'username' }, { label: '표시명', key: 'displayName' },
         { label: '권한 패키지', key: 'packageName' },
         { label: '상태', render: (a) => badge(a.active ? '사용' : '비활성', a.active ? 'ok' : 'error') },
         ...otpColumn,
-        { label: '', render: (a) => h('div', { class: 'actions' },
-          h('button', { class: 'btn small', type: 'button', text: '수정', onclick: () => showForm(a) }),
-          h('button', { class: 'btn small', type: 'button', text: '비밀번호 초기화', onclick: () => showReset(a) }),
+        { label: '관리', render: (a) => h('div', { class: 'actions' },
+          h('button', { class: 'btn small', type: 'button', text: '수정', 'aria-label': a.username + ' 수정',
+            onclick: (event) => showForm(a, event.currentTarget) }),
+          h('button', { class: 'btn small', type: 'button', text: '비밀번호 초기화', 'aria-label': a.username + ' 비밀번호 초기화',
+            onclick: (event) => showReset(a, event.currentTarget) }),
           otpRequired && a.active && a.otpEnrolled !== true && a.id !== ctx.me?.accountId
             ? h('button', {
               class: 'btn small', type: 'button', text: 'OTP 등록 키 발급',
+              'aria-label': a.username + ' OTP 등록 키 발급', 'data-otp-account': a.id, disabled: pendingOtp.has(a.id),
               onclick: (event) => issueOtpKey(a, event.currentTarget),
             })
             : null) },
-      ], accounts));
+      ] }));
 
     async function issueOtpKey(account, trigger) {
-      if (!confirmAction(`${account.username} 계정의 OTP 등록 키를 발급하시겠습니까?`)) return;
+      if (pendingOtp.has(account.id) || !confirmAction(`${account.username} 계정의 OTP 등록 키를 발급하시겠습니까?`)) return;
+      pendingOtp.add(account.id);
       trigger.disabled = true;
       try {
         const issued = await ctx.api.post(`/api/admin/accounts/${encodeURIComponent(account.id)}/otp`);
-        if (!trigger.isConnected) return;
+        if (!root.isConnected) return;
         if (typeof issued?.secret !== 'string' || !/^[A-Z2-7]{16,128}$/.test(issued.secret)) {
           throw new Error('OTP 등록 키를 확인할 수 없습니다.');
         }
-        showOtpKey(root, account.username, issued.secret, trigger);
+        showOtpKey(root, account.username, issued.secret, trigger.isConnected ? trigger : root.querySelector('input[type="search"]'));
       } catch (error) {
         ctx.toast(errorMessage(error), 'error');
       } finally {
+        pendingOtp.delete(account.id);
         trigger.disabled = false;
+        for (const button of root.querySelectorAll('[data-otp-account]')) {
+          if (button.dataset.otpAccount === String(account.id)) button.disabled = false;
+        }
       }
     }
 
-    function showForm(account) {
+    function showForm(account, trigger) {
       const editing = Boolean(account);
       const username = h('input', { type: 'text', maxlength: 32, value: account?.username || '', disabled: editing, autocomplete: 'off' });
       const displayName = h('input', { type: 'text', maxlength: 50, value: account?.displayName || '' });
-      const password = h('input', { type: 'password', maxlength: 128, autocomplete: 'new-password' });
+      const password = editing ? null : h('input', { type: 'password', autocomplete: 'new-password' });
       const pkgOptions = assignable.map((p) => [p.packageId, p.name]);
       if (editing && !assignable.some((p) => p.packageId === account.packageId)) pkgOptions.unshift([account.packageId, `${account.packageName} (비활성)`]);
       const pkg = select(pkgOptions, account?.packageId);
       const active = h('input', { type: 'checkbox', checked: account ? account.active : true });
-      clear(formHost).append(h('div', { class: 'panel' },
-        h('h3', { text: editing ? `계정 수정: ${account.username}` : '계정 추가' }),
+      managementDialog(ctx, trigger, { title: editing ? `계정 수정 · ${account.username}` : '계정 추가', controls: [
         h('div', { class: 'grid2' }, field('로그인 ID', username), field('표시명', displayName),
-          editing ? null : field('초기 비밀번호', password, '12자 이상, 소문자·대문자·숫자·기호 중 3종류'),
+          password ? field('초기 비밀번호', password, PASSWORD_HINT) : null,
           field('권한 패키지(하나)', pkg)),
-        h('div', { class: 'check-list' }, h('label', {}, active, ' 사용(활성)')),
-        h('div', { class: 'row' },
-          h('button', {
-            class: 'btn primary', type: 'button', text: '저장',
-            onclick: save(ctx, async () => {
-              if (editing) {
-                await ctx.api.patch(`/api/admin/accounts/${encodeURIComponent(account.id)}`,
-                  { displayName: displayName.value, active: active.checked, packageId: pkg.value });
-              } else {
-                await ctx.api.post('/api/admin/accounts', {
-                  username: username.value.trim(), displayName: displayName.value, password: password.value,
-                  packageId: pkg.value, active: active.checked,
-                });
-              }
-              password.value = '';
-            }, '계정을 저장했습니다.', render),
-          }),
-          h('button', { class: 'btn', type: 'button', text: '취소', onclick: () => clear(formHost) }))));
+        h('div', { class: 'check-list' }, h('label', {}, active, ' 사용(활성)'))],
+        task: async () => {
+          if (editing) {
+            await ctx.api.patch(`/api/admin/accounts/${encodeURIComponent(account.id)}`,
+              { displayName: displayName.value, active: active.checked, packageId: pkg.value });
+          } else {
+            const loginId = username.value.trim();
+            validateNewPassword(loginId, password.value);
+            await ctx.api.post('/api/admin/accounts', {
+              username: loginId, displayName: displayName.value, password: password.value,
+              packageId: pkg.value, active: active.checked,
+            });
+            password.value = '';
+          }
+        }, success: '계정을 저장했습니다.', done: afterSave,
+      });
     }
 
-    function showReset(account) {
-      const password = h('input', { type: 'password', maxlength: 128, autocomplete: 'new-password' });
-      clear(formHost).append(h('div', { class: 'panel' },
-        h('h3', { text: `비밀번호 초기화: ${account.username}` }),
-        notice('warn', '초기화하면 이 계정의 로그인 세션이 모두 종료됩니다.'),
-        field('새 비밀번호', password),
-        h('div', { class: 'row' },
-          h('button', {
-            class: 'btn primary', type: 'button', text: '초기화',
-            onclick: save(ctx, async () => {
-              await ctx.api.put(`/api/admin/accounts/${encodeURIComponent(account.id)}/password`, { newPassword: password.value });
-              password.value = '';
-            }, '비밀번호를 초기화했습니다.', render),
-          }),
-          h('button', { class: 'btn', type: 'button', text: '취소', onclick: () => clear(formHost) }))));
+    function showReset(account, trigger) {
+      const password = h('input', { type: 'password', autocomplete: 'new-password' });
+      managementDialog(ctx, trigger, { title: `비밀번호 초기화 · ${account.username}`, submitLabel: '초기화',
+        controls: [notice('warn', '초기화하면 이 계정의 로그인 세션이 모두 종료됩니다.'), field('새 비밀번호', password, PASSWORD_HINT)],
+        task: async () => {
+          validateNewPassword(account.username, password.value);
+          await ctx.api.put(`/api/admin/accounts/${encodeURIComponent(account.id)}/password`, { newPassword: password.value });
+          password.value = '';
+        }, success: '비밀번호를 초기화했습니다.', done: afterSave,
+      });
     }
   }
   await render();
@@ -241,7 +354,7 @@ function showOtpKey(root, username, secret, trigger) {
     dialog.remove();
     window.removeEventListener('pagehide', removeKey);
     window.removeEventListener('hashchange', removeKey);
-    if (trigger.isConnected) trigger.focus();
+    if (trigger?.isConnected) trigger.focus();
   };
   dialog.addEventListener('close', removeKey, { once: true });
   window.addEventListener('pagehide', removeKey, { once: true });

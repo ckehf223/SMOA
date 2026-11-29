@@ -6,11 +6,13 @@ import java.util.Map;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
+import com.smoa.audit.AuditStamp;
+
 /**
  * records 모듈 Mapper: 대상자(TGMSTR)·활동(ACTMSTR)·단계/상태 이력(TGSTGLOG/TGSTATLOG)·변경 이력(CHGLOG)·공통코드·조직원 명부 조회.
  * SQL 은 mapper/module/RecordsMapper.xml. 규칙:
  * <ul>
- *   <li>모든 업무 SQL 은 LIB_ID 조건을 가진다(자료실 간 혼합 금지). libId 는 서버 설정 값이며 요청에서 오지 않는다.</li>
+ *   <li>기존 업무 스키마의 LIB_ID에는 서버의 호환 키를 사용한다.</li>
  *   <li>모든 조회·수정에는 구역 범위가 들어간다: scopeAll=true 이면 제한 없음(구역 미지정 행 포함), 아니면
  *       districts((regionCode,districtCode) 쌍 목록)가 OR 로 묶인 괄호 한 덩어리로 AND 조건이 된다. 빈 목록은 0행(1=0).
  *       unassigned=true 는 "ALL 이되 활성 구역만" 범위에서 구역 미지정 행도 보이게 한다(ORG 에서는 항상 false).</li>
@@ -21,9 +23,6 @@ import org.apache.ibatis.annotations.Param;
  */
 @Mapper
 public interface RecordsMapper {
-
-    /** 설정한 자료실 행(LIB_ID, USE_IND). 없으면 null. 기동 시 존재 확인용. */
-    Map<String, Object> selectLibrary(@Param("libId") String libId);
 
     List<Map<String, Object>> selectCodeItems(@Param("libId") String libId);
 
@@ -41,6 +40,16 @@ public interface RecordsMapper {
     String selectMigrationSourceId(@Param("libId") String libId, @Param("personId") String personId);
 
     // ---- 대상자 ----
+
+    Map<String, Object> selectCanonicalPeopleShape();
+
+    List<Map<String, Object>> selectCanonicalPeopleCodes();
+
+    List<Map<String, Object>> selectCanonicalPeople(Map<String, Object> query);
+
+    long countCanonicalPeople(Map<String, Object> query);
+
+    Map<String, Object> selectCanonicalPerson(Map<String, Object> query);
 
     List<Map<String, Object>> selectPeople(@Param("libId") String libId, @Param("f") Map<String, Object> filters,
             @Param("scopeAll") boolean scopeAll, @Param("districts") List<Map<String, String>> districts,
@@ -64,6 +73,14 @@ public interface RecordsMapper {
     int attachInitialPhone(Map<String, Object> row);
 
     // ---- 활동 ----
+
+    Map<String, Object> selectActivityStorage();
+
+    List<Map<String, Object>> selectActivitySegments(Map<String, Object> query);
+
+    long countActivitySegments(Map<String, Object> query);
+
+    Map<String, Object> summarizeActivitySegments(Map<String, Object> query);
 
     List<Map<String, Object>> selectActivities(@Param("libId") String libId, @Param("f") Map<String, Object> filters,
             @Param("scopeAll") boolean scopeAll, @Param("districts") List<Map<String, String>> districts,
@@ -110,10 +127,10 @@ public interface RecordsMapper {
 
     int insertStatusLog(Map<String, Object> row);
 
-    /** CHGLOG 해시 체인 직렬화용: 자료실 행을 잠근다(트랜잭션 끝까지 유지). 잠근 행 수를 돌려준다. */
-    List<String> lockLibrary(@Param("libId") String libId);
+    /** 업무 쓰기를 직렬화하는 설정 행을 생성하거나 트랜잭션 끝까지 잠근다. */
+    void lockBusinessWrites(@Param("libId") String libId, @Param("stamp") AuditStamp stamp);
 
-    /** 자료실의 마지막 CHGLOG(seq, hash). 없으면 null. */
+    /** 기존 CHGLOG의 마지막 항목(seq, hash). 없으면 null. */
     Map<String, Object> selectLastChangeLog(@Param("libId") String libId);
 
     int insertChangeLog(Map<String, Object> row);

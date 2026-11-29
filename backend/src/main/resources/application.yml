@@ -15,6 +15,10 @@ spring:
   sql:
     init:
       mode: never   # 스키마 자동 생성·초기화 금지
+  servlet:
+    multipart:
+      max-file-size: 15MB
+      max-request-size: 16MB
 
 server:
   address: 127.0.0.1
@@ -67,7 +71,7 @@ smoa:
     username: ${SMOA_BOOTSTRAP_USERNAME:}
     password: ${SMOA_BOOTSTRAP_PASSWORD:}
   storage:
-    # 업무 자료실 ID(LIBMSTR.LIB_ID). local/prod 에서 필수이며 자동 선택하지 않는다.
+    # 기존 설정과 암호화 값의 호환 키. 없는 환경은 SYSTEM을 사용한다.
     library-id: ${SMOA_LIBRARY_ID:}
   contact:
     # 연락처 암호화 키 파일 경로(정확히 32바이트). 파일 내용은 로그·응답·DB 에 남기지 않는다.
@@ -101,6 +105,14 @@ smoa:
       page: /pages/memberData.html
       module: analytics
       sort-order: 30
+    - program-id: districtDailyReport
+      name: "구역별 보고"
+      group: "데이터현황"
+      category: BUSINESS
+      actions: [read]
+      page: /pages/districtDailyReport.html
+      module: districtDailyReport
+      sort-order: 25
     - program-id: classData
       name: "반별 데이터"
       group: "데이터현황 / 실적"
@@ -181,6 +193,14 @@ smoa:
       page: /pages/people.html
       module: records
       sort-order: 120
+    - program-id: yeobeakApplications
+      name: "여백 신청서"
+      group: "기록관리"
+      category: BUSINESS
+      actions: [read]
+      page: /pages/yeobeakApplications.html
+      module: yeobeakApplications
+      sort-order: 125
     - program-id: activities
       name: "활동 기록"
       group: "기록관리 / 활동"
@@ -197,6 +217,14 @@ smoa:
       page: /pages/regionalActivity.html
       module: records
       sort-order: 140
+    - program-id: dailyEvangelism
+      name: "전도일보"
+      group: "기록관리"
+      category: BUSINESS
+      actions: [read, write, export]
+      page: /pages/dailyEvangelism.html
+      module: dailyEvangelism
+      sort-order: 135
     - program-id: afterAll
       name: "전체 사후"
       group: "기록관리 / 사후"

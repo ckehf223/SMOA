@@ -100,6 +100,7 @@ public class RecordsService {
         Map<String, List<CodeItem>> codes = repository.codes();
         List<CodeItem> stages = codes.getOrDefault(STAGE_GROUP, List.of());
         Map<String, Object> result = new LinkedHashMap<>();
+        result.put("canonicalPeopleReadOnly", repository.canonicalPeopleReadOnly());
         result.put("stages", stages.stream().filter(CodeItem::active).map(CodeItem::value).toList());
         result.put("stageItems", stages.stream().map(s -> codeView(s)).toList());
         result.put("statuses", List.of(Person.ACTIVE, Person.DROPPED));
@@ -194,7 +195,15 @@ public class RecordsService {
                 .orElseThrow(RecordsService::notFound);
     }
 
+    private void requirePeopleWriteStorage() {
+        if (repository.canonicalPeopleReadOnly()) {
+            throw new ApiException(org.springframework.http.HttpStatus.METHOD_NOT_ALLOWED, "PERSON_READ_ONLY",
+                    "대상자 조회 화면입니다. 등록, 단계 변경과 탈락 처리는 전도일보에서 진행해 주세요.");
+        }
+    }
+
     public Person createPerson(AccessGrant grant, Map<String, Object> body) {
+        requirePeopleWriteStorage();
         Map<String, Object> input = new LinkedHashMap<>(body);
         Object phone = input.remove("phone");
         input.remove("rowVersion");
@@ -234,6 +243,7 @@ public class RecordsService {
     }
 
     public Person updatePerson(AccessGrant grant, String id, Map<String, Object> body) {
+        requirePeopleWriteStorage();
         // 범위 밖/없음/삭제됨은 입력 검증보다 먼저 404 로 처리한다(존재 여부를 알리지 않는다).
         Person current = getPerson(grant, id);
         requireLive(current);
@@ -283,6 +293,7 @@ public class RecordsService {
 
     /** 연락처 설정/지움. 원문은 서버에서 AES-256-GCM 으로 봉인해 저장하고, 응답·이력·로그에는 남기지 않는다. */
     public Person setPhone(AccessGrant grant, String id, Map<String, Object> body) {
+        requirePeopleWriteStorage();
         Person current = getPerson(grant, id);
         requireLive(current);
         if (!Set.of("phone", "rowVersion").containsAll(body.keySet())) {
@@ -313,6 +324,7 @@ public class RecordsService {
 
     public Person changeStage(AccessGrant grant, String id, String stageId, String effectiveDate, String effectiveTime,
             String reason, Object rowVersion) {
+        requirePeopleWriteStorage();
         Person current = getPerson(grant, id);
         requireLive(current);
         long version = requireVersion(rowVersion);
@@ -338,6 +350,7 @@ public class RecordsService {
     }
 
     public Person dropout(AccessGrant grant, String id, String effectiveDate, String reason, Object rowVersion) {
+        requirePeopleWriteStorage();
         Person current = getPerson(grant, id);
         requireLive(current);
         long version = requireVersion(rowVersion);
@@ -350,6 +363,7 @@ public class RecordsService {
     }
 
     public Person restore(AccessGrant grant, String id, String effectiveDate, String reason, Object rowVersion) {
+        requirePeopleWriteStorage();
         Person current = getPerson(grant, id);
         requireLive(current);
         long version = requireVersion(rowVersion);
@@ -374,6 +388,7 @@ public class RecordsService {
 
     /** 삭제는 복구 가능한 소프트 삭제(DEL_IND)이며 원래 상태 코드는 그대로 둔다. */
     public void deletePerson(AccessGrant grant, String id, Object rowVersion) {
+        requirePeopleWriteStorage();
         Person current = getPerson(grant, id);
         requireLive(current);
         long version = requireVersion(rowVersion);
@@ -386,6 +401,7 @@ public class RecordsService {
     }
 
     public Person undelete(AccessGrant grant, String id, Object rowVersion) {
+        requirePeopleWriteStorage();
         Person current = getPerson(grant, id);
         if (!current.deleted()) {
             throw ApiException.conflict("NOT_DELETED", "삭제된 대상자가 아닙니다.");
@@ -413,6 +429,16 @@ public class RecordsService {
     }
 
     // ================= 활동 =================
+
+    public boolean activitiesAreTimeSegments() {
+        return repository.activitiesAreTimeSegments();
+    }
+
+    private void requireActivityWritable() {
+        if (activitiesAreTimeSegments()) {
+            throw ApiException.forbidden("ACTIVITY_TIME_SEGMENTS_READ_ONLY", "활동 시간 구간은 사후보고에서 관리해 주세요.");
+        }
+    }
 
     public Page<Activity> pageActivities(AccessGrant grant, ActivityFilter filter) {
         return queryActivities(grant, filter, PAGE_DEFAULT, PAGE_MAX);
@@ -447,6 +473,7 @@ public class RecordsService {
     }
 
     public Activity createActivity(AccessGrant grant, Map<String, Object> body) {
+        requireActivityWritable();
         Map<String, Object> input = new LinkedHashMap<>(body);
         input.remove("rowVersion");
         Object personRaw = input.remove("personId");
@@ -487,6 +514,7 @@ public class RecordsService {
     }
 
     public Activity updateActivity(AccessGrant grant, String id, Map<String, Object> body) {
+        requireActivityWritable();
         Activity current = getActivity(grant, id);
         Map<String, Object> input = new LinkedHashMap<>(body);
         long version = requireVersion(input.remove("rowVersion"));
@@ -530,6 +558,7 @@ public class RecordsService {
     }
 
     public void deleteActivity(AccessGrant grant, String id, Object rowVersion) {
+        requireActivityWritable();
         Activity current = getActivity(grant, id);
         long version = requireVersion(rowVersion);
         if (current.rowVersion() != version) {
@@ -549,8 +578,13 @@ public class RecordsService {
     public Map<String, Object> activitySummary(AccessGrant grant, ActivityFilter filter) {
         DataScope scope = enforcer.effectiveScope(grant);
         ActivityQuery query = activityQuery(filter, 1, 0);
-        RecordRepository.ActivityTotals t = scope.isEmptyAssignment() ? new RecordRepository.ActivityTotals(0, 0, 0, 0)
+        RecordRepository.ActivityTotals t = scope.isEmptyAssignment()
+                ? new RecordRepository.ActivityTotals(0, 0, 0, 0,
+                        activitiesAreTimeSegments() ? new RecordRepository.TimeSegmentTotals(0, 0, 0) : null)
                 : repository.summarizeActivities(query, scope);
+        if (t.timeSegments() != null) {
+            return Map.of("total", t.total(), "timeSegments", t.timeSegments());
+        }
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("total", t.total());
         result.put("personActivities", Map.of("count", t.personCount(), "minutes", t.personMinutes()));

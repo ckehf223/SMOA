@@ -1,6 +1,20 @@
 import { field, h, table } from '../js/ui.js';
+import { prepareReportGrid } from './report-grid.js';
 
-export const reportNumber = (value) => (value ?? 0).toLocaleString('ko-KR');
+export const reportNumber = (value) => value == null || (typeof value === 'number' && !Number.isFinite(value))
+  ? '—' : value.toLocaleString('ko-KR');
+
+export function reportScopeFromQuery(query) {
+  const rawDate = query?.get('date') || '';
+  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? new Date(rawDate + 'T00:00:00Z') : null;
+  const date = parsed && Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === rawDate ? rawDate : '';
+  const code = (name) => {
+    const value = query?.get(name) || '';
+    return /^[\p{L}\p{N}_.:@-]{1,64}$/u.test(value) ? value : '';
+  };
+  const regionCode = code('regionCode');
+  return { date, regionCode, districtCode: regionCode ? code('districtCode') : '' };
+}
 
 export function useReportLayout(element) {
   if (!document.querySelector('link[href="/assets/css/reports-view.css"]')) {
@@ -9,16 +23,31 @@ export function useReportLayout(element) {
   element.classList.add('report-view');
 }
 
-export function reportPeriod(from, to) {
+export function calendarPeriod(kind, weekStart = 0, day = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)) {
+  if (kind === 'all') return ['', ''];
+  const start = new Date(day + 'T00:00:00Z');
+  const end = new Date(start);
+  if (kind === 'month') {
+    start.setUTCDate(1);
+    end.setUTCMonth(end.getUTCMonth() + 1, 0);
+  } else {
+    start.setUTCDate(start.getUTCDate() - (start.getUTCDay() - weekStart + 7) % 7);
+    end.setTime(start.getTime());
+    end.setUTCDate(end.getUTCDate() + 6);
+  }
+  return [start, end].map(date => date.toISOString().slice(0, 10));
+}
+
+export function reportPeriod(from, to, options = {}) {
   const update = () => {
     from.max = to.value;
     to.min = from.value;
   };
-  const preset = (label, start) => h('button', { type: 'button', class: 'btn small', text: label, onclick: () => {
-    const today = new Date(Date.now() + 9 * 3600 * 1000);
-    to.value = today.toISOString().slice(0, 10);
-    from.value = start(today, to.value);
+  const preset = (label, kind) => h('button', { type: 'button', class: 'btn small', text: label, onclick: () => {
+    [from.value, to.value] = calendarPeriod(kind, options.weekStart);
     update();
+    from.dispatchEvent(new Event('input', { bubbles: true }));
+    to.dispatchEvent(new Event('input', { bubbles: true }));
     from.form.requestSubmit();
   } });
   from.addEventListener('input', update);
@@ -27,8 +56,7 @@ export function reportPeriod(from, to) {
   return h('fieldset', { class: 'report-period' }, h('legend', { text: '조회 기간' }),
     h('div', { class: 'report-date-pair' }, field('시작일', from), field('종료일', to)),
     h('div', { class: 'report-presets', 'aria-label': '빠른 기간 선택' },
-      preset('최근 7일', (today) => new Date(today.getTime() - 6 * 86400000).toISOString().slice(0, 10)),
-      preset('금월', (_today, end) => end.slice(0, 7) + '-01')));
+      preset('금주', 'week'), preset('금월', 'month'), options.all ? preset('전체', 'all') : null));
 }
 
 export function reportCards(values, label) {
@@ -39,10 +67,18 @@ export function reportCards(values, label) {
 }
 
 export function reportTable(title, columns, rows, empty, description) {
+  return h('section', { class: 'report-block' },
+    h('h3', { text: title }), description ? h('p', { class: 'muted', text: description }) : null,
+    reportGrid(title, columns, rows, empty));
+}
+
+export function reportGrid(title, columns, rows, empty) {
   const scroll = table(columns, rows, empty);
   scroll.setAttribute('aria-label', title);
   scroll.setAttribute('role', 'region');
   scroll.tabIndex = 0;
-  return h('section', { class: 'report-block' },
-    h('h3', { text: title }), description ? h('p', { class: 'muted', text: description }) : null, scroll);
+  const settings = rows.length ? prepareReportGrid(scroll, title, columns) : null;
+  if (columns.length < 6 || !rows.length) return scroll;
+  return h('div', { class: 'report-wide-grid' },
+    settings, h('p', { class: 'muted report-scroll-hint', text: '표를 옆으로 밀어 나머지 열 보기' }), scroll);
 }

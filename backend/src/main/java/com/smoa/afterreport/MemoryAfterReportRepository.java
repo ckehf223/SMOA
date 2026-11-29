@@ -48,7 +48,7 @@ class MemoryAfterReportRepository implements AfterReportRepository {
     }
 
     private static boolean matches(ReportKey key, Filter filter) {
-        return filter.districts().contains(key.district())
+        return (key.district() == null ? filter.includeUnassigned() : filter.districts().contains(key.district()))
                 && (filter.role() == null || key.role() == filter.role())
                 && (filter.from() == null || !key.date().isBefore(filter.from()))
                 && (filter.to() == null || !key.date().isAfter(filter.to()));

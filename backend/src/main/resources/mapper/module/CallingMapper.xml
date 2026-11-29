@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.smoa.module.mapper.CallingMapper">
+    <!-- Aliases are constants supplied by the include statements. -->
     <sql id="scope">
         <choose>
             <when test="all">1 = 1</when>
@@ -14,60 +15,34 @@
         </choose>
     </sql>
 
-    <!-- A moved target contributes its current profile only while that target is in scope.
-         The recorded region and district remain authoritative for calling-row access. -->
     <sql id="recordColumns">
-        CAST(c.CALL_ID AS CHAR) AS id,
-        (<include refid="revision"/>) AS rowVersion,
-        CAST(c.TGT_ID AS CHAR) AS personId,
-        COALESCE(t.TGT_NAME_HAN, c.TGT_NAME_HAN) AS personName,
-        CASE WHEN t.TGT_ID IS NULL THEN c.TGT_CODE ELSE t.TGT_CODE END AS personCode,
-        CASE WHEN t.TGT_ID IS NULL THEN c.INTRO_NAME
-             ELSE COALESCE(NULLIF(e.EMPL_NAME_HAN, ''), NULLIF(t.INTRO_NAME, ''), t.WORKER_NAME) END AS introducer,
-        c.ORG_MSTR_CODE AS regionCode, c.ORG_CODE AS districtCode, c.BAN_CODE AS className,
-        CASE WHEN t.TGT_ID IS NULL THEN c.FOUND_DATE
-             WHEN t.DATE_UNKNOWN_IND = 'Y' THEN NULL ELSE t.FOUND_DATE END AS foundDate,
-        (c.TGT_ID IS NOT NULL AND t.TGT_ID IS NULL) AS personDeleted,
-        c.CALL_DATE AS callDate, TIME_FORMAT(c.CALL_TIME, '%H:%i:%s') AS callTime,
-        c.CALLER_NAME AS caller, c.ROUND_NO AS roundNo, c.ROUND_NAME AS roundName, c.RESULT_CODE AS result,
-        c.ORIGINAL_RESULT AS originalResult, c.REPORTED_RESULT AS reportedResult, c.NOTES AS notes
-    </sql>
-
-    <sql id="revision">
-        COALESCE((SELECT MAX(h.SEQ_NO) FROM CHGLOG h
-            WHERE h.LIB_ID = c.LIB_ID AND h.TARGET_KIND = 'CALLMSTR'
-              AND h.TARGET_ID = CAST(c.CALL_ID AS CHAR)), 0)
-    </sql>
-
-    <sql id="joins">
-        LEFT JOIN TGMSTR t ON t.LIB_ID = c.LIB_ID AND t.TGT_ID = c.TGT_ID AND t.DEL_IND = 'N'
-          AND (<include refid="scope"><property name="a" value="t"/></include>)
-        LEFT JOIN PSMSTR e ON e.EMPL_ID = t.EMPL_ID
-          AND (<include refid="scope"><property name="a" value="e"/></include>)
-    </sql>
-
-    <sql id="whereScoped">
-        c.LIB_ID = #{libId}
-        AND (<include refid="scope"><property name="a" value="c"/></include>)
+        CAST(c.CALL_ID AS CHAR) AS id, c.ROW_VERSION AS rowVersion,
+        CAST(c.PERSON_ID AS CHAR) AS personId, c.PERSON_NAME AS personName, c.EMPL_NAME_HAN AS introducer,
+        CAST(c.EMPL_ID AS CHAR) AS introducerId, c.ORG_MSTR_CODE AS regionCode, c.ORG_CODE AS districtCode,
+        c.REPORTED_ORG_NAME AS reportedDistrict, c.FIND_DATE AS foundDate,
+        c.BASE_DATE AS callDate, c.CALL_TIME AS callTime, c.CALL_EMPL_NAME_HAN AS caller,
+        c.CALL_SEQ AS roundCode, c.CALL_SEQ_NAME AS roundName, c.CALL_RESULT AS result,
+        c.CALL_RESULT_RAW AS resultRaw, c.CALL_MEMO AS notes
     </sql>
 
     <select id="selectCallingRecords" resultType="map" fetchSize="200">
         SELECT <include refid="recordColumns"/>
-        FROM CALLMSTR c <include refid="joins"/>
-        WHERE <include refid="whereScoped"/>
-        <if test="from != null">AND c.CALL_DATE &gt;= #{from}</if>
-        <if test="to != null">AND c.CALL_DATE &lt;= #{to}</if>
+        FROM CALLING c
+        WHERE <include refid="scope"><property name="a" value="c"/></include>
+        <if test="from != null">AND c.BASE_DATE &gt;= #{from}</if>
+        <if test="to != null">AND c.BASE_DATE &lt;= #{to}</if>
         <if test="region != null">AND c.ORG_MSTR_CODE = #{region}</if>
         <if test="district != null">AND c.ORG_CODE = #{district}</if>
-        ORDER BY c.CALL_DATE DESC, c.CALL_TIME DESC, c.CALL_ID ASC
+        ORDER BY c.BASE_DATE DESC, c.CALL_TIME DESC, c.CALL_ID ASC
         LIMIT #{limit}
     </select>
 
     <select id="selectCallingOptions" resultType="map">
-        SELECT c.CALLER_NAME AS caller, c.ROUND_NO AS roundNo, c.ROUND_NAME AS roundName
-        FROM CALLMSTR c
-        WHERE <include refid="whereScoped"/>
-        GROUP BY BINARY c.CALLER_NAME, c.CALLER_NAME, c.ROUND_NO, BINARY c.ROUND_NAME, c.ROUND_NAME
+        SELECT c.CALL_EMPL_NAME_HAN AS caller, c.CALL_SEQ AS roundCode, c.CALL_SEQ_NAME AS roundName
+        FROM CALLING c
+        WHERE <include refid="scope"><property name="a" value="c"/></include>
+        GROUP BY BINARY c.CALL_EMPL_NAME_HAN, c.CALL_EMPL_NAME_HAN, c.CALL_SEQ,
+            BINARY c.CALL_SEQ_NAME, c.CALL_SEQ_NAME
         ORDER BY MIN(c.CALL_ID)
     </select>
 
@@ -79,43 +54,83 @@
 
     <select id="selectCallingRecord" resultType="map">
         SELECT <include refid="recordColumns"/>
-        FROM CALLMSTR c <include refid="joins"/>
-        WHERE <include refid="whereScoped"/> AND c.CALL_ID = CAST(#{id} AS UNSIGNED)
+        FROM CALLING c
+        WHERE <include refid="scope"><property name="a" value="c"/></include>
+            AND c.CALL_ID = CAST(#{id} AS UNSIGNED)
+    </select>
+
+    <select id="subjectColumns" resultType="map">
+        SELECT SUM(COLUMN_NAME IN ('INTRO_ORG_MSTR_CODE', 'INTRO_ORG_CODE')) = 2 AS scopeCodes,
+               SUM(COLUMN_NAME = 'INTRO_EMPL_NAME') = 1 AS introName,
+               SUM(COLUMN_NAME = 'INTRO_DISTRICT_NAME') = 1 AS districtName
+        FROM information_schema.COLUMNS
+        WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'PERSON_MSTR'
+    </select>
+
+    <select id="selectCallingSubjects" resultType="map">
+        SELECT t.*, t.ORG_MSTR_CODE AS regionCode, t.ORG_CODE AS districtCode
+        FROM (
+            SELECT CAST(p.PERSON_ID AS CHAR) AS personId, p.NAME AS personName, p.FIND_DATE AS foundDate,
+                   CAST(p.EMPL_ID AS CHAR) AS introducerId, e.BAN_CODE AS className,
+                   COALESCE(e.EMPL_NAME_HAN<if test="introName">, p.INTRO_EMPL_NAME</if>) AS introducer,
+                   <choose><when test="districtName">p.INTRO_DISTRICT_NAME</when><otherwise>NULL</otherwise></choose>
+                       AS reportedDistrict,
+                   COALESCE(e.ORG_MSTR_CODE<if test="scopeCodes">,
+                       CASE WHEN p.EMPL_ID IS NULL THEN NULLIF(p.INTRO_ORG_MSTR_CODE, '') END</if>) AS ORG_MSTR_CODE,
+                   COALESCE(e.ORG_CODE<if test="scopeCodes">,
+                       CASE WHEN p.EMPL_ID IS NULL THEN NULLIF(p.INTRO_ORG_CODE, '') END</if>) AS ORG_CODE
+            FROM PERSON_MSTR p
+            LEFT JOIN PSMSTR e ON e.EMPL_ID = p.EMPL_ID
+              AND e.EFF_DATE_FROM = (SELECT MAX(m.EFF_DATE_FROM) FROM PSMSTR m WHERE m.EMPL_ID = p.EMPL_ID
+                  AND m.EFF_DATE_FROM &lt;= COALESCE(NULLIF(p.FIND_DATE, ''), #{day})
+                  AND m.EFF_DATE_TO &gt;= COALESCE(NULLIF(p.FIND_DATE, ''), #{day}))
+            WHERE p.NAME IS NOT NULL AND TRIM(p.NAME) &lt;&gt; ''
+            <if test="id != null">AND p.PERSON_ID = CAST(#{id} AS UNSIGNED)</if>
+            <if test="query != null">
+                AND (p.NAME LIKE #{query} ESCAPE '!' OR CAST(p.PERSON_ID AS CHAR) LIKE #{query} ESCAPE '!')
+            </if>
+        ) t
+        WHERE <include refid="scope"><property name="a" value="t"/></include>
+        ORDER BY t.personName, CAST(t.personId AS UNSIGNED)
+        LIMIT #{limit}
+    </select>
+
+    <select id="selectCallerEmployees" resultType="long">
+        SELECT DISTINCT EMPL_ID FROM PSMSTR
+        WHERE EMPL_NAME_HAN = #{caller} AND EFF_DATE_FROM &lt;= #{date} AND EFF_DATE_TO &gt;= #{date}
+        LIMIT 2
     </select>
 
     <insert id="insertCallingRecord" useGeneratedKeys="true" keyProperty="id" keyColumn="CALL_ID">
-        INSERT INTO CALLMSTR
-        (LIB_ID, TGT_ID, TGT_NAME_HAN, TGT_CODE, INTRO_NAME, ORG_MSTR_CODE, ORG_CODE, BAN_CODE,
-         FOUND_DATE, CALL_DATE, CALL_TIME, CALLER_NAME, ROUND_NO, ROUND_NAME, RESULT_CODE,
-         ORIGINAL_RESULT, REPORTED_RESULT, NOTES, ATTEMPT_KEY_HASH,
-         SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM)
+        INSERT INTO CALLING
+            (PERSON_ID, PERSON_NAME, EMPL_ID, EMPL_NAME_HAN, ORG_MSTR_CODE, ORG_CODE, REPORTED_ORG_NAME, FIND_DATE,
+             BASE_DATE, CALL_TIME, CALL_EMPL_ID, CALL_EMPL_NAME_HAN, CALL_SEQ, CALL_SEQ_NAME, CALL_RESULT, CALL_RESULT_RAW, CALL_MEMO,
+             SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM)
         VALUES
-        (#{libId}, #{personId}, #{personName}, #{personCode}, #{introducer}, #{regionCode}, #{districtCode}, #{className},
-         #{foundDate}, #{date}, #{time}, #{caller}, #{roundNo}, #{roundName}, #{result},
-         #{originalResult}, #{reportedResult}, #{notes}, #{attemptHash},
-         #{sysUserId}, #{sysIp}, #{sysAt}, #{sysUserId}, #{sysIp}, #{sysAt})
+            (#{personId}, #{personName}, #{introducerId}, #{introducer}, #{regionCode}, #{districtCode}, #{reportedDistrict}, #{foundDate},
+             #{date}, #{time}, #{callerId}, #{caller}, #{roundCode}, #{roundName}, #{result}, #{resultRaw}, #{notes},
+             #{sysUserId}, #{sysIp}, #{sysAt}, #{sysUserId}, #{sysIp}, #{sysAt})
     </insert>
 
     <update id="updateCallingRecord">
-        UPDATE CALLMSTR c
+        UPDATE CALLING c
         SET
         <if test="replaceSubject">
-            c.TGT_ID = #{personId}, c.TGT_NAME_HAN = #{personName}, c.TGT_CODE = #{personCode},
-            c.INTRO_NAME = #{introducer}, c.ORG_MSTR_CODE = #{regionCode}, c.ORG_CODE = #{districtCode},
-            c.BAN_CODE = #{className}, c.FOUND_DATE = #{foundDate},
+            c.PERSON_ID = #{personId}, c.PERSON_NAME = #{personName}, c.EMPL_ID = #{introducerId},
+            c.EMPL_NAME_HAN = #{introducer}, c.ORG_MSTR_CODE = #{regionCode}, c.ORG_CODE = #{districtCode},
+            c.REPORTED_ORG_NAME = #{reportedDistrict}, c.FIND_DATE = #{foundDate},
         </if>
-        c.CALL_DATE = #{date}, c.CALL_TIME = #{time}, c.CALLER_NAME = #{caller},
-        c.ROUND_NO = #{roundNo}, c.ROUND_NAME = #{roundName}, c.RESULT_CODE = #{result},
-        c.ORIGINAL_RESULT = #{originalResult}, c.REPORTED_RESULT = #{reportedResult}, c.NOTES = #{notes},
-        c.ATTEMPT_KEY_HASH = #{attemptHash},
+        c.BASE_DATE = #{date}, c.CALL_TIME = #{time}, c.CALL_EMPL_ID = #{callerId}, c.CALL_EMPL_NAME_HAN = #{caller},
+        c.CALL_SEQ = #{roundCode}, c.CALL_SEQ_NAME = #{roundName}, c.CALL_RESULT = #{result}, c.CALL_RESULT_RAW = #{resultRaw},
+        c.CALL_MEMO = #{notes}, c.ROW_VERSION = c.ROW_VERSION + 1,
         c.SYS_MUSR_ID = #{sysUserId}, c.SYS_MUSR_IP = #{sysIp}, c.SYS_MUSR_DTTM = #{sysAt}
-        WHERE <include refid="whereScoped"/> AND c.CALL_ID = CAST(#{id} AS UNSIGNED)
-          AND (<include refid="revision"/>) = #{expectedVersion}
+        WHERE <include refid="scope"><property name="a" value="c"/></include>
+          AND c.CALL_ID = CAST(#{id} AS UNSIGNED) AND c.ROW_VERSION = #{expectedVersion}
     </update>
 
     <delete id="deleteCallingRecord">
-        DELETE c FROM CALLMSTR c
-        WHERE <include refid="whereScoped"/> AND c.CALL_ID = CAST(#{id} AS UNSIGNED)
-          AND (<include refid="revision"/>) = #{expectedVersion}
+        DELETE c FROM CALLING c
+        WHERE <include refid="scope"><property name="a" value="c"/></include>
+          AND c.CALL_ID = CAST(#{id} AS UNSIGNED) AND c.ROW_VERSION = #{expectedVersion}
     </delete>
 </mapper>

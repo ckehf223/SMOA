@@ -21,7 +21,7 @@ import com.smoa.crypto.ContactCrypto.ContactCryptoException;
  *       연락처 쓰기는 503 CONTACT_KEY_UNAVAILABLE 으로 명시 실패한다(끝 네 자리 조회는 키 없이 가능).</li>
  *   <li>local-memory: 키 파일이 없으면 프로세스 수명 동안만 쓰는 임의 키를 만든다(가상 자료 전용).</li>
  * </ul>
- * 연락처 원문·암호문은 어떤 API 응답·로그·변경 이력에도 넣지 않는다. 이 클래스는 봉인(쓰기)과 레코드 기준 AAD 계산만 제공한다.
+ * 연락처 원문·암호문은 어떤 API 응답·로그·변경 이력에도 넣지 않는다. 개봉에는 레코드에서 계산한 AAD가 필요하다.
  */
 @Component
 public class ContactVault {
@@ -85,10 +85,15 @@ public class ContactVault {
     /** 입력을 검증하고(숫자 7~15자리) 봉인한다. aad 는 레코드로부터 계산한 값. 오류 메시지에 입력값을 넣지 않는다. */
     public PhoneSecret seal(String phone, String aad) {
         String digits = digitsOf(phone);
+        return new PhoneSecret(sealText(phone.strip(), aad), digits.substring(digits.length() - 4),
+                ContactCrypto.KEY_VERSION);
+    }
+
+    /** 신청 응답 원문처럼 제한된 별도 내용도 동일 키와 용도별 AAD로 봉인한다. */
+    public String sealText(String detail, String aad) {
         ContactCrypto c = require();
         try {
-            return new PhoneSecret(c.seal(phone.strip(), aad), digits.substring(digits.length() - 4),
-                    ContactCrypto.KEY_VERSION);
+            return c.seal(detail, aad);
         } catch (ContactCryptoException e) {
             throw new ApiException(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, "CONTACT_SEAL_FAILED",
                     "연락처를 저장하지 못했습니다.");
@@ -98,6 +103,11 @@ public class ContactVault {
     /** 검증용 열기(운영 API 에는 노출하지 않는다). 레코드 기준 기대 AAD 목록만 받는다. */
     public String openForVerification(String envelope, List<String> acceptedAads) {
         return require().open(envelope, acceptedAads);
+    }
+
+    /** 권한을 확인한 업무 코드에서 상세 봉투를 열 때 레코드에서 계산한 AAD를 적용한다. */
+    public String openText(String envelope, String aad) {
+        return require().open(envelope, List.of(aad));
     }
 
     public static String digitsOf(String phone) {

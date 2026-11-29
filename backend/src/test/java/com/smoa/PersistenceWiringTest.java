@@ -63,12 +63,12 @@ class PersistenceWiringTest {
         assertThat(yaml("application.yml", "smoa.bootstrap.enabled")).isEqualTo("${SMOA_BOOTSTRAP_ENABLED:false}");
         assertThat(yaml("application.yml", "smoa.bootstrap.environment")).isEqualTo("${SMOA_BOOTSTRAP_ENVIRONMENT:}");
         assertThat(yaml("application.yml", "mybatis.configuration.jdbc-type-for-null")).isEqualTo("NULL");
-        // 기본 카탈로그에는 비활성 메뉴와 사후 프로그램 3개도 포함된다.
+        // 기본 카탈로그에는 비활성 메뉴, 사후 프로그램 3개, 전도일보, 구역별 보고와 여백 신청서가 포함된다.
         int count = 0;
         while (yaml("application.yml", "smoa.seed-programs[" + count + "].program-id") != null) {
             count++;
         }
-        assertThat(count).isEqualTo(29);
+        assertThat(count).isEqualTo(32);
         // local 은 HTTP 로컬이라 명시적으로 secure=false, prod 는 true 유지
         assertThat(yaml("application-local.yml", "server.servlet.session.cookie.secure")).isEqualTo(false);
         assertThat(yaml("application-local.yml", "server.address")).isEqualTo("127.0.0.1");

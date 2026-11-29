@@ -18,18 +18,24 @@ import java.util.stream.IntStream;
 
 import com.smoa.analysis.AnalysisData.Filter;
 import com.smoa.analysis.AnalysisData.Finding;
+import com.smoa.analysis.AnalysisData.Member;
 import com.smoa.analysis.AnalysisData.Rows;
 import com.smoa.analysis.FindingAnalysis.Span;
 import com.smoa.permission.DistrictKey;
+import com.smoa.records.RecordRepository.CodeItem;
 
 final class DiagnosticsAnalysis {
     record Period(LocalDate from, LocalDate to) {}
     record Quality(long findingsWithoutTime, long findingsWithoutPlace, long activitiesWithoutTime,
             long activitiesWithoutPlace, long activitiesWithoutWorker) {}
     record Cohort(String label, int days, long started, long reached, long completed, long observing, Double rate) {}
-    record PeriodStats(Period period, long roadFindings, long roadActivities, Quality quality, List<Cohort> cohorts) {}
+    record PeriodStats(Period period, long roadFindings, long roadActivities, Quality quality, List<Cohort> cohorts,
+            VenueActivityAnalysis.Metrics linked, VenueActivityAnalysis.Quality linkageQuality) {}
+    record GroupCohort(String district, String className, Cohort cohort) {}
     record Location(String district, String place, Integer hour, long records, long workers, long minutes, long findings) {}
-    record Summary(LocalDate asOf, List<PeriodStats> periods, List<Location> locations) {}
+    record Summary(LocalDate asOf, List<PeriodStats> periods, List<Location> locations,
+            VenueActivityAnalysis.Result activity, DiagnosticStaffing.Summary staffing, DiagnosticDemographics.Summary demographics,
+            List<GroupCohort> groupCohorts) {}
 
     private record LocationKey(DistrictKey district, String place, Integer hour) {}
 
@@ -43,40 +49,73 @@ final class DiagnosticsAnalysis {
     private DiagnosticsAnalysis() {}
 
     static List<Period> periods(LocalDate anchor, LocalDate today, boolean month) {
-        Period current = calendar(anchor, month, 0);
+        return periods(anchor, today, month, 0);
+    }
+
+    static List<Period> periods(LocalDate anchor, LocalDate today, boolean month, int weekStart) {
+        Period current = calendar(anchor, month, 0, weekStart);
         long elapsed = current.to().isAfter(today) ? ChronoUnit.DAYS.between(current.from(), today) : -1;
         return IntStream.range(0, 3).mapToObj(offset -> {
-            Period full = calendar(anchor, month, offset);
+            Period full = calendar(anchor, month, offset, weekStart);
             LocalDate clipped = elapsed == -1 ? full.to() : full.from().plusDays(elapsed);
             return new Period(full.from(), clipped.isBefore(full.to()) ? clipped : full.to());
         }).toList();
     }
 
-    private static Period calendar(LocalDate anchor, boolean month, int offset) {
+    private static Period calendar(LocalDate anchor, boolean month, int offset, int weekStart) {
         if (month) {
             LocalDate start = anchor.withDayOfMonth(1).minusMonths(offset);
             return new Period(start, start.plusMonths(1).minusDays(1));
         }
-        LocalDate start = anchor.with(TemporalAdjusters.previousOrSame(DayOfWeek.SUNDAY)).minusWeeks(offset);
+        DayOfWeek startDay = weekStart == 0 ? DayOfWeek.SUNDAY : DayOfWeek.of(weekStart);
+        LocalDate start = anchor.with(TemporalAdjusters.previousOrSame(startDay)).minusWeeks(offset);
         return new Period(start, start.plusDays(6));
     }
 
-    static Summary summarize(List<Period> periods, Rows rows, Filter filter, LocalDate today, Map<DistrictKey, String> districts) {
-        var summaries = periods.stream().map(period -> {
-            var range = new Filter(period.from(), period.to(), filter.regionCode(), filter.districtCode(), false);
-            var roadFindings = rows.findings().stream().filter(row -> road(row) && range.includes(row.date())).toList();
-            var activities = rows.activities().stream().filter(row -> range.includes(row.date())).toList();
+    static Summary summarize(List<Period> periods, Rows rows, Filter filter, LocalDate today,
+            Map<DistrictKey, String> districts, Integer weekday, Map<String, List<CodeItem>> codes, List<Member> members) {
+        Rows selected = filter.regionCode() == null ? rows
+                : new Rows(rows.findings().stream().filter(row -> selectedDistrict(row.district(), filter)).toList(),
+                        rows.activities().stream().filter(row -> selectedDistrict(row.district(), filter)).toList());
+        var summaries = new ArrayList<PeriodStats>();
+        var range = new Filter(periods.getFirst().from(), periods.getFirst().to(), filter.regionCode(), filter.districtCode(), false);
+        var venue = VenueActivityAnalysis.summarize(rows, range, today, null, districts, codes, members);
+        for (Period period : periods) {
+            var window = new Filter(period.from(), period.to(), filter.regionCode(), filter.districtCode(), false);
+            var linked = window.equals(range) ? venue : VenueActivityAnalysis.summarize(rows, window, today, null, districts, codes, members);
+            var roadFindings = selected.findings().stream().filter(row -> road(row) && window.includes(row.date())).toList();
+            var activities = selected.activities().stream().filter(row -> window.includes(row.date())).toList();
             var quality = new Quality(roadFindings.stream().filter(row -> row.time() == null).count(),
                     roadFindings.stream().filter(row -> FindingAnalysis.clean(row.place()) == null).count(),
                     activities.stream().filter(row -> row.start() == null || row.end() == null || row.start().equals(row.end())).count(),
                     activities.stream().filter(row -> FindingAnalysis.clean(row.place()) == null).count(),
                     activities.stream().filter(row -> worker(row).isEmpty()).count());
-            return new PeriodStats(period, roadFindings.size(), activities.size(), quality,
-                    List.of(cohort("찾B → 만픽", 7, rows.findings(), range, today, Finding::date, Finding::manpikDate),
-                            cohort("만픽 → 찾A", 14, rows.findings(), range, today, Finding::manpikDate, Finding::findADate)));
-        }).toList();
-        var range = new Filter(periods.getFirst().from(), periods.getFirst().to(), filter.regionCode(), filter.districtCode(), false);
-        return new Summary(today, summaries, places(rows, range, districts));
+            summaries.add(new PeriodStats(period, roadFindings.size(), activities.size(), quality,
+                    List.of(cohort("찾B → 만픽", 7, selected.findings(), window, today, Finding::date, Finding::manpikDate),
+                            cohort("만픽 → 찾A", 14, selected.findings(), window, today, Finding::manpikDate, Finding::findADate)),
+                    linked.totals(), linked.quality()));
+        }
+        var classLabels = new VenueActivityAnalysis.Labels(codes.getOrDefault("PS02", codes.getOrDefault("CLASS_NAME", List.of())), true);
+        record Team(DistrictKey district, String className) {}
+        var byTeam = new HashMap<Team, List<Finding>>();
+        selected.findings().forEach(f -> byTeam.computeIfAbsent(new Team(f.district(), classLabels.label(f.className())),
+                key -> new ArrayList<>()).add(f));
+        var order = new ArrayList<>(districts.keySet());
+        var comparator = Comparator.<Team>comparingInt(team -> team.district() == null || !districts.containsKey(team.district())
+                ? Integer.MAX_VALUE : order.indexOf(team.district())).thenComparing(Team::className, classLabels.comparator());
+        var groups = byTeam.entrySet().stream().sorted(Map.Entry.comparingByKey(comparator)).flatMap(entry ->
+            List.of(cohort("찾B → 만픽", 7, entry.getValue(), range, today, Finding::date, Finding::manpikDate),
+                    cohort("만픽 → 찾A", 14, entry.getValue(), range, today, Finding::manpikDate, Finding::findADate)).stream()
+            .filter(c -> c.started() > 0).map(c -> new GroupCohort(entry.getKey().district() == null ? "구역 미입력" : districts.getOrDefault(entry.getKey().district(), "구역 미확인"),
+                    entry.getKey().className().isEmpty() ? "반 미입력" : entry.getKey().className(), c))).toList();
+        return new Summary(today, summaries, places(selected, range, districts),
+                weekday == null ? venue : VenueActivityAnalysis.summarize(rows, range, today, weekday, districts, codes, members),
+                DiagnosticStaffing.summarize(selected, members, range, today, venue, codes),
+                DiagnosticDemographics.summarize(selected.findings().stream().filter(f -> range.includes(f.date())).toList()), groups);
+    }
+
+    private static boolean selectedDistrict(DistrictKey district, Filter filter) {
+        return district != null && filter.regionCode().equals(district.regionCode()) && filter.districtCode().equals(district.districtCode());
     }
 
     private static Cohort cohort(String label, int days, List<Finding> rows, Filter range, LocalDate today,

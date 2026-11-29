@@ -1,0 +1,13 @@
+.stage-flow-form { display: grid; gap: 1rem; }
+.stage-flow-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .75rem 1rem; }
+.stage-flow-fields .field, .stage-flow .field { min-width: 0; margin: 0; }
+.stage-flow-more { border-block: 1px solid var(--line); padding: .65rem 0; }
+.stage-flow-more > summary { width: fit-content; color: var(--design-action); cursor: pointer; font-weight: 650; }
+.stage-flow-more[open] > summary { margin-bottom: .8rem; }
+.stage-flow-more p { margin: .75rem 0 0; }
+.stage-flow th:not(:first-child), .stage-flow td:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+@media (max-width: 560px) {
+  .stage-flow-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
+  .stage-flow .field input, .stage-flow .field select { width: 100%; }
+  .stage-flow .report-date-pair { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
+}

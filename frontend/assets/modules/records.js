@@ -4,6 +4,7 @@
 // 연락처: 원문은 화면에 나오지 않는다(서버가 끝 네 자리만 돌려준다). 수정 폼에 원문을 미리 채우지 않고, 연락처는 전용 입력으로만 보낸다.
 import { mountNotConnected } from '../js/placeholder.js';
 import { badge, clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
+import { mobileRecordList } from './mobile-record-list.js';
 
 const STATUS_LABEL = { active: '진행', dropped: '탈락' };
 const HISTORY_LABEL = {
@@ -75,18 +76,44 @@ export async function mount(ctx) {
   const views = { people: mountPeople, activities: mountActivities, history: mountHistory, stages: mountStages };
   const view = views[ctx.programId];
   if (!view) return mountNotConnected(ctx, ['지역활동 기록 저장·삭제', '지역활동 가져오기', '보고서 복사']);
-  return view(ctx);
+  try {
+    await view(ctx);
+  } catch (error) {
+    if (error.code !== 'DATA_SCHEMA_NOT_READY') throw error;
+    clear(ctx.container).append(recordFeedback(ctx, error, () => mount(ctx)));
+  }
 }
 
 /** 작업을 실행하고 성공/실패를 알린다. 409(다른 사용자가 먼저 수정)이면 목록을 다시 읽는다. */
 function run(ctx, task, success, after) {
-  return async () => {
+  return async (event) => {
+    const control = event?.currentTarget;
+    const button = control instanceof HTMLButtonElement ? control : null;
+    if (button?.disabled) return;
+    const dialog = button?.closest('dialog[open]');
+    dialog?.querySelector('.record-submit-error')?.remove();
+    if (button) {
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+    }
     try {
-      await task();
+      if (await task() === false) return;
       if (success) ctx.toast(success, 'ok');
     } catch (error) {
-      ctx.toast(errorMessage(error), 'error');
+      const actions = dialog?.querySelector('.record-dialog-actions');
+      if (actions && dialog.open) {
+        const feedback = notice('error', errorMessage(error));
+        feedback.classList.add('record-submit-error');
+        feedback.tabIndex = -1;
+        actions.before(feedback);
+        feedback.focus();
+      } else ctx.toast(errorMessage(error), 'error');
       if (error.status !== 409) return;
+    } finally {
+      if (button) {
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+      }
     }
     if (after) {
       try { await after(); } catch (error) { ctx.toast(errorMessage(error), 'error'); }
@@ -98,10 +125,25 @@ const action = (label, onclick, style = 'small', attrs = {}) => h('button', {
   type: 'button', class: ('btn ' + style).trim(), text: label, onclick, ...attrs,
 });
 
+function recordFeedback(ctx, error, retry, hasResult = false) {
+  const routes = { people: ['dailyEvangelism', '전도일보에서 대상자 관리', '?tab=targets'],
+    activities: ['afterAll', '사후 기록 열기'], stages: ['districtDailyReport', '구역별 보고 열기'] };
+  const [id, label, query = ''] = routes[ctx.programId] || [];
+  const canOpen = error.code === 'DATA_SCHEMA_NOT_READY' && ctx.me?.permissions?.[id]?.read
+    && ctx.me?.menus?.some((menu) => menu.programId === id);
+  return h('section', { class: 'panel record-load-feedback' },
+    notice('error', errorMessage(error)),
+    hasResult ? h('p', { class: 'muted', text: '아래에는 이전 조회 결과가 표시됩니다.' }) : null,
+    h('div', { class: 'actions' }, action('다시 조회', retry),
+      canOpen ? h('a', { href: '#/' + id + query, class: 'btn small', text: label }) : null));
+}
+
 function recordDialog(programId) {
   const titleId = programId + '-record-title';
   const dialog = h('dialog', { class: 'record-dialog', 'aria-labelledby': titleId });
-  const close = () => dialog.close();
+  const busy = () => Boolean(dialog.querySelector('[aria-busy="true"]'));
+  const close = (event) => { if (!event || !busy()) dialog.close(); };
+  dialog.addEventListener('cancel', (event) => { if (busy()) event.preventDefault(); });
   dialog.addEventListener('close', () => { if (!dialog.open) clear(dialog); });
   function show(content) {
     const title = content.querySelector('h2, h3');
@@ -114,7 +156,7 @@ function recordDialog(programId) {
   return { dialog, show, close };
 }
 
-function recordTable(columns, rows, name, empty, onOpen) {
+function recordTable(columns, rows, name, empty, primaryColumn, onOpen) {
   const wrapper = table(columns, rows, empty);
   wrapper.classList.add('record-table');
   wrapper.setAttribute('role', 'region');
@@ -128,7 +170,7 @@ function recordTable(columns, rows, name, empty, onOpen) {
       });
     });
   }
-  return wrapper;
+  return mobileRecordList(wrapper, primaryColumn);
 }
 
 function addPageToolbar(root, actions) {
@@ -147,16 +189,46 @@ function pageList(ctx, host, query, unit, render, title) {
   const limit = 50;
   let offset = 0;
   let requestId = 0;
+  const status = h('div', { class: 'record-list-status' });
+  const content = h('div');
+  host.replaceChildren(status, content);
 
   async function load(next = offset) {
     const id = ++requestId;
     const params = query();
     params.set('limit', limit);
     params.set('offset', next);
-    const page = await ctx.api.get(`${base(ctx)}/page?${params}`);
-    if (id !== requestId) return;
-    if (!page.items.length && next > 0) return load(0);
-    offset = page.offset;
+    const focusPage = content.querySelector('.record-table-foot')?.contains(document.activeElement);
+    for (const button of content.querySelectorAll('.record-table-foot button:not(:disabled)')) {
+      button.disabled = true;
+      button.dataset.recordPagePending = '';
+    }
+    content.setAttribute('aria-busy', 'true');
+    status.replaceChildren(h('p', { class: 'muted', role: 'status', text: '목록을 불러오는 중…' }));
+    try {
+      const page = await ctx.api.get(`${base(ctx)}/page?${params}`);
+      if (id !== requestId) return;
+      if (!page.items.length && next > 0) return load(0);
+      offset = page.offset;
+      renderPage(page);
+      clear(status);
+      if (focusPage && document.activeElement === document.body) {
+        content.querySelector('.record-list')?.focus({ preventScroll: true });
+      }
+    } catch (error) {
+      if (id === requestId) status.replaceChildren(recordFeedback(ctx, error, () => load(next), content.hasChildNodes()));
+    } finally {
+      if (id === requestId) {
+        for (const button of content.querySelectorAll('[data-record-page-pending]')) {
+          button.disabled = false;
+          delete button.dataset.recordPagePending;
+        }
+        content.removeAttribute('aria-busy');
+      }
+    }
+  }
+
+  function renderPage(page) {
     const total = page.total.toLocaleString('ko-KR');
     const range = page.items.length ? ` · ${(offset + 1).toLocaleString('ko-KR')}–${(offset + page.items.length).toLocaleString('ko-KR')}` : '';
     const pageCount = Math.max(1, Math.ceil(page.total / limit));
@@ -174,7 +246,7 @@ function pageList(ctx, host, query, unit, render, title) {
         pageButton('이전', current - 1, { disabled: current <= 1 }),
         ...pageButtons,
         pageButton('다음', current + 1, { disabled: current >= pageCount })));
-    clear(host).append(h('section', { class: 'panel record-list' },
+    clear(content).append(h('section', { class: 'panel record-list', tabindex: -1 },
       title ? h('header', { class: 'record-list-head' }, h('h3', { text: title }), h('span', { class: 'badge', text: total + unit })) : null,
       render(page.items), footer));
   }
@@ -239,7 +311,7 @@ function buildControls(ctx, options, person) {
         const empty = ['', '연결 없음'];
         const saved = current ? [[current, person.introducerName || '현재 연결된 인도자']] : [];
         input = select([empty, ...saved], current, { 'aria-label': spec.label });
-        const search = h('input', { type: 'search', maxlength: 100, placeholder: '이름 또는 구성원 ID', 'aria-label': '인도자 검색어' });
+        const search = h('input', { type: 'search', maxlength: 100, placeholder: '인도자 이름', 'aria-label': '인도자 검색어' });
         const status = h('small', { class: 'muted', role: 'status' });
         const button = h('button', { type: 'button', class: 'btn small', text: '명부 검색', onclick: run(ctx, async () => {
           button.disabled = true;
@@ -247,7 +319,7 @@ function buildControls(ctx, options, person) {
             const params = new URLSearchParams({ q: search.value, limit: 30 });
             const page = await ctx.api.get(`${base(ctx)}/introducers?${params}`);
             const optionsById = new Map([empty, ...saved, ...page.items.map((e) =>
-              [e.id, [e.name, e.code, e.org].filter(Boolean).join(' · ')])]);
+              [e.id, [e.name, e.org].filter(Boolean).join(' · ')])]);
             const previous = input.value;
             if (!optionsById.has(previous)) optionsById.set(previous, input.selectedOptions[0]?.text || '선택한 인도자');
             input.replaceChildren(...select([...optionsById], previous).options);
@@ -300,8 +372,12 @@ const originalOf = ({ spec, original }) => (spec.type === 'checkbox' ? Boolean(o
 async function mountPeople(ctx) {
   const root = ctx.container;
   root.classList.add('records-surface');
-  const canWrite = ctx.permissions.write;
   const options = await ctx.api.get(`${base(ctx)}/options`);
+  const canonical = options.canonicalPeopleReadOnly === true;
+  const canWrite = ctx.permissions.write && !canonical;
+  const dailyPermissions = ctx.me?.permissions?.dailyEvangelism;
+  const canOpenDaily = canonical && dailyPermissions?.read && dailyPermissions?.write
+    && ctx.me?.menus?.some((menu) => menu.programId === 'dailyEvangelism');
   const districtOptions = districtsAsOptions(options.districts);
   const districtLabel = labelDistrict(districtOptions);
   const stageLabel = Object.fromEntries((options.stageItems || []).map((s) => [s.value, s.label]));
@@ -328,18 +404,19 @@ async function mountPeople(ctx) {
 
   const pages = pageList(ctx, listHost, query, '명', (people) => recordTable([
       { label: '대상자명', render: (p) => h('div', { class: 'record-person' },
-        action(p.name, () => showDetail(p), 'record-person-link'),
+        action(p.name || '이름 미입력', () => showDetail(p), 'record-person-link'),
         p.introducerName ? h('small', { class: 'muted', text: '인도자 ' + p.introducerName }) : null) },
-      { label: '식별번호', key: 'code' }, { label: '구역', render: districtLabel }, { label: '반', key: 'className' },
+      ...(!canonical ? [{ label: '식별번호', key: 'code' }] : []),
+      { label: '구역', render: districtLabel }, { label: '반', key: 'className' },
       { label: '단계', render: (p) => p.stageId ? badge(stageLabel[p.stageId] || p.stageId, 'record-stage') : '—' },
-      { label: '담당자', key: 'worker' },
+      ...(!canonical ? [{ label: '담당자', key: 'worker' }] : []),
       { label: '찾은 날짜', render: (p) => [p.dateUnknown ? '미기록' : p.foundDate, p.foundTime].filter(Boolean).join(' ') },
       { label: '분류1', key: 'classification1' }, { label: '분류2', key: 'classification2' },
       { label: '상태', render: (p) => h('span', {}, badge(STATUS_LABEL[p.status] || p.status, p.status === 'active' ? 'ok' : 'error'),
         p.deleted ? badge('삭제됨', 'warn') : null) },
       { label: '연락처', render: (p) => (p.hasPhone ? `***-${p.phoneLast4}` : '') },
       ...(canWrite ? [{ label: '관리', render: rowActions }] : []),
-    ], people, '대상자 목록', '조건에 맞는 대상자가 없습니다.', (p) => canWrite && !p.deleted ? showForm(p) : showDetail(p)), '대상자 목록');
+    ], people, '대상자 목록', '조건에 맞는 대상자가 없습니다.', 0, (p) => canWrite && !p.deleted ? showForm(p) : showDetail(p)), '대상자 목록');
   const load = pages.load;
 
   function rowActions(p) {
@@ -364,41 +441,50 @@ async function mountPeople(ctx) {
   }
 
   function showDetail(p) {
+    const name = p.name || '이름 미입력';
+    const targetId = String(p.id ?? '');
+    const validId = /^[1-9]\d{0,18}$/.test(targetId) && (targetId.length < 19 || targetId <= '9223372036854775807');
+    const dailyTarget = canOpenDaily && validId && districtOptions.some(([key]) => districtKey(p) === key)
+      ? h('a', { class: 'btn primary', text: '전도일보에서 이 대상자 관리', href: '#/dailyEvangelism?' + new URLSearchParams({
+        tab: 'targets', regionCode: p.regionCode, districtCode: p.districtCode, targetId,
+      }) }) : null;
     const hero = h('header', { class: 'record-detail-head' },
-      h('span', { class: 'record-detail-avatar', 'aria-hidden': 'true', text: [...p.name][0] }),
-      h('div', {}, h('h3', { text: p.name }), h('p', { class: 'muted', text: districtLabel(p) + (p.className ? ' · ' + p.className : '') })),
+      h('span', { class: 'record-detail-avatar', 'aria-hidden': 'true', text: [...name][0] }),
+      h('div', {}, h('h3', { text: name }), h('p', { class: 'muted', text: [districtLabel(p), p.className].filter(Boolean).join(' · ') })),
       h('div', { class: 'record-detail-badges' },
         p.stageId ? badge(stageLabel[p.stageId] || p.stageId, 'record-stage') : null,
         badge(STATUS_LABEL[p.status] || p.status, p.status === 'active' ? 'ok' : 'error'),
         p.deleted ? badge('삭제됨', 'warn') : null));
     const sections = PERSON_SECTIONS.map(({ title, fields }) => {
-      const rows = fields.filter(({ key, type }) => !['name', 'className', 'notes', 'dateUnknown'].includes(key)
+      const rows = fields.filter(({ key, type }) => !['name', 'className', 'notes', 'dateUnknown', 'introducerCode'].includes(key)
         && type !== 'employee' && p[key] !== undefined && p[key] !== null && p[key] !== '')
         .map(({ label, key, type }) => [
           label, type === 'json' ? JSON.stringify(p[key]) : key === 'foundDate' && p.dateUnknown ? '미기록' : String(p[key]),
         ]);
       if (title === '기본 정보' && p.hasPhone) rows.push(['연락처', `끝 네 자리 ${p.phoneLast4}`]);
       if (title === '찾은 정보' && p.dateUnknown && !p.foundDate) rows.unshift(['찾은 날짜', '미기록']);
+      if (title === '찾은 정보' && p.dropoutDate) rows.push(['탈락일', p.dropoutDate]);
       const notes = title === '메모·사용자 정의' && p.notes;
       return rows.length || notes ? h('section', { class: 'record-detail-section' }, h('h4', { text: title }),
         rows.length ? detailGrid(rows) : null, notes ? h('p', { class: 'record-detail-note', text: p.notes }) : null) : null;
     });
-    const stages = detailTimeline(ctx, '단계의 여정', 'history', p.id, '단계 이동 기록이 없습니다.', (entry) => {
+    const stages = canonical ? null : detailTimeline(ctx, '단계의 여정', 'history', p.id, '단계 이동 기록이 없습니다.', (entry) => {
       const from = entry.fromValue ? (stageLabel[entry.fromValue] || entry.fromValue) + ' → ' : '';
       return h('article', { class: 'record-timeline-item' }, h('strong', { text: from + (stageLabel[entry.toValue] || entry.toValue || '단계 이동') }),
         h('p', { text: [businessTime(entry.effectiveAt), entry.actorName, entry.reason].filter(Boolean).join(' · ') }));
     }, 'STAGE');
-    const activities = detailTimeline(ctx, '활동 기록', 'activities', p.id, '활동 기록이 없습니다.', (entry) =>
+    const activities = canonical ? null : detailTimeline(ctx, '활동 기록', 'activities', p.id, '활동 기록이 없습니다.', (entry) =>
       h('article', { class: 'record-timeline-item' },
         h('strong', { text: [entry.date, entry.type, entry.minutes ? entry.minutes + '분' : ''].filter(Boolean).join(' · ') }),
         h('p', { text: [entry.worker, entry.place, entry.memo].filter(Boolean).join(' · ') })));
-    const lifecycle = detailTimeline(ctx, '탈락 · 복귀 이력', 'history', p.id, '탈락이나 복귀 기록이 없습니다.', (entry) =>
+    const lifecycle = canonical ? null : detailTimeline(ctx, '탈락 · 복귀 이력', 'history', p.id, '탈락이나 복귀 기록이 없습니다.', (entry) =>
       h('article', { class: 'record-timeline-item' },
         h('strong', { text: HISTORY_LABEL[entry.type] || STATUS_LABEL[entry.toValue] || '상태 변경' }),
         h('p', { text: [businessTime(entry.effectiveAt), entry.actorName, entry.reason].filter(Boolean).join(' · ') })), 'STATUS');
     editor.show(h('section', { class: 'record-form' }, hero, sections, stages, activities, lifecycle,
       h('div', { class: 'record-dialog-actions actions' },
         canWrite && !p.deleted ? action('대상자 수정', () => showForm(p), 'primary') : null,
+        dailyTarget,
         action('닫기', editor.close, '', { 'aria-label': '대상자 상세 닫기' }))));
   }
 
@@ -430,7 +516,7 @@ async function mountPeople(ctx) {
               if (!same(values[key], originalOf(control))) patch[key] = values[key];
             }
             if (district.value && district.value !== previousDistrict) { patch.regionCode = regionCode; patch.districtCode = districtCode; }
-            if (Object.keys(patch).length === 1) { ctx.toast('바뀐 내용이 없습니다.', 'info'); return; }
+            if (Object.keys(patch).length === 1) { ctx.toast('바뀐 내용이 없습니다.', 'info'); return false; }
             await ctx.api.put(`${base(ctx)}/items/${person.id}`, patch);
           } else {
             const body = { regionCode, districtCode, stageId: stage.value };
@@ -504,7 +590,7 @@ async function mountPeople(ctx) {
       }), action('취소', editor.close, ''))));
   }
 
-  const q = h('input', { type: 'search', placeholder: '이름·식별번호', maxlength: 100 });
+  const q = h('input', { type: 'search', placeholder: canonical ? '대상자·인도자·교사 이름' : '이름·식별번호', maxlength: 100 });
   const stage = select([['', '전체 단계'], ...options.stages.map((s) => [s, stageLabel[s] || s])], '');
   const status = select([['', '전체 상태'], ['active', '진행'], ['dropped', '탈락']], '');
   const district = select([['', '전체 구역'], ...districtOptions], '');
@@ -521,7 +607,7 @@ async function mountPeople(ctx) {
     h('summary', { text: '상세 조건' }),
     h('div', { class: 'record-filter-grid' },
       field('구역', district), field('진행 상태', status), field('연락처 끝 4자리', last4),
-      h('label', { class: 'record-filter-checkbox' }, deleted, '삭제 포함')));
+      !canonical ? h('label', { class: 'record-filter-checkbox' }, deleted, '삭제 포함') : null));
   const filterForm = h('form', {
     class: 'panel record-filters', 'aria-label': '대상자 검색 조건',
     onsubmit: (event) => { event.preventDefault(); apply(); },
@@ -541,6 +627,7 @@ async function mountPeople(ctx) {
       onclick: run(ctx, () => ctx.api.download(`${base(ctx)}/export/items.xlsx?${query()}`, 'people.xlsx')),
     }) : null,
     canWrite ? action('대상자 등록', () => showForm(null), 'primary') : null,
+    canOpenDaily ? h('a', { class: 'btn primary', href: '#/dailyEvangelism?tab=targets', text: '전도일보에서 대상자 관리' }) : null,
   ]);
   root.append(filterForm, listHost, editor.dialog);
   if (!districtOptions.length) root.prepend(notice('warn', '배정된 구역이 없어 표시할 자료가 없습니다. 관리자에게 구역 배정을 요청해 주세요.'));
@@ -567,12 +654,13 @@ const ACTIVITY_FIELDS = [
 async function mountActivities(ctx) {
   const root = ctx.container;
   root.classList.add('records-surface');
+  const options = await ctx.api.get(`${base(ctx)}/options`);
+  if (options.timeSegmentsOnly) return mountActivityTimes(ctx, options);
   const canWrite = ctx.permissions.write;
   const people = await ctx.api.get('/api/programs/people/items').catch(() => null);
-  const options = await ctx.api.get(`${base(ctx)}/options`);
   const districtOptions = districtsAsOptions(options.districts);
   const districtLabel = labelDistrict(districtOptions);
-  const personName = (id) => (people || []).find((p) => p.id === id)?.name || `대상자 #${id}`;
+  const personName = (id) => (people || []).find((p) => p.id === id)?.name || '대상자 정보 없음';
   const filters = { personId: '', standalone: '', district: '', from: '', to: '' };
   const editor = recordDialog('activities');
   const summaryHost = h('div');
@@ -609,7 +697,7 @@ async function mountActivities(ctx) {
           class: 'btn small danger', type: 'button', text: '삭제',
           onclick: () => confirmAction('이 활동 기록을 삭제할까요?') && run(ctx, () => ctx.api.del(`${base(ctx)}/items/${a.id}?rowVersion=${a.rowVersion}`), '삭제했습니다.', load)(),
         })) }] : []),
-    ], activities, '활동 목록', '조건에 맞는 활동 기록이 없습니다.', showDetail), '활동 목록');
+    ], activities, '활동 목록', '조건에 맞는 활동 기록이 없습니다.', 1, showDetail), '활동 목록');
   let summaryRequest = 0;
   async function load(reset = false) {
     const id = ++summaryRequest;
@@ -664,7 +752,7 @@ async function mountActivities(ctx) {
               const original = key === 'memo' ? activity.memo ?? null : originalOf(controls[key]);
               if (!same(value, original === '' ? null : original)) patch[key] = value;
             }
-            if (Object.keys(patch).length === 1) { ctx.toast('바뀐 내용이 없습니다.', 'info'); return; }
+            if (Object.keys(patch).length === 1) { ctx.toast('바뀐 내용이 없습니다.', 'info'); return false; }
             await ctx.api.put(`${base(ctx)}/items/${activity.id}`, patch);
           } else {
             const body = {};
@@ -706,6 +794,124 @@ async function mountActivities(ctx) {
   await load();
 }
 
+async function mountActivityTimes(ctx, options) {
+  const root = ctx.container;
+  const now = today();
+  const pastWeek = new Date(Date.parse(now) - 6 * 86400000).toISOString().slice(0, 10);
+  const districts = districtsAsOptions(options.districts);
+  const districtLabel = labelDistrict(districts);
+  const district = select([['', '전체 구역'], ...districts], '');
+  const from = h('input', { type: 'date', value: pastWeek });
+  const to = h('input', { type: 'date', value: now });
+  const rangeError = h('div', { 'aria-live': 'polite' });
+  const summary = h('div', { class: 'record-activity-metrics record-time-metrics' });
+  const summaryStatus = h('div', { class: 'record-list-status', 'aria-live': 'polite' });
+  const list = h('div');
+  const editor = recordDialog('activity-time');
+  const number = new Intl.NumberFormat('ko-KR');
+  const formatMinutes = (value) => {
+    if (value === null || value === undefined) return '미기록';
+    if (value < 60) return number.format(value) + '분';
+    const hours = number.format(Math.floor(value / 60)) + '시간';
+    return value % 60 ? hours + ' ' + (value % 60) + '분' : hours;
+  };
+  const roleLabel = (row) => ({ ORGANIZER: '주관자', PARTICIPANT: '활동자', DESKTOP: '기존 SMOA' })[row.reportRole] || '—';
+  const intervalLabel = (row) => row.startTime && row.endTime
+    ? row.startTime + '–' + row.endTime + (row.endTime < row.startTime ? ' (다음 날)' : '')
+    : '미기록';
+  let filters = new URLSearchParams({ from: pastWeek, to: now });
+  let summaryId = 0;
+  const query = () => new URLSearchParams(filters);
+  const canOpen = ctx.me?.permissions?.afterAll?.read && ctx.me?.menus?.some((menu) => menu.programId === 'afterAll');
+  const reportLink = () => h('a', { href: '#/afterAll', class: 'btn small', text: '사후 기록 열기' });
+  const pages = pageList(ctx, list, query, '시간 구간', (rows) => recordTable([
+    { label: '활동일', key: 'date' },
+    { label: '활동자 · 조직', render: (row) => h('div', { class: 'record-person' },
+      action(row.worker || '활동자 미기록', () => showDetail(row), 'record-person-link'),
+      h('small', { class: 'muted', text: districtLabel(row) })) },
+    { label: '구분', render: (row) => roleLabel(row) },
+    { label: '활동 장소', key: 'place' },
+    { label: '활동 시각', render: intervalLabel },
+    { label: '기록 시간', render: (row) => formatMinutes(row.minutes) },
+    { label: '활동 종류', render: (row) => row.type ? badge(row.type, 'record-stage') : '—' },
+  ], rows, '일별 활동시간', '조건에 맞는 활동 시간 기록이 없습니다.', 1, showDetail), '활동 시간 목록');
+
+  function showDetail(row) {
+    editor.show(h('section', { class: 'record-form' },
+      h('header', { class: 'record-detail-head' },
+        h('span', { class: 'record-detail-avatar', 'aria-hidden': 'true', text: '활' }),
+        h('div', {}, h('h3', { text: '활동 시간 상세' }), h('p', { class: 'muted', text: row.worker || '활동자 미기록' }))),
+      detailGrid([['활동일', row.date], ['구역', districtLabel(row)], ['구분', roleLabel(row)],
+        ['장소', row.place], ['활동 시각', intervalLabel(row)], ['기록 시간', formatMinutes(row.minutes)],
+        ['활동 종류', row.type]]),
+      h('div', { class: 'record-dialog-actions actions' }, canOpen ? reportLink() : null,
+        action('닫기', editor.close, ''))));
+  }
+
+  async function loadSummary() {
+    const id = ++summaryId;
+    summaryStatus.replaceChildren(h('p', { class: 'muted', text: '시간을 집계하는 중…' }));
+    try {
+      const result = await ctx.api.get(`${base(ctx)}/summary?${query()}`);
+      if (id !== summaryId) return;
+      const metric = result.timeSegments;
+      summary.replaceChildren(
+        metricCard('기록 시간 합계', formatMinutes(metric.minutes), '입력된 시간 구간의 합계'),
+        metricCard('활동 시간 기록', number.format(metric.count) + '건', '시간 구간 수'),
+        metricCard('시각 확인 필요', number.format(metric.missingTimeCount) + '건', '시간을 계산할 수 없는 구간'));
+      clear(summaryStatus);
+    } catch (error) {
+      if (id === summaryId) summaryStatus.replaceChildren(recordFeedback(ctx, error, loadSummary, summary.hasChildNodes()));
+    }
+  }
+
+  function metricCard(label, value, description) {
+    return h('article', { class: 'panel record-metric-card' }, h('h3', { text: label }),
+      h('strong', { text: value }), h('p', { class: 'muted', text: description }));
+  }
+
+  function useDates(start, end) {
+    from.value = start;
+    to.value = end;
+    apply();
+  }
+
+  const presets = [[now, now, '오늘'], [pastWeek, now, '최근 7일'], ['', '', '전체 기간']].map(([start, end, text]) =>
+    [start, end, action(text, () => useDates(start, end), 'small', { 'aria-pressed': 'false' })]);
+
+  function apply() {
+    if (from.value && to.value && from.value > to.value) {
+      rangeError.replaceChildren(notice('warn', '종료일은 시작일과 같거나 이후여야 합니다.'));
+      to.focus();
+      return;
+    }
+    clear(rangeError);
+    filters = new URLSearchParams();
+    if (from.value) filters.set('from', from.value);
+    if (to.value) filters.set('to', to.value);
+    if (district.value) {
+      const [regionCode, districtCode] = district.value.split('|');
+      filters.set('regionCode', regionCode);
+      filters.set('districtCode', districtCode);
+    }
+    for (const [start, end, button] of presets) {
+      button.setAttribute('aria-pressed', String(from.value === start && to.value === end));
+    }
+    return Promise.all([loadSummary(), pages.reset()]);
+  }
+
+  addPageToolbar(root, [canOpen ? reportLink() : null]);
+  root.append(h('form', { class: 'panel record-filters', 'aria-label': '활동 시간 조회 조건',
+    onsubmit: (event) => { event.preventDefault(); apply(); },
+  }, h('div', { class: 'record-filter-primary' }, field('구역', district),
+    h('div', { class: 'record-date-range', role: 'group', 'aria-label': '활동 날짜 범위' },
+      field('시작일', from), h('span', { 'aria-hidden': 'true', text: '—' }), field('종료일', to)),
+    h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit', text: '조회' }))),
+    h('div', { class: 'actions record-time-presets' }, presets.map((preset) => preset[2])), rangeError),
+    summaryStatus, summary, list, editor.dialog);
+  await apply();
+}
+
 // ---------------------------------------------------------------- 변경 이력
 async function mountHistory(ctx) {
   const host = h('div');
@@ -735,6 +941,15 @@ async function mountHistory(ctx) {
 
 // ---------------------------------------------------------------- 단계 이동 분석
 async function mountStages(ctx) {
+  const endPoint = `${base(ctx)}/data/options`;
+  let options;
+  try {
+    options = await ctx.api.get(endPoint);
+  } catch (error) {
+    if (error.status !== 404 && error.status !== 501) throw error;
+  }
+  if (options) return (await import('./stage-flow.js')).mountStageFlow(ctx, options);
+
   const from = h('input', { type: 'date' });
   const to = h('input', { type: 'date' });
   const host = h('div');

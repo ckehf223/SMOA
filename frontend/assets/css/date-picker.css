@@ -1,0 +1,123 @@
+.smoa-date-control {
+  display: inline-grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: stretch;
+  position: relative;
+  min-inline-size: 0;
+  inline-size: 100%;
+  max-inline-size: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--design-control, var(--panel));
+}
+.smoa-date-control:focus-within { outline: 2px solid var(--focus, var(--primary)); outline-offset: 1px; }
+.smoa-date-control:has(.smoa-date-text:disabled) { opacity: .65; }
+.smoa-date-control > :is(input[type="date"], input[type="month"]) {
+  position: absolute;
+  inset: 0 auto auto 0;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  inline-size: 1px !important;
+  block-size: 1px !important;
+  min-inline-size: 0 !important;
+  min-block-size: 0 !important;
+  overflow: hidden;
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+.smoa-date-control > input.smoa-date-text {
+  min-inline-size: 0;
+  inline-size: 100%;
+  padding-inline: 8px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.025em;
+  outline: 0;
+}
+.smoa-date-trigger {
+  position: relative;
+  align-self: stretch;
+  inline-size: 34px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--primary);
+  cursor: pointer;
+}
+.smoa-date-trigger:disabled { cursor: default; color: var(--muted); }
+.smoa-date-trigger:enabled:hover { background: var(--design-rate-tint, var(--bg)); }
+.smoa-date-trigger:focus-visible { outline-offset: -3px; }
+.smoa-date-trigger::before, .smoa-date-trigger::after { content: ""; position: absolute; left: 50%; top: 50%; }
+.smoa-date-trigger::before {
+  width: 15px;
+  height: 13px;
+  transform: translate(-50%, -45%);
+  border: 1.6px solid currentColor;
+  border-radius: 3px;
+  background: linear-gradient(currentColor, currentColor) center 3px / 100% 1px no-repeat;
+}
+.smoa-date-trigger::after {
+  width: 6px;
+  height: 4px;
+  transform: translate(-50%, -9px);
+  border-inline: 1.6px solid currentColor;
+}
+.smoa-calendar {
+  position: fixed;
+  inset: auto;
+  z-index: 2000;
+  margin: 0;
+  padding: 12px;
+  inline-size: min(310px, calc(100vw - 16px));
+  max-block-size: calc(100dvh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 12px 38px rgb(19 38 53 / 24%);
+  background: var(--panel);
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.smoa-calendar-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+  margin-block-end: 10px;
+}
+.smoa-calendar-heading :is(input, select) { min-inline-size: 0; inline-size: 100%; min-block-size: 34px; padding: 3px 6px; }
+.smoa-calendar-heading.month { grid-template-columns: auto minmax(0, 1fr) auto; }
+.smoa-calendar-heading.month input { text-align: center; }
+.smoa-calendar-months { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
+.smoa-calendar-months button { min-height: 40px; border: 1px solid var(--line); border-radius: 7px; background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+.smoa-calendar-months button[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); }
+.smoa-calendar-arrow, .smoa-calendar [role="gridcell"] {
+  min-inline-size: 0;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.smoa-calendar-arrow { inline-size: 34px; block-size: 34px; font-size: 23px; line-height: 1; }
+.smoa-calendar-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
+.smoa-calendar-week[aria-hidden] { color: var(--muted); text-align: center; font-size: 12px; margin-block-end: 3px; }
+.smoa-calendar .smoa-calendar-week > button { min-block-size: 34px; font-size: 14px; }
+.smoa-calendar .outside { color: var(--muted); }
+.smoa-calendar button:enabled:hover { background: var(--design-rate-tint, var(--bg)); }
+.smoa-calendar [aria-current="date"] { border-color: var(--primary); font-weight: 700; }
+.smoa-calendar [aria-selected="true"], .smoa-calendar [aria-selected="true"]:hover { color: var(--primary-text); background: var(--primary); }
+.smoa-calendar button:disabled { opacity: .35; cursor: default; }
+.smoa-calendar-footer { display: flex; justify-content: space-between; border-top: 1px solid var(--line); padding-block-start: 8px; margin-block-start: 7px; }
+@media (max-width: 600px) {
+  .smoa-date-control > .smoa-date-text { font-size: 16px; }
+  .smoa-date-trigger { inline-size: 32px; }
+  .smoa-calendar .smoa-calendar-week > button { min-block-size: 40px; }
+}

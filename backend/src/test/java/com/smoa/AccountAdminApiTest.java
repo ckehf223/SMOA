@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
@@ -36,18 +37,21 @@ class AccountAdminApiTest extends ApiTestBase {
         TestClient admin = loggedInAdmin();
         PermissionPackage pkg = createPackage("1구역장", perms("people", rw()), org("R1", "D1"));
         String username = uniqueName();
+        String initialPassword = "seed123!";
+        var request = body(username, pkg.packageId());
+        request.put("password", initialPassword);
 
-        String response = admin.post("/api/admin/accounts", body(username, pkg.packageId())).andExpect(status().isCreated())
+        String response = admin.post("/api/admin/accounts", request).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.packageId").value(pkg.packageId())).andExpect(jsonPath("$.packageName").value(pkg.name()))
                 .andExpect(jsonPath("$.active").value(true)).andReturn().getResponse().getContentAsString();
-        assertThat(response).doesNotContain(PASSWORD, "$2a$", "passwordHash", "password");
+        assertThat(response).doesNotContain(initialPassword, "$2a$", "passwordHash", "password");
 
-        TestClient user = client().loginOk(username, PASSWORD);
+        TestClient user = client().loginOk(username, initialPassword);
         user.get("/api/programs/people/options").andExpect(status().isOk());
         user.get("/api/programs/dashboard/module").andExpect(status().isForbidden());
 
         Account stored = accounts.findByUsernameKey(username).orElseThrow();
-        assertThat(stored.passwordHash()).startsWith("$2").isNotEqualTo(PASSWORD);
+        assertThat(stored.passwordHash()).startsWith("$2").isNotEqualTo(initialPassword);
     }
 
     @Test
@@ -110,9 +114,15 @@ class AccountAdminApiTest extends ApiTestBase {
     void 약한_비밀번호와_잘못된_로그인ID는_400() throws Exception {
         TestClient admin = loggedInAdmin();
         PermissionPackage pkg = createPackage("p", Map.of(), org());
-        Map<String, Object> weak = body(uniqueName(), pkg.packageId());
-        weak.put("password", "short");
-        admin.post("/api/admin/accounts", weak).andExpect(status().isBadRequest());
+        for (String password : List.of("abcde1!", "1234567!", "ABCDEFG!", "Abcdefg1", "Abcdef1 ",
+                "한글문자123!", "abc０１２３!", "abcde1🙂", "A1!" + "가".repeat(24))) {
+            String username = uniqueName();
+            var weak = body(username, pkg.packageId());
+            weak.put("password", password);
+            admin.post("/api/admin/accounts", weak).andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.code").value("WEAK_PASSWORD"));
+            assertThat(accounts.findByUsernameKey(username)).isEmpty();
+        }
         admin.post("/api/admin/accounts", body("a b", pkg.packageId())).andExpect(status().isBadRequest());
     }
 
@@ -120,13 +130,18 @@ class AccountAdminApiTest extends ApiTestBase {
     void 비밀번호_초기화는_로그인_세션을_끊고_새_비밀번호만_통한다() throws Exception {
         TestClient admin = loggedInAdmin();
         Account target = createAccount(createPackage("p", perms("people", ro()), org("R1", "D1")));
-        TestClient session = loggedIn(target);
+        String existingPassword = "LegacyOnly123";
+        accounts.update(target.withPassword(encoder.encode(existingPassword)));
+        TestClient session = client().loginOk(target.username(), existingPassword);
         session.get("/api/auth/me").andExpect(status().isOk());
-        String newPassword = "Nn2-" + UUID.randomUUID();
+        admin.put("/api/admin/accounts/" + target.id() + "/password", Map.of("newPassword", "ResetOnly123"))
+                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("WEAK_PASSWORD"));
+        session.get("/api/auth/me").andExpect(status().isOk());
+        String newPassword = "RESET1!X";
         admin.put("/api/admin/accounts/" + target.id() + "/password", Map.of("newPassword", newPassword))
                 .andExpect(status().isNoContent());
         session.get("/api/auth/me").andExpect(status().isUnauthorized());
-        client().login(target.username(), PASSWORD).andExpect(status().isUnauthorized());
+        client().login(target.username(), existingPassword).andExpect(status().isUnauthorized());
         client().login(target.username(), newPassword).andExpect(status().isOk());
     }
 

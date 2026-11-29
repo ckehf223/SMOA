@@ -24,8 +24,6 @@ import com.smoa.permission.DataScope;
 import com.smoa.permission.DistrictKey;
 import com.smoa.program.ProgramAction;
 import com.smoa.records.HistoryEntry;
-import com.smoa.records.RecordRepository;
-import com.smoa.records.RecordRepository.PeopleQuery;
 import com.smoa.reference.ReferenceRepository;
 import com.smoa.scope.ScopeEnforcer;
 
@@ -63,15 +61,13 @@ class CallingImportService {
     private final Map<String, Pending> pending = new LinkedHashMap<>();
     private final CallingService service;
     private final CallingRepository calling;
-    private final RecordRepository people;
     private final ReferenceRepository reference;
     private final ScopeEnforcer enforcer;
 
-    CallingImportService(CallingService service, CallingRepository calling, RecordRepository people,
+    CallingImportService(CallingService service, CallingRepository calling,
             ReferenceRepository reference, ScopeEnforcer enforcer) {
         this.service = service;
         this.calling = calling;
-        this.people = people;
         this.reference = reference;
         this.enforcer = enforcer;
     }
@@ -173,7 +169,8 @@ class CallingImportService {
                                 : "동명이인을 구분할 수 없습니다. 인도자·구역 또는 대상자ID를 입력해 주세요.");
                     }
                     DistrictKey key = possible.iterator().next();
-                    subject = new Subject(null, CallingRules.mask(name), null, CallingRules.mask(introducer), key, null, null, false);
+                    subject = new Subject(null, CallingRules.mask(name), null, CallingRules.mask(introducer), key, null, null,
+                            false, null, CallingRules.mask(row.area()));
                 } else {
                     subject = found.getFirst();
                 }
@@ -185,13 +182,12 @@ class CallingImportService {
                 String hash = CallingAttempts.hash(record);
                 var unlinkedAttempt = new CallingRecord(null, 0, new Subject(null, name, null, introducer, subject.district(), null, null, false),
                         row.date(), row.time(), caller, round, outcome, note);
-                if (attempts.contains(hash) || mode == Mode.REPORT && !unresolved && attempts.contains(CallingAttempts.hash(unlinkedAttempt))) {
+                if (attempts.contains(hash) || mode != Mode.NORMAL && !unresolved && attempts.contains(CallingAttempts.hash(unlinkedAttempt))) {
                     duplicates++;
                     continue;
                 }
                 attempts.add(hash);
                 if (mode == Mode.REPORT) exportable.add(record);
-                if (unresolved && mode == Mode.REPORT) throw CallingRules.invalid("대상자를 한 명으로 확인해 주세요. 일보를 엑셀로 변환할 수 있습니다.");
                 if (unresolved) unlinked++;
                 usable.put(new RowKey(row.sheet(), row.row()), record);
             } catch (ApiException e) {
@@ -207,11 +203,11 @@ class CallingImportService {
         Set<String> names = new HashSet<>();
         inputs.forEach(i -> names.add(CallingRules.searchKey(i.personName())));
         Map<String, List<Subject>> profiles = new HashMap<>();
-        var all = people.searchPeople(new PeopleQuery(null, null, null, null, null, false, null, null, null,
-                10_001, 0), scope);
+        LocalDate day = inputs.stream().map(Input::date).min(LocalDate::compareTo).orElseThrow();
+        var all = service.subjects(scope, null, day, 10_001);
         if (all.size() > 10_000) throw CallingRules.invalid("가져오기에 필요한 대상자 수가 많아 대상자를 확인할 수 없습니다.");
-        all.stream().filter(p -> scope.covers(p.districtKey()) && !p.deleted() && names.contains(CallingRules.searchKey(p.name())))
-                .map(CallingService::subject).forEach(p -> profiles.computeIfAbsent(CallingRules.searchKey(p.name()),
+        all.stream().filter(p -> names.contains(CallingRules.searchKey(p.name())))
+                .forEach(p -> profiles.computeIfAbsent(CallingRules.searchKey(p.name()),
                         k -> new ArrayList<>()).add(p));
         return profiles;
     }

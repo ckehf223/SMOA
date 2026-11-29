@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smoa.intake.persistence.YeobeakApplicationMapper">
+    <sql id="summaryColumns">
+        A.APPLICATION_ID AS applicationId, CAST(A.PERSON_ID AS CHAR) AS personId,
+        DATE_FORMAT(A.APPLIED_DTTM, '%Y-%m-%dT%H:%i:%s.%fZ') AS submittedAt,
+        S.PERSON_NAME AS name, S.PHONE_LAST4 AS phoneLast4,
+        CASE A.SEX_CODE WHEN 'MM' THEN '남' WHEN 'FM' THEN '여' END AS gender,
+        DATE_FORMAT(STR_TO_DATE(NULLIF(A.BIRTH_DATE, ''), '%Y%m%d'), '%Y-%m-%d') AS birthDate,
+        A.PREFERRED_PLACE AS location, S.ORG_MSTR_CODE AS regionCode, S.ORG_CODE AS districtCode,
+        O.ORG_NAME_HAN AS districtName
+    </sql>
+
+    <sql id="fromApplications">
+        FROM YEOBEAK_APPLICATION A
+        LEFT JOIN CALLING_SHEET S ON S.APPLICATION_ID = A.APPLICATION_ID AND S.PERSON_ID = A.PERSON_ID
+            AND S.SYS_RUSR_ID = 'YEOBEAK'
+    </sql>
+
+    <sql id="districtNames">
+        LEFT JOIN ORGDTL O ON O.ORG_MSTR_CODE = S.ORG_MSTR_CODE AND O.ORG_CODE = S.ORG_CODE
+    </sql>
+
+    <sql id="scope">
+        AND (1 = 0
+        <if test="unassigned"> OR (S.ORG_MSTR_CODE IS NULL AND S.ORG_CODE IS NULL) </if>
+        <foreach collection="districts" item="d">
+            OR (S.ORG_MSTR_CODE = #{d.regionCode} AND S.ORG_CODE = #{d.districtCode})
+        </foreach>
+        )
+    </sql>
+
+    <sql id="filters">
+        WHERE 1 = 1
+        <include refid="scope"/>
+        <if test="f.qLike != null">
+            AND (S.PERSON_NAME LIKE #{f.qLike} ESCAPE '!'
+                OR CONVERT(A.APPLICATION_ID USING utf8mb4) COLLATE utf8mb4_general_ci LIKE #{f.qLike} ESCAPE '!'
+            <if test="f.phoneLast4 != null"> OR S.PHONE_LAST4 = #{f.phoneLast4} </if>)
+        </if>
+        <if test="f.from != null"> AND A.APPLIED_DTTM &gt;= #{f.from} </if>
+        <if test="f.until != null"> AND A.APPLIED_DTTM &lt; #{f.until} </if>
+        <if test="f.place != null"> AND A.PREFERRED_PLACE = #{f.place} </if>
+        <if test="f.assignment == 'assigned'"> AND S.ORG_MSTR_CODE IS NOT NULL AND S.ORG_CODE IS NOT NULL </if>
+        <if test="f.assignment == 'unassigned'"> AND S.ORG_MSTR_CODE IS NULL AND S.ORG_CODE IS NULL </if>
+    </sql>
+
+    <select id="page" resultType="map">
+        SELECT <include refid="summaryColumns"/>
+        <include refid="fromApplications"/>
+        <include refid="districtNames"/>
+        <include refid="filters"/>
+        ORDER BY A.APPLIED_DTTM DESC, A.APPLICATION_ID DESC
+        LIMIT #{f.size} OFFSET #{f.offset}
+    </select>
+
+    <select id="count" resultType="long">
+        SELECT COUNT(*)
+        <include refid="fromApplications"/>
+        <include refid="filters"/>
+    </select>
+
+    <select id="detail" resultType="map">
+        SELECT <include refid="summaryColumns"/>, A.APPLICATION_DETAIL_ENC AS applicationDetail,
+               A.CONSENT_IND AS consentInd, A.CONSENT_VERSION AS consentVersion,
+               DATE_FORMAT(A.CONSENT_DTTM, '%Y-%m-%dT%H:%i:%s.%fZ') AS consentedAt
+        <include refid="fromApplications"/>
+        <include refid="districtNames"/>
+        WHERE A.APPLICATION_ID = #{id}
+        <include refid="scope"/>
+    </select>
+</mapper>

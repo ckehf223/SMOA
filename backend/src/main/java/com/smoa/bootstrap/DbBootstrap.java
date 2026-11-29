@@ -77,20 +77,9 @@ public class DbBootstrap implements ApplicationRunner {
             throw new IllegalStateException("smoa.bootstrap.environment(SMOA_BOOTSTRAP_ENVIRONMENT)가 활성 프로파일(" + active
                     + ")과 같아야 부트스트랩을 실행합니다. 실수로 다른 환경에서 실행되는 것을 막기 위한 확인입니다.");
         }
-        String username = bootstrap.username().strip();
-        String password = bootstrap.password();
-        if (username.isEmpty() || password.isEmpty()) {
-            throw new IllegalStateException("부트스트랩이 켜져 있지만 SMOA_BOOTSTRAP_USERNAME / SMOA_BOOTSTRAP_PASSWORD 가 비어 있습니다.");
-        }
-        try {
-            PasswordPolicy.validateUsername(username);
-            PasswordPolicy.validatePassword(username, password);
-        } catch (ApiException e) {
-            throw new IllegalStateException("최초 총관리자 값이 정책에 맞지 않습니다: " + e.getMessage());
-        }
         boolean created;
         try {
-            created = unitOfWork.execute(() -> initialize(username, password));
+            created = unitOfWork.execute(() -> initialize(bootstrap));
         } catch (DuplicateKeyException e) {
             // 다른 인스턴스가 먼저 초기화했을 수 있다. 계정이 생겼다면 정상(건너뜀), 아니면 실패로 드러낸다.
             if (accounts.count() > 0) {
@@ -106,9 +95,20 @@ public class DbBootstrap implements ApplicationRunner {
         }
     }
 
-    private boolean initialize(String username, String password) {
+    private boolean initialize(SmoaProperties.Bootstrap bootstrap) {
         if (accounts.count() > 0) {
             return false;
+        }
+        String username = bootstrap.username().strip();
+        String password = bootstrap.password();
+        if (username.isEmpty() || password.isEmpty()) {
+            throw new IllegalStateException("부트스트랩이 켜져 있지만 SMOA_BOOTSTRAP_USERNAME / SMOA_BOOTSTRAP_PASSWORD 가 비어 있습니다.");
+        }
+        try {
+            PasswordPolicy.validateUsername(username);
+            PasswordPolicy.validatePassword(username, password);
+        } catch (ApiException e) {
+            throw new IllegalStateException("최초 총관리자 값이 정책에 맞지 않습니다: " + e.getMessage());
         }
         PermissionPackage system = packages.findById(SYSTEM_PACKAGE_ID).orElse(null);
         if (system == null) {

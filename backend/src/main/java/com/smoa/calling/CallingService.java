@@ -142,7 +142,7 @@ class CallingService {
         if (filter.search().isEmpty()) return true;
         var p = row.subject();
         String area = p.district() == null ? null : districts.getOrDefault(p.district(), p.district().districtCode());
-        for (String value : new String[] {p.name(), p.code(), p.introducer(), area, row.caller(), row.round().label(),
+        for (String value : new String[] {p.name(), p.code(), p.introducer(), area, p.reportedDistrict(), row.caller(), row.round().label(),
                 row.outcome().result(), row.outcome().display(), row.notes()}) {
             if (CallingRules.searchKey(CallingRules.mask(value)).contains(filter.search())) return true;
         }
@@ -203,9 +203,15 @@ class CallingService {
         DataScope scope = scope(grant, MANAGE, ProgramAction.WRITE);
         String q = CallingRules.text(value, 100, "대상자 검색어", false);
         var districts = districtNames();
-        return records.searchPeople(new PeopleQuery(q.isBlank() ? null : q, null, null, null, null, false,
-                null, null, null, 50, 0), scope).stream().filter(p -> scope.covers(p.districtKey()) && !p.deleted())
-                .map(CallingService::subject).map(p -> target(p, districts)).toList();
+        return subjects(scope, q.isBlank() ? null : q, LocalDate.now(SEOUL), 50).stream()
+                .map(p -> target(p, districts)).toList();
+    }
+
+    List<Subject> subjects(DataScope scope, String query, LocalDate day, int limit) {
+        if (calling.usesCanonicalSchema()) return calling.subjects(scope, null, query, day, limit);
+        return records.searchPeople(new PeopleQuery(query, null, null, null, null, false,
+                null, null, null, limit, 0), scope).stream().filter(p -> scope.covers(p.districtKey()) && !p.deleted())
+                .map(CallingService::subject).toList();
     }
 
     View find(AccessGrant grant, String id) {
@@ -221,8 +227,9 @@ class CallingService {
             if (before != null) checkVersion(before, input.rowVersion());
             String targetId = input.personId();
             boolean replace = before == null || targetId != null && !Objects.equals(targetId, before.subject().id());
-            Subject subject = replace ? linkedTarget(scope, targetId) : before.subject();
-            CallingRecord draft = draft(input, subject, before);
+            LocalDate day = CallingRules.date(input.date(), true);
+            Subject subject = replace ? linkedTarget(scope, targetId, day) : before.subject();
+            CallingRecord draft = draft(input, subject, before, day);
             CallingRecord saved;
             if (before == null) {
                 saved = draft.identity(calling.insert(draft), 0);
@@ -254,8 +261,7 @@ class CallingService {
         return calling.serialized(() -> work.execute(action));
     }
 
-    private static CallingRecord draft(Input input, Subject subject, CallingRecord previous) {
-        var day = CallingRules.date(input.date(), true);
+    private static CallingRecord draft(Input input, Subject subject, CallingRecord previous, LocalDate day) {
         var time = CallingRules.time(input.time());
         String caller = CallingRules.mask(CallingRules.text(input.caller(), 100, "콜링자", true));
         Round round = input.round() == null || input.round().isBlank() ? new Round(0, null)
@@ -266,8 +272,11 @@ class CallingService {
         return new CallingRecord(null, 0, subject, day, time, caller, round, result, notes.isEmpty() ? null : notes);
     }
 
-    private Subject linkedTarget(DataScope scope, String id) {
+    private Subject linkedTarget(DataScope scope, String id, LocalDate day) {
         if (!CallingRules.id(id)) throw CallingRules.invalid("대상자를 선택해 주세요.");
+        if (calling.usesCanonicalSchema()) {
+            return calling.subjects(scope, id, null, day, 1).stream().findFirst().orElseThrow(CallingService::notFound);
+        }
         return records.findPerson(id, scope).filter(p -> scope.covers(p.districtKey()) && !p.deleted())
                 .map(CallingService::subject).orElseThrow(CallingService::notFound);
     }
@@ -293,6 +302,7 @@ class CallingService {
     }
 
     void audit(AccessGrant grant, CallingRecord row, String type, String action) {
+        if (calling.usesCanonicalSchema()) return;
         records.appendHistory(new HistoryEntry(null, HistoryEntry.KIND_CHANGE, row.subject().id(), row.subject().district(),
                 type, null, null, row.date().toString(), null, row.time() == null, false, null,
                 grant.accountId(), grant.account().displayName(), Instant.now().toString(), action, "CALLMSTR", row.id()), null, null);
@@ -315,15 +325,17 @@ class CallingService {
         var d = person.district();
         return new Target(person.id(), CallingRules.mask(person.name()), CallingRules.mask(person.code()),
                 CallingRules.mask(person.introducer()), d == null ? null : d.regionCode(), d == null ? null : d.districtCode(),
-                d == null ? null : districts.get(d), person.foundDate());
+                d == null ? CallingRules.mask(person.reportedDistrict()) : districts.get(d), person.foundDate());
     }
 
     private static View view(CallingRecord record, Map<DistrictKey, String> districts) {
         var p = target(record.subject(), districts);
         var outcome = record.outcome();
         String caller = CallingRules.mask(record.caller());
+        String reported = CallingRules.mask(record.subject().reportedDistrict());
         return new View(record.id(), Long.toString(record.rowVersion()), p.id(), p.name(), p.code(), p.introducer(),
-                p.regionCode(), p.districtCode(), p.districtName(), p.districtName(), CallingRules.mask(record.subject().className()),
+                p.regionCode(), p.districtCode(), p.districtName(), reported == null ? p.districtName() : reported,
+                CallingRules.mask(record.subject().className()),
                 p.findingDate(), record.subject().deleted(), p.id() == null, record.date(),
                 record.time() == null ? "" : record.time().toString(), caller, record.round().value(), record.round().label(),
                 outcome.result(), CallingRules.mask(outcome.display()), CallingRules.mask(outcome.original() == null

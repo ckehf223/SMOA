@@ -11,9 +11,16 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Component;
 
 import com.smoa.account.persistence.AccountMapper;
+import com.smoa.afterreport.AfterReportIngressMapper;
 import com.smoa.afterreport.AfterReportMapper;
 import com.smoa.analysis.AnalysisMapper;
+import com.smoa.analytics.StageFlowMapper;
 import com.smoa.callingsheet.persistence.CallingSheetMapper;
+import com.smoa.dailyevangelism.DailyEvangelismMapper;
+import com.smoa.districtreport.DistrictDailyReportMapper;
+import com.smoa.intake.persistence.YeobeakApplicationMapper;
+import com.smoa.intake.persistence.YeobeakIntakeMapper;
+import com.smoa.memberhistory.MemberHistoryMapper;
 import com.smoa.organization.persistence.BusinessMapper;
 import com.smoa.module.mapper.AnalyticsMapper;
 import com.smoa.module.mapper.CallingMapper;
@@ -22,10 +29,12 @@ import com.smoa.module.mapper.ImportsMapper;
 import com.smoa.module.mapper.OrganizationMapper;
 import com.smoa.module.mapper.RecordsMapper;
 import com.smoa.module.mapper.SocialingMapper;
+import com.smoa.module.mapper.StageStrengthMapper;
 import com.smoa.permission.persistence.PackageMapper;
 import com.smoa.program.persistence.ProgramMapper;
 import com.smoa.reference.persistence.ReferenceMapper;
-import com.smoa.settings.persistence.LibrarySettingsMapper;
+import com.smoa.regiontrend.RegionTrendMapper;
+import com.smoa.settings.persistence.SystemSettingsMapper;
 
 /**
  * local/prod 기동 시 실제 DB를 사용하는 Mapper의
@@ -43,14 +52,23 @@ public class MapperContractVerifier {
             Map.entry(PackageMapper.class, List.of("packageRow", "packagePermissionRow", "packageDistrictRow")),
             Map.entry(AccountMapper.class, List.of("accountRow")),
             Map.entry(AfterReportMapper.class, List.of()),
+            Map.entry(AfterReportIngressMapper.class, List.of()),
+            Map.entry(DailyEvangelismMapper.class, List.of()),
+            Map.entry(DistrictDailyReportMapper.class, List.of()),
             Map.entry(ReferenceMapper.class, List.of("regionRow", "districtRow")),
             Map.entry(RecordsMapper.class, List.of()),
             Map.entry(AnalyticsMapper.class, List.of()),
+            Map.entry(StageFlowMapper.class, List.of()),
+            Map.entry(StageStrengthMapper.class, List.of()),
+            Map.entry(MemberHistoryMapper.class, List.of()),
+            Map.entry(RegionTrendMapper.class, List.of()),
             Map.entry(AnalysisMapper.class, List.of("finding", "activity")),
             Map.entry(CallingMapper.class, List.of()),
             Map.entry(BusinessMapper.class, List.of()),
             Map.entry(CallingSheetMapper.class, List.of()),
-            Map.entry(LibrarySettingsMapper.class, List.of()));
+            Map.entry(YeobeakApplicationMapper.class, List.of()),
+            Map.entry(YeobeakIntakeMapper.class, List.of()),
+            Map.entry(SystemSettingsMapper.class, List.of()));
 
     /** 아직 이식하지 않은 모듈의 Mapper(statement 없음, 검사 대상 아님). 해당 프로그램은 501 MODULE_NOT_CONNECTED. */
     static final List<Class<?>> PENDING_MODULES = List.of(SocialingMapper.class,

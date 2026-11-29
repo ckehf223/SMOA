@@ -1,0 +1,24 @@
+package com.smoa.intake.persistence;
+
+import java.util.Map;
+
+import org.apache.ibatis.annotations.Mapper;
+
+@Mapper
+public interface YeobeakIntakeMapper {
+    String findApplication(String applicationId);
+
+    String findArchivedApplication(String applicationId);
+
+    Long findConsentDocument(String version);
+
+    int insertSheet(Map<String, Object> row);
+
+    int insertPerson(Map<String, Object> row);
+
+    int linkPerson(Map<String, Object> row);
+
+    int insertConsent(Map<String, Object> row);
+
+    int archiveApplication(String applicationId);
+}

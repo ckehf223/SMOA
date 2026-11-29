@@ -1,0 +1,66 @@
+.identity-admin .identity-search {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) repeat(2, minmax(0, 9rem)) auto;
+  align-items: end;
+  gap: 10px 12px;
+  margin-block-end: 0;
+}
+.identity-admin .identity-search:not(:has(select[aria-label="패키지 필터"])) {
+  grid-template-columns: minmax(12rem, 1fr) minmax(0, 9rem) auto;
+}
+.identity-admin .identity-search > .field {
+  min-width: 0;
+  margin: 0;
+}
+.identity-admin .identity-search :is(input, select), .identity-admin .package-list input[type="search"] {
+  width: 100%;
+  min-width: 0;
+}
+.identity-admin .identity-search-count {
+  margin-block: 8px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.identity-admin .identity-list {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+.identity-admin .identity-list td:last-child .actions { flex-wrap: wrap; margin: 0; }
+.identity-admin .identity-help > p { margin-block-end: 0; color: var(--muted); }
+.identity-admin .identity-help > summary { cursor: pointer; }
+.identity-admin .identity-dialog {
+  box-sizing: border-box;
+  width: min(calc(100vw - 24px), 36rem);
+  max-height: 84dvh;
+  overflow: auto;
+  margin: auto;
+  color: var(--text, var(--ink));
+}
+.identity-admin .identity-dialog::backdrop { background: rgb(0 0 0 / 45%); }
+.identity-admin .identity-dialog > h3 { margin-block: 0 12px; overflow-wrap: anywhere; }
+.identity-admin .identity-dialog-fields { border: 0; padding: 0; margin: 0; min-width: 0; }
+.identity-admin .identity-dialog-actions { margin-block: 12px 0; }
+.identity-admin .identity-dialog-actions .btn { min-height: 44px; }
+.identity-admin .package-list .package-select { min-height: 44px; }
+
+@media (max-width: 760px) {
+  .identity-admin .identity-search,
+  .identity-admin .identity-search:not(:has(select[aria-label="패키지 필터"])) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .identity-admin .identity-search > .field:has(input[type="search"]),
+  .identity-admin .identity-add { grid-column: 1 / -1; }
+  .identity-admin .identity-search :is(input, select, .btn), .identity-admin .package-list input[type="search"] {
+    min-height: 44px;
+  }
+  .identity-admin .identity-search :is(input, select), .identity-admin .package-list input[type="search"] {
+    font-size: 16px;
+  }
+  .identity-admin .identity-dialog .grid2 { grid-template-columns: minmax(0, 1fr); }
+  .identity-admin .identity-dialog-actions > .btn { flex: 1 1 0; }
+}
+
+@media (max-width: 600px) {
+  .identity-admin .identity-list { overflow: clip; }
+}

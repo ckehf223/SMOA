@@ -1,6 +1,7 @@
 import { badge, clear, field, h, select, table } from '../js/ui.js';
 import { column, districtKey, districtSelect, input, mountData } from './business-ui.js';
-import { reportCards, reportNumber, reportTable, useReportLayout } from './report-view.js';
+import { calendarPeriod, reportCards, reportNumber, reportTable, useReportLayout } from './report-view.js';
+import { mobileRecordList } from './mobile-record-list.js';
 
 const rate = (row) => row.total ? `${(100 * row.converted / row.total).toFixed(1)}%` : '—';
 const district = (row) => [row.regionName, row.districtName].filter(Boolean).join(' / ') || '—';
@@ -10,11 +11,10 @@ const pageSize = 30;
 function currentDates() {
   const today = new Date(Date.now() + 9 * 3600 * 1000);
   const to = today.toISOString().slice(0, 10);
-  const week = new Date(today.getTime() - today.getUTCDay() * 86400000).toISOString().slice(0, 10);
-  return { to, week, month: to.slice(0, 7) + '-01' };
+  return { to, month: to.slice(0, 7) + '-01' };
 }
 
-function socialPeriod(values) {
+function socialPeriod(values, weekStart) {
   const from = input('from', values.from, { type: 'date' });
   const to = input('to', values.to, { type: 'date' });
   const constrain = () => {
@@ -23,8 +23,7 @@ function socialPeriod(values) {
   };
   const preset = (label, key) => h('button', { type: 'button', class: 'btn small', text: label, onclick: () => {
     const dates = currentDates();
-    from.value = dates[key] || '';
-    to.value = key ? dates.to : '';
+    [from.value, to.value] = key === 'to' ? [dates.to, dates.to] : calendarPeriod(key || 'all', weekStart, dates.to);
     constrain();
     from.form.requestSubmit();
   } });
@@ -87,7 +86,7 @@ function intakes(data) {
   ];
   function render(offset) {
     const rows = data.items.slice(offset, offset + pageSize);
-    const grid = table(headings, rows, '조회 조건에 맞는 소셜링 접수가 없습니다.');
+    const grid = mobileRecordList(table(headings, rows, '조회 조건에 맞는 소셜링 접수가 없습니다.'), 0);
     const buttons = h('div', { class: 'actions' });
     if (data.items.length > pageSize) {
       const step = (label, start, disabled) => h('button', {
@@ -115,12 +114,13 @@ function intakes(data) {
 export async function mount(ctx) {
   const stats = ctx.programId === 'socialingStats';
   const dates = currentDates();
+  const calendar = await ctx.api.get('/api/auth/calendar');
   useReportLayout(ctx.container);
   return mountData(ctx, {
     defaults: stats ? { from: dates.month, to: dates.to } : {},
     xlsx: stats ? 'socialing-stats.xlsx' : 'socialing.xlsx',
     fields: (data, values) => [
-      socialPeriod(values),
+      socialPeriod(values, calendar.weekStart),
       field('모임', select([['', '전체 모임'], ...data.programs.map((row) => [row.id, row.name])],
         values.programId, { name: 'programId' })),
       field('구역', districtSelect(data.districts, 'scope', districtKey(values))),

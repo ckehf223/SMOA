@@ -195,7 +195,15 @@
     max-inline-size: none;
   }
 
+  .after-report .after-report-filters .btn,
+  .after-report-tabs .btn,
+  .after-report-choice,
+  .after-report-list-footer .btn {
+    min-height: 44px;
+  }
+
   .after-report-dialog .record-dialog-actions .btn {
     flex: 1;
+    min-height: 44px;
   }
 }

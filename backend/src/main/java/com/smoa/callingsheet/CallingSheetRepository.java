@@ -15,7 +15,7 @@ import com.smoa.crypto.ContactVault.PhoneSecret;
  * <ul>
  *   <li>모든 조회·변경은 서비스가 계산한 {@link ScopeSpec} 를 받아 WHERE 에 반영한다. 범위 밖 행은 존재하지 않는 것과 같다.</li>
  *   <li>변경은 expectedVersion(ROW_VERSION)이 같을 때만 반영하고 다르면 {@link Outcome#CONFLICT}.</li>
- *   <li>변경 메서드는 서비스의 UnitOfWork 안에서 호출된다. 본표·회차·감사(CHGLOG)가 같이 커밋/롤백된다.</li>
+ *   <li>변경 메서드는 서비스의 UnitOfWork 안에서 호출된다. 본표와 회차가 같이 커밋/롤백된다.</li>
  *   <li>PATCH 의미: Update.changes 에 키가 없으면 보존, 값이 null 이면 비움.</li>
  * </ul>
  */
@@ -77,8 +77,13 @@ public interface CallingSheetRepository {
             String afterJson) {
     }
 
-    /** 이 저장소가 다루는 자료실 ID(LIB_ID). 연락처 AAD 에 쓴다. */
+    /** 기존 연락처 암호화의 AAD에 사용하는 호환 키. */
     String libraryId();
+
+    /** 신규 DB 스키마는 본표의 담당·특이사항과 회차 배정을 수정한다. */
+    default boolean assignmentOnly() {
+        return false;
+    }
 
     Page search(SheetQuery query, ScopeSpec scope);
 
@@ -90,7 +95,7 @@ public interface CallingSheetRepository {
     /** 범위 안 단건. includeDeleted=false 이면 삭제된 행은 없는 것으로 본다. */
     Optional<SheetRow> find(long id, ScopeSpec scope, boolean includeDeleted);
 
-    /** DB 쓰기와 감사 순번을 같은 자료실 잠금 아래 실행한다. 호출 시 서비스 트랜잭션이 열려 있어야 한다. */
+    /** DB 쓰기와 감사 순번을 같은 잠금 아래 실행한다. 호출 시 서비스 트랜잭션이 열려 있어야 한다. */
     default void lockForWrite() {
     }
 
@@ -104,7 +109,7 @@ public interface CallingSheetRepository {
     /** 범위 안에서 쓰인 서로 다른 값(필터 선택지). field = callStatus | callResult. */
     List<String> distinctValues(String field, ScopeSpec scope, int limit);
 
-    /** 연결할 대상자(TGT_ID)가 같은 자료실·삭제 안 됨·범위 안인가. */
+    /** 연결할 대상자(TGT_ID)가 삭제되지 않았으며 권한 범위 안에 있는지 확인한다. */
     boolean targetVisible(long targetId, ScopeSpec scope);
 
     List<Lookup> targets(String q, ScopeSpec scope, int limit);

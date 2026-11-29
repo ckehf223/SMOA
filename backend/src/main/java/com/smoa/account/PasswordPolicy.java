@@ -1,5 +1,6 @@
 package com.smoa.account;
 
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.regex.Pattern;
 
@@ -9,9 +10,12 @@ import com.smoa.common.ApiException;
 public final class PasswordPolicy {
 
     public static final Pattern USERNAME = Pattern.compile("[A-Za-z0-9._-]{3,32}");
-    public static final int MIN_LENGTH = 12;
-    /** BCrypt 는 72바이트까지만 반영하므로 그 안쪽으로 제한한다. */
+    public static final int MIN_LENGTH = 8;
     public static final int MAX_LENGTH = 64;
+    private static final int MAX_BCRYPT_BYTES = 72;
+    private static final Pattern ENGLISH_LETTER = Pattern.compile("[A-Za-z]");
+    private static final Pattern DIGIT = Pattern.compile("[0-9]");
+    private static final Pattern SPECIAL = Pattern.compile("[\\p{P}\\p{S}]");
 
     private PasswordPolicy() {
     }
@@ -23,27 +27,19 @@ public final class PasswordPolicy {
     }
 
     public static void validatePassword(String username, String password) {
-        if (password == null || password.length() < MIN_LENGTH || password.length() > MAX_LENGTH) {
+        if (password == null || password.length() > MAX_LENGTH
+                || password.codePointCount(0, password.length()) < MIN_LENGTH) {
             throw weak("비밀번호는 " + MIN_LENGTH + "~" + MAX_LENGTH + "자여야 합니다.");
+        }
+        if (password.getBytes(StandardCharsets.UTF_8).length > MAX_BCRYPT_BYTES) {
+            throw weak("비밀번호는 UTF-8 기준 " + MAX_BCRYPT_BYTES + "바이트 이하여야 합니다.");
         }
         if (username != null && password.toLowerCase(Locale.ROOT).contains(username.toLowerCase(Locale.ROOT))) {
             throw weak("비밀번호에 로그인 ID 를 포함할 수 없습니다.");
         }
-        int classes = 0;
-        if (password.chars().anyMatch(Character::isLowerCase)) {
-            classes++;
-        }
-        if (password.chars().anyMatch(Character::isUpperCase)) {
-            classes++;
-        }
-        if (password.chars().anyMatch(Character::isDigit)) {
-            classes++;
-        }
-        if (password.chars().anyMatch(c -> !Character.isLetterOrDigit(c))) {
-            classes++;
-        }
-        if (classes < 3) {
-            throw weak("비밀번호는 소문자·대문자·숫자·기호 중 3종류 이상을 포함해야 합니다.");
+        if (!ENGLISH_LETTER.matcher(password).find() || !DIGIT.matcher(password).find()
+                || !SPECIAL.matcher(password).find()) {
+            throw weak("비밀번호에 영문, 숫자, 특수문자를 각각 하나 이상 넣어 주세요.");
         }
     }
 

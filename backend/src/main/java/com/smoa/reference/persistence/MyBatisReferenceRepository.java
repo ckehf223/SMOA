@@ -1,8 +1,10 @@
 package com.smoa.reference.persistence;
 
-import java.util.Comparator;
+import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -38,7 +40,23 @@ public class MyBatisReferenceRepository implements ReferenceRepository {
     @Override
     public List<District> districts() {
         return mapper.selectDistricts().stream().map(MyBatisReferenceRepository::toDistrict)
-                .flatMap(Optional::stream).sorted(Comparator.comparing(District::key)).toList();
+                .flatMap(Optional::stream).toList();
+    }
+
+    @Override
+    public Map<String, String> displayCodes(String group) {
+        Map<String, String> names = new LinkedHashMap<>();
+        mapper.selectDisplayCodes(group).forEach(row -> {
+            String code = row.get("code");
+            String name = row.get("name");
+            if (code != null && !code.isBlank()) names.putIfAbsent(code, name == null || name.isBlank() ? code : name);
+        });
+        return Collections.unmodifiableMap(names);
+    }
+
+    @Override
+    public boolean hasRosterSort() {
+        return mapper.hasRosterSort();
     }
 
     @Override

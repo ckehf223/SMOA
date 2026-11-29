@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smoa.module.mapper.StageStrengthMapper">
+    <select id="selectRosterClasses" resultType="string">
+        <bind name="scopeAll" value="false"/>
+        <bind name="unassigned" value="false"/>
+        SELECT DISTINCT TRIM(R.BAN_CODE) FROM PSMSTR R
+        WHERE NULLIF(TRIM(R.BAN_CODE), '') IS NOT NULL
+          AND R.EFF_DATE_FROM &lt;= REPLACE(#{f.to}, '-', '') AND R.EFF_DATE_TO &gt;= REPLACE(#{f.to}, '-', '')
+          <include refid="com.smoa.module.mapper.AnalyticsMapper.scope"/>
+    </select>
+
+    <select id="selectWorkers" resultType="map">
+        <bind name="scopeAll" value="false"/>
+        WITH <include refid="com.smoa.module.mapper.AnalyticsMapper.dashboardActivitySource"/>
+        SELECT DISTINCT R.ORG_MSTR_CODE AS regionCode, R.ORG_CODE AS districtCode, R.BAN_CODE AS className,
+               NULLIF(TRIM(R.EMPL_ID), '') AS workerId, NULLIF(TRIM(R.EMPL_NAME), '') AS workerName
+        FROM dashboard_activity R
+        WHERE (NULLIF(TRIM(R.EMPL_ID), '') IS NOT NULL OR NULLIF(TRIM(R.EMPL_NAME), '') IS NOT NULL)
+          AND (R.BASE_DATE &gt;= REPLACE(#{periodStart}, '-', '')
+            OR (R.DURATION_MINUTES &gt; 0 AND R.END_TIME &lt; R.START_TIME AND R.END_TIME &lt;&gt; '0000'))
+          <include refid="com.smoa.module.mapper.AnalyticsMapper.scope"/>
+    </select>
+
+    <sql id="stageDate">
+        <choose>
+            <when test="detail.stage == 'findings'">R.FIND_DATE</when>
+            <when test="detail.stage == 'manpik'">R.MP_DATE</when>
+            <when test="detail.stage == 'findA'">R.CA_DATE</when>
+            <when test="detail.stage == 'habB'">R.HB_DATE</when>
+            <when test="detail.stage == 'habA'">R.HA_DATE</when>
+            <when test="detail.stage == 'youngTta'">R.YD_DATE</when>
+            <when test="detail.stage == 'bokshin'">R.BS_DATE</when>
+            <when test="detail.stage == 'cardReceived'">R.SC_DATE</when>
+            <when test="detail.stage == 'centerRegistered'">R.SD_DATE</when>
+            <otherwise>NULL</otherwise>
+        </choose>
+    </sql>
+
+    <sql id="basisFilter">
+        WHERE <include refid="stageDate"/> <include refid="com.smoa.module.mapper.AnalyticsMapper.period"/>
+          <include refid="com.smoa.module.mapper.AnalyticsMapper.scope"/>
+        <if test="detail.withoutDistrict">
+            AND (R.ORG_MSTR_CODE IS NULL OR R.ORG_CODE IS NULL)
+        </if>
+        <if test="detail.className != null">
+            AND CASE WHEN TRIM(R.BAN_CODE) REGEXP '^[0-9]+[[:space:]]*반$'
+                     THEN REGEXP_REPLACE(TRIM(R.BAN_CODE), '[[:space:]]*반$', '')
+                     ELSE COALESCE(TRIM(R.BAN_CODE), '') END = #{detail.className}
+        </if>
+    </sql>
+
+    <select id="countBasis" resultType="long">
+        <bind name="scopeAll" value="false"/>
+        WITH <include refid="com.smoa.module.mapper.AnalyticsMapper.dashboardPeopleSource"/>
+        SELECT COUNT(*) FROM dashboard_people R <include refid="basisFilter"/>
+    </select>
+
+    <select id="selectBasis" resultType="map">
+        <bind name="scopeAll" value="false"/>
+        WITH <include refid="com.smoa.module.mapper.AnalyticsMapper.dashboardPeopleSource"/>
+        SELECT <include refid="stageDate"/> AS eventDate, P.NAME AS personName, R.BAN_CODE AS className,
+               R.ORG_MSTR_CODE AS regionCode, R.ORG_CODE AS districtCode
+        FROM dashboard_people R JOIN PERSON_MSTR P ON P.PERSON_ID = R.PERSON_ID
+        <include refid="basisFilter"/>
+        ORDER BY eventDate, R.ORG_MSTR_CODE, R.ORG_CODE, P.NAME, R.PERSON_ID
+        LIMIT #{detail.pageSize} OFFSET #{detail.offset}
+    </select>
+</mapper>

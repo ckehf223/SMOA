@@ -111,7 +111,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(auth -> {
                     auth.requestMatchers(HttpMethod.GET, "/api/auth/csrf", "/api/auth/otp-policy").permitAll();
                     auth.requestMatchers(HttpMethod.POST, LoginThrottleFilter.LOGIN_PATH, "/api/auth/logout").permitAll();
-                    auth.requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated();
+                    auth.requestMatchers(HttpMethod.GET, "/api/auth/me", "/api/auth/calendar").authenticated();
                     if (requireShellSession) {
                         auth.requestMatchers("/", "/index.html").authenticated();
                         auth.requestMatchers(HttpMethod.GET, "/login.html").permitAll();

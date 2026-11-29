@@ -16,9 +16,12 @@ import org.junit.jupiter.api.Test;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smoa.access.AccessGrant;
 import com.smoa.account.Account;
+import com.smoa.afterreport.AfterReportData.Draft;
 import com.smoa.afterreport.AfterReportData.Filter;
+import com.smoa.afterreport.AfterReportData.Payload;
 import com.smoa.afterreport.AfterReportData.PeriodTotals;
 import com.smoa.afterreport.AfterReportData.Report;
+import com.smoa.afterreport.AfterReportData.ReportKey;
 import com.smoa.afterreport.AfterReportData.Role;
 import com.smoa.afterreport.AfterReportData.Submission;
 import com.smoa.afterreport.AfterReportData.TimeRange;
@@ -150,6 +153,26 @@ class AfterReportTest {
     }
 
     @Test
+    void unassignedIntakeOnlyAppearsInUnfilteredAllScope() {
+        var repository = new MemoryAfterReportRepository();
+        var key = new ReportKey(LocalDate.parse("2026-11-12"), "4타임", null, Role.PARTICIPANT);
+        var payload = new Payload("가상 장소", "가상 활동자", List.of(new TimeRange("09:15", "10:00")),
+                4, null, null, null, null, null, List.of(1, 2, 3, 2), null);
+        repository.save(new Draft(key, payload, "fixture-intake"));
+        var service = service(repository);
+        var unrestricted = grant(DataScope.all(), false);
+        var restricted = grant(DataScope.org(Set.of(FIRST)), false);
+
+        var page = service.page(unrestricted, ALL, null, null, null, null, 1, 10);
+        assertThat(page.items()).singleElement().extracting(Report::districtCode).isNull();
+        assertThat(service.page(unrestricted, ALL, null, null, "R1", "D1", 1, 10).items()).isEmpty();
+        assertThat(service.page(restricted, ALL, null, null, null, null, 1, 10).items()).isEmpty();
+        assertThat(service.analysis(unrestricted, ALL, null, null, null, null).daily())
+                .singleElement().extracting(PeriodTotals::participantFindings).isEqualTo(4L);
+        assertThat(service.analysis(restricted, ALL, null, null, null, null).daily()).isEmpty();
+    }
+
+    @Test
     void mapperBindsCompositeScopesAndEmptyScopeIsDenied() throws Exception {
         var configuration = new Configuration();
         var path = "/mapper/afterreport/AfterReportMapper.xml";
@@ -161,19 +184,21 @@ class AfterReportTest {
             assertThat(configuration.hasStatement(AfterReportMapper.class.getName() + "." + method.getName())).isTrue();
         }
         var find = configuration.getMappedStatement(AfterReportMapper.class.getName() + ".find");
-        var filter = new Filter(LocalDate.parse("2026-11-12"), null, List.of(FIRST, SECOND), Role.ORGANIZER, 2, 50);
-        var bound = find.getBoundSql(Map.of("libraryId", "fixture", "filter", filter));
+        var filter = new Filter(LocalDate.parse("2026-11-12"), null, List.of(FIRST, SECOND), false, Role.ORGANIZER, 2, 50);
+        var bound = find.getBoundSql(Map.of("filter", filter));
         assertThat(bound.getSql().replaceAll("\\s+", " "))
-                .contains("WHERE LIB_ID = ?", "AND (ORG_MSTR_CODE, ORG_CODE) IN", "AND REPORT_ROLE = ?",
-                        "LIMIT ? OFFSET ?");
+                .contains("FROM MANAGER_REPORT", "UNION ALL", "FROM ACTIVE_REPORT", "FROM ACTIVE_MSTR T",
+                        "OR (R.regionCode, R.districtCode) IN", "AND R.reportRole = ?", "LIMIT ? OFFSET ?")
+                .doesNotContain("LIB_ID", "AFTRPT", "R.regionCode IS NULL");
         assertThat(configuration.newMetaObject(filter).getValue("offset")).isEqualTo(50L);
-        var empty = find.getBoundSql(Map.of("libraryId", "fixture", "filter",
-                new Filter(null, null, List.of(), null, 1, 50)));
-        assertThat(empty.getSql()).contains("AND 1 = 0");
+        var empty = find.getBoundSql(Map.of("filter", new Filter(null, null, List.of(), false, null, 1, 50)));
+        assertThat(empty.getSql().replaceAll("\\s+", " ")).contains("WHERE (1 = 0 )");
+        var all = find.getBoundSql(Map.of("filter", new Filter(null, null, List.of(), true, null, 1, 50)));
+        assertThat(all.getSql()).contains("OR (R.regionCode IS NULL AND R.districtCode IS NULL)");
         var scan = configuration.getMappedStatement(AfterReportMapper.class.getName() + ".scan");
-        assertThat(scan.getBoundSql(Map.of("libraryId", "fixture", "filter", filter)).getSql().replaceAll("\\s+", " "))
-                .contains("WHERE LIB_ID = ?", "AND (ORG_MSTR_CODE, ORG_CODE) IN", "AND ACTIVITY_DATE >= ?")
-                .doesNotContain("LIMIT");
+        assertThat(scan.getBoundSql(Map.of("filter", filter)).getSql().replaceAll("\\s+", " "))
+                .contains("OR (R.regionCode, R.districtCode) IN", "AND R.baseDate >= DATE_FORMAT(?, '%Y%m%d')")
+                .doesNotContain("LIMIT", "FROM ACTIVE_MSTR T");
     }
 
     private static Submission parse(String input) throws Exception {
@@ -181,6 +206,10 @@ class AfterReportTest {
     }
 
     private static AfterReportService service() {
+        return service(new MemoryAfterReportRepository());
+    }
+
+    private static AfterReportService service(AfterReportRepository repository) {
         ReferenceRepository reference = new ReferenceRepository() {
             @Override
             public List<Region> regions() { return List.of(new Region("R1", "지역1", true), new Region("R2", "지역2", true)); }
@@ -196,7 +225,7 @@ class AfterReportTest {
             @Override
             public Set<DistrictKey> activeDistricts() { return Set.of(FIRST, SECOND); }
         };
-        return new AfterReportService(new MemoryAfterReportRepository(), reference, new ScopeEnforcer(reference));
+        return new AfterReportService(repository, reference, new ScopeEnforcer(reference));
     }
 
     private static AccessGrant grant(DataScope scope, boolean write) {

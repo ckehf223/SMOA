@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smoa.analytics.StageFlowMapper">
+    <sql id="datedColumns">
+               R.FIND_DATE AS CB, R.MP_DATE AS MP, R.CA_DATE AS CA, R.HB_DATE AS HB, R.HA_DATE AS HA,
+               R.YD_DATE AS YD, R.BS_DATE AS BS, R.SC_DATE AS SC, R.SD_DATE AS SD,
+               R.STATUS_CODE AS statusCode, R.FAIL_DATE AS failDate, p.FAIL_RSN AS failReason,
+               R.ORG_MSTR_CODE AS regionCode, R.ORG_CODE AS districtCode, R.FIND_BAN_CODE AS findingClass,
+               R.BAN_CODE AS className, R.CLASS2_CODE AS channel
+    </sql>
+    <sql id="peopleFrom">
+          FROM dashboard_people R
+          JOIN PERSON_MSTR p ON p.PERSON_ID = R.PERSON_ID
+         WHERE 1 = 1
+          <include refid="com.smoa.module.mapper.AnalyticsMapper.scope"/>
+    </sql>
+    <select id="selectDatedStages" resultType="map">
+        <bind name="scopeAll" value="false"/>
+        WITH <include refid="com.smoa.module.mapper.AnalyticsMapper.dashboardPeopleSource"/>
+        SELECT <include refid="datedColumns"/> <include refid="peopleFrom"/>
+    </select>
+
+    <select id="hasTransitions" resultType="boolean">
+        SELECT COUNT(*) = 7 FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()
+          AND LOWER(TABLE_NAME) = 'daily_evangelism_target_log'
+          AND COLUMN_NAME IN ('PERSON_ID', 'FROM_STAGE', 'TO_STAGE', 'EVENT_KIND', 'BASE_DATE', 'ORG_MSTR_CODE', 'ORG_CODE')
+    </select>
+
+    <select id="selectFilteredStages" resultType="map">
+        <bind name="scopeAll" value="false"/>
+        WITH <include refid="com.smoa.module.mapper.AnalyticsMapper.dashboardPeopleSource"/>
+        SELECT <include refid="datedColumns"/>,
+               COALESCE(CONCAT('id:', R.EMPL_ID), CONCAT('name:', NULLIF(TRIM(R.EMPL_NAME), '')), '') AS groupKey
+          <include refid="peopleFrom"/>
+        <if test="criteria.search != null">
+           AND LOCATE(#{criteria.search}, CONCAT_WS(' ', p.NAME, R.EMPL_NAME, R.STAGE_NAME, R.RESIDENCE,
+                       R.FIND_PLACE, R.CLASS1_CODE, R.CLASS2_CODE, p.TEACHER_NAME, p.REMARK, p.FAIL_RSN)) &gt; 0
+        </if>
+        <if test="criteria.findingPlace != null"> AND LOCATE(#{criteria.findingPlace}, R.FIND_PLACE) &gt; 0</if>
+        <if test="criteria.stage != null"> AND R.STATUS_CODE = #{criteria.stage}</if>
+        <if test="criteria.status != null">
+            AND (CASE WHEN R.FAIL_DATE IS NOT NULL AND COALESCE(TRIM(p.FAIL_RSN),'') &lt;&gt; '상신'
+                      THEN 'dropped' ELSE 'active' END) = #{criteria.status}
+        </if>
+        <if test="criteria.className != null">
+            <choose>
+                <when test="criteria.className == '__unclassified__'"> AND NULLIF(TRIM(R.BAN_CODE), '') IS NULL</when>
+                <otherwise>
+                    AND (R.BAN_CODE = #{criteria.className} OR EXISTS (SELECT 1 FROM CDBASE C
+                      WHERE C.PATTERN_ID = 'PS02' AND C.BASE_CODE = #{criteria.className} AND C.CODE_NAME_HAN = R.BAN_CODE))
+                </otherwise>
+            </choose>
+        </if>
+        <if test="criteria.classification != null">
+            <choose>
+                <when test="criteria.classification == '__unclassified__'"> AND NULLIF(TRIM(R.CLASS2_CODE), '') IS NULL</when>
+                <otherwise>
+                    AND (R.CLASS2_CODE = #{criteria.classification} OR EXISTS (SELECT 1 FROM CDBASE C
+                      WHERE C.PATTERN_ID = 'AT02' AND C.BASE_CODE = #{criteria.classification} AND C.CODE_NAME_HAN = R.CLASS2_CODE))
+                </otherwise>
+            </choose>
+        </if>
+        <if test="criteria.employment != null">
+            <choose>
+                <when test="criteria.employment == '__unlinked__'"> AND R.EMPL_ID IS NULL</when>
+                <when test="criteria.employment == '__unclassified__'"> AND R.EMPL_ID IS NOT NULL AND NULLIF(TRIM(R.JOB_CODE), '') IS NULL</when>
+                <otherwise>
+                    AND R.EMPL_ID IS NOT NULL
+                    AND (R.JOB_CODE = #{criteria.employment} OR EXISTS (SELECT 1 FROM CDBASE C
+                      WHERE C.PATTERN_ID = 'PS03' AND C.BASE_CODE = #{criteria.employment} AND C.CODE_NAME_HAN = R.JOB_CODE))
+                </otherwise>
+            </choose>
+        </if>
+        <if test="criteria.basis == 'registered'">
+           AND R.FIND_DATE IS NOT NULL
+           <choose>
+               <when test="f.from != null"> AND R.FIND_DATE BETWEEN REPLACE(#{f.from},'-','') AND REPLACE(#{f.to},'-','')</when>
+               <otherwise> AND R.FIND_DATE &lt;= REPLACE(#{f.to},'-','')</otherwise>
+           </choose>
+        </if>
+        <if test="criteria.needsTransition()">
+           AND EXISTS (SELECT 1 FROM DAILY_EVANGELISM_TARGET_LOG E WHERE E.PERSON_ID = R.PERSON_ID
+               AND E.EVENT_KIND = 'STAGE' AND E.FROM_STAGE &lt;&gt; E.TO_STAGE
+               AND (<include refid="com.smoa.module.mapper.RecordsMapper.scopeCond"><property name="a" value="E"/></include>)
+               <if test="criteria.basis == 'transition'">
+                   <choose>
+                       <when test="f.from != null"> AND E.BASE_DATE BETWEEN REPLACE(#{f.from},'-','') AND REPLACE(#{f.to},'-','')</when>
+                       <otherwise> AND E.BASE_DATE &lt;= REPLACE(#{f.to},'-','')</otherwise>
+                   </choose>
+               </if>
+               <if test="criteria.fromStage != null"> AND E.FROM_STAGE = #{criteria.fromStage}</if>
+               <if test="criteria.toStage != null"> AND E.TO_STAGE = #{criteria.toStage}</if>)
+        </if>
+    </select>
+
+    <select id="selectPeriodTargets" resultType="map">
+        <bind name="scopeAll" value="false"/>
+        SELECT SUM(G.CB_TARGET) AS CB, SUM(G.MP_TARGET) AS MP, SUM(G.CA_TARGET) AS CA, SUM(G.HB_TARGET) AS HB, SUM(G.HA_TARGET) AS HA,
+               SUM(G.YD_TARGET) AS YD, SUM(G.BS_TARGET) AS BS, SUM(G.SC_TARGET) AS SC, SUM(G.SD_TARGET) AS SD
+          FROM TARGET_VALUE G
+         WHERE G.TYPE = 'GU' AND NULLIF(TRIM(G.BAN_CODE), '') IS NULL
+           AND G.START_DATE = REPLACE(#{f.from}, '-', '') AND G.END_DATE = REPLACE(#{f.to}, '-', '')
+           AND (<include refid="com.smoa.module.mapper.RecordsMapper.scopeCond">
+                <property name="a" value="G"/>
+                </include>)
+         <if test="f.regionCode != null">
+           AND G.ORG_MSTR_CODE = #{f.regionCode} AND G.ORG_CODE = #{f.districtCode}
+         </if>
+    </select>
+</mapper>

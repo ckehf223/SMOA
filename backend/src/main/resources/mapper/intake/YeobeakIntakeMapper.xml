@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smoa.intake.persistence.YeobeakIntakeMapper">
+    <select id="findApplication" resultType="string">
+        SELECT APPLICATION_ID FROM CALLING_SHEET
+        WHERE APPLICATION_ID = #{applicationId} AND SYS_RUSR_ID = 'YEOBEAK'
+    </select>
+
+    <select id="findArchivedApplication" resultType="string">
+        SELECT APPLICATION_ID FROM YEOBEAK_APPLICATION WHERE APPLICATION_ID = #{applicationId}
+    </select>
+
+    <select id="findConsentDocument" resultType="long">
+        SELECT DOC_ID FROM CONSENTDOC
+        WHERE DOC_CODE = 'YEOBEAK_APPLICATION' AND SOURCE_VERSION = #{version}
+    </select>
+
+    <insert id="insertSheet">
+        INSERT INTO CALLING_SHEET
+            (APPLICATION_ID, APPLIED_DTTM, PERSON_NAME, SEX_CODE, BIRTH_DATE, RESIDENCE,
+             REFERRAL_CODE, PREFERRED_PLACE, SHEET_MEMO, PHONE_ENC, PHONE_LAST4, APPLICATION_DETAIL_ENC,
+             CONSENT_IND, CONSENT_VERSION, CONSENT_DTTM, CALL_STATUS,
+             SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM)
+        VALUES
+            (#{applicationId}, #{appliedAt}, #{name}, #{gender}, #{birthDate}, #{residence},
+             #{referral}, #{place}, #{notes}, #{phoneEnvelope}, #{phoneLast4}, #{applicationDetail},
+             'Y', #{consentVersion}, #{consentedAt}, 'NEW',
+             'YEOBEAK', #{remoteAddress}, UTC_TIMESTAMP(), 'YEOBEAK', #{remoteAddress}, UTC_TIMESTAMP())
+    </insert>
+
+    <insert id="insertPerson" useGeneratedKeys="true" keyProperty="personId" keyColumn="PERSON_ID">
+        INSERT INTO PERSON_MSTR
+            (NAME, AGE, RESIDENCE, STATUS_CODE,
+             SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM)
+        VALUES
+            (#{name}, #{birthDate}, #{residence}, 'NEW',
+             'YEOBEAK', #{remoteAddress}, UTC_TIMESTAMP(), 'YEOBEAK', #{remoteAddress}, UTC_TIMESTAMP())
+    </insert>
+
+    <update id="linkPerson">
+        UPDATE CALLING_SHEET SET PERSON_ID = #{personId}
+        WHERE APPLICATION_ID = #{applicationId} AND PERSON_ID IS NULL
+    </update>
+
+    <insert id="insertConsent">
+        INSERT INTO CONSENTLOG (TARGET_ID, TARGET_NAME, DOC_ID, CONSENT_AT, APPLICATION_ID, CONSENT_IND)
+        VALUES (#{personId}, #{name}, #{documentId}, #{consentedAt}, #{applicationId}, 'Y')
+    </insert>
+
+    <insert id="archiveApplication">
+        INSERT INTO YEOBEAK_APPLICATION
+            (APPLICATION_ID, APPLIED_DTTM, PERSON_ID, CONSENT_ID, CONSENT_IND, CONSENT_VERSION, CONSENT_DTTM,
+             SEX_CODE, BIRTH_DATE, PREFERRED_PLACE, PHONE_ENC, APPLICATION_DETAIL_ENC, SYS_RUSR_ID, SYS_RUSR_DTTM)
+        SELECT S.APPLICATION_ID, S.APPLIED_DTTM, S.PERSON_ID, C.CONSENT_ID, S.CONSENT_IND, S.CONSENT_VERSION,
+               S.CONSENT_DTTM, S.SEX_CODE, COALESCE(S.BIRTH_DATE, ''), S.PREFERRED_PLACE, S.PHONE_ENC, S.APPLICATION_DETAIL_ENC,
+               S.SYS_RUSR_ID, UTC_TIMESTAMP(6)
+        FROM CALLING_SHEET S
+        JOIN PERSON_MSTR P ON P.PERSON_ID = S.PERSON_ID AND P.SYS_RUSR_ID = 'YEOBEAK'
+        JOIN CONSENTLOG C ON C.APPLICATION_ID = S.APPLICATION_ID AND C.TARGET_ID = S.PERSON_ID
+                         AND C.CONSENT_IND = 'Y' AND TIMESTAMPDIFF(SECOND, C.CONSENT_AT, S.CONSENT_DTTM) = 0
+        JOIN CONSENTDOC D ON D.DOC_ID = C.DOC_ID AND D.DOC_CODE = 'YEOBEAK_APPLICATION'
+                         AND D.SOURCE_VERSION = BINARY S.CONSENT_VERSION
+        WHERE S.APPLICATION_ID = #{applicationId} AND S.SYS_RUSR_ID = 'YEOBEAK' AND S.CONSENT_IND = 'Y'
+          AND S.CONSENT_DTTM &lt;= S.APPLIED_DTTM
+          AND S.SEX_CODE IN ('MM', 'FM') AND (S.BIRTH_DATE IS NULL OR S.BIRTH_DATE REGEXP '^[0-9]{8}$')
+          AND LENGTH(S.PREFERRED_PLACE) &gt; 0
+          AND BINARY JSON_VALUE(S.PHONE_ENC, '$.aad') = CONCAT('SMOA:v1:CALLING_SHEET:application:', S.APPLICATION_ID, ':PHONE_ENC')
+          AND BINARY JSON_VALUE(S.APPLICATION_DETAIL_ENC, '$.aad') = CONCAT('SMOA:v1:CALLING_SHEET:application:', S.APPLICATION_ID, ':APPLICATION_DETAIL_ENC')
+    </insert>
+</mapper>

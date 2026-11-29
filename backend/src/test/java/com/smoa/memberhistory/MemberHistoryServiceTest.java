@@ -1,0 +1,170 @@
+package com.smoa.memberhistory;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+import java.io.ByteArrayInputStream;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.junit.jupiter.api.Test;
+
+import com.smoa.access.AccessGrant;
+import com.smoa.common.ApiException;
+import com.smoa.memberhistory.MemberHistoryService.Member;
+import com.smoa.memberhistory.MemberHistoryService.Period;
+import com.smoa.module.mapper.AnalyticsMapper;
+import com.smoa.permission.ActionPermission;
+import com.smoa.permission.DataScope;
+import com.smoa.permission.DistrictKey;
+import com.smoa.reference.District;
+import com.smoa.reference.ReferenceRepository;
+import com.smoa.scope.ScopeEnforcer;
+import com.smoa.settings.SystemSettingsService;
+
+class MemberHistoryServiceTest {
+    private static final DistrictKey FIRST = new DistrictKey("R1", "D1");
+    private static final DistrictKey OTHER = new DistrictKey("R2", "D1");
+    private static final LocalDate TUESDAY = LocalDate.parse("2026-11-24");
+    private static final Period WEEK = new Period(TUESDAY.minusDays(1), TUESDAY);
+    private static final Period PRIOR = new Period(WEEK.from().minusWeeks(1), WEEK.to().minusWeeks(1));
+
+    private final MemberHistoryMapper mapper = mock(MemberHistoryMapper.class);
+    private final AnalyticsMapper analytics = mock(AnalyticsMapper.class);
+    private final ReferenceRepository reference = mock(ReferenceRepository.class);
+    private final SystemSettingsService settings = mock(SystemSettingsService.class);
+    private final MemberHistoryService service = new MemberHistoryService(mapper, analytics, reference,
+            new ScopeEnforcer(reference), settings);
+
+    @Test
+    void fullTimeUsesCurrentRosterKeepsZerosAndCombinesPreviousWeekAndHistoricalHoldings() throws Exception {
+        var grant = grant(DataScope.org(Set.of(FIRST)), true);
+        when(reference.activeDistricts()).thenReturn(Set.of(FIRST, OTHER));
+        when(reference.districts()).thenReturn(List.of(new District(FIRST, "1구역", true)));
+        when(settings.read(grant)).thenReturn(new SystemSettingsService.View(1, "default", false));
+        when(mapper.roster("20261124", List.of(FIRST), false, false)).thenReturn(List.of(
+                roster("11", "가상인", true), roster("22", "다른 전일자", true),
+                roster("33", "동명이인", true), roster("44", "동명이인", false)));
+        when(mapper.hasTargetJournal()).thenReturn(true);
+        when(mapper.holdingPeople(any(), any(), eq("20261124"), eq(true), eq(List.of(FIRST)), eq(false))).thenReturn(List.of(
+                Map.of("memberId", "11", "findings", "20261123", "findA", "20261124", "stage", "CA"),
+                Map.of("memberName", "가상 인", "regionCode", "R1", "districtCode", "D1", "findings", "20261116",
+                        "failDate", "20261120"),
+                Map.of("memberName", "동명이인", "regionCode", "R1", "districtCode", "D1", "manpik", "20261124"),
+                Map.of("memberName", "가상인", "regionCode", "R2", "districtCode", "D1", "findings", "20261124")));
+
+        var report = service.fullTimeAt(grant, "2026-11-26", "R1", "D1", null, TUESDAY);
+        assertThat(report.anchor()).isEqualTo(TUESDAY);
+        assertThat(report.current()).isEqualTo(WEEK);
+        assertThat(report.previous()).isEqualTo(PRIOR);
+        assertThat(report.groups()).singleElement().satisfies(team -> {
+            assertThat(team.label()).isEqualTo("1구역");
+            assertThat(team.totals().members()).isEqualTo(3);
+            assertThat(team.rows()).filteredOn(row -> row.id().equals("22")).singleElement()
+                    .satisfies(row -> assertThat(row.current()).containsOnly(0));
+        });
+        assertThat(report.totals().current()).containsExactly(1, 0, 1, 0, 0, 0, 0, 0, 0);
+        assertThat(report.totals().previous()).containsExactly(1, 0, 0, 0, 0, 0, 0, 0, 0);
+        assertThat(report.totals().holdings()).containsExactly(0, 0, 1, 0, 0, 0, 0, 0, 0);
+
+        try (var book = new XSSFWorkbook(new ByteArrayInputStream(MemberHistoryWorkbook.write(report)))) {
+            assertThat(book.getNumberOfSheets()).isEqualTo(3);
+            assertThat(book.getSheet("전일자 개인별").getPhysicalNumberOfRows()).isEqualTo(4);
+            var district = book.getSheet("구역 합계");
+            assertThat(district.getRow(1).getCell(1).getNumericCellValue()).isEqualTo(3);
+            assertThat(district.getRow(1).getCell(2).getNumericCellValue()).isEqualTo(1);
+            assertThat(district.getRow(1).getCell(3).getNumericCellValue()).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void findingDetailsKeepCountsForDatesAgesUnknownValuesAndZeroRecordMembers() throws Exception {
+        var rows = List.of(Map.<String, Object>of("memberKey", "id:11", "className", "C1", "day", "2026-11-24",
+                "weekday", 1, "age", 23, "hourOfDay", 9, "amount", 2));
+        var result = MemberHistoryService.summarizeFindings("classData", WEEK, rows, Map.of(), Map.of("C1", "1반"), null);
+        assertThat(result.ages()).containsExactly(new MemberHistoryService.Bucket("23세", 2));
+        assertThat(result.classTrends().getFirst().dates()).containsExactly(new MemberHistoryService.Bucket("2026-11-24", 2));
+        assertThat(result.classTrends().getFirst().hours()).containsExactly(new MemberHistoryService.Hour(9, 2));
+        assertThat(MemberHistoryService.summarizeFindings("memberData", WEEK, rows, Map.of(), Map.of(), "no-events").findings()).isZero();
+        try (var book = new XSSFWorkbook(new ByteArrayInputStream(MemberHistoryWorkbook.writeFinding(result)))) {
+            assertThat(book.getSheet("반별 일자별 찾기").getRow(1).getCell(2).getNumericCellValue()).isEqualTo(2);
+            assertThat(book.getSheet("요일·장소·시간대").getRow(1).getCell(1).getStringCellValue()).isEqualTo("장소 미입력");
+        }
+    }
+
+    @Test
+    void historicHoldingsRespectStageChangesAndNeverCountDropsAsActive() {
+        var member = new Member("11", "가상인", "1반", new long[9], new long[9], new long[9]);
+        MemberHistoryService.countPerson(Map.of("findings", "20261116", "habB", "20261123", "stage", "SD",
+                "eventKind", "STAGE", "eventDate", "20261124", "eventStage", "CA"), member, WEEK, PRIOR, false);
+        MemberHistoryService.countPerson(Map.of("findings", "20261123", "failDate", "20261124",
+                "eventKind", "DROP", "eventDate", "20261124"), member, WEEK, PRIOR, false);
+
+        assertThat(member.current()).containsExactly(1, 0, 0, 1, 0, 0, 0, 0, 0);
+        assertThat(member.previous()).containsExactly(1, 0, 0, 0, 0, 0, 0, 0, 0);
+        assertThat(member.holdings()).containsExactly(0, 0, 1, 0, 0, 0, 0, 0, 0);
+    }
+
+    @Test
+    void weekdaysPreserveMissingPlaceAndHourAndClassCombinesAcrossRegions() {
+        var facts = List.of(
+                Map.<String, Object>of("regionCode", "R1", "districtCode", "D1", "memberKey", "id:11", "memberName", "가상인",
+                        "className", "1반", "weekday", 0, "place", "장소 A", "hourOfDay", 9, "amount", 2),
+                Map.<String, Object>of("regionCode", "R2", "districtCode", "D1", "memberKey", "id:22", "memberName", "가상인",
+                        "className", "1반", "weekday", 0, "amount", 1),
+                Map.<String, Object>of("regionCode", "R2", "districtCode", "D1", "memberKey", "id:22", "memberName", "가상인",
+                        "className", "1반", "weekday", 6, "place", "장소 B", "hourOfDay", 22, "amount", 1));
+        var all = MemberHistoryService.summarizeFindings("classData", WEEK, facts, Map.of(), Map.of(), null);
+
+        assertThat(all.choices()).singleElement().satisfies(choice -> assertThat(choice.label()).isEqualTo("1반"));
+        assertThat(all.findings()).isEqualTo(4);
+        assertThat(all.missingPlaces()).isEqualTo(1);
+        assertThat(all.missingTimes()).isEqualTo(1);
+        assertThat(all.weekdays()).hasSize(7);
+        var monday = all.weekdays().getFirst();
+        assertThat(monday.label()).isEqualTo("월요일");
+        assertThat(monday.findings()).isEqualTo(3);
+        assertThat(monday.places()).extracting(MemberHistoryService.Place::label).containsExactly("장소 A", "장소 미입력");
+        assertThat(monday.places().getLast().hours().getFirst().hour()).isNull();
+        assertThat(all.weekdays().getLast().findings()).isEqualTo(1);
+
+        var members = MemberHistoryService.summarizeFindings("memberData", WEEK, facts,
+                Map.of(FIRST, "1지역 / 1구역", OTHER, "2지역 / 1구역"), Map.of(), null);
+        assertThat(members.choices()).hasSize(2);
+        var firstDistrict = members.choices().stream().filter(choice -> "1지역 / 1구역".equals(choice.district()))
+                .findFirst().orElseThrow();
+        var only = MemberHistoryService.summarizeFindings("memberData", WEEK, facts, Map.of(), Map.of(), firstDistrict.key());
+        assertThat(only.findings()).isEqualTo(2);
+        assertThat(only.missingPlaces()).isZero();
+    }
+
+    @Test
+    void permissionAndRequestedDistrictAreCheckedBeforeRosterOrFacts() {
+        when(reference.activeDistricts()).thenReturn(Set.of(FIRST, OTHER));
+        assertThatThrownBy(() -> service.fullTimeAt(grant(DataScope.org(Set.of(FIRST)), false), null,
+                null, null, null, TUESDAY)).isInstanceOfSatisfying(ApiException.class,
+                        error -> assertThat(error.code()).isEqualTo("REPORT_ACCESS_DENIED"));
+        assertThatThrownBy(() -> service.findingDetail(grant(DataScope.org(Set.of(FIRST)), true), "classData", null, null,
+                "R2", "D1", null, null, null)).isInstanceOfSatisfying(ApiException.class,
+                        error -> assertThat(error.code()).isEqualTo("OUT_OF_SCOPE"));
+        verifyNoInteractions(mapper, analytics, settings);
+    }
+
+    private static Map<String, Object> roster(String id, String name, boolean fullTime) {
+        return Map.of("memberId", id, "name", name, "regionCode", "R1", "districtCode", "D1", "className", "1", "fullTime", fullTime);
+    }
+
+    private static AccessGrant grant(DataScope scope, boolean canRead) {
+        var actions = new ActionPermission(true, canRead, false, false);
+        return new AccessGrant(null, "test", "test", true, false,
+                Map.of("memberData", actions, "classData", actions), Map.of(), scope);
+    }
+}

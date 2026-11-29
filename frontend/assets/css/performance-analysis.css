@@ -1,0 +1,161 @@
+.performance-analysis .performance-filters {
+  display: grid;
+  grid-template-columns: minmax(265px, auto) minmax(0, 1fr) auto;
+  gap: 14px 18px;
+  align-items: end;
+  padding: 15px;
+}
+.performance-analysis .performance-scope-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.performance-analysis :is(.performance-scope-filters, .performance-insight-head) > .field { min-width: 0; margin: 0; }
+.performance-analysis .performance-scope-filters :is(input, select) { width: 100%; min-width: 0; }
+.performance-analysis .report-filter-actions { display: flex; gap: 8px; }
+.performance-analysis .report-filter-actions > .btn { white-space: nowrap; min-height: 44px; }
+.performance-analysis .performance-status {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.performance-analysis .performance-result-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 12px;
+  margin-block: 15px 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.performance-analysis .performance-result-scope > strong { color: var(--text, var(--ink)); font-variant-numeric: tabular-nums; }
+.performance-analysis .performance-results[aria-busy="true"] { opacity: .6; }
+.performance-analysis .report-cards { gap: 8px; }
+.performance-analysis .report-card {
+  min-width: 0;
+  background: var(--panel);
+  border-color: var(--line);
+}
+.performance-analysis .report-card > strong { color: var(--green, var(--primary)); }
+.performance-analysis .performance-insight { margin-top: 14px; min-width: 0; padding: 15px; }
+.performance-analysis .performance-insight-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px 14px;
+  margin-block-end: 12px;
+}
+.performance-analysis .performance-insight-head h2 { margin: 0; font-size: 16px; }
+.performance-analysis :is(.performance-insight-head p, .performance-help) {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+.performance-analysis .performance-legend {
+  flex: 0 1 auto;
+  text-align: end;
+  color: var(--muted);
+  font-size: 12px;
+}
+.performance-analysis .performance-bars { display: grid; gap: 0; padding: 0; margin: 0; list-style: none; }
+.performance-analysis .performance-bars li {
+  display: grid;
+  grid-template-columns: minmax(6rem, 1fr) minmax(5rem, 2.8fr) minmax(3rem, auto);
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+  padding-block: 3px;
+  border-block-end: 1px solid var(--line);
+  font-size: 13px;
+}
+.performance-analysis .performance-bars li:has(.performance-bar-rate) {
+  grid-template-columns: minmax(6rem, 1fr) minmax(5rem, 2.8fr) minmax(3rem, auto) minmax(3.25rem, auto);
+}
+.performance-analysis .performance-bar-name { min-width: 0; overflow-wrap: anywhere; }
+.performance-analysis .performance-bar-name small { display: block; color: var(--muted); font-size: 11px; }
+.performance-analysis :is(.performance-bar-rate, .performance-bar-value) {
+  justify-self: end;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.performance-analysis .performance-bar-rate { color: var(--muted); }
+.performance-analysis .performance-bar-track {
+  display: block;
+  width: 100%;
+  height: 7px;
+  border-radius: 6px;
+  border: 0;
+  appearance: none;
+  overflow: hidden;
+  background: var(--design-table-head, var(--line));
+}
+.performance-analysis .performance-bar-track::-webkit-progress-bar { background: var(--design-table-head, var(--line)); }
+.performance-analysis .performance-bar-track::-webkit-progress-value { background: var(--green, var(--primary)); }
+.performance-analysis .performance-bar-track::-moz-progress-bar { background: var(--green, var(--primary)); }
+.performance-analysis .performance-help { margin-top: 10px; }
+.performance-analysis .performance-ratio-details { margin-block: 12px; }
+.performance-analysis .performance-ratio-details > summary {
+  width: fit-content;
+  min-height: 44px;
+  padding-block: 8px;
+  color: var(--green, var(--primary));
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.performance-history-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.performance-history-tabs .btn { min-height: 42px; }
+.performance-analysis .performance-history-filters { grid-template-columns: minmax(0, 1fr) auto; }
+.member-history-panel { margin-block: 14px; padding: 14px; min-width: 0; }
+.member-history-panel .table-scroll { max-width: 100%; overflow: auto; }
+.member-history-table { width: 100%; min-width: 1320px; border-collapse: collapse; font-size: 13px; }
+.member-history-table :is(th, td) { padding: 7px 8px; border: 1px solid var(--line); white-space: nowrap; }
+.member-history-table :is(thead, .member-history-subtotal) { background: var(--design-table-head, var(--panel)); }
+.member-history-table .report-number { text-align: right; font-variant-numeric: tabular-nums; }
+.member-history-weekday { border-top: 1px solid var(--line); }
+.member-history-weekday summary { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 10px 6px; min-height: 44px; cursor: pointer; }
+.member-history-weekday summary > :first-child::before { content: '▸ '; color: var(--muted); }
+.member-history-weekday[open] summary > :first-child::before { content: '▾ '; }
+.member-history-weekday summary > :nth-child(2) { overflow-wrap: anywhere; }
+.member-history-weekday > .muted { margin: 5px 6px 12px; }
+
+@media (max-width: 1120px) {
+  .performance-analysis .performance-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .performance-analysis .report-filter-actions { grid-column: 1 / -1; justify-content: flex-end; }
+}
+
+@media (max-width: 760px) {
+  .performance-analysis .performance-filters { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px; }
+  .performance-analysis .performance-scope-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .performance-analysis .performance-scope-filters > :first-child { grid-column: 1 / -1; }
+  .performance-analysis .performance-insight { padding: 12px; }
+  .performance-analysis .performance-insight-head:has(.performance-legend) { display: grid; }
+  .performance-analysis .performance-legend { text-align: start; }
+  .performance-analysis .performance-history-filters { grid-template-columns: minmax(0, 1fr); }
+  .member-history-panel { padding: 10px; }
+  .member-history-weekday summary { grid-template-columns: 4.5rem minmax(0, 1fr) auto; }
+  .performance-analysis .performance-bars li {
+    grid-template-columns: minmax(4rem, 1fr) minmax(2.6rem, 1fr) minmax(3rem, auto);
+    gap: 6px;
+  }
+  .performance-analysis .performance-bars li:has(.performance-bar-rate) {
+    grid-template-columns: minmax(4rem, 1fr) minmax(2.6rem, 1fr) minmax(2.5rem, auto) minmax(2.9rem, auto);
+  }
+}
+
+.performance-breakdown-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
+.performance-breakdown-grid .performance-insight { min-width: 0; }
+.performance-breakdown-grid .performance-bars { max-height: 24rem; overflow: auto; }
+.performance-breakdown-grid .performance-bars li { grid-template-columns: minmax(4.5rem, 1.2fr) minmax(4rem, 2fr) auto; }
+
+.performance-analysis .report-filter-actions { flex-wrap: wrap; }
+.performance-analysis .performance-result-scope .field { margin-inline-start: auto; min-width: 8rem; }
+@media (max-width: 720px) {
+  .performance-analysis .report-filter-actions > .btn { flex: 1 1 auto; }
+  .performance-analysis .performance-result-scope .field { margin-inline-start: 0; }
+}

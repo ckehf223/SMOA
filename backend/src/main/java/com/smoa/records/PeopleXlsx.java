@@ -21,7 +21,7 @@ public class PeopleXlsx {
             "분류1", "분류2", "등록일", "담당자",
             "나이 기준일", "찾은 시간", "날짜 미상", "찾은 장소", "사용 도구", "거주지", "교사", "사유",
             "인도자 ID", "인도자 구성원ID", "인도자 이름", "인도자 소속", "반", "직업", "확정 일정", "메모",
-            "만픽일", "찾A일", "합B일", "합A일", "영따일", "복신일", "신카접수일", "센터등록일", "사용자 정의", "끝 네 자리");
+            "만픽일", "찾A일", "합B일", "합A일", "영따일", "복신일", "신카접수일", "센터등록일", "사용자 정의", "끝 네 자리", "탈락일");
 
     private static final List<PersonField> TAIL_FIELDS = List.of(PersonField.AGE_AS_OF, PersonField.FOUND_TIME,
             PersonField.DATE_UNKNOWN, PersonField.PLACE, PersonField.TOOL, PersonField.RESIDENCE, PersonField.TEACHER,
@@ -63,7 +63,8 @@ public class PeopleXlsx {
                     String text = field == PersonField.DATE_UNKNOWN ? (Boolean.TRUE.equals(v) ? "Y" : "") : v == null ? "" : v.toString();
                     row.createCell(c++).setCellValue(safe(text));
                 }
-                row.createCell(c).setCellValue(safe(p.phoneLast4()));
+                row.createCell(c++).setCellValue(safe(p.phoneLast4()));
+                row.createCell(c).setCellValue(safe(p.str(PersonField.DROPOUT_DATE)));
             }
             workbook.write(out);
             return out.toByteArray();

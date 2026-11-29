@@ -25,6 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 import com.smoa.organization.BusinessService.Filters;
 import com.smoa.organization.BusinessWriteService.ActivityInput;
 import com.smoa.organization.BusinessWriteService.GoalInput;
+import com.smoa.organization.BusinessWriteService.GoalPeriodInput;
 import com.smoa.organization.BusinessWriteService.MemberInput;
 import com.smoa.security.CurrentAccount;
 
@@ -116,6 +117,21 @@ public class BusinessController {
                 }
                 sheet.createFreezePane(0, 1);
             }
+            if (result.stages() != null) {
+                com.smoa.analytics.PerformanceController.writeCohorts(workbook, result.stages(), "구역");
+                var stages = workbook.createSheet("기간 내 단계별 실적");
+                var header = stages.createRow(0);
+                header.createCell(0).setCellValue("구역");
+                var metrics = result.stages().metrics();
+                for (int i = 0; i < metrics.size(); i++) header.createCell(i + 1).setCellValue(metrics.get(i).label());
+                int rowNumber = 1;
+                for (var item : result.stages().rows()) {
+                    var stageRow = stages.createRow(rowNumber++);
+                    stageRow.createCell(0).setCellValue(item.district());
+                    for (int i = 0; i < metrics.size(); i++) stageRow.createCell(i + 1).setCellValue(item.values().get(metrics.get(i).key()));
+                }
+                stages.createFreezePane(1, 1);
+            }
             workbook.write(bytes);
             return xlsx("region-data.xlsx", bytes);
         }
@@ -127,7 +143,7 @@ public class BusinessController {
             if (values[index] instanceof Number number) {
                 cell.setCellValue(number.doubleValue());
             } else {
-                cell.setCellValue(values[index].toString());
+                if (values[index] != null) cell.setCellValue(values[index].toString());
             }
         }
     }
@@ -164,6 +180,16 @@ public class BusinessController {
         return ResponseEntity.noContent().build();
     }
 
+    @PostMapping("/goals/data/periods")
+    public Map<String, String> addGoalPeriod(@RequestBody GoalPeriodInput input) {
+        return write.saveGoalPeriod(CurrentAccount.require(), null, input);
+    }
+
+    @PutMapping("/goals/data/periods/{id}")
+    public Map<String, String> updateGoalPeriod(@PathVariable String id, @RequestBody GoalPeriodInput input) {
+        return write.saveGoalPeriod(CurrentAccount.require(), id, input);
+    }
+
     @PostMapping("/regionalActivity/data/items")
     public Map<String, String> addActivity(@RequestBody ActivityInput input) {
         return write.saveActivity(CurrentAccount.require(), null, input);
@@ -183,22 +209,22 @@ public class BusinessController {
     @GetMapping("/organization/export")
     public ResponseEntity<byte[]> exportOrganization(@ModelAttribute Filters filters) throws IOException {
         return export("organization.xlsx", "구성원", rows(organization(filters), "members"),
-                "code", "구성원ID", "name", "이름", "regionName", "지역", "districtName", "구역",
-                "className", "반", "title", "직책", "job", "직업구분", "status", "상태", "useInd", "사용여부");
+                "name", "이름", "regionName", "지역", "districtName", "구역",
+                "classLabel", "반", "title", "직책", "job", "직업구분", "status", "상태", "useInd", "사용여부");
     }
 
     @GetMapping("/goals/export")
     public ResponseEntity<byte[]> exportGoals(@ModelAttribute Filters filters) throws IOException {
         return export("goals.xlsx", "목표", rows(goals(filters), "items"),
-                "regionName", "지역", "districtName", "구역", "className", "반", "from", "시작일", "to", "종료일",
-                "stageName", "단계", "periodUnit", "기간", "target", "목표", "actual", "실적",
+                "regionName", "지역", "districtName", "구역", "classLabel", "반", "from", "시작일", "to", "종료일",
+                "stageName", "단계", "periodLabel", "기간", "target", "목표", "actual", "실적",
                 "shortfall", "부족", "rate", "달성률(%)");
     }
 
     @GetMapping("/regionalActivity/export")
     public ResponseEntity<byte[]> exportActivity(@ModelAttribute Filters filters) throws IOException {
         return export("regional-activity.xlsx", "지역활동기록", rows(regionalActivity(filters), "items"),
-                "memberCode", "구성원ID", "memberName", "이름", "regionName", "지역", "districtName", "구역",
+                "memberName", "이름", "regionName", "지역", "districtName", "구역", "className", "반",
                 "month", "활동 월", "date", "일자", "statusName", "활동 상태");
     }
 

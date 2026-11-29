@@ -55,6 +55,28 @@ public class ModulesConfig {
     }
 
     @Bean
+    ProgramModule dailyEvangelismModule() {
+        Set<String> programs = Set.of("dailyEvangelism");
+        return new BasicProgramModule("dailyEvangelism", "전도일보", programs, programs,
+                "com.smoa.dailyevangelism.DailyEvangelismMapper", "/assets/modules/daily-evangelism.js");
+    }
+
+    @Bean
+    ProgramModule yeobeakApplicationsModule() {
+        Set<String> programs = Set.of("yeobeakApplications");
+        return new BasicProgramModule("yeobeakApplications", "여백 신청서", programs,
+                databaseBacked ? programs : Set.of(), "com.smoa.intake.persistence.YeobeakApplicationMapper",
+                "/assets/modules/yeobeak-applications.js");
+    }
+
+    @Bean
+    ProgramModule districtDailyReportModule() {
+        Set<String> programs = Set.of("districtDailyReport");
+        return new BasicProgramModule("districtDailyReport", "구역별", programs, programs,
+                "com.smoa.districtreport.DistrictDailyReportMapper", "/assets/modules/district-daily-report.js");
+    }
+
+    @Bean
     ProgramModule socialingModule() {
         return new BasicProgramModule("socialing", "소셜링", Set.of("socialingManage"),
                 databaseBacked ? Set.of("socialingManage") : Set.of(), "com.smoa.organization.persistence.BusinessMapper");

@@ -12,19 +12,26 @@ import com.smoa.permission.DistrictKey;
 
 @Mapper
 public interface AnalyticsMapper {
-    List<Map<String, Object>> selectPeopleMetrics(@Param("libId") String libraryId,
+    Map<String, Object> dashboardSchema();
+
+    List<Map<String, Object>> memberDisplayOrder(@Param("f") Query filter, @Param("districts") List<DistrictKey> districts,
+            @Param("unassigned") boolean unassigned);
+
+    List<Map<String, Object>> performanceOptions(@Param("schema") Map<String, Object> schema,
+            @Param("f") Query filter, @Param("districts") List<DistrictKey> districts, @Param("unassigned") boolean unassigned,
+            @Param("includeNames") boolean includeNames);
+
+    List<Map<String, Object>> selectPeopleMetrics(@Param("schema") Map<String, Object> schema,
             @Param("f") Query query, @Param("districts") List<DistrictKey> districts,
             @Param("unassigned") boolean unassigned);
 
-    List<Map<String, Object>> selectActivityMetrics(@Param("libId") String libraryId,
+    List<Map<String, Object>> selectActivityMetrics(@Param("schema") Map<String, Object> schema,
             @Param("f") Query query, @Param("districts") List<DistrictKey> districts,
             @Param("unassigned") boolean unassigned);
 
-    List<Map<String, Object>> selectPerformancePeople(@Param("libId") String libraryId,
+    List<Map<String, Object>> selectPerformancePeople(@Param("schema") Map<String, Object> schema,
             @Param("f") Filter query, @Param("districts") List<DistrictKey> districts,
             @Param("unassigned") boolean unassigned);
 
-    List<Map<String, Object>> selectPerformanceActivity(@Param("libId") String libraryId,
-            @Param("f") Filter query, @Param("districts") List<DistrictKey> districts,
-            @Param("unassigned") boolean unassigned);
+
 }

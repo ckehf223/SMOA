@@ -46,9 +46,22 @@ export function notice(kind, message) {
   return h('div', { class: `notice ${kind}`, role: kind === 'error' ? 'alert' : 'status', text: message });
 }
 
+let nextField = 0;
+
 export function field(label, control, hint) {
-  return h('label', { class: 'field' }, h('span', { class: 'field-label', text: label }), control,
-    hint ? h('small', { class: 'muted', text: hint }) : null);
+  const id = 'field-caption-' + ++nextField;
+  const caption = h('span', { id, class: 'field-label', text: label });
+  const description = hint ? h('small', { id: id + '-help', class: 'muted', text: hint }) : null;
+  if (control?.matches?.('input, select, textarea')) {
+    if (!control.hasAttribute('aria-label') && !control.hasAttribute('aria-labelledby')) {
+      control.setAttribute('aria-labelledby', id);
+    }
+    if (description) {
+      const previous = control.getAttribute('aria-describedby');
+      control.setAttribute('aria-describedby', [previous, description.id].filter(Boolean).join(' '));
+    }
+  }
+  return h('label', { class: 'field' }, caption, control, description);
 }
 
 export function select(options, value, attrs = {}) {

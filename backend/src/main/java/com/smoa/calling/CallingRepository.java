@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.function.Supplier;
 
 import com.smoa.calling.CallingRecord.Round;
+import com.smoa.calling.CallingRecord.Subject;
 import com.smoa.permission.DataScope;
 
 interface CallingRepository {
@@ -22,6 +23,14 @@ interface CallingRepository {
     String insert(CallingRecord record);
     boolean update(DataScope scope, CallingRecord record, boolean replaceSubject);
     boolean delete(DataScope scope, CallingRecord record);
+
+    default boolean usesCanonicalSchema() {
+        return false;
+    }
+
+    default List<Subject> subjects(DataScope scope, String id, String query, LocalDate day, int limit) {
+        throw new UnsupportedOperationException();
+    }
 
     default int weekStart() {
         return 0;

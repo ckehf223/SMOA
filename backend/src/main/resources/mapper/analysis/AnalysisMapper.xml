@@ -11,6 +11,13 @@
             <arg column="classification" javaType="java.lang.String"/>
             <arg column="manpikDate" javaType="java.time.LocalDate"/>
             <arg column="findADate" javaType="java.time.LocalDate"/>
+            <arg column="workerId" javaType="java.lang.String"/>
+            <arg column="workerName" javaType="java.lang.String"/>
+            <arg column="className" javaType="java.lang.String"/>
+            <arg column="jobCode" javaType="java.lang.String"/>
+            <arg column="age" javaType="java.lang.Integer"/>
+            <arg column="gender" javaType="java.lang.String"/>
+            <arg column="residence" javaType="java.lang.String"/>
         </constructor>
     </resultMap>
     <resultMap id="activity" type="com.smoa.analysis.AnalysisData$Activity">
@@ -25,8 +32,31 @@
             <arg column="workerName" javaType="java.lang.String"/>
             <arg column="jobCode" javaType="java.lang.String"/>
             <arg column="place" javaType="java.lang.String"/>
-            <arg column="sessionKey" javaType="java.lang.String"/>
             <arg column="memo" javaType="java.lang.String"/>
+            <arg column="classification" javaType="java.lang.String"/>
+            <arg column="manager" javaType="java.lang.Boolean"/>
+            <arg column="className" javaType="java.lang.String"/>
+            <arg column="sessionKey" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+    <resultMap id="member" type="com.smoa.analysis.AnalysisData$Member">
+        <constructor>
+            <arg column="id" javaType="java.lang.String"/>
+            <arg column="name" javaType="java.lang.String"/>
+            <arg column="regionCode" javaType="java.lang.String"/>
+            <arg column="districtCode" javaType="java.lang.String"/>
+            <arg column="jobCode" javaType="java.lang.String"/>
+            <arg column="className" javaType="java.lang.String"/>
+        </constructor>
+    </resultMap>
+    <resultMap id="goalAttainment" type="com.smoa.analysis.AnalysisData$GoalAttainment">
+        <constructor>
+            <arg column="stageId" javaType="java.lang.String"/>
+            <arg column="day" javaType="java.time.LocalDate"/>
+            <arg column="regionCode" javaType="java.lang.String"/>
+            <arg column="districtCode" javaType="java.lang.String"/>
+            <arg column="className" javaType="java.lang.String"/>
+            <arg column="amount" javaType="_long"/>
         </constructor>
     </resultMap>
 
@@ -37,69 +67,96 @@
             OR (S.ORG_MSTR_CODE = #{d.regionCode} AND S.ORG_CODE = #{d.districtCode})
         </foreach>
         )
-        <if test="filter.regionCode != null">
-            AND S.ORG_MSTR_CODE = #{filter.regionCode} AND S.ORG_CODE = #{filter.districtCode}
+        <if test="f.regionCode != null">
+            AND S.ORG_MSTR_CODE = #{f.regionCode} AND S.ORG_CODE = #{f.districtCode}
         </if>
     </sql>
 
+    <sql id="road">
+        (S.CLASS2_CODE IN ('LB', '노방') OR c.CODE_NAME_HAN = '노방')
+    </sql>
+    <sql id="classification">
+        CASE WHEN <include refid="road"/> THEN '노방'
+             ELSE COALESCE(NULLIF(TRIM(c.CODE_NAME_HAN), ''), NULLIF(TRIM(S.CLASS2_CODE), '')) END
+    </sql>
+
     <select id="selectFindings" resultMap="finding">
-        SELECT CASE WHEN S.DATE_UNKNOWN_IND = 'N' THEN S.FOUND_DATE END AS foundDate,
-            S.FOUND_TIME AS foundTime, S.ORG_MSTR_CODE AS regionCode,
-            S.ORG_CODE AS districtCode, S.PLACE_NAME AS place, S.CLASS2_CODE AS classification,
-            S.MANPIK_DATE AS manpikDate, S.FIND_A_DATE AS findADate
-        FROM TGMSTR S
-        WHERE S.LIB_ID = #{library} AND S.DEL_IND = 'N'
-        <include refid="scope"/>
-        AND (
-            (S.DATE_UNKNOWN_IND = 'N' AND S.FOUND_DATE IS NOT NULL
-                <if test="filter.from != null">AND S.FOUND_DATE &gt;= #{filter.from}</if>
-                <if test="filter.to != null">AND S.FOUND_DATE &lt;= #{filter.to}</if>
+        WITH <include refid="com.smoa.module.mapper.AnalyticsMapper.dashboardPeopleSource"/>
+        SELECT DATE_ADD(STR_TO_DATE(S.FIND_DATE, '%Y%m%d'), INTERVAL 0 DAY) AS foundDate,
+               CASE WHEN S.FIND_TIME REGEXP '^([01][0-9]|2[0-3])[0-5][0-9]$'
+                    THEN MAKETIME(CAST(LEFT(S.FIND_TIME, 2) AS UNSIGNED), CAST(RIGHT(S.FIND_TIME, 2) AS UNSIGNED), 0)
+               END AS foundTime,
+               S.ORG_MSTR_CODE AS regionCode, S.ORG_CODE AS districtCode, S.FIND_PLACE AS place,
+               <include refid="classification"/> AS classification,
+               DATE_ADD(STR_TO_DATE(S.MP_DATE, '%Y%m%d'), INTERVAL 0 DAY) AS manpikDate,
+               DATE_ADD(STR_TO_DATE(S.CA_DATE, '%Y%m%d'), INTERVAL 0 DAY) AS findADate,
+               CAST(S.EMPL_ID AS CHAR) AS workerId, S.EMPL_NAME AS workerName, S.FIND_BAN_CODE AS className,
+               S.JOB_CODE AS jobCode, S.AGE AS age, S.GENDER AS gender, S.RESIDENCE AS residence
+          FROM dashboard_people S
+          LEFT JOIN CDBASE c ON c.PATTERN_ID = 'AT02' AND c.BASE_CODE = S.CLASS2_CODE
+         WHERE ((S.FIND_DATE IS NOT NULL
+            <if test="f.from != null">AND S.FIND_DATE &gt;= REPLACE(#{f.from}, '-', '')</if>
+            <if test="f.to != null">AND S.FIND_DATE &lt;= REPLACE(#{f.to}, '-', '')</if>
             )
-            <if test="!filter.roadOnly">
-                OR (S.MANPIK_DATE IS NOT NULL
-                    <if test="filter.from != null">AND S.MANPIK_DATE &gt;= #{filter.from}</if>
-                    <if test="filter.to != null">AND S.MANPIK_DATE &lt;= #{filter.to}</if>
-                )
+            <if test="!f.roadOnly">
+               OR (NULLIF(S.MP_DATE, '') IS NOT NULL
+                   <if test="f.from != null">AND S.MP_DATE &gt;= REPLACE(#{f.from}, '-', '')</if>
+                   <if test="f.to != null">AND S.MP_DATE &lt;= REPLACE(#{f.to}, '-', '')</if>
+               )
             </if>
-        )
-        <if test="filter.roadOnly">AND S.CLASS2_CODE = '노방'</if>
-        UNION ALL
-        SELECT S.FOUND_DATE, S.FOUND_TIME, S.ORG_MSTR_CODE, S.ORG_CODE, S.PLACE_NAME,
-            COALESCE(S.CLASS2_CODE, '노방'), NULL, NULL
-        FROM (
-            SELECT D.FOUND_DATE, D.FOUND_TIME, D.ORG_MSTR_CODE, D.ORG_CODE, D.PLACE_NAME, D.CLASS2_CODE,
-                ROW_NUMBER() OVER (
-                    PARTITION BY CASE
-                        WHEN D.TGT_ID IS NOT NULL THEN CONCAT('id:', D.TGT_ID)
-                        WHEN NULLIF(D.TGT_CODE, '') IS NOT NULL THEN CONCAT('code:', D.TGT_CODE)
-                        ELSE CONCAT('detail:', D.DAY_DTL_ID) END
-                    ORDER BY D.REPORT_DATE, D.DAY_DTL_ID
-                ) AS fallbackOrder
-            FROM DAYDTL D
-            WHERE D.LIB_ID = #{library} AND D.DATE_UNKNOWN_IND = 'N' AND D.FOUND_DATE IS NOT NULL
-            AND NOT EXISTS (
-                SELECT 1 FROM TGMSTR T WHERE T.LIB_ID = D.LIB_ID
-                AND ((D.TGT_ID IS NOT NULL AND T.TGT_ID = D.TGT_ID) OR
-                    (D.TGT_ID IS NULL AND NULLIF(D.TGT_CODE, '') IS NOT NULL AND T.TGT_CODE = D.TGT_CODE))
-            )
-        ) S
-        WHERE S.fallbackOrder = 1
-        <include refid="scope"/>
-        <if test="filter.from != null">AND S.FOUND_DATE &gt;= #{filter.from}</if>
-        <if test="filter.to != null">AND S.FOUND_DATE &lt;= #{filter.to}</if>
-        <if test="filter.roadOnly">AND COALESCE(S.CLASS2_CODE, '노방') = '노방'</if>
+         )
+         <include refid="scope"/>
+         <if test="f.roadOnly">AND <include refid="road"/></if>
     </select>
 
     <select id="selectActivities" resultMap="activity">
-        SELECT S.ACT_DATE AS day, S.START_TIME AS startTime, S.END_TIME AS endTime,
-            S.ORG_MSTR_CODE AS regionCode, S.ORG_CODE AS districtCode, S.EMPL_ID AS workerId,
-            S.EMPL_CODE AS workerCode, COALESCE(NULLIF(S.EMPL_NAME, ''), P.EMPL_NAME_HAN) AS workerName,
-            P.JOB_CODE AS jobCode, S.PLACE_NAME AS place, S.SESSION_KEY AS sessionKey, S.MEMO AS memo
-        FROM ACTMSTR S LEFT JOIN PSMSTR P ON P.EMPL_ID = S.EMPL_ID AND P.USE_IND = 'Y'
-            AND P.ORG_MSTR_CODE = S.ORG_MSTR_CODE AND P.ORG_CODE = S.ORG_CODE
-        WHERE S.LIB_ID = #{library} AND S.DEL_IND = 'N' AND COALESCE(S.CLASS2_CODE, '노방') = '노방'
-        <include refid="scope"/>
-        <if test="filter.from != null">AND S.ACT_DATE &gt;= DATE_SUB(#{filter.from}, INTERVAL 1 DAY)</if>
-        <if test="filter.to != null">AND S.ACT_DATE &lt;= #{filter.to}</if>
+        WITH <include refid="com.smoa.module.mapper.AnalyticsMapper.dashboardActivitySource"/>
+        SELECT DATE_ADD(STR_TO_DATE(S.BASE_DATE, '%Y%m%d'), INTERVAL 0 DAY) AS day,
+               CASE WHEN S.START_TIME REGEXP '^([01][0-9]|2[0-3])[0-5][0-9]$'
+                    THEN MAKETIME(CAST(LEFT(S.START_TIME, 2) AS UNSIGNED), CAST(RIGHT(S.START_TIME, 2) AS UNSIGNED), 0)
+               END AS startTime,
+               CASE WHEN S.END_TIME REGEXP '^([01][0-9]|2[0-3])[0-5][0-9]$'
+                    THEN MAKETIME(CAST(LEFT(S.END_TIME, 2) AS UNSIGNED), CAST(RIGHT(S.END_TIME, 2) AS UNSIGNED), 0)
+               END AS endTime,
+               S.ORG_MSTR_CODE AS regionCode, S.ORG_CODE AS districtCode, CAST(S.EMPL_ID AS CHAR) AS workerId,
+               NULL AS workerCode, S.EMPL_NAME AS workerName, S.JOB_CODE AS jobCode, S.PLACE AS place,
+               NULL AS memo, <include refid="classification"/> AS classification,
+               (S.MANAGER_IND = 'Y') AS manager, S.BAN_CODE AS className, S.SESSION_KEY AS sessionKey
+          FROM dashboard_activity S
+          LEFT JOIN CDBASE c ON c.PATTERN_ID = 'AT02' AND c.BASE_CODE = S.CLASS2_CODE
+         WHERE DATE_ADD(STR_TO_DATE(S.BASE_DATE, '%Y%m%d'), INTERVAL 0 DAY) IS NOT NULL
+         <include refid="scope"/>
+         <if test="!allActivityTypes">AND <include refid="road"/></if>
+         ORDER BY S.BASE_DATE, S.ACTIVE_ID
+    </select>
+
+    <select id="selectDistrictMembers" resultMap="member">
+        SELECT CAST(S.EMPL_ID AS CHAR) AS id, S.EMPL_NAME_HAN AS name,
+               S.ORG_MSTR_CODE AS regionCode, S.ORG_CODE AS districtCode, S.JOB_CODE AS jobCode, S.BAN_CODE AS className
+          FROM PSMSTR S
+         WHERE S.EFF_DATE_FROM = (SELECT MAX(valid.EFF_DATE_FROM) FROM PSMSTR valid
+                  WHERE valid.EMPL_ID = S.EMPL_ID AND REPLACE(#{asOf}, '-', '') BETWEEN valid.EFF_DATE_FROM AND valid.EFF_DATE_TO)
+         <include refid="scope"/>
+    </select>
+
+    <select id="selectGoalAttainments" resultMap="goalAttainment">
+        WITH <include refid="com.smoa.module.mapper.AnalyticsMapper.dashboardPeopleSource"/>,
+             goal_stages(stageId) AS (SELECT 'CB' UNION ALL SELECT 'MP' UNION ALL SELECT 'CA' UNION ALL SELECT 'HB' UNION ALL SELECT 'HA'
+                              UNION ALL SELECT 'YD' UNION ALL SELECT 'BS' UNION ALL SELECT 'SC' UNION ALL SELECT 'SD'),
+             goal_events AS (
+                  SELECT g.stageId, p.ORG_MSTR_CODE, p.ORG_CODE,
+                         CASE WHEN g.stageId = 'CB' THEN p.FIND_BAN_CODE ELSE p.BAN_CODE END AS BAN_CODE,
+                         CASE g.stageId WHEN 'CB' THEN p.FIND_DATE WHEN 'MP' THEN p.MP_DATE WHEN 'CA' THEN p.CA_DATE WHEN 'HB' THEN p.HB_DATE
+                             WHEN 'HA' THEN p.HA_DATE WHEN 'YD' THEN p.YD_DATE WHEN 'BS' THEN p.BS_DATE
+                             WHEN 'SC' THEN p.SC_DATE WHEN 'SD' THEN p.SD_DATE END AS baseDate
+                    FROM dashboard_people p CROSS JOIN goal_stages g
+             )
+        SELECT S.stageId, DATE_ADD(STR_TO_DATE(S.baseDate, '%Y%m%d'), INTERVAL 0 DAY) AS day,
+               S.ORG_MSTR_CODE AS regionCode, S.ORG_CODE AS districtCode, S.BAN_CODE AS className, COUNT(*) AS amount
+          FROM goal_events S
+         WHERE S.baseDate BETWEEN REPLACE(#{f.from}, '-', '') AND REPLACE(#{f.to}, '-', '')
+           AND DATE_ADD(STR_TO_DATE(S.baseDate, '%Y%m%d'), INTERVAL 0 DAY) IS NOT NULL
+         <include refid="scope"/>
+         GROUP BY S.stageId, S.baseDate, S.ORG_MSTR_CODE, S.ORG_CODE, S.BAN_CODE
     </select>
 </mapper>

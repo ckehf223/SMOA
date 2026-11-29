@@ -3,10 +3,15 @@ package com.smoa.organization;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -14,15 +19,23 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import com.fasterxml.jackson.databind.node.DoubleNode;
+import com.fasterxml.jackson.databind.node.IntNode;
+import com.fasterxml.jackson.databind.node.NullNode;
 import com.smoa.access.AccessGrant;
 import com.smoa.account.Account;
+import com.smoa.analysis.AnalysisData;
+import com.smoa.analysis.DatabaseAnalysis;
 import com.smoa.common.ApiException;
 import com.smoa.config.LibraryContext;
+import com.smoa.module.mapper.RecordsMapper;
 import com.smoa.organization.BusinessService.Filters;
+import com.smoa.organization.BusinessWriteService.GoalPeriodInput;
 import com.smoa.organization.persistence.BusinessMapper;
 import com.smoa.permission.DataScope;
 import com.smoa.permission.DistrictKey;
 import com.smoa.reference.ReferenceRepository;
+import com.smoa.records.RecordRepository;
 import com.smoa.scope.ScopeEnforcer;
 
 class BusinessServiceTest {
@@ -30,10 +43,11 @@ class BusinessServiceTest {
     private final BusinessMapper mapper = mock(BusinessMapper.class);
     private final ReferenceRepository reference = mock(ReferenceRepository.class);
     private final LibraryContext library = mock(LibraryContext.class);
-    private final BusinessService service = new BusinessService(mapper, library, new ScopeEnforcer(reference), reference);
+    private final DatabaseAnalysis database = mock(DatabaseAnalysis.class);
+    private final BusinessService service = new BusinessService(mapper, library, new ScopeEnforcer(reference), reference, database);
 
     @Test
-    void 기간_조회는_구역을_복합키로_제한하고_부분_월의_월별_기록을_제외한다() {
+    void 기간_조회는_구역을_복합키로_제한하고_현재_명부의_가장_높은_일별_활동을_집계한다() {
         when(library.id()).thenReturn("test-library");
         when(reference.activeDistricts()).thenReturn(Set.of(DISTRICT, new DistrictKey("R2", "D1")));
         when(mapper.selectOrganizationMembers(anyMap())).thenReturn(List.of(
@@ -51,44 +65,148 @@ class BusinessServiceTest {
         ArgumentCaptor<Map<String, Object>> arguments = ArgumentCaptor.forClass(Map.class);
         verify(mapper).selectRegionalRecords(arguments.capture());
         assertThat(arguments.getValue()).containsEntry("libraryId", "test-library").containsEntry("districts", Set.of(DISTRICT))
-                .containsEntry("fromMonth", "2026-11").containsEntry("toMonth", "2026-10");
+                .containsEntry("activityFrom", "20261015").containsEntry("activityTo", "20261115");
         assertThatThrownBy(() -> service.regionalActivity(grant(), filters("R2", "D1", null, null, "all")))
                 .isInstanceOf(ApiException.class).extracting("code").isEqualTo("OUT_OF_SCOPE");
     }
 
     @Test
-    void 실적_집계는_확인된_첫_진입만_계산하고_다른_구역_이력을_제외한다() {
+    void 월별_조회는_일별_로그에서_파생하고_미분류_코드를_미기록으로_세지_않는다() {
+        when(reference.activeDistricts()).thenReturn(Set.of(DISTRICT));
+        when(mapper.selectOrganizationMembers(anyMap())).thenReturn(List.of(
+                Map.of("id", "1", "name", "테스트", "useInd", "Y"),
+                Map.of("id", "2", "name", "테스트2", "useInd", "Y")));
+        when(mapper.selectRegionalRecords(anyMap())).thenReturn(List.of(
+                Map.of("id", "20261128:1", "memberId", "1", "statusCode", "AT9", "configuredStatusName", "기타 활동"),
+                Map.of("id", "20261125:2", "memberId", "2", "status", 4),
+                Map.of("id", "20261122:2", "memberId", "2", "status", 1)));
+        when(mapper.selectCodes(anyMap())).thenReturn(List.of(Map.of("groupCode", "AT01", "code", "AT1", "name", "코드 활동명")));
+        var response = service.regionalActivity(grant(), new Filters("R1", "D1", null, null, null, null, "month",
+                "2026-11", null, null, null, null, null, null));
+        assertThat(response).containsEntry("unknownCount", 1);
+        assertThat(rows(response).getFirst()).containsEntry("statusName", "미분류 · 기타 활동").containsEntry("editable", false);
+        assertThat(rows(response).getLast()).containsEntry("statusName", "코드 활동명").containsEntry("id", "20261122:2");
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> arguments = ArgumentCaptor.forClass(Map.class);
+        verify(mapper).selectRegionalRecords(arguments.capture());
+        assertThat(arguments.getValue()).containsEntry("activityFrom", "20261101").containsEntry("activityTo", "20261130");
+    }
+
+    @Test
+    void 일별_조회는_해당_날짜의_소속을_적용한다() {
+        when(reference.activeDistricts()).thenReturn(Set.of(DISTRICT));
+        service.regionalActivity(grant(), new Filters("R1", "D1", null, null, null, null, "day", null, "2026-11-04",
+                null, null, null, null, null));
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<Map<String, Object>> arguments = ArgumentCaptor.forClass(Map.class);
+        verify(mapper).selectOrganizationMembers(arguments.capture());
+        assertThat(arguments.getValue()).containsEntry("memberAsOf", "20261104").containsEntry("activityDay", "20261104");
+    }
+
+    @Test
+    void 목표는_설정된_단계만_표시하고_0건과_미설정을_구분한다() {
         when(library.id()).thenReturn("test-library");
         when(reference.activeDistricts()).thenReturn(Set.of(DISTRICT, new DistrictKey("R2", "D1")));
+        when(mapper.selectCodes(anyMap())).thenReturn(List.of(Map.of("groupCode", "JD01", "code", "CA", "name", "찾A")));
         when(mapper.selectGoals(anyMap())).thenReturn(List.of(Map.of(
-                "id", "1", "regionCode", "R1", "districtCode", "D1", "from", "2026-11-01", "to", "2026-11-30",
-                "stageId", "a", "stageName", "찾A", "target", 2)));
-        when(mapper.selectFindingAttainments(anyMap())).thenReturn(List.of(
-                Map.of("personId", "p1"), Map.of("personId", "p2"), Map.of("personId", "p3", "firstReportStatus", "유지")));
-        when(mapper.selectStageAttainments(anyMap())).thenReturn(List.of(
-                Map.of("personId", "p1", "stageId", "a", "date", "2026-11-02", "baseline", "N", "regionCode", "R1", "districtCode", "D1"),
-                Map.of("personId", "p1", "stageId", "a", "date", "2026-11-03", "baseline", "N", "regionCode", "R1", "districtCode", "D1"),
-                Map.of("personId", "p2", "stageId", "a", "date", "2026-11-03", "baseline", "N", "regionCode", "R2", "districtCode", "D1"),
-                Map.of("personId", "p3", "stageId", "a", "date", "2026-11-03", "baseline", "N", "regionCode", "R1",
-                        "districtCode", "D1", "reason", "일보 최초 확인")));
+                "id", "1", "regionCode", "R1", "districtCode", "D1", "from", "20261101", "to", "20261130",
+                "CA", 2, "MP", 0)));
+        when(database.goalAttainments(any(), any(), any())).thenReturn(List.of(
+                new AnalysisData.GoalAttainment("CA", LocalDate.of(2026, 11, 2), "R1", "D1", null, 1),
+                new AnalysisData.GoalAttainment("CA", LocalDate.of(2026, 11, 2), "R2", "D1", null, 5),
+                new AnalysisData.GoalAttainment("CA", LocalDate.of(2026, 10, 31), "R1", "D1", null, 5)));
         var response = service.goals(grant(), filters(null, null, null, null, null));
-        assertThat(rows(response)).hasSize(1);
-        assertThat(rows(response).getFirst()).containsEntry("actual", 1).containsEntry("shortfall", 1).containsEntry("rate", 50.0);
+        assertThat(rows(response)).hasSize(2);
+        assertThat(rows(response).getFirst()).containsEntry("id", "1-MP").containsEntry("target", 0L)
+                .containsEntry("actual", 0L).containsEntry("rate", null);
+        assertThat(rows(response).getLast()).containsEntry("id", "1-CA").containsEntry("actual", 1L)
+                .containsEntry("stageName", "찾A").containsEntry("shortfall", 1L).containsEntry("rate", 50.0);
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void 기간_목표는_단계_필터와_관계없이_한_행과_모든_단계_값을_제공한다() {
+        when(reference.activeDistricts()).thenReturn(Set.of(DISTRICT));
+        when(mapper.selectCodes(anyMap())).thenReturn(List.of(
+                Map.of("groupCode", "JD01", "code", "CB", "name", "찾B", "sortOrder", 10),
+                Map.of("groupCode", "JD01", "code", "CA", "name", "찾A", "sortOrder", 2)));
+        when(mapper.selectGoals(anyMap())).thenReturn(List.of(
+                Map.of("id", "1", "regionCode", "R1", "districtCode", "D1", "from", "20261101", "to", "20261130",
+                        "version", "checked", "CB", 5, "CA", 0)));
+        when(database.goalAttainments(any(), any(), any())).thenReturn(List.of(
+                new AnalysisData.GoalAttainment("CB", LocalDate.of(2026, 11, 2), "R1", "D1", null, 2)));
+        var filters = new Filters(null, null, null, null, null, "CA", null, null, null, null, null, null, null, null);
+        var response = service.goals(grant(), filters);
+        assertThat(rows(response)).singleElement().satisfies(row -> assertThat(row).containsEntry("id", "1-CA"));
+        var periods = (List<Map<String, Object>>) response.get("periods");
+        assertThat(periods).singleElement().satisfies(period -> {
+            assertThat(period).containsEntry("id", "1").containsEntry("version", "checked");
+            var targets = (Map<String, Long>) period.get("targets");
+            assertThat(targets).hasSize(9).containsEntry("CB", 5L).containsEntry("CA", 0L).containsEntry("SD", null);
+            assertThat((Map<String, Long>) period.get("actuals")).containsEntry("CB", 2L);
+            assertThat(new java.util.ArrayList<>(targets.keySet()).indexOf("CA"))
+                    .isLessThan(new java.util.ArrayList<>(targets.keySet()).indexOf("CB"));
+        });
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void 기간_목표_입력은_여러_단계를_한_번에_저장하고_기존_행은_버전을_검증한다() {
+        when(reference.isActive(DISTRICT)).thenReturn(true);
+        when(reference.activeDistricts()).thenReturn(Set.of(DISTRICT));
+        var write = new BusinessWriteService(mapper, service, mock(RecordsMapper.class), mock(RecordRepository.class),
+                library, new ScopeEnforcer(reference));
+        var input = new GoalPeriodInput("R1", "D1", "1B", LocalDate.of(2026, 11, 2), LocalDate.of(2026, 11, 8),
+                Map.of("CB", IntNode.valueOf(8), "MP", IntNode.valueOf(0), "SD", NullNode.getInstance()), "version");
+        when(mapper.insertGoal(anyMap())).thenAnswer(call -> {
+            call.<Map<String, Object>>getArgument(0).put("newGoalId", 7L);
+            return 1;
+        });
+        assertThat(write.saveGoalPeriod(grant(), null, input)).containsEntry("id", "7");
+        ArgumentCaptor<Map<String, Object>> inserted = ArgumentCaptor.forClass(Map.class);
+        verify(mapper).insertGoal(inserted.capture());
+        assertThat(inserted.getValue()).containsEntry("className", "1B").containsEntry("goalType", "BAN")
+                .containsEntry("targets", Map.of("CB", 8L, "MP", 0L));
+
+        when(mapper.selectMatchingGoalPeriods(anyMap())).thenReturn(List.of(Map.of("id", "7", "version", "stale", "CB", 8L)));
+        assertThatThrownBy(() -> write.saveGoalPeriod(grant(), "7", input))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("WRITE_CONFLICT");
+        assertThatThrownBy(() -> write.saveGoalPeriod(grant(), null, input))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("GOAL_DUPLICATE");
+        verify(mapper, never()).updateGoalPeriod(anyMap());
+
+        when(mapper.selectMatchingGoalPeriods(anyMap())).thenReturn(List.of(Map.of("id", "7", "version", "version", "CB", 8L)));
+        when(mapper.updateGoalPeriod(anyMap())).thenReturn(1);
+        assertThat(write.saveGoalPeriod(grant(), "7", input)).containsEntry("id", "7");
+        ArgumentCaptor<Map<String, Object>> updated = ArgumentCaptor.forClass(Map.class);
+        verify(mapper).updateGoalPeriod(updated.capture());
+        assertThat(updated.getValue()).containsEntry("id", "7").containsEntry("version", "version")
+                .containsEntry("targets", Map.of("CB", 8L, "MP", 0L));
+    }
+
+    @Test
+    void 단계_목표에_정수가_아닌_값이_하나라도_있으면_쓰기_전에_거부한다() {
+        var write = new BusinessWriteService(mapper, service, mock(RecordsMapper.class), mock(RecordRepository.class),
+                library, new ScopeEnforcer(reference));
+        var input = new GoalPeriodInput("R1", "D1", null, LocalDate.of(2026, 11, 2), LocalDate.of(2026, 11, 8),
+                Map.of("CB", IntNode.valueOf(8), "SD", DoubleNode.valueOf(1.5)), null);
+        assertThatThrownBy(() -> write.saveGoalPeriod(grant(), null, input))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("INVALID_TARGET");
+        verify(mapper, never()).insertGoal(anyMap());
+        verify(mapper, never()).updateGoalPeriod(anyMap());
     }
 
     @Test
     void 구역_현황은_같은_활동자의_시간을_합치고_같은_구역_활동과_찾기만_연결한다() {
-        when(library.id()).thenReturn("test-library");
         when(reference.activeDistricts()).thenReturn(Set.of(DISTRICT, new DistrictKey("R2", "D1")));
-        when(mapper.selectOrganizationMembers(anyMap())).thenReturn(List.of(
-                Map.of("id", "known", "regionCode", "R1", "districtCode", "D1", "useInd", "Y", "status", "active")));
-        when(mapper.selectDistrictActivities(anyMap())).thenReturn(List.of(
-                activity("09:10", "10:15", "노방"), activity("09:55", "10:30", "노방"),
-                activity("11:00", "12:00", "소셜링")));
-        when(mapper.selectFindingAttainments(anyMap())).thenReturn(List.of(
+        var analysis = mock(DatabaseAnalysis.class);
+        when(analysis.districtMembers(any(), any(), any())).thenReturn(List.of(new AnalysisData.Member("known", "활동자", "R1", "D1")));
+        when(analysis.read(any(), any(), eq(LocalDate.of(2026, 11, 12)), eq(true))).thenReturn(new AnalysisData.Rows(List.of(
                 finding("R1", "2026-11-13", "09:00"), finding("R1", "2026-11-13", "10:30"),
-                finding("R1", "2026-11-12", "12:00"), finding("R2", "2026-11-13", "09:30")));
-        var service = new RegionDataService(this.service, mapper, new ScopeEnforcer(reference));
+                finding("R1", "2026-11-12", "12:00"), finding("R2", "2026-11-13", "09:30")), List.of(
+                activity("09:10", "10:15", "노방"), activity("09:55", "10:30", "노방"),
+                activity("11:00", "12:00", "소셜링"))));
+        var service = new RegionDataService(this.service, analysis, new ScopeEnforcer(reference));
         var result = service.overview(grant(), new RegionDataService.Query("2026-11-13", "2026-11-13", null, null, "노방"));
         assertThat(result.total().minutes()).isEqualTo(80);
         assertThat(result.total().matched()).isEqualTo(1);
@@ -100,14 +218,14 @@ class BusinessServiceTest {
         assertThat(result.hours().get(10).minutes()).isEqualTo(30);
     }
 
-    private static Map<String, Object> activity(String start, String end, String classification) {
-        return Map.of("regionCode", "R1", "districtCode", "D1", "memberId", "known", "date", "2026-11-13",
-                "start", start, "endTime", end, "classification2", classification);
+    private static AnalysisData.Activity activity(String start, String end, String classification) {
+        return new AnalysisData.Activity(LocalDate.of(2026, 11, 13), LocalTime.parse(start), LocalTime.parse(end),
+                "R1", "D1", "known", null, "활동자", null, null, null, classification, false);
     }
 
-    private static Map<String, Object> finding(String region, String date, String time) {
-        return Map.of("regionCode", region, "districtCode", "D1", "memberId", "known", "date", date,
-                "foundTime", time, "classification2", "노방");
+    private static AnalysisData.Finding finding(String region, String date, String time) {
+        return new AnalysisData.Finding(LocalDate.parse(date), LocalTime.parse(time), region, "D1", null, "노방",
+                null, null, "known", "활동자");
     }
 
     @SuppressWarnings("unchecked")

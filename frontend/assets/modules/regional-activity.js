@@ -1,9 +1,14 @@
 import { field, h, select } from '../js/ui.js';
 import { action, column, dateFields, districtKey, districtSelect, editor, editorActions, input, mountData, saveRow, section } from './business-ui.js';
+import { mobileRecordList } from './mobile-record-list.js';
 
 const STATUSES = ['미기록', '적극적 활동자', '전도비 후원자', '소극적 활동자', '비활동자'];
 const MODES = [['month', '월별'], ['day', '일자별'], ['range', '기간 조회'], ['all', '전체 기록']];
 const number = (value) => value.toLocaleString('ko-KR');
+const statusLabel = (data, index) => data.statusLabels?.[index] || STATUSES[index];
+const statusOptions = (data) => (data.statusOrder ?? STATUSES.map((_, index) => index))
+  .map((index) => [index, statusLabel(data, index)]);
+const statusCount = (data, index) => Number(data.countsByStatus?.[index] ?? data.counts[statusLabel(data, index)] ?? 0);
 
 function moveDate(value, fallback, step, month) {
   const anchor = new Date((value || fallback) + (month ? '-01' : '') + 'T00:00:00Z');
@@ -24,21 +29,21 @@ function picker(label, name, value, today, month = false) {
     field(label, control), step(-1, '‹', month ? '이전 달' : '이전 날'), step(1, '›', month ? '다음 달' : '다음 날'), reset) };
 }
 
-function activitySummary(counts) {
-  const [unrecorded, active, support, passive, inactive] = STATUSES.map((label) => Number(counts[label] ?? 0));
+function activitySummary(data) {
+  const [unrecorded, active, support, passive, inactive] = STATUSES.map((_, index) => statusCount(data, index));
   const working = active + support + passive;
   return [working, inactive, working + inactive, unrecorded];
 }
 
 function statusTag(code, name) {
-  return h('span', { class: 'regional-status regional-status-' + (Number(code) || 0) },
+  return h('span', { class: 'regional-status regional-status-' + (code ?? 'unknown') },
     code ? h('span', { 'aria-hidden': 'true', text: code }) : null, name || STATUSES[Number(code) || 0]);
 }
 
 function summaryView(ctx, data, values) {
   const month = values.mode === 'month';
   const unit = values.mode === 'all' ? '건' : '명';
-  const current = activitySummary(data.counts);
+  const current = activitySummary(data);
   const labels = values.mode === 'all' ? ['활동 기록', '비활동 기록', '기록 합계'] : ['활동자', '비활동자', '기록 인원', '명부 미기록'];
   const cards = labels.map((label, index) => h('article',
     { class: 'regional-summary-card' }, h('h4', { text: label }),
@@ -59,7 +64,7 @@ function summaryView(ctx, data, values) {
     ctx.api.get('/api/programs/regionalActivity/data/list?' + params).then((previous) => {
       if (!caption.isConnected) return;
       caption.textContent += ' · 전월 ' + previousMonth;
-      const prior = activitySummary(previous.counts);
+      const prior = activitySummary(previous);
       cards.forEach((card, index) => {
         const delta = current[index] - prior[index];
         const className = delta === 0 ? '' : delta > 0 ? ' up' : ' down';
@@ -71,9 +76,12 @@ function summaryView(ctx, data, values) {
   }
   return h('section', { class: 'regional-summary' },
     h('header', { class: 'activity-goal-heading' }, h('h3', { text: title }), caption),
+    month || values.mode === 'range' ? h('p', { class: 'muted',
+      text: '현재 명부에 있는 구성원마다 기간 중 가장 높은 활동 상태를 한 번 집계합니다.' }) : null,
+    data.unknownCount ? h('p', { class: 'muted', text: `분류되지 않은 활동 상태 ${number(data.unknownCount)}${unit}` }) : null,
     h('div', { class: 'regional-summary-grid' }, cards),
-    h('div', { class: 'regional-status-totals' }, STATUSES.map((label, index) =>
-      h('span', {}, statusTag(index, label), h('strong', { text: number(data.counts[label] ?? 0) + unit })))));
+    h('div', { class: 'regional-status-totals' }, statusOptions(data).map(([index, label]) =>
+      h('span', {}, statusTag(index, label), h('strong', { text: number(statusCount(data, index)) + unit })))));
 }
 
 export async function mount(ctx) {
@@ -107,12 +115,15 @@ export async function mount(ctx) {
       return [h('div', { class: 'regional-mode-row', role: 'group', 'aria-label': '조회 기준' }, mode, ...buttons),
         date.node, month.node, ...range,
         field('구역', districtSelect(data.districts, 'scope', districtKey(values))),
-        field('활동 상태', select([['', '전체 상태'], ...STATUSES.map((name, i) => [i, name])], values.status, { name: 'status' }))];
+        field('활동 상태', select([['', '전체 상태'], ...statusOptions(data)], values.status, { name: 'status' }))];
     },
     render(data, values, context, refresh) {
       const canWrite = context.permissions?.write;
+      const dailyView = values.mode === 'day' || values.mode === 'all';
+      const writableMembers = data.members.filter((member) => member.regionCode && member.districtCode);
       const open = (row = {}) => {
-        const status = field('활동 상태', select(STATUSES.slice(1).map((name, i) => [i + 1, name]), row.status || 1, { name: 'status' }));
+        const status = field('활동 상태', select([['', '상태 선택'], ...statusOptions(data).filter(([index]) => index > 0)],
+          row.status || '', { name: 'status', required: true }));
         if (row.id) {
           editor(context, '활동 상태 편집', [
             h('p', { class: 'muted', text: [row.memberName, row.districtName, row.date || row.month].filter(Boolean).join(' · ') }),
@@ -120,37 +131,31 @@ export async function mount(ctx) {
           ], (body) => saveRow(context, endpoint, row, { status: Number(body.status) }), refresh);
           return;
         }
-        const mode = select([['day', '일'], ['month', '월']], values.mode === 'month' ? 'month' : 'day', { name: 'interval' });
-        const date = field('활동일', input('date', values.date || data.today, { type: 'date' }));
-        const month = field('활동월', input('month', values.month || data.today.slice(0, 7), { type: 'month' }));
-        const update = () => {
-          date.hidden = month.lastChild.required = mode.value === 'month';
-          month.hidden = date.lastChild.required = mode.value === 'day';
-          date.lastChild.disabled = date.hidden;
-          month.lastChild.disabled = month.hidden;
-        };
-        mode.addEventListener('change', update);
-        update();
-        editor(context, '활동 상태 등록', [
-          field('구성원', select([['', '구성원 선택'], ...data.members.map((member) => [member.id,
-            [member.name, member.districtName, member.code].filter(Boolean).join(' / ')])], row.memberId, { name: 'memberId', required: true })),
-          field('등록 기준', mode), date, month, status,
-        ], ({ interval, ...body }) => saveRow(context, endpoint, row, { ...body, status: Number(body.status) }), refresh);
+        const date = field('활동일', input('date', values.mode === 'day' && values.date ? values.date : data.today, { type: 'date', required: true }));
+        editor(context, '활동일 기록', [date,
+          field('구성원', select([['', '구성원 선택'], ...writableMembers.map((member) => [member.id,
+            [member.name, member.regionName, member.districtName, member.classLabel].filter(Boolean).join(' / ')])], row.memberId,
+          { name: 'memberId', required: true })),
+          status,
+        ], (body) => saveRow(context, endpoint, row, { ...body, status: Number(body.status) }), refresh);
       };
+      const records = section((values.mode === 'range' ? '구성원별 기간 활동기록' : '구성원별 활동기록') + ' (' + number(data.items.length)
+        + (values.mode === 'all' ? '건)' : '명)'), [
+          column('memberName', '구성원', (row) => h('div', { class: 'activity-member' },
+            h('strong', { text: row.memberName || '명부 미연결' }), row.className ? h('small', { class: 'muted', text: row.className }) : null)),
+          column('regionName', '지역'), column('districtName', '구역'), column('month', '활동월'),
+          column('date', dailyView ? '기록일' : '기준 기록일', (row) => row.date || '—'),
+          column('statusName', '활동 상태', (row) => statusTag(row.status, row.statusName)),
+          ...(canWrite && dailyView ? [column('actions', '관리', (row) => row.editable ? row.id
+            ? editorActions(context, endpoint, row, open, refresh)
+            : action('등록', () => open(row)) : null)] : []),
+        ], data.items, '조회 조건에 맞는 활동기록이 없습니다.');
+      mobileRecordList(records.querySelector('.table-wrap'), 0);
       return [
         summaryView(context, data, values),
-        canWrite ? h('div', { class: 'activity-goal-toolbar actions' }, action('활동 등록', () => open(), 'primary')) : null,
-        section((values.mode === 'range' ? '구성원별 기간 활동기록' : '구성원별 활동기록') + ' (' + number(data.items.length)
-          + (values.mode === 'all' ? '건)' : '명)'), [
-          column('memberName', '구성원', (row) => h('div', { class: 'activity-member' },
-            h('strong', { text: row.memberName }), row.memberCode ? h('small', { class: 'muted', text: row.memberCode }) : null)),
-          column('regionName', '지역'), column('districtName', '구역'), column('month', '활동월'),
-          column('date', '기록일', (row) => row.date || (row.id ? '월별 기록' : '—')),
-          column('statusName', '활동 상태', (row) => statusTag(row.status, row.statusName)),
-          ...(canWrite ? [column('actions', '관리', (row) => row.id
-            ? editorActions(context, endpoint, row, open, refresh)
-            : action('등록', () => open(row)))] : []),
-        ], data.items, '조회 조건에 맞는 활동기록이 없습니다.'),
+        canWrite && writableMembers.length ? h('div', { class: 'activity-goal-toolbar actions' },
+          action('활동일 기록', () => open(), 'primary')) : null,
+        records,
       ];
     },
   });

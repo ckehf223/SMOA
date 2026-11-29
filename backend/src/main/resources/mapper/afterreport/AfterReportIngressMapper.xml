@@ -1,0 +1,69 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smoa.afterreport.AfterReportIngressMapper">
+    <select id="memberCandidates" resultType="map">
+        SELECT DISTINCT EMPL_ID AS memberId, ORG_MSTR_CODE AS regionCode, ORG_CODE AS districtCode
+          FROM PSMSTR
+         WHERE EMPL_NAME_HAN = #{name}
+           AND EFF_DATE_FROM &lt;= #{date} AND EFF_DATE_TO &gt;= #{date}
+         LIMIT 2
+    </select>
+    <sql id="auditColumns">
+        SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM
+    </sql>
+    <sql id="auditValues">
+        #{actor}, '0.0.0.1', UTC_TIMESTAMP(), #{actor}, '0.0.0.1', UTC_TIMESTAMP()
+    </sql>
+    <insert id="insertManager" parameterType="map" useGeneratedKeys="true" keyColumn="REPORT_ID" keyProperty="reportId">
+        INSERT INTO MANAGER_REPORT
+            (SUBMISSION_ID, SUBMISSION_HASH, ORG_MSTR_CODE, ORG_CODE, BASE_DATE, `TIME`, PLACE, START_TIME, END_TIME,
+             EMPL_ID, EMPL_NAME_HAN, RECOVERY_NAME, ACTIVE_CNT, TOTAL_FIND_CNT, FIND_CNT, REMARK,
+             QUESTION1, ANSWER1, QUESTION2, ANSWER2, QUESTION3, ANSWER3, QUESTION4, ANSWER4,
+             <include refid="auditColumns"/>)
+        VALUES
+            (#{submissionId}, #{submissionHash}, #{regionCode}, #{districtCode}, #{date}, #{slot}, #{location}, #{start}, #{end},
+             #{memberId}, #{name}, #{potionName}, #{headcount}, #{findings}, #{personalFindings}, #{notes},
+             #{question1}, #{answer1}, #{question2}, #{answer2}, #{question3}, #{answer3}, #{question4}, #{answer4},
+             <include refid="auditValues"/>)
+    </insert>
+    <insert id="insertParticipant" parameterType="map" useGeneratedKeys="true" keyColumn="REPORT_ID" keyProperty="reportId">
+        INSERT INTO ACTIVE_REPORT
+            (SUBMISSION_ID, SUBMISSION_HASH, ORG_MSTR_CODE, ORG_CODE, BASE_DATE, `TIME`, PLACE, START_TIME, END_TIME,
+             EMPL_ID, EMPL_NAME_HAN, FIND_CNT, REMARK,
+             QUESTION1, ANSWER1, QUESTION2, ANSWER2, QUESTION3, ANSWER3, QUESTION4, ANSWER4,
+             <include refid="auditColumns"/>)
+        VALUES
+            (#{submissionId}, #{submissionHash}, #{regionCode}, #{districtCode}, #{date}, #{slot}, #{location}, #{start}, #{end},
+             #{memberId}, #{name}, #{findings}, #{notes},
+             #{question1}, #{answer1}, #{question2}, #{answer2}, #{question3}, #{answer3}, #{question4}, #{answer4},
+             <include refid="auditValues"/>)
+    </insert>
+    <insert id="insertTime" parameterType="map">
+        INSERT INTO ACTIVE_MSTR
+            (ACTIVE_TYPE, BASE_DATE, PLACE, START_TIME, END_TIME, EMPL_ID, EMPL_NAME_HAN, MANAGER_IND,
+             SOURCE_REPORT_ID, SEGMENT_NO, <include refid="auditColumns"/>)
+        VALUES
+            ('LB', #{date}, #{location}, #{start}, #{end}, #{memberId}, #{name}, #{managerInd},
+             #{reportId}, #{segmentNo}, <include refid="auditValues"/>)
+    </insert>
+    <update id="replaceManager">
+        UPDATE MANAGER_REPORT
+           SET SUBMISSION_HASH = #{submissionHash}, PLACE = #{location}, START_TIME = #{start}, END_TIME = #{end},
+               EMPL_ID = #{memberId}, EMPL_NAME_HAN = #{name}, RECOVERY_NAME = #{potionName},
+               ACTIVE_CNT = #{headcount}, TOTAL_FIND_CNT = #{findings}, FIND_CNT = #{personalFindings}, REMARK = #{notes},
+               ANSWER1 = #{answer1}, ANSWER2 = #{answer2}, ANSWER3 = #{answer3}, ANSWER4 = #{answer4},
+               SYS_MUSR_ID = #{actor}, SYS_MUSR_IP = '0.0.0.1', SYS_MUSR_DTTM = UTC_TIMESTAMP()
+         WHERE REPORT_ID = #{reportId}
+    </update>
+    <delete id="deleteManagerTimes">
+        DELETE FROM ACTIVE_MSTR WHERE MANAGER_IND = 'Y' AND SOURCE_REPORT_ID = #{id}
+    </delete>
+    <select id="lockManagerReceipt" resultType="map">
+        SELECT REPORT_ID AS reportId, SUBMISSION_HASH AS submissionHash
+          FROM MANAGER_REPORT WHERE SUBMISSION_ID = #{id} FOR UPDATE
+    </select>
+    <select id="lockParticipantReceipt" resultType="map">
+        SELECT REPORT_ID AS reportId, SUBMISSION_HASH AS submissionHash
+          FROM ACTIVE_REPORT WHERE SUBMISSION_ID = #{id} FOR UPDATE
+    </select>
+</mapper>

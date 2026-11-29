@@ -111,6 +111,21 @@ class MyBatisRecordRepositoryTest {
     }
 
     @Test
+    void 운영_대상자는_날짜_시각_나이를_검증하고_전화번호를_마스킹한다() {
+        Map<String, Object> row = Map.of("id", 12L, "foundDate", "20260230", "foundTime", "0930", "manpikDate", "20260228",
+                "dropoutDate", "20260301", "age", "미상", "phoneLast4", "010-0000-1234", "notes", "문의 010-0000-1234");
+        Person p = MyBatisRecordRepository.toCanonicalPerson(row);
+        assertThat(p.str(PersonField.FOUND_DATE)).isNull();
+        assertThat(p.values()).containsEntry(PersonField.DATE_UNKNOWN, true).doesNotContainKey(PersonField.AGE);
+        assertThat(p.str(PersonField.FOUND_TIME)).isEqualTo("09:30");
+        assertThat(p.str(PersonField.MANPIK_DATE)).isEqualTo("2026-02-28");
+        assertThat(p.str(PersonField.DROPOUT_DATE)).isEqualTo("2026-03-01");
+        assertThat(p.str(PersonField.NOTES)).doesNotContain("010-0000-1234").contains("1234");
+        assertThat(p.hasPhone()).isFalse();
+        assertThat(p.phoneLast4()).isNull();
+    }
+
+    @Test
     void 독립_활동은_대상자_없이_NPE_없이_읽힌다() {
         Map<String, Object> row = new HashMap<>();
         row.put("id", 5L);
@@ -273,7 +288,7 @@ class MyBatisRecordRepositoryTest {
                 null, false, false, null, "acct-1", "가상관리자", null, "person.update", "TGMSTR", "12");
         repository.appendHistory(entry, "{\"name\":\"가\"}", "{\"name\":\"나\"}");
         InOrder order = inOrder(mapper);
-        order.verify(mapper).lockLibrary("LIB-T");
+        order.verify(mapper).lockBusinessWrites(eq("LIB-T"), any());
         order.verify(mapper).selectLastChangeLog("LIB-T");
         ArgumentCaptor<Map<String, Object>> captor = ArgumentCaptor.forClass(Map.class);
         order.verify(mapper).insertChangeLog(captor.capture());

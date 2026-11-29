@@ -126,8 +126,16 @@
 .calling-target-detail { width: min(540px, calc(100vw - 32px)); }
 .calling-dialog::backdrop,
 .calling-target-detail::backdrop { background: rgb(0 0 0 / 42%); }
-.calling-dialog-head { border-bottom: 1px solid var(--line); padding: 14px var(--calling-inset); }
+.calling-dialog-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1px solid var(--line);
+  padding: 14px var(--calling-inset);
+}
 .calling-dialog-head h2 { margin: 0; font-size: 18px; }
+.calling-dialog-close { min-width: 44px; min-height: 44px; padding: 4px; font-size: 22px; }
 .calling-editor, .calling-import { padding: var(--calling-inset); }
 .calling-dialog-foot { justify-content: flex-end; padding-top: 8px; }
 .calling-picker { padding-bottom: 7px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
@@ -138,7 +146,14 @@
 .calling-picker input[readonly] { background: var(--design-table-row); }
 .calling-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 12px; }
 .calling-target-results:not(:empty) { margin-bottom: 12px; }
-.calling-target-results .table-wrap { max-height: 225px; overflow: auto; }
+.calling-selected-target { padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--radius); overflow-wrap: anywhere; }
+.calling-selected-target > p { margin: 2px 0 0; }
+.calling-selected-target > p:empty { display: none; }
+.calling-picker-matches { list-style: none; max-height: min(16rem, 38dvh); overflow: auto; padding: 0 6px; margin: 0; border: 1px solid var(--line); border-radius: var(--radius); }
+.calling-picker-matches > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px; }
+.calling-picker-matches > li + li { border-top: 1px solid var(--line); }
+.calling-picker-matches p { margin: 2px 0 0; overflow-wrap: anywhere; }
+.calling-picker-matches .btn, .calling-retry .btn { min-height: 44px; }
 .calling-import textarea { min-height: min(30dvh, 17rem); resize: vertical; }
 .calling-preview:not(:empty) { margin-top: 16px; }
 .calling-preview .actions { margin-top: 12px; }
@@ -220,7 +235,61 @@
   .calling-filter-fields,
   .calling-filter-fields:has(> :nth-child(6)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .calling-filter-search, .calling-filter-dates { grid-column: 1 / -1; }
+  .calling-metrics { gap: 8px; }
+  .calling-metric {
+    grid-template-rows: auto auto 1fr;
+    min-height: 0;
+    padding: 10px;
+  }
+  .calling-metric-value small { margin-inline-start: 3px; }
+  .calling-lag-metrics { gap: 6px; }
+  .calling-lag-metrics > div { min-width: 0; padding: 6px; overflow-wrap: anywhere; }
+  .calling-lag .data { table-layout: fixed; }
+  .calling-lag .data :is(th, td) {
+    padding-inline: 6px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .calling-lag .calling-rate-cell { gap: 3px; flex-wrap: wrap; }
 }
-@container calling-module (max-width: 370px) {
-  .calling-metrics, .calling-lag-metrics { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 600px) {
+  .program-page[data-program-id="callingManage"] .calling-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .program-page[data-program-id="callingManage"] .calling-icon-button {
+    min-height: 44px;
+    justify-content: center;
+    padding-inline: 6px;
+    font-size: 13px;
+  }
+  .calling-filter-fields input,
+  .calling-filter-fields select { min-width: 0; }
+  .calling-filters :is(input, select),
+  .calling-dialog :is(input, select, textarea) { font-size: 16px; }
+  .calling-filters .btn { min-height: 44px; }
+  .calling-filter-fields > button[type="submit"] { grid-column: 1 / -1; }
+  .calling-filter-foot > .calling-periods {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    flex: 1 1 200px;
+  }
+  .calling-periods .btn { padding-inline: 5px; }
+  .calling-dialog { width: calc(100% - 16px); }
+  .calling-dialog .calling-field-grid { grid-template-columns: minmax(0, 1fr); }
+  .calling-dialog .field,
+  .calling-dialog .field :is(input, select, textarea) { min-width: 0; }
+  .calling-dialog .calling-dialog-foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    padding-block: 8px;
+    background: var(--panel);
+  }
+  .calling-dialog-foot > .btn,
+  .calling-pagination > .btn { min-height: 44px; }
+  .calling-target-detail dl.detail { grid-template-columns: minmax(5rem, 0.55fr) minmax(0, 1fr); }
+}
+@media (max-width: 540px) {
+  .program-page[data-program-id="callingStats"] .calling-filter-fields > button[type="submit"] { grid-column: auto; }
 }

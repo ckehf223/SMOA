@@ -16,13 +16,11 @@ public interface BusinessMapper {
 
     List<Map<String, Object>> selectGoals(Map<String, Object> query);
 
-    List<Map<String, Object>> selectFindingAttainments(Map<String, Object> query);
+    List<Map<String, Object>> selectMatchingGoalPeriods(Map<String, Object> query);
 
-    List<Map<String, Object>> selectStageAttainments(Map<String, Object> query);
 
     List<Map<String, Object>> selectRegionalRecords(Map<String, Object> query);
 
-    List<Map<String, Object>> selectDistrictActivities(Map<String, Object> query);
 
     List<Map<String, Object>> selectSocialPrograms(Map<String, Object> query);
 
@@ -36,13 +34,13 @@ public interface BusinessMapper {
 
     int archiveMember(Map<String, Object> row);
 
-    int countDuplicateGoals(Map<String, Object> row);
 
     int insertGoal(Map<String, Object> row);
 
     int updateGoal(Map<String, Object> row);
 
-    int deleteGoal(Map<String, Object> row);
+    int updateGoalPeriod(Map<String, Object> row);
+
 
     int insertRegionalRecord(Map<String, Object> row);
 

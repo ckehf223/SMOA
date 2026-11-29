@@ -1,0 +1,45 @@
+package com.smoa.dailyevangelism;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+
+import com.smoa.permission.DistrictKey;
+
+public final class DailyEvangelismData {
+    private DailyEvangelismData() {}
+
+    public record DistrictOption(String regionCode, String districtCode, String name, String regionName) {}
+    public record Stage(String code, String name) {}
+    public record ActivityOption(int status, String code, String name) {}
+    public record Member(String employeeId, String name, String className, Integer status) {}
+    public record Target(String personId, String name, String stageCode, String stageName, String status,
+            String dropReason, String source, LocalDate findDate, String revision, String introducer) {}
+    public record Context(LocalDate date, List<DistrictOption> districts, List<Member> members, List<Target> targets,
+            List<Stage> stages, List<Target> pendingIntake, List<Stage> type1Options, List<ActivityOption> activityOptions) {}
+
+    public record ActivityInput(String employeeId, Integer status) {}
+    public record ActivityRequest(String date, String regionCode, String districtCode, List<ActivityInput> activities) {}
+    public record NewTargetRequest(String date, String regionCode, String districtCode, String name,
+            String employeeId, String stageCode, String findDate, String type1, String type2) {}
+    public record UpdateTargetRequest(String date, String regionCode, String districtCode, String stageCode,
+            String dropReason, String revision) {}
+    public record AssignIntakeRequest(String date, String regionCode, String districtCode, String employeeId,
+            String revision) {}
+
+    public record Change(LocalDate date, String personId, String name, String action, String fromStage, String toStage,
+            String dropReason, String employeeName, String className, LocalDate findDate, String type1, String type2) {}
+    public record Period(LocalDate from, LocalDate to, Map<Integer, Integer> statusCounts, int activeCount,
+            List<Change> changes, String reportText) {}
+    public record WeeklyComparison(int activeDifference, Map<Integer, Integer> statusDifferences) {}
+    public record Summary(LocalDate date, Period day, Period week, Period previousWeek, WeeklyComparison weeklyComparison) {}
+
+    record Person(long id, Long employeeId, String name, String employeeName, String className, String stageCode,
+            LocalDate findDate, LocalDate failDate, String failReason, String source, String revision,
+            String type1, String type2) {}
+    record Employee(long id, String name, String className) {}
+    record RecordedActivity(LocalDate date, long employeeId, String name, String className, int status) {}
+    record NewPerson(DistrictKey district, LocalDate date, Employee employee, String name, String stageCode,
+            LocalDate findDate, String type1, String type2) {}
+    record TargetChange(DistrictKey district, LocalDate date, Person person, String nextStage, String dropReason) {}
+}

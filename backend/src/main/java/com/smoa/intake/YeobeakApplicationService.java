@@ -1,0 +1,218 @@
+package com.smoa.intake;
+
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+
+import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.smoa.access.AccessGrant;
+import com.smoa.callingsheet.PhoneMasker;
+import com.smoa.callingsheet.ScopeSpec;
+import com.smoa.common.ApiException;
+import com.smoa.crypto.ContactCrypto.ContactCryptoException;
+import com.smoa.crypto.ContactVault;
+import com.smoa.intake.persistence.YeobeakApplicationMapper;
+import com.smoa.program.ProgramAction;
+import com.smoa.reference.ReferenceRepository;
+
+@Service
+@Profile({"local", "prod"})
+public class YeobeakApplicationService {
+    public static final String PROGRAM = "yeobeakApplications";
+    private static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
+    private static final Set<String> ASSIGNMENTS = Set.of("all", "assigned", "unassigned");
+
+    private final YeobeakApplicationMapper mapper;
+    private final ReferenceRepository reference;
+    private final ContactVault vault;
+    private final ObjectMapper json;
+
+    YeobeakApplicationService(YeobeakApplicationMapper mapper, ReferenceRepository reference, ContactVault vault,
+            ObjectMapper json) {
+        this.mapper = mapper;
+        this.reference = reference;
+        this.vault = vault;
+        this.json = json;
+    }
+
+    public record Summary(String applicationId, String submittedAt, String name, String phoneLast4, String gender,
+            String birthDate, String location, String regionCode, String districtCode, String districtName,
+            boolean assigned, String personId) { }
+
+    public record Page(List<Summary> items, long total, int page, int size) { }
+
+    public record Plans(List<String> selected, String other) { }
+
+    public record Detail(@JsonUnwrapped Summary summary, String originalBirthDate, String residence, String directing, Plans plans,
+            String occupation, String field, String availability, String referral, String notes,
+            boolean consented, String consentVersion, String consentedAt) { }
+
+    public record Filter(String qLike, String phoneLast4, LocalDateTime from, LocalDateTime until,
+            String assignment, String place, int page, int size, long offset) { }
+
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    private record OriginalAnswers(String name, String birthDate, String residence, String directing, Plans plans, String occupation,
+            String field, String availability, String referral, String notes) {
+        @Override
+        public String toString() {
+            return "OriginalAnswers[redacted]";
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public Page page(AccessGrant grant, Map<String, String> filters) {
+        requireRead(grant);
+        Filter filter = parse(filters);
+        var scope = ScopeSpec.of(grant, reference);
+        if (scope.isEmpty()) return new Page(List.of(), 0, filter.page(), filter.size());
+
+        var districts = scope.districtPairs();
+        long total = mapper.count(filter, scope.unassigned(), districts);
+        var items = filter.offset() < total ? mapper.page(filter, scope.unassigned(), districts).stream()
+                .map(row -> summary(row, value(row, "name"))).toList() : List.<Summary>of();
+        return new Page(items, total, filter.page(), filter.size());
+    }
+
+    @Transactional(readOnly = true)
+    public Detail detail(AccessGrant grant, String applicationId) {
+        requireRead(grant);
+        String id = canonicalId(applicationId);
+        var scope = ScopeSpec.of(grant, reference);
+        if (scope.isEmpty()) throw notFound();
+        var row = mapper.detail(id, scope.unassigned(), scope.districtPairs());
+        if (row == null || row.isEmpty()) throw notFound();
+
+        OriginalAnswers answers = readAnswers(id, value(row, "applicationDetail"));
+        var summary = summary(row, answers.name() == null ? value(row, "name") : answers.name());
+        var plans = answers.plans();
+        var selected = plans == null || plans.selected() == null ? List.<String>of()
+                : plans.selected().stream().filter(Objects::nonNull).map(YeobeakApplicationService::masked).toList();
+        return new Detail(summary, masked(answers.birthDate()), masked(answers.residence()), masked(answers.directing()),
+                new Plans(selected, plans == null ? null : masked(plans.other())), masked(answers.occupation()),
+                masked(answers.field()), masked(answers.availability()), masked(answers.referral()), masked(answers.notes()),
+                "Y".equals(value(row, "consentInd")), masked(value(row, "consentVersion")), value(row, "consentedAt"));
+    }
+
+    private OriginalAnswers readAnswers(String applicationId, String envelope) {
+        try {
+            if (envelope != null) {
+                String plaintext = vault.openText(envelope, YeobeakIntakeService.aad(applicationId, "APPLICATION_DETAIL_ENC"));
+                OriginalAnswers answers = json.readValue(plaintext, OriginalAnswers.class);
+                if (answers != null) return answers;
+            }
+        } catch (ContactCryptoException | JsonProcessingException ignored) {
+            // 원문·봉투가 예외 정보에 포함되지 않도록 응답에는 정해진 메시지만 담는다.
+        }
+        throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "APPLICATION_DETAIL_UNAVAILABLE",
+                "보관된 신청서 내용을 확인할 수 없습니다. 관리자에게 문의해 주세요.");
+    }
+
+    private static Summary summary(Map<String, Object> row, String name) {
+        String region = value(row, "regionCode");
+        String district = value(row, "districtCode");
+        String last4 = value(row, "phoneLast4");
+        return new Summary(value(row, "applicationId"), value(row, "submittedAt"), masked(name),
+                last4 != null && last4.matches("[0-9]{4}") ? last4 : null, value(row, "gender"), value(row, "birthDate"),
+                masked(value(row, "location")), masked(region), masked(district), masked(value(row, "districtName")),
+                region != null && district != null, value(row, "personId"));
+    }
+
+    private static String masked(String text) {
+        return PhoneMasker.maskForDisplay(text);
+    }
+
+    private static String value(Map<String, Object> row, String key) {
+        Object value = row.get(key);
+        return value == null ? null : value.toString();
+    }
+
+    private static Filter parse(Map<String, String> filters) {
+        String query = text(filters.get("q"), 100);
+        String last4 = query != null && query.matches("[0-9]{4}") ? query : null;
+        String qLike = query == null ? null : '%' + query.replace("!", "!!").replace("%", "!%").replace("_", "!_") + '%';
+        LocalDate from = date(filters.get("from"));
+        LocalDate until = date(filters.get("to"));
+        if (from != null && until != null && from.isAfter(until)) throw invalidFilters();
+        String assignment = text(filters.get("assignment"), 16);
+        if (assignment == null) assignment = "all";
+        if (!ASSIGNMENTS.contains(assignment)) throw invalidFilters();
+        int page = number(filters.get("page"), 1, 10_000);
+        int size = number(filters.get("size"), 25, 100);
+        return new Filter(qLike, last4, utc(from), utc(until == null ? null : until.plusDays(1)), assignment,
+                text(filters.get("place"), 100), page, size, (long) (page - 1) * size);
+    }
+
+    private static String text(String value, int max) {
+        if (value == null || value.isBlank()) return null;
+        String clean = value.strip();
+        if (clean.length() > max || clean.codePoints().anyMatch(Character::isISOControl)) throw invalidFilters();
+        return clean;
+    }
+
+    private static int number(String value, int defaultValue, int max) {
+        if (value == null || value.isBlank()) return defaultValue;
+        try {
+            int result = Integer.parseInt(value);
+            if (result >= 1 && result <= max) return result;
+        } catch (NumberFormatException ignored) {
+            // 형식과 범위 오류는 같은 응답으로 처리한다.
+        }
+        throw invalidFilters();
+    }
+
+    private static LocalDate date(String value) {
+        if (value == null || value.isBlank()) return null;
+        try {
+            LocalDate day = LocalDate.parse(value);
+            if (day.getYear() >= 1900 && day.getYear() <= 9998) return day;
+        } catch (DateTimeParseException ignored) {
+            // DB가 저장할 수 있는 날짜와 형식만 받는다.
+        }
+        throw invalidFilters();
+    }
+
+    private static LocalDateTime utc(LocalDate day) {
+        return day == null ? null : day.atStartOfDay(KOREA).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
+    }
+
+    private static String canonicalId(String raw) {
+        if (raw != null && raw.length() == 36) {
+            try {
+                String id = UUID.fromString(raw).toString();
+                if (id.equalsIgnoreCase(raw)) return id;
+            } catch (IllegalArgumentException ignored) {
+                // 존재하지 않는 번호와 같은 응답으로 처리한다.
+            }
+        }
+        throw notFound();
+    }
+
+    private static void requireRead(AccessGrant grant) {
+        if (!grant.canAll(PROGRAM, ProgramAction.ACCESS, ProgramAction.READ)) {
+            throw ApiException.forbidden("APPLICATION_ACCESS_DENIED", "여백 신청서 조회 권한을 확인해 주세요.");
+        }
+    }
+
+    private static ApiException invalidFilters() {
+        return ApiException.badRequest("INVALID_APPLICATION_FILTERS", "신청서 검색 조건을 확인해 주세요.");
+    }
+
+    private static ApiException notFound() {
+        return ApiException.notFound("신청서를 찾을 수 없습니다.");
+    }
+}

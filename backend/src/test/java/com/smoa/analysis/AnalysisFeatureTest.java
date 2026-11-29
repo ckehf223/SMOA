@@ -63,11 +63,11 @@ class AnalysisFeatureTest extends ApiTestBase {
         assertThat(periods).containsExactly(new DiagnosticsAnalysis.Period(date.minusDays(1), date),
                 new DiagnosticsAnalysis.Period(date.minusDays(8), date.minusWeeks(1)),
                 new DiagnosticsAnalysis.Period(date.minusDays(15), date.minusWeeks(2)));
-        var found = new AnalysisData.Finding(date, java.time.LocalTime.of(16, 0), "R1", "D1", "장소", "노방", null, null);
+        var found = new AnalysisData.Finding(date, java.time.LocalTime.of(16, 0), "R1", "D1", "장소", "노방", null, null, null, null);
         var a = new AnalysisData.Activity(date, java.time.LocalTime.of(16, 0), java.time.LocalTime.of(16, 20), "R1", "D1",
-                "1", null, "활동자", "직장인", "장소", null, "주관자");
+                "1", null, "활동자", "직장인", "장소", null, "노방", true);
         var b = new AnalysisData.Activity(date, java.time.LocalTime.of(16, 30), java.time.LocalTime.of(16, 50), "R1", "D1",
-                "2", null, "활동자", "학생", "장소", null, "주관자");
+                "2", null, "활동자", "학생", "장소", null, "노방", true);
         var result = FindingAnalysis.summarize(new Filter(date, date, null, null, true),
                 new AnalysisData.Rows(List.of(found), List.of(a, b)), Map.of(), "직장인");
         assertThat(result.total()).isEqualTo(1);
@@ -77,22 +77,27 @@ class AnalysisFeatureTest extends ApiTestBase {
     }
 
     @Test
-    void 미이관_스냅샷은_중복_집계를_방지하고_SQL_범위와_날짜를_바인딩한다() throws Exception {
-        String resource = "mapper/analysis/AnalysisMapper.xml";
+    void 현재_스키마의_조회는_복합_구역키와_날짜를_바인딩한다() throws Exception {
         Configuration config = new Configuration();
-        try (var input = getClass().getClassLoader().getResourceAsStream(resource)) {
-            assertThat(input).isNotNull();
-            new XMLMapperBuilder(input, config, resource, config.getSqlFragments()).parse();
+        for (String resource : List.of("mapper/module/RecordsMapper.xml", "mapper/module/AnalyticsMapper.xml", "mapper/analysis/AnalysisMapper.xml")) {
+            try (var input = getClass().getClassLoader().getResourceAsStream(resource)) {
+                assertThat(input).isNotNull();
+                new XMLMapperBuilder(input, config, resource, config.getSqlFragments()).parse();
+            }
         }
         var ns = AnalysisMapper.class.getName() + ".";
-        var sqlParams = Map.of("library", "lib", "filter", new Filter(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31), "R1", "D1", true),
-                "districts", List.of(new DistrictKey("R1", "D1")), "unassigned", false);
+        var sqlParams = Map.of("schema", Map.of("introducerCodes", true, "activityReportScope", true),
+                "f", new Filter(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 1, 31), "R1", "D1", true),
+                "districts", List.of(new DistrictKey("R1", "D1")), "unassigned", false,
+                "allActivityTypes", false, "asOf", LocalDate.of(2026, 1, 31));
         var findings = config.getMappedStatement(ns + "selectFindings").getBoundSql(sqlParams).getSql();
         var activity = config.getMappedStatement(ns + "selectActivities").getBoundSql(sqlParams).getSql();
-        for (String sql : List.of(findings, activity)) assertThat(sql).contains("S.LIB_ID = ?", "OR (S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?)")
-                .doesNotContain("PHONE_ENC", "SOURCE_ENC");
-        assertThat(findings).contains("ROW_NUMBER() OVER", "NOT EXISTS", "T.TGT_ID = D.TGT_ID", "S.FOUND_DATE >= ?");
-        assertThat(activity).contains("DATE_SUB(?, INTERVAL 1 DAY)");
+        var members = config.getMappedStatement(ns + "selectDistrictMembers").getBoundSql(sqlParams).getSql();
+        for (String sql : List.of(findings, activity, members)) assertThat(sql).contains("OR (S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?)")
+                .doesNotContain("LIB_ID", "TGMSTR", "ACTMSTR", "DAYDTL", "PHONE_ENC", "SOURCE_ENC", "EMPL_CODE");
+        assertThat(findings).contains("FROM PERSON_MSTR", "S.FIND_DATE >= REPLACE(?", "S.CA_DATE", "PATTERN_ID = 'AT02'");
+        assertThat(activity).contains("FROM ACTIVE_MSTR", "SOURCE_REPORT_ID", "S.MANAGER_IND = 'Y'", "a.BASE_DATE BETWEEN REPLACE(?");
+        assertThat(members).contains("FROM PSMSTR", "BETWEEN valid.EFF_DATE_FROM AND valid.EFF_DATE_TO");
     }
 
     private static void person(TestClient client, String name, String region, String find, String time, String manpik) throws Exception {

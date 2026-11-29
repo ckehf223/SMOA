@@ -60,7 +60,7 @@ public record SmoaProperties(
         }
     }
 
-    /** 업무 자료실. local/prod 에서는 필수이며 자동 선택하지 않는다. */
+    /** Optional compatibility key for previously stored settings and encrypted values. */
     public record Storage(@DefaultValue("") String libraryId) {
     }
 

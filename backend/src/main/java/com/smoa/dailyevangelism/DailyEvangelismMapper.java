@@ -1,0 +1,50 @@
+package com.smoa.dailyevangelism;
+
+import java.util.List;
+import java.util.Map;
+
+import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
+
+@Mapper
+public interface DailyEvangelismMapper {
+    List<Map<String, Object>> roster(Map<String, Object> query);
+
+    List<Map<String, Object>> activity(Map<String, Object> query);
+
+    int upsertActivity(Map<String, Object> row);
+
+    int deleteActivity(Map<String, Object> row);
+
+    boolean intakeAvailable();
+
+    Map<String, Object> introducerColumns();
+
+    List<Map<String, Object>> targets(Map<String, Object> query);
+
+    List<Map<String, Object>> pendingIntake(Map<String, Object> query);
+
+    Map<String, Object> lockPendingIntake(Map<String, Object> query);
+
+    int assignIntakeSheet(Map<String, Object> row);
+
+    int assignIntakeTarget(Map<String, Object> row);
+
+    Map<String, Object> lockTarget(Map<String, Object> query);
+
+    int insertTarget(Map<String, Object> row);
+
+    int updateTarget(Map<String, Object> row);
+
+    boolean journalAvailable();
+
+    int insertChange(Map<String, Object> row);
+
+    List<Map<String, Object>> listChanges(Map<String, Object> query);
+
+    List<Map<String, Object>> listHistoricalChanges(Map<String, Object> query);
+
+    String selectWeekStart(@Param("storageKey") String storageKey);
+
+    List<Map<String, Object>> selectCodes(@Param("group") String group);
+}

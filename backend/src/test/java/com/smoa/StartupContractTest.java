@@ -2,6 +2,9 @@ package com.smoa;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 
 import java.util.stream.Stream;
 
@@ -9,20 +12,29 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.context.support.GenericApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
 
 import com.smoa.bootstrap.StorageProfileGuard.StorageProfileException;
+import com.smoa.config.LibraryContext;
 
 /**
- * 프로파일 미지정 / 미완료 Mapper 계약이면 기동이 실패하고 메모리 모드로 대체되지 않음을 검증한다.
- * 어떤 경우에도 DB 에 연결하지 않는다: 프로파일 검사는 컨텍스트 생성 전에 실패하고, local/prod 의 계약 검사는
- * SqlSessionFactory 설정만 확인한다. 접속 정보는 build.gradle 의 test 환경 변수(예약 도메인 db.invalid·더미 값)이며
- * Hikari 는 첫 getConnection 에서 연결하므로 연결 시도 자체가 일어나지 않는다.
+ * 저장소 프로파일과 DB 연결 확인의 기동 계약을 검증한다. DB 성공 경로는 JDBC 대역,
+ * 연결 실패 경로는 Gradle이 지정한 예약 도메인(db.invalid)을 사용한다.
  */
 class StartupContractTest {
 
     private static ConfigurableApplicationContext run(String... args) {
+        return run(null, args);
+    }
+
+    private static ConfigurableApplicationContext run(JdbcTemplate jdbc, String... args) {
         SpringApplication application = new SpringApplication(SmoaApplication.class);
         application.setWebApplicationType(WebApplicationType.SERVLET);
+        if (jdbc != null) {
+            application.addInitializers((GenericApplicationContext context) ->
+                    context.registerBean(JdbcTemplate.class, () -> jdbc));
+        }
         String[] all = Stream.concat(Stream.of("--spring.main.banner-mode=off", "--server.port=0"), Stream.of(args)).toArray(String[]::new);
         return application.run(all);
     }
@@ -52,34 +64,39 @@ class StartupContractTest {
     }
 
     @Test
-    void local_프로파일은_자료실ID가_없으면_DB_연결_전에_실패하고_자동선택_또는_메모리로_대체하지_않는다() {
-        // Mapper 계약(identity/reference/records)은 실제 XML 로 연결되었으므로 이제 자료실 ID 명시가 첫 번째 시작 조건이다.
-        assertThatThrownBy(() -> run("--spring.profiles.active=local")).satisfies(e -> {
-            Throwable root = rootCause(e);
-            assertThat(root).isInstanceOf(IllegalStateException.class);
-            assertThat(root.getMessage()).contains("SMOA_LIBRARY_ID", "자동으로 선택하지 않습니다");
-        });
+    void local_프로파일은_호환_키_없이_DB_연결만_확인하고_기동한다() {
+        assertStartsWithDefaultStorageKey("local");
     }
 
     @Test
-    void prod_프로파일도_자료실ID가_없으면_실패한다() {
-        assertThatThrownBy(() -> run("--spring.profiles.active=prod")).satisfies(e -> {
-            Throwable root = rootCause(e);
-            assertThat(root.getMessage()).contains("SMOA_LIBRARY_ID");
-        });
+    void prod_프로파일도_호환_키_없이_DB_연결만_확인하고_기동한다() {
+        assertStartsWithDefaultStorageKey("prod");
+    }
+
+    private static void assertStartsWithDefaultStorageKey(String profile) {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        try (var context = run(jdbc, "--spring.profiles.active=" + profile, "--smoa.otp.required=false",
+                "--smoa.storage.library-id=")) {
+            assertThat(context.getBean(LibraryContext.class).id()).isEqualTo("SYSTEM");
+            assertThat(context.getBeanNamesForType(com.smoa.account.memory.MemoryAccountRepository.class)).isEmpty();
+            assertThat(context.getBeanNamesForType(com.smoa.account.persistence.MyBatisAccountRepository.class)).hasSize(1);
+        }
+        verify(jdbc).afterPropertiesSet();
+        verify(jdbc).queryForObject("SELECT 1", Integer.class);
+        verifyNoMoreInteractions(jdbc);
     }
 
     @Test
-    void local_프로파일은_자료실ID_형식이_잘못되면_실패한다() {
+    void local_프로파일은_호환_키_형식이_잘못되면_실패한다() {
         assertThatThrownBy(() -> run("--spring.profiles.active=local", "--smoa.storage.library-id=bad id;drop"))
                 .satisfies(e -> assertThat(rootCause(e).getMessage()).contains("SMOA_LIBRARY_ID", "형식"));
     }
 
     @Test
-    void local_프로파일은_자료실ID가_있으면_모든_빈과_Mapper_계약이_연결되고_DB_연결_단계에서만_실패한다() {
+    void local_프로파일에서_DB_연결이_실패하면_기동이_중단된다() {
         // 해석되지 않는 예약 도메인(db.invalid)·짧은 풀 타임아웃: 실제 DB 에는 연결하지 않는다. 빈 연결·Mapper 계약 검사가 먼저 통과해야
-        // 이 지점(첫 DB 사용)까지 온다. 실패 원인이 "빈 없음/Mapper 누락/자료실 미지정"이 아님을 확인한다.
-        assertThatThrownBy(() -> run("--spring.profiles.active=local", "--smoa.storage.library-id=LIB-TEST",
+        // 실패 원인이 빈이나 Mapper 누락이 아님을 확인한다.
+        assertThatThrownBy(() -> run("--spring.profiles.active=local",
                 "--spring.datasource.hikari.connection-timeout=250", "--spring.datasource.hikari.initialization-fail-timeout=-1"))
                 .satisfies(e -> {
                     String chain = chainMessages(e);

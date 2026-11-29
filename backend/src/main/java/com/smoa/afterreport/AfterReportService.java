@@ -27,6 +27,7 @@ import com.smoa.afterreport.AfterReportData.TimeRange;
 import com.smoa.common.ApiException;
 import com.smoa.permission.DataScope;
 import com.smoa.permission.DistrictKey;
+import com.smoa.permission.ScopeType;
 import com.smoa.program.ProgramAction;
 import com.smoa.reference.Region;
 import com.smoa.reference.ReferenceRepository;
@@ -78,7 +79,7 @@ public class AfterReportService {
             throw invalid("조회 기간 또는 페이지 범위를 확인해 주세요.");
         }
         Filter filter = filter(grant, from, to, regionCode, districtCode, role, page, size);
-        if (filter.districts().isEmpty()) {
+        if (!filter.hasScope()) {
             return new Page(List.of(), 0, page, size);
         }
         var result = repository.find(filter);
@@ -93,7 +94,7 @@ public class AfterReportService {
         permit(grant, programId, false);
         Filter filter = filter(grant, from, to, regionCode, districtCode, null, 1, 1);
         var totals = new AfterReportAnalysis(PARTICIPANT_CHECKS);
-        if (!filter.districts().isEmpty()) {
+        if (filter.hasScope()) {
             repository.visit(filter, totals::add);
         }
         return totals.result();
@@ -108,13 +109,14 @@ public class AfterReportService {
         }
         DataScope allowed = enforcer.effectiveScope(grant);
         List<DistrictKey> districts;
-        if (regionCode != null || districtCode != null) {
+        boolean selectedDistrict = regionCode != null || districtCode != null;
+        if (selectedDistrict) {
             DistrictKey selected = key(regionCode, districtCode);
             districts = allowed.allows(selected) ? List.of(selected) : List.of();
         } else {
             districts = allowed.districts().stream().sorted().toList();
         }
-        return new Filter(begin, end, districts, role, page, size);
+        return new Filter(begin, end, districts, !selectedDistrict && allowed.type() == ScopeType.ALL, role, page, size);
     }
 
     public Report save(AccessGrant grant, String programId, Submission body) {
@@ -154,7 +156,7 @@ public class AfterReportService {
         String location = value(body.location(), 80, true, true, "활동 장소");
         String name = value(body.name(), 80, true, true, "성명");
         List<TimeRange> ranges = ranges(role, body.timeRanges());
-        int findings = count(body.findings(), "찾기 건수");
+        long findings = count(body.findings(), "찾기 건수");
         if (role == Role.ORGANIZER) {
             if (body.participantScores() != null || body.remarks() != null) {
                 throw invalid("주관자 보고 항목을 확인해 주세요.");
@@ -226,11 +228,12 @@ public class AfterReportService {
         throw invalid("활동일을 확인해 주세요.");
     }
 
-    private static int count(JsonNode raw, String label) {
-        if (!integer(raw) || raw.intValue() < 0) {
-            throw invalid(label + "를 0 이상의 정수로 입력해 주세요.");
+    private static long count(JsonNode raw, String label) {
+        if (raw == null || !raw.isIntegralNumber() || !raw.canConvertToLong()
+                || raw.longValue() < 0 || raw.longValue() > 9_999_999_999_999L) {
+            throw invalid(label + "를 0 이상의 13자리 이하 정수로 입력해 주세요.");
         }
-        return raw.intValue();
+        return raw.longValue();
     }
 
     private static boolean absent(JsonNode value) {

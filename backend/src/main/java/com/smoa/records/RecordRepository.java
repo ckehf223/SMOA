@@ -64,9 +64,16 @@ public interface RecordRepository {
     record StageQuery(String from, String to, String regionCode, String districtCode) {
     }
 
-    record ActivityTotals(long personCount, long personMinutes, long standaloneCount, long standaloneMinutes) {
+    record TimeSegmentTotals(long count, long minutes, long missingTimeCount) {}
+
+    record ActivityTotals(long personCount, long personMinutes, long standaloneCount, long standaloneMinutes,
+            TimeSegmentTotals timeSegments) {
+        public ActivityTotals(long personCount, long personMinutes, long standaloneCount, long standaloneMinutes) {
+            this(personCount, personMinutes, standaloneCount, standaloneMinutes, null);
+        }
+
         public long total() {
-            return personCount + standaloneCount;
+            return timeSegments == null ? personCount + standaloneCount : timeSegments.count();
         }
     }
 
@@ -79,7 +86,7 @@ public interface RecordRepository {
 
     // ---- 공통코드/참조 ----
 
-    /** 이 자료실의 공통코드. 그룹 코드 → 항목(정렬 순서). 단계는 STAGE 그룹이다. */
+    /** 공통코드의 그룹별 항목. 단계는 STAGE 그룹이다. */
     Map<String, List<CodeItem>> codes();
 
     /** 허용 범위의 조직원 명부에 이 ID가 있는가. */
@@ -89,6 +96,8 @@ public interface RecordRepository {
     EmployeePage searchEmployees(String q, DataScope scope, int limit);
 
     // ---- 대상자 ----
+
+    default boolean canonicalPeopleReadOnly() { return false; }
 
     List<Person> searchPeople(PeopleQuery query, DataScope scope);
 
@@ -117,6 +126,10 @@ public interface RecordRepository {
     // ---- 활동 ----
 
     List<Activity> searchActivities(ActivityQuery query, DataScope scope);
+
+    default boolean activitiesAreTimeSegments() {
+        return false;
+    }
 
     long countActivities(ActivityQuery query, DataScope scope);
 

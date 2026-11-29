@@ -26,6 +26,8 @@ export async function mountPackages(ctx) {
   let busy = false;
 
   const list = h('div');
+  const search = h('input', { type: 'search', placeholder: '패키지 이름 또는 ID', 'aria-label': '패키지 검색' });
+  const resultCount = h('p', { class: 'muted identity-search-count', role: 'status' });
   const editor = h('section', { class: 'panel package-editor', 'aria-labelledby': 'package-editor-title' });
   const addPackage = h('button', {
     class: 'btn primary small', type: 'button', text: '패키지 추가', onclick: () => selectPackage(null),
@@ -33,21 +35,29 @@ export async function mountPackages(ctx) {
   ctx.container.append(h('div', { class: 'package-layout' },
     h('aside', { class: 'panel package-list', 'aria-labelledby': 'package-list-title' },
       h('div', { class: 'package-section-header' }, h('h3', { id: 'package-list-title', text: '패키지 목록' }), addPackage),
-      list), editor));
+      field('패키지 검색', search), resultCount, list), editor));
+  search.addEventListener('input', renderList);
 
   function defaultPackage() {
     return packages.find((pkg) => !pkg.superAdmin) ?? packages[0] ?? null;
   }
 
   function renderList() {
+    const term = search.value.normalize('NFKC').trim().toLocaleLowerCase('ko-KR');
+    const found = packages.filter((pkg) => [pkg.packageId, pkg.name, scopeLabel(pkg.dataScope)].some((value) =>
+      String(value ?? '').normalize('NFKC').toLocaleLowerCase('ko-KR').includes(term)));
+    const selectedOutside = selected && !found.some((pkg) => pkg.packageId === selected.packageId);
+    resultCount.textContent = `${found.length.toLocaleString('ko-KR')}개 / 전체 ${packages.length.toLocaleString('ko-KR')}개`
+      + (selectedOutside ? ` · 편집 중 ${selected.name}` : '');
     clear(list).append(table([
       { label: '패키지', render: (pkg) => h('button', {
         class: 'package-select', type: 'button', 'aria-pressed': String(selected?.packageId === pkg.packageId),
+        'aria-label': pkg.name + ' 선택',
         onclick: () => selectPackage(pkg),
       }, h('strong', { text: pkg.name }), h('small', { text: scopeLabel(pkg.dataScope) }),
       pkg.superAdmin ? badge('시스템 보호', 'warn') : pkg.active ? null : badge('비활성', 'error')) },
       { label: '계정', key: 'accountCount' },
-    ], packages, '등록된 패키지가 없습니다.'));
+    ], found, packages.length ? '검색 조건에 해당하는 패키지가 없습니다.' : '등록된 패키지가 없습니다.'));
   }
 
   function selectPackage(pkg) {
@@ -63,7 +73,7 @@ export async function mountPackages(ctx) {
     renderList();
     const title = h('h3', {
       id: 'package-editor-title', tabindex: -1,
-      text: pkg?.superAdmin ? pkg.name : pkg ? '패키지 편집' : '새 패키지',
+      text: pkg?.superAdmin ? pkg.name : pkg ? `${pkg.name} 편집` : '새 패키지',
     });
     clear(editor).append(title);
     if (focus) title.focus();

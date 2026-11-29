@@ -1,0 +1,76 @@
+.mobile-record-label { display: none; }
+
+@media (max-width: 600px) {
+  .mobile-record-list,
+  .calling-history .mobile-record-list {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .mobile-record-list table.data,
+  .mobile-record-list tbody { display: block; min-width: 0; }
+
+  .mobile-record-list thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .mobile-record-list tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 12px;
+    padding: 12px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .mobile-record-list table.data tbody tr > :is(th, td) {
+    display: block;
+    position: static;
+    min-width: 0;
+    max-width: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    text-align: start;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .mobile-record-list table.data tbody tr > td[data-label="활동 메모"] {
+    min-width: 0;
+    max-width: 100%;
+    white-space: pre-wrap;
+  }
+
+  .mobile-record-list .mobile-record-primary {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    font-size: 16px;
+    font-weight: 700;
+  }
+
+  .mobile-record-list .mobile-record-actions,
+  .mobile-record-list .mobile-record-empty { grid-column: 1 / -1; }
+
+  .mobile-record-list .mobile-record-actions .actions {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .mobile-record-list .mobile-record-label {
+    display: block;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  .mobile-record-list .record-person { min-width: 0; }
+  .mobile-record-list .btn { min-height: 44px; }
+  .mobile-record-list .btn.calling-target-link,
+  .mobile-record-list .btn.record-person-link { font-size: inherit; min-height: 44px; }
+  .mobile-record-list .calling-record-notes { min-width: 0; max-width: none; }
+}

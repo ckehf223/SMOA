@@ -30,18 +30,27 @@ import org.junit.jupiter.api.Test;
 
 import com.smoa.account.persistence.AccountMapper;
 import com.smoa.afterreport.AfterReportMapper;
+import com.smoa.afterreport.AfterReportIngressMapper;
 import com.smoa.analysis.AnalysisMapper;
+import com.smoa.analytics.StageFlowMapper;
 import com.smoa.callingsheet.persistence.CallingSheetMapper;
+import com.smoa.dailyevangelism.DailyEvangelismMapper;
+import com.smoa.districtreport.DistrictDailyReportMapper;
+import com.smoa.intake.persistence.YeobeakApplicationMapper;
+import com.smoa.intake.persistence.YeobeakIntakeMapper;
+import com.smoa.memberhistory.MemberHistoryMapper;
 import com.smoa.module.mapper.AnalyticsMapper;
 import com.smoa.module.mapper.CallingMapper;
 import com.smoa.module.mapper.RecordsMapper;
+import com.smoa.module.mapper.StageStrengthMapper;
 import com.smoa.organization.persistence.BusinessMapper;
 import com.smoa.permission.persistence.PackageMapper;
 import com.smoa.program.persistence.ProgramMapper;
 import com.smoa.records.ActivityField;
 import com.smoa.records.PersonField;
 import com.smoa.reference.persistence.ReferenceMapper;
-import com.smoa.settings.persistence.LibrarySettingsMapper;
+import com.smoa.regiontrend.RegionTrendMapper;
+import com.smoa.settings.persistence.SystemSettingsMapper;
 
 /**
  * DB 에 연결하지 않고 실제 mapper XML 을 MyBatis 로 파싱해 검증한다(BoundSql 만 렌더링, 어떤 SQL 도 실행하지 않는다).
@@ -55,8 +64,12 @@ class MapperSqlContractTest {
             "mapper/module/AnalyticsMapper.xml", "mapper/module/CallingMapper.xml", "mapper/module/GoalsMapper.xml",
             "mapper/module/ImportsMapper.xml", "mapper/module/OrganizationMapper.xml", "mapper/module/SocialingMapper.xml",
             "mapper/organization/BusinessMapper.xml", "mapper/callingsheet/CallingSheetMapper.xml",
-            "mapper/analysis/AnalysisMapper.xml", "mapper/settings/LibrarySettingsMapper.xml",
-            "mapper/afterreport/AfterReportMapper.xml"};
+            "mapper/analysis/AnalysisMapper.xml", "mapper/settings/SystemSettingsMapper.xml",
+            "mapper/afterreport/AfterReportMapper.xml", "mapper/afterreport/AfterReportIngressMapper.xml",
+            "mapper/intake/YeobeakIntakeMapper.xml", "mapper/intake/YeobeakApplicationMapper.xml",
+            "mapper/dailyevangelism/DailyEvangelismMapper.xml", "mapper/districtreport/DistrictDailyReportMapper.xml",
+            "mapper/analytics/StageFlowMapper.xml", "mapper/module/StageStrengthMapper.xml",
+            "mapper/memberhistory/MemberHistoryMapper.xml", "mapper/regiontrend/RegionTrendMapper.xml"};
 
     private static Configuration configuration;
 
@@ -117,7 +130,61 @@ class MapperSqlContractTest {
         assertThat(MapperContractVerifier.CONTRACTS.keySet()).containsExactlyInAnyOrder(ProgramMapper.class,
                 PackageMapper.class, AccountMapper.class, ReferenceMapper.class, RecordsMapper.class, AnalyticsMapper.class,
                 CallingMapper.class, CallingSheetMapper.class, BusinessMapper.class, AnalysisMapper.class,
-                LibrarySettingsMapper.class, AfterReportMapper.class);
+                SystemSettingsMapper.class, AfterReportMapper.class, AfterReportIngressMapper.class,
+                YeobeakIntakeMapper.class, YeobeakApplicationMapper.class, DailyEvangelismMapper.class,
+                DistrictDailyReportMapper.class, StageFlowMapper.class, StageStrengthMapper.class,
+                MemberHistoryMapper.class, RegionTrendMapper.class);
+    }
+
+    @Test
+    void 단계_현황에서는_권한_내_복합_구역과_정확한_목표_기간만_조회한다() {
+        String namespace = StageFlowMapper.class.getName() + ".";
+        var parameters = map("schema", map("introducerCodes", true), "f",
+                map("from", "2026-11-01", "to", "2026-11-25", "regionCode", null, "districtCode", null),
+                "districts", List.of(pair("R1", "D1"), pair("R2", "D1")), "unassigned", false);
+        assertThat(sql(namespace + "selectDatedStages", parameters)).contains(
+                "p.INTRO_ORG_CODE", "R.FAIL_DATE AS failDate", "p.FAIL_RSN AS failReason",
+                "(R.ORG_MSTR_CODE = ? AND R.ORG_CODE = ?) OR (R.ORG_MSTR_CODE = ? AND R.ORG_CODE = ?)")
+                .doesNotContain("PHONE_ENC", "TGSTGLOG", "R.ORG_CODE IS NULL");
+        assertThat(sql(namespace + "selectPeriodTargets", parameters)).contains(
+                "G.TYPE = 'GU'", "G.START_DATE = REPLACE(?, '-', '')", "G.END_DATE = REPLACE(?, '-', '')",
+                "(G.ORG_MSTR_CODE = ? AND G.ORG_CODE = ?) OR (G.ORG_MSTR_CODE = ? AND G.ORG_CODE = ?)");
+    }
+
+    @Test
+    void 구역별_집계에서_이관_열은_준비된_경우에만_읽고_복합_구역을_유지한다() {
+        String namespace = DistrictDailyReportMapper.class.getName() + ".";
+        var parameters = map("from", "20261101", "through", "20261129", "targetsThrough", "20261130",
+                "districts", List.of(pair("R1", "D1"), pair("R2", "D1")), "findA", false, "journal", false,
+                "introducerCodes", false, "introducerNames", false, "teacherCodes", false, "teacherNames", false);
+        assertThat(sql(namespace + "selectEvents", parameters)).doesNotContain("p.CA_DATE", "p.TEACHER_ORG_CODE",
+                "p.INTRO_ORG_CODE").contains("HAVING COUNT(*) = 1");
+        assertThat(sql(namespace + "selectGoals", parameters)).contains("TARGET_VALUE", "s.TYPE = 'GU'",
+                "(s.ORG_MSTR_CODE = ? AND s.ORG_CODE = ?) OR (s.ORG_MSTR_CODE = ? AND s.ORG_CODE = ?)");
+        parameters.put("findA", true);
+        parameters.put("teacherNames", true);
+        assertThat(sql(namespace + "selectEvents", parameters)).contains("p.CA_DATE", "p.TEACHER_ORG_NAME",
+                "SELECT 3, 'youngTta'", "SELECT 7, 'youngTtaIntroducer'",
+                "WHEN 3 THEN p.YD_DATE", "WHEN 7 THEN p.YD_DATE", "WHEN ev.ordinal = 3 THEN CASE");
+    }
+
+    @Test
+    void 전도일보는_실제_업무_테이블과_업무일_유효_명부를_사용한다() {
+        String namespace = DailyEvangelismMapper.class.getName() + ".";
+        var parameters = map("regionCode", "R1", "districtCode", "D1", "from", "20261129", "to", "20261129",
+                "intakeAvailable", false, "journalAvailable", false, "kind", "STAGE", "toStage", "MP",
+                "firstFinding", false);
+        assertThat(sql(namespace + "activity", parameters)).contains("LOCAL_ACTIVE_LOG", "PSMSTR",
+                "e.EFF_DATE_FROM <= a.BASE_DATE AND e.EFF_DATE_TO >= a.BASE_DATE",
+                "r.ORG_MSTR_CODE = ? AND r.ORG_CODE = ?");
+        assertThat(sql(namespace + "targets", parameters)).contains("FROM PERSON_MSTR").doesNotContain("CALLING_SHEET");
+        assertThat(sql(namespace + "listHistoricalChanges", parameters)).contains("MP_DATE", "FAIL_DATE")
+                .doesNotContain("DAILY_EVANGELISM_TARGET_LOG");
+        assertThat(sql(namespace + "updateTarget", parameters)).contains("MP_DATE = COALESCE");
+        parameters.put("intakeAvailable", true);
+        parameters.put("journalAvailable", true);
+        assertThat(sql(namespace + "lockTarget", parameters)).contains("CALLING_SHEET", "FOR UPDATE");
+        assertThat(sql(namespace + "listHistoricalChanges", parameters)).contains("DAILY_EVANGELISM_TARGET_LOG");
     }
 
     @Test
@@ -228,12 +295,25 @@ class MapperSqlContractTest {
         for (String id : List.of("selectCodeItems", "selectMigrationSourceId", "selectPeople", "selectPersonById",
                 "selectActivities", "selectActivityById", "selectHistory", "countHistory", "selectStageTransitions",
                 "updatePerson", "updateActivity", "attachInitialPhone", "insertStageLog", "insertStatusLog",
-                "lockLibrary", "selectLastChangeLog", "selectLibrary")) {
+                "selectLastChangeLog")) {
             assertThat(sql(ns + id, p)).as(id).containsPattern("LIB_ID\\s*=\\s*\\?");
         }
         for (String id : List.of("insertPerson", "insertActivity", "insertChangeLog")) {
             assertThat(sql(ns + id, map("libId", "L"))).as(id).contains("LIB_ID");
             assertThat(params(ns + id, map("libId", "L"))).as(id).startsWith("libId");
+        }
+    }
+
+    @Test
+    void 시스템_설정과_업무_저장_잠금은_SYSCFG를_사용한다() {
+        var parameters = map("libId", "SYSTEM");
+        String lock = "com.smoa.module.mapper.RecordsMapper.lockBusinessWrites";
+        assertThat(sql(lock, parameters)).contains("INSERT INTO SYSCFG", "BUSINESS_WRITE_LOCK", "ON DUPLICATE KEY UPDATE");
+        assertThat(params(lock, parameters)).containsExactly("libId", "stamp.userId", "stamp.ip", "stamp.utcNow",
+                "stamp.userId", "stamp.ip", "stamp.utcNow");
+        String settings = "com.smoa.settings.persistence.SystemSettingsMapper.";
+        for (String id : List.of("selectWeekStart", "selectWebMenuGroups")) {
+            assertThat(sql(settings + id, parameters)).contains("FROM SYSCFG", "LIB_ID = ?").doesNotContain("LIBMSTR");
         }
     }
 
@@ -287,7 +367,8 @@ class MapperSqlContractTest {
         String id = "com.smoa.module.mapper.RecordsMapper.insertPerson";
         List<String> props = params(id, map());
         for (PersonField field : PersonField.values()) {
-            if (field == PersonField.DELETED) {   // 새 행은 항상 DEL_IND='N' 리터럴
+            if (field == PersonField.DELETED || field == PersonField.DROPOUT_DATE) {
+                // 신규 행은 삭제되지 않으며 탈락일은 운영 대상자의 이력에서만 조회한다.
                 continue;
             }
             assertThat(props).as(field.key()).contains(field.key());
@@ -296,6 +377,20 @@ class MapperSqlContractTest {
         assertThat(text).doesNotContain("PHONE_ENC").doesNotContain("SOURCE_ENC").doesNotContain("TGT_ID,").contains("ROW_VERSION");
         assertThat(configuration.getMappedStatement("com.smoa.module.mapper.RecordsMapper.insertPerson").getKeyProperties()).containsExactly("id");
         assertThat(configuration.getMappedStatement("com.smoa.module.mapper.RecordsMapper.insertPerson").getKeyColumns()).containsExactly("TGT_ID");
+    }
+
+    @Test
+    void 대상자_운영_조회는_등록된_구역과_가려진_연락처만_사용한다() {
+        var f = baseFilter();
+        f.put("phoneLast4", "0000");
+        f.put("q", "가상");
+        var p = listParams(false, List.of(pair("R1", "D1")), f);
+        p.put("shape", map("introScope", true, "maskedContact", true, "intakeContact", true, "sourceType1", true));
+        String text = sql("com.smoa.module.mapper.RecordsMapper.selectCanonicalPeople", p);
+        assertThat(text).contains("s.ORG_MSTR_CODE = p.INTRO_ORG_MSTR_CODE AND s.ORG_CODE = p.INTRO_ORG_CODE",
+                "q.PERSON_ID = p.PERSON_ID AND q.SYS_RUSR_ID = 'YEOBEAK'",
+                "COUNT(DISTINCT q.PHONE_LAST4) = 1", "T.phoneLast4 = ?", "COALESCE(T.teacher, '')", "AS dropoutDate")
+                .doesNotContain("PHONE_ENC");
     }
 
     @Test

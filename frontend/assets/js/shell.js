@@ -3,16 +3,34 @@
 import { api, logout, me as fetchMe } from './api.js';
 import { menuPath, menuTree } from './menu-layout.js';
 import { MODULES } from './modules.js';
+import { installProgramFinder } from './program-finder.js';
+import { installDatePickers } from './date-picker.js';
 import { clear, errorMessage, h, notice, toast } from './ui.js';
 
 const navEl = document.getElementById('nav');
 const mainEl = document.getElementById('main');
 const sidebar = document.getElementById('sidebar');
 const navToggle = document.getElementById('nav-toggle');
+const navClose = document.getElementById('nav-close');
 const backdrop = document.getElementById('nav-backdrop');
+const workarea = document.getElementById('workarea');
+const mobileDisplay = document.getElementById('mobile-display');
+const displayControls = document.getElementById('display-controls');
+const topbar = displayControls.parentElement;
 const compact = window.matchMedia('(max-width: 760px)');
 let current = null; // 로그인한 me 응답
 let renderToken = 0;
+let pageRequest;
+
+const finder = installProgramFinder({
+  navigate(id) {
+    if (programIdFromHash() === id) mainEl.focus();
+    else window.location.hash = '#/' + id;
+  },
+  closeNavigation() {
+    if (sidebar.classList.contains('open')) setMenu(false);
+  },
+});
 
 window.addEventListener('smoa:unauthorized', () => {
   // 세션 만료: 다시 로그인하도록 안내한다. 진행 중이던 변경 요청은 자동 재시도하지 않는다.
@@ -30,30 +48,74 @@ function setMenu(open) {
   navToggle.setAttribute('aria-expanded', String(open));
   backdrop.hidden = !open;
   sidebar.inert = compact.matches && !open;
-  if (open) navEl.querySelector('[aria-current="page"], a')?.focus();
+  workarea.inert = open;
+  if (open) {
+    sidebar.setAttribute('role', 'dialog');
+    sidebar.setAttribute('aria-modal', 'true');
+    sidebar.setAttribute('aria-label', '업무 메뉴');
+    navClose.focus({ preventScroll: true });
+  } else {
+    sidebar.removeAttribute('role');
+    sidebar.removeAttribute('aria-modal');
+    sidebar.removeAttribute('aria-label');
+  }
 }
 
 function closeMenu() {
   setMenu(false);
-  if (compact.matches) navToggle.focus();
+  if (compact.matches) navToggle.focus({ preventScroll: true });
 }
 
-navToggle.addEventListener('click', () => setMenu(true));
+function updateMenuLayout() {
+  const focused = document.activeElement;
+  const menuHadFocus = sidebar.contains(focused) || displayControls.contains(focused);
+  setMenu(false);
+  mobileDisplay.hidden = !compact.matches;
+  (compact.matches ? mobileDisplay : topbar).append(displayControls);
+  if (compact.matches && menuHadFocus) navToggle.focus({ preventScroll: true });
+  if (!compact.matches) {
+    if (focused === navToggle || focused === navClose || focused === mobileDisplay.firstElementChild) {
+      mainEl.focus({ preventScroll: true });
+    } else if (displayControls.contains(focused)) {
+      focused.focus({ preventScroll: true });
+    }
+  }
+}
+
+navToggle.addEventListener('click', () => { if (compact.matches) setMenu(true); });
+navClose.addEventListener('click', closeMenu);
 backdrop.addEventListener('click', closeMenu);
-compact.addEventListener('change', () => setMenu(false));
+compact.addEventListener('change', updateMenuLayout);
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && sidebar.classList.contains('open')) closeMenu();
+  if (!sidebar.classList.contains('open')) return;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    closeMenu();
+  } else if (event.key === 'Tab') {
+    const focusable = [...sidebar.querySelectorAll('a[href], button, select, summary')]
+      .filter((control) => !control.disabled && control.getClientRects().length
+        && !control.closest('details:not([open]) > :not(summary)'));
+    const target = event.shiftKey ? focusable.at(-1) : focusable[0];
+    const boundary = event.shiftKey ? focusable[0] : focusable.at(-1);
+    if (document.activeElement === boundary) {
+      event.preventDefault();
+      target?.focus();
+    }
+  }
 });
-setMenu(false);
+updateMenuLayout();
 
-function programIdFromHash() {
-  const match = /^#\/([A-Za-z0-9][A-Za-z0-9_-]{0,63})$/.exec(window.location.hash);
-  return match ? match[1] : null;
+function stateFromHash() {
+  const match = /^#\/([A-Za-z0-9][A-Za-z0-9_-]{0,63})(?:\?(.*))?$/.exec(window.location.hash);
+  return { programId: match?.[1] || null, query: new URLSearchParams(match?.[2] || '') };
 }
+
+const programIdFromHash = () => stateFromHash().programId;
 
 function renderNav() {
   const open = new Set([...navEl.querySelectorAll('details[open]')].map((section) => section.dataset.menuPath));
   const previousScroll = navEl.scrollTop;
+  const focusedId = navEl.contains(document.activeElement) ? document.activeElement.dataset.programId : null;
   clear(navEl);
   function renderItems(nodes, depth = 0) {
     return nodes.flatMap((node) => {
@@ -75,7 +137,9 @@ function renderNav() {
   }
   const tree = h('ul', { class: 'nav-tree' }, renderItems(menuTree(current.menus, current.menuGroups)));
   navEl.append(tree);
+  if (focusedId) [...navEl.querySelectorAll('.nav-link')].find((link) => link.dataset.programId === focusedId)?.focus({ preventScroll: true });
   navEl.scrollTop = previousScroll;
+  finder.setMenus(current.menus, current.accountId);
 }
 
 function markActive(programId) {
@@ -115,9 +179,19 @@ function showMessage(kind, message) {
   clear(mainEl).append(notice(kind, message));
 }
 
+function showRetry(container, message, retry) {
+  const retryButton = h('button', { type: 'button', class: 'btn small', text: '다시 시도', onclick: retry });
+  clear(container).append(h('section', { class: 'panel program-load-feedback' }, notice('error', message), retryButton));
+}
+
 /** 서버가 허용한 프로그램만 이 함수에 도달한다. 페이지 조각 요청도 서버가 다시 검사한다. */
-async function openProgram(programId) {
+async function openProgram(programId, retry = false) {
+  pageRequest?.abort();
+  const request = new AbortController();
+  pageRequest = request;
   const token = ++renderToken;
+  const isCurrent = () => token === renderToken && !request.signal.aborted;
+  const tryAgain = () => openProgram(programId, true);
   const item = current.menus.find((m) => m.programId === programId);
   if (!item) {
     showMessage('error', '이 프로그램을 열 권한이 없거나 사용할 수 없습니다.');
@@ -125,49 +199,54 @@ async function openProgram(programId) {
   }
   markActive(programId);
   markLocation(item);
-  if (sidebar.classList.contains('open')) {
-    setMenu(false);
-    mainEl.focus();
-  }
-  clear(mainEl).append(h('p', { class: 'muted', text: '불러오는 중…' }));
-  let html;
+  if (sidebar.classList.contains('open')) setMenu(false);
+  if (!retry) window.scrollTo(0, 0);
+  mainEl.focus({ preventScroll: true });
+  mainEl.setAttribute('aria-busy', 'true');
+  clear(mainEl).append(h('p', { class: 'muted program-loading', role: 'status', text: item.name + ' 불러오는 중…' }));
   try {
-    const response = await fetch(item.page, { credentials: 'same-origin', headers: { Accept: 'text/html' } });
+    const response = await fetch(item.page, {
+      credentials: 'same-origin', headers: { Accept: 'text/html' }, signal: request.signal,
+    });
+    if (!isCurrent()) return;
     if (response.status === 401) { window.dispatchEvent(new CustomEvent('smoa:unauthorized')); return; }
     if (response.status === 403) { showMessage('error', '이 화면에 대한 권한이 없습니다.'); return; }
-    if (!response.ok) { showMessage('error', '화면을 불러오지 못했습니다.'); return; }
-    html = await response.text();
+    if (!response.ok) { showRetry(mainEl, '화면을 불러오지 못했습니다.', tryAgain); return; }
+    const html = await response.text();
+    if (!isCurrent()) return;
+    const doc = new DOMParser().parseFromString(html, 'text/html'); // 가져온 화면 조각을 문서에 표시한다
+    clear(mainEl);
+    for (const node of Array.from(doc.body.childNodes)) mainEl.append(document.importNode(node, true));
+    const body = mainEl.querySelector('.program-body');
+    const scriptPath = MODULES[item.module];
+    if (!body) { showRetry(mainEl, '화면 형식이 올바르지 않습니다.', tryAgain); return; }
+    if (!scriptPath) {
+      body.append(notice('warn', '이 프로그램의 모듈이 아직 등록되지 않았습니다. 관리자에게 문의해 주세요.'));
+      return;
+    }
+    try {
+      const module = await import(scriptPath);
+      if (!isCurrent()) return;
+      await module.mount({
+        programId, program: item, permissions: current.permissions[programId], container: body, me: current,
+        initialQuery: stateFromHash().query, api, toast, refreshMenus,
+      });
+      if (isCurrent()) finder.remember(programId);
+    } catch (error) {
+      if (isCurrent()) showRetry(body, errorMessage(error), tryAgain);
+    }
   } catch (error) {
-    showMessage('error', '화면을 불러오지 못했습니다. 네트워크를 확인해 주세요.');
-    return;
-  }
-  if (token !== renderToken) return; // 그 사이 다른 화면으로 이동
-  const doc = new DOMParser().parseFromString(html, 'text/html'); // 파싱만 하며 스크립트는 실행되지 않는다
-  clear(mainEl);
-  for (const node of Array.from(doc.body.childNodes)) mainEl.append(document.importNode(node, true));
-  const body = mainEl.querySelector('.program-body');
-  const scriptPath = MODULES[item.module];
-  if (!body) { showMessage('error', '화면 형식이 올바르지 않습니다.'); return; }
-  if (!scriptPath) {
-    body.append(notice('warn', '이 프로그램의 모듈이 아직 등록되지 않았습니다. 관리자에게 문의해 주세요.'));
-    return;
-  }
-  try {
-    const module = await import(scriptPath);
-    if (token !== renderToken) return;
-    await module.mount({
-      programId, program: item, permissions: current.permissions[programId], container: body, me: current,
-      api, toast, refreshMenus,
-    });
-  } catch (error) {
-    if (token !== renderToken) return;
-    clear(body).append(notice('error', errorMessage(error)));
+    if (isCurrent()) showRetry(mainEl, '화면을 불러오지 못했습니다. 네트워크를 확인해 주세요.', tryAgain);
+  } finally {
+    if (isCurrent()) mainEl.removeAttribute('aria-busy');
   }
 }
 
 function route() {
   if (!current) return;
-  if (current.noMenu) {
+  if (current.noMenu || !current.menus.length) {
+    pageRequest?.abort();
+    mainEl.removeAttribute('aria-busy');
     showMessage('warn', '사용할 수 있는 프로그램이 없습니다. 관리자에게 권한 패키지 부여를 요청해 주세요.');
     return;
   }
@@ -200,4 +279,5 @@ async function start() {
   route();
 }
 
+installDatePickers();
 start();

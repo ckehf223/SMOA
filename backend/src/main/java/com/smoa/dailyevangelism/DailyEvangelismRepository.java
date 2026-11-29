@@ -1,0 +1,49 @@
+package com.smoa.dailyevangelism;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+
+import com.smoa.audit.AuditStamp;
+import com.smoa.dailyevangelism.DailyEvangelismData.Change;
+import com.smoa.dailyevangelism.DailyEvangelismData.Employee;
+import com.smoa.dailyevangelism.DailyEvangelismData.NewPerson;
+import com.smoa.dailyevangelism.DailyEvangelismData.Person;
+import com.smoa.dailyevangelism.DailyEvangelismData.RecordedActivity;
+import com.smoa.dailyevangelism.DailyEvangelismData.Stage;
+import com.smoa.dailyevangelism.DailyEvangelismData.TargetChange;
+import com.smoa.permission.DistrictKey;
+
+interface DailyEvangelismRepository {
+    List<Employee> roster(DistrictKey district, LocalDate date);
+
+    List<RecordedActivity> activity(DistrictKey district, LocalDate from, LocalDate to);
+
+    void saveActivity(DistrictKey district, LocalDate date, Map<Long, Integer> selections, AuditStamp stamp);
+
+    List<Person> targets(DistrictKey district, LocalDate date);
+
+    List<Person> pendingIntake();
+
+    Person assignIntake(DistrictKey district, LocalDate date, long personId, Employee employee, String revision, AuditStamp stamp);
+
+    Person lockTarget(DistrictKey district, LocalDate date, long id);
+
+    Person createTarget(NewPerson input, AuditStamp stamp);
+
+    Person updateTarget(TargetChange input, AuditStamp stamp);
+
+    List<Change> changes(DistrictKey district, LocalDate from, LocalDate to);
+
+    int weekStart();
+
+    default List<Stage> codes(String group) {
+        return switch (group) {
+            case "JD01" -> DailyEvangelismRules.STAGES;
+            case "AT03" -> DailyEvangelismRules.TYPE1;
+            case "AT01" -> java.util.stream.IntStream.rangeClosed(1, DailyEvangelismRules.STATUS_NAMES.size())
+                    .mapToObj(status -> new Stage("AT" + status, DailyEvangelismRules.STATUS_NAMES.get(status - 1))).toList();
+            default -> List.of();
+        };
+    }
+}

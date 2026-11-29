@@ -1,16 +1,15 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
-<mapper namespace="com.smoa.settings.persistence.LibrarySettingsMapper">
-    <select id="selectLibraryWeekSettings" resultType="map">
-        SELECT l.LIB_NAME AS libraryName, c.CONFIG_CODE AS configCode, c.CONFIG_VALUE AS weekStart,
+<mapper namespace="com.smoa.settings.persistence.SystemSettingsMapper">
+    <select id="selectWeekStart" resultType="map">
+        SELECT c.CONFIG_CODE AS configCode, c.CONFIG_VALUE AS weekStart,
                DATE_FORMAT(c.SYS_MUSR_DTTM, '%Y-%m-%dT%H:%i:%s') AS updatedAt
-          FROM LIBMSTR l
-          LEFT JOIN SYSCFG c ON c.LIB_ID = l.LIB_ID AND c.CONFIG_CODE IN ('WEEK_START', 'weekStart')
-         WHERE l.LIB_ID = #{libId}
+          FROM SYSCFG c
+         WHERE c.LIB_ID = #{libId} AND c.CONFIG_CODE IN ('WEEK_START', 'weekStart')
          ORDER BY c.CONFIG_CODE = 'WEEK_START' DESC LIMIT 1
     </select>
 
-    <insert id="saveLibraryWeekStart">
+    <insert id="saveWeekStart">
         INSERT INTO SYSCFG (
             LIB_ID, CONFIG_CODE, CONFIG_NAME, CONFIG_VALUE,
             SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM

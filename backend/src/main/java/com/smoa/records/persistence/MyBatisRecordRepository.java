@@ -6,6 +6,8 @@ import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HexFormat;
@@ -20,6 +22,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 
 import com.smoa.audit.AuditStamp;
+import com.smoa.callingsheet.PhoneMasker;
 import com.smoa.config.LibraryContext;
 import com.smoa.crypto.ContactVault.PhoneSecret;
 import com.smoa.module.mapper.RecordsMapper;
@@ -61,7 +64,8 @@ public class MyBatisRecordRepository implements RecordRepository {
     @Override
     public Map<String, List<CodeItem>> codes() {
         Map<String, List<CodeItem>> result = new LinkedHashMap<>();
-        for (Map<String, Object> row : mapper.selectCodeItems(library.id())) {
+        var rows = canonicalPeopleReadOnly() ? mapper.selectCanonicalPeopleCodes() : mapper.selectCodeItems(library.id());
+        for (Map<String, Object> row : rows) {
             result.computeIfAbsent(String.valueOf(row.get("groupCode")), k -> new ArrayList<>())
                     .add(new CodeItem(String.valueOf(row.get("itemCode")), str(row.get("itemName")),
                             number(row.get("sortOrder")).intValue(), bool(row.get("active"))));
@@ -94,6 +98,25 @@ public class MyBatisRecordRepository implements RecordRepository {
     // ---- 대상자 ----
 
     @Override
+    public boolean canonicalPeopleReadOnly() {
+        return isCanonicalPeople(mapper.selectCanonicalPeopleShape());
+    }
+
+    private static boolean isCanonicalPeople(Map<String, Object> shape) {
+        return shape != null && bool(shape.get("canonical")) && !bool(shape.get("legacy"));
+    }
+
+    private static Map<String, Object> peopleReadQuery(Map<String, Object> shape, DataScope scope, Map<String, Object> filters) {
+        var result = new HashMap<String, Object>();
+        result.put("shape", shape);
+        result.put("f", filters);
+        result.put("scopeAll", scopeAll(scope));
+        result.put("districts", districts(scope));
+        result.put("unassigned", unassigned(scope));
+        return result;
+    }
+
+    @Override
     public List<Person> searchPeople(PeopleQuery q, DataScope scope) {
         if (scope.isEmptyAssignment()) {
             return List.of();
@@ -101,6 +124,11 @@ public class MyBatisRecordRepository implements RecordRepository {
         Map<String, Object> f = peopleFilter(q);
         f.put("limit", clamp(q.limit()));
         f.put("offset", Math.max(0, q.offset()));
+        var shape = mapper.selectCanonicalPeopleShape();
+        if (isCanonicalPeople(shape)) {
+            return mapper.selectCanonicalPeople(peopleReadQuery(shape, scope, f)).stream()
+                    .map(MyBatisRecordRepository::toCanonicalPerson).toList();
+        }
         return mapper.selectPeople(library.id(), f, scopeAll(scope), districts(scope), unassigned(scope)).stream()
                 .map(MyBatisRecordRepository::toPerson).toList();
     }
@@ -110,6 +138,8 @@ public class MyBatisRecordRepository implements RecordRepository {
         if (scope.isEmptyAssignment()) {
             return 0;
         }
+        var shape = mapper.selectCanonicalPeopleShape();
+        if (isCanonicalPeople(shape)) return mapper.countCanonicalPeople(peopleReadQuery(shape, scope, peopleFilter(q)));
         return mapper.countPeople(library.id(), peopleFilter(q), scopeAll(scope), districts(scope), unassigned(scope));
     }
 
@@ -131,6 +161,12 @@ public class MyBatisRecordRepository implements RecordRepository {
     public Optional<Person> findPerson(String id, DataScope scope) {
         if (id == null || !NUMERIC_ID.matcher(id).matches() || scope.isEmptyAssignment()) {
             return Optional.empty();
+        }
+        var shape = mapper.selectCanonicalPeopleShape();
+        if (isCanonicalPeople(shape)) {
+            var query = peopleReadQuery(shape, scope, Map.of());
+            query.put("id", id);
+            return Optional.ofNullable(mapper.selectCanonicalPerson(query)).map(MyBatisRecordRepository::toCanonicalPerson);
         }
         return Optional.ofNullable(mapper.selectPersonById(library.id(), id, scopeAll(scope), districts(scope), unassigned(scope)))
                 .map(MyBatisRecordRepository::toPerson);
@@ -206,6 +242,24 @@ public class MyBatisRecordRepository implements RecordRepository {
     // ---- 활동 ----
 
     @Override
+    public boolean activitiesAreTimeSegments() {
+        return timeSegmentStorage(mapper.selectActivityStorage());
+    }
+
+    private static boolean timeSegmentStorage(Map<String, Object> storage) {
+        return storage != null && bool(storage.get("segments")) && !bool(storage.get("legacy"));
+    }
+
+    private static boolean allowsTimeSegments(ActivityQuery query) {
+        return blank(query.personId()) && !Boolean.FALSE.equals(query.standalone());
+    }
+
+    private static Map<String, Object> segmentQuery(Map<String, Object> filters, DataScope scope, Map<String, Object> storage) {
+        return Map.of("f", filters, "scopeAll", scopeAll(scope), "districts", districts(scope), "unassigned", unassigned(scope),
+                "schema", storage);
+    }
+
+    @Override
     public List<Activity> searchActivities(ActivityQuery q, DataScope scope) {
         if (scope.isEmptyAssignment()) {
             return List.of();
@@ -216,6 +270,11 @@ public class MyBatisRecordRepository implements RecordRepository {
         }
         f.put("limit", clamp(q.limit()));
         f.put("offset", Math.max(0, q.offset()));
+        var storage = mapper.selectActivityStorage();
+        if (timeSegmentStorage(storage)) {
+            return allowsTimeSegments(q) ? mapper.selectActivitySegments(segmentQuery(f, scope, storage)).stream()
+                    .map(MyBatisRecordRepository::toActivity).toList() : List.of();
+        }
         return mapper.selectActivities(library.id(), f, scopeAll(scope), districts(scope), unassigned(scope)).stream()
                 .map(MyBatisRecordRepository::toActivity).toList();
     }
@@ -223,12 +282,24 @@ public class MyBatisRecordRepository implements RecordRepository {
     @Override
     public long countActivities(ActivityQuery q, DataScope scope) {
         Map<String, Object> f = scope.isEmptyAssignment() ? null : activityFilter(q);
-        return f == null ? 0 : mapper.countActivities(library.id(), f, scopeAll(scope), districts(scope), unassigned(scope));
+        if (f == null) return 0;
+        var storage = mapper.selectActivityStorage();
+        if (timeSegmentStorage(storage)) {
+            return allowsTimeSegments(q) ? mapper.countActivitySegments(segmentQuery(f, scope, storage)) : 0;
+        }
+        return mapper.countActivities(library.id(), f, scopeAll(scope), districts(scope), unassigned(scope));
     }
 
     @Override
     public ActivityTotals summarizeActivities(ActivityQuery q, DataScope scope) {
         Map<String, Object> f = scope.isEmptyAssignment() ? null : activityFilter(q);
+        var storage = mapper.selectActivityStorage();
+        if (timeSegmentStorage(storage)) {
+            var row = f == null || !allowsTimeSegments(q) ? Map.<String, Object>of()
+                    : mapper.summarizeActivitySegments(segmentQuery(f, scope, storage));
+            return new ActivityTotals(0, 0, 0, 0, new TimeSegmentTotals(number(row.get("count")).longValue(),
+                    number(row.get("minutes")).longValue(), number(row.get("missingTimeCount")).longValue()));
+        }
         if (f == null) {
             return new ActivityTotals(0, 0, 0, 0);
         }
@@ -259,6 +330,11 @@ public class MyBatisRecordRepository implements RecordRepository {
     public Optional<Activity> findActivity(String id, DataScope scope) {
         if (id == null || !NUMERIC_ID.matcher(id).matches() || scope.isEmptyAssignment()) {
             return Optional.empty();
+        }
+        var storage = mapper.selectActivityStorage();
+        if (timeSegmentStorage(storage)) {
+            return mapper.selectActivitySegments(segmentQuery(Map.of("id", id, "limit", 1, "offset", 0), scope, storage))
+                    .stream().findFirst().map(MyBatisRecordRepository::toActivity);
         }
         return Optional.ofNullable(mapper.selectActivityById(library.id(), id, scopeAll(scope), districts(scope), unassigned(scope)))
                 .map(MyBatisRecordRepository::toActivity);
@@ -359,9 +435,9 @@ public class MyBatisRecordRepository implements RecordRepository {
         return row;
     }
 
-    /** CHGLOG 해시 체인: 자료실 행을 잠가 직렬화하고 마지막 항목의 해시를 PREV_HASH 로 잇는다. */
+    /** CHGLOG 해시 체인: 업무 저장 잠금을 잡고 마지막 항목의 해시를 PREV_HASH로 잇는다. */
     private void appendChange(HistoryEntry entry, String beforeJson, String afterJson, AuditStamp stamp) {
-        mapper.lockLibrary(library.id());
+        mapper.lockBusinessWrites(library.id(), stamp);
         Map<String, Object> last = mapper.selectLastChangeLog(library.id());
         long seq = last == null ? 1L : number(last.get("seq")).longValue() + 1;
         String prevHash = last == null ? null : blankToNull(str(last.get("hash")));
@@ -472,6 +548,44 @@ public class MyBatisRecordRepository implements RecordRepository {
 
     // ---- 변환 ----
 
+    static Person toCanonicalPerson(Map<String, Object> row) {
+        var prepared = new HashMap<>(row);
+        for (PersonField field : PersonField.values()) {
+            if (field.type() == RecordField.Type.DATE) prepared.put(field.key(), canonicalDate(row.get(field.key())));
+        }
+        prepared.put("dateUnknown", prepared.get("foundDate") == null);
+        String time = str(row.get("foundTime"));
+        if (time != null && time.matches("[0-9]{4}(?:[0-9]{2})?")) {
+            time = time.substring(0, 2) + ":" + time.substring(2, 4)
+                    + (time.length() == 6 ? ":" + time.substring(4) : "");
+        }
+        try {
+            prepared.put("foundTime", time == null ? null : LocalTime.parse(time).toString());
+        } catch (DateTimeParseException error) {
+            prepared.put("foundTime", null);
+        }
+        String age = str(row.get("age"));
+        prepared.put("age", age != null && age.matches("[0-9]{1,3}") && Integer.parseInt(age) <= 120 ? Integer.parseInt(age) : null);
+        for (String field : List.of("name", "introducerName", "place", "residence", "teacher", "reason", "tool", "notes")) {
+            prepared.put(field, PhoneMasker.mask(str(row.get(field))).text());
+        }
+        String phoneLast4 = str(row.get("phoneLast4"));
+        boolean hasPhone = phoneLast4 != null && phoneLast4.matches("[0-9]{4}");
+        prepared.put("hasPhone", hasPhone);
+        prepared.put("phoneLast4", hasPhone ? phoneLast4 : null);
+        return toPerson(prepared);
+    }
+
+    private static String canonicalDate(Object raw) {
+        String value = str(raw);
+        if (value == null || !value.matches("[1-9][0-9]{7}")) return null;
+        try {
+            return LocalDate.parse(value, DateTimeFormatter.BASIC_ISO_DATE).toString();
+        } catch (DateTimeParseException error) {
+            return null;
+        }
+    }
+
     static Person toPerson(Map<String, Object> row) {
         Map<PersonField, Object> values = new java.util.EnumMap<>(PersonField.class);
         for (PersonField field : PersonField.values()) {
@@ -497,7 +611,8 @@ public class MyBatisRecordRepository implements RecordRepository {
         values.put(ActivityField.DELETED, bool(row.get("deleted")));
         Object person = row.get("personId");
         return new Activity(row.get("id").toString(), person == null ? null : person.toString(), str(row.get("legacyId")),
-                values, number(row.get("rowVersion")).longValue(), str(row.get("createdAt")), str(row.get("updatedAt")));
+                values, number(row.get("rowVersion")).longValue(), str(row.get("createdAt")), str(row.get("updatedAt")),
+                str(row.get("reportRole")));
     }
 
     private static Object fromDb(RecordField field, Object raw) {

@@ -93,7 +93,8 @@ class DbBootstrapTest {
     @Test
     void 계정이_하나라도_있으면_덮어쓰지_않고_아무것도_쓰지_않는다() {
         when(accounts.count()).thenReturn(1L);
-        assertThatCode(() -> bootstrap(true, "local", "local", USER, PASSWORD).run(null)).doesNotThrowAnyException();
+        assertThatCode(() -> bootstrap(true, "local", "local", USER, "LegacyOnly123").run(null))
+                .doesNotThrowAnyException();
         verify(accounts, never()).insert(any());
         verify(accounts, never()).update(any());
         verify(packages, never()).insert(any());

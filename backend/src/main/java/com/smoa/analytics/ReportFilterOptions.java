@@ -1,0 +1,134 @@
+package com.smoa.analytics;
+
+import java.nio.charset.StandardCharsets;
+import java.text.Collator;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+
+import org.springframework.context.annotation.Profile;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RestController;
+
+import com.smoa.callingsheet.PhoneMasker;
+import com.smoa.module.mapper.AnalyticsMapper;
+import com.smoa.permission.ScopeType;
+import com.smoa.reference.ReferenceRepository;
+import com.smoa.scope.ScopeEnforcer;
+import com.smoa.security.CurrentAccount;
+import com.smoa.settings.SystemSettingsService;
+
+@RestController
+@Profile({"local", "prod"})
+public class ReportFilterOptions {
+    public record Option(String value, String label) {}
+    public record Member(String value, String label, String regionCode, String districtCode,
+            String className, String employment) {}
+    public record Pair(String regionCode, String districtCode) {}
+    public record Choices(List<Pair> districts, int weekStart, List<Option> classes, List<Option> employments,
+            List<Option> classifications, List<Member> members) {}
+
+    private final AnalyticsMapper mapper;
+    private final ReferenceRepository reference;
+    private final ScopeEnforcer scopes;
+    private final SystemSettingsService settings;
+
+    public ReportFilterOptions(AnalyticsMapper mapper, ReferenceRepository reference, ScopeEnforcer scopes,
+            SystemSettingsService settings) {
+        this.mapper = mapper;
+        this.reference = reference;
+        this.scopes = scopes;
+        this.settings = settings;
+    }
+
+    @GetMapping("/api/programs/{program:regionData|memberData|classData|stagePerformance|stages}/data/filter-options")
+    @Transactional(readOnly = true)
+    public Choices choices(@PathVariable String program) {
+        var grant = CurrentAccount.require();
+        var scope = scopes.effectiveScope(grant);
+        boolean includeMembers = "memberData".equals(program) || "stages".equals(program);
+        String today = LocalDate.now(ZoneId.of("Asia/Seoul")).toString();
+        var schema = mapper.dashboardSchema();
+        var rows = scope.isEmptyAssignment() ? List.<Map<String, Object>>of() : mapper.performanceOptions(
+                schema, new AnalyticsService.Query(null, today, null, null),
+                List.copyOf(scope.districts()), scope.type() == ScopeType.ALL, includeMembers);
+        var classes = reference.displayCodes("PS02");
+        var jobs = reference.displayCodes("PS03");
+        var kinds = reference.displayCodes("AT02");
+        Set<Member> members = new LinkedHashSet<>();
+        if (includeMembers) {
+            for (var row : rows) {
+                String id = text(row, "groupKey");
+                members.add(new Member(memberKey(row, "groupKey"), PhoneMasker.maskForDisplay(
+                        Objects.toString(row.get("name"), "인도자 미입력")), text(row, "regionCode"),
+                        text(row, "districtCode"), code(classes, text(row, "className")),
+                        !id.startsWith("id:") ? "__unlinked__" : code(jobs, text(row, "employment"))));
+            }
+        }
+        var ranks = includeMembers ? memberOrder(mapper, schema, scope) : Map.<String, Integer>of();
+        var ordered = members.stream().sorted(Comparator.comparingInt((Member m) -> ranks.getOrDefault(m.value(), Integer.MAX_VALUE))
+                .thenComparing(Member::label, Collator.getInstance(Locale.KOREAN))
+                .thenComparing(Member::value)).toList();
+        var districts = reference.districts().stream().map(d -> d.key()).filter(scope::covers)
+                .map(d -> new Pair(d.regionCode(), d.districtCode())).toList();
+        List<Option> classOptions = options(classes, rows, "className");
+        if ("classData".equals(program)) classOptions = classOptions.stream()
+                .filter(option -> visibleClass(option.value(), classes)).toList();
+        return new Choices(districts, settings.read(grant).weekStart(), classOptions,
+                options(jobs, rows, "employment"), options(kinds, rows, "classification"), ordered);
+    }
+
+    static Map<String, Integer> memberOrder(AnalyticsMapper mapper, Map<String, Object> schema, com.smoa.permission.DataScope scope) {
+        Object flag = schema.get("rosterSort");
+        if (scope.isEmptyAssignment() || !(Boolean.TRUE.equals(flag) || flag instanceof Number n && n.intValue() != 0)) return Map.of();
+        var today = LocalDate.now(ZoneId.of("Asia/Seoul")).toString();
+        var ranks = new java.util.HashMap<String, Integer>();
+        for (var row : mapper.memberDisplayOrder(new AnalyticsService.Query(null, today, null, null),
+                List.copyOf(scope.districts()), scope.type() == ScopeType.ALL)) {
+            if (row.get("sortOrder") instanceof Number n) ranks.put(memberKey(row, "groupKey"), n.intValue());
+        }
+        return ranks;
+    }
+
+    public static boolean visibleClass(String value, Map<String, String> codes) {
+        String key = Objects.toString(value, "").replace(" ", "");
+        String label = codes.getOrDefault(Objects.toString(value, ""), "").replace(" ", "");
+        return !Set.of("0", "0반").contains(key) && !Set.of("0", "0반").contains(label);
+    }
+
+    private static List<Option> options(Map<String, String> codes, List<Map<String, Object>> rows, String field) {
+        var result = new LinkedHashMap<>(codes);
+        rows.stream().map(row -> code(codes, text(row, field))).filter(value -> !value.isEmpty())
+                .distinct().sorted(Collator.getInstance(Locale.KOREAN)).forEach(value -> result.putIfAbsent(value, value));
+        return result.entrySet().stream().map(e -> new Option(e.getKey(), e.getValue())).toList();
+    }
+
+    private static String code(Map<String, String> codes, String value) {
+        if (value.isEmpty() || codes.containsKey(value)) return value;
+        return codes.entrySet().stream().filter(entry -> value.equals(entry.getValue())).map(Map.Entry::getKey)
+                .findFirst().orElse(value);
+    }
+
+    public static String memberKey(Map<String, Object> row, String groupField) {
+        return memberKey(text(row, "regionCode"), text(row, "districtCode"), text(row, groupField));
+    }
+
+    public static String memberKey(String region, String district, String group) {
+        String key = region + "/" + district + "/" + group;
+        return UUID.nameUUIDFromBytes(key.getBytes(StandardCharsets.UTF_8)).toString();
+    }
+
+    private static String text(Map<String, Object> row, String field) {
+        return Objects.toString(row.get(field), "").strip();
+    }
+}

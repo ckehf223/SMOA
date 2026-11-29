@@ -29,11 +29,13 @@ public class RedactingSpyLogDelegator extends Slf4jSpyLogDelegator {
     /** 개인정보가 들어 있는 업무 테이블(대소문자·백틱·스키마 접두어 무관). */
     static final Set<String> SENSITIVE_TABLES = Set.of(
             "TGMSTR", "TGSTGLOG", "TGSTATLOG", "ACTMSTR", "ORGACT", "CALLMSTR", "SOCMSTR", "SOCDTL",
-            "DAYMSTR", "DAYDTL", "PSMSTR", "USERMSTR", "CHGLOG", "MIGMAP", "SYSCFG", "CALLSHEET", "CALLSHEETROUND", "AFTRPT");
+            "DAYMSTR", "DAYDTL", "PSMSTR", "USERMSTR", "CHGLOG", "MIGMAP", "SYSCFG", "CALLSHEET", "CALLSHEETROUND", "AFTRPT",
+            "PERSON_MSTR", "CALLING_SHEET", "CALLING_ASSIGN", "CALLING", "CONSENTDOC", "CONSENTLOG", "YEOBEAK_APPLICATION",
+            "MANAGER_REPORT", "ACTIVE_REPORT", "ACTIVE_MSTR", "LOCAL_ACTIVE_LOG", "DAILY_EVANGELISM_TARGET_LOG");
 
     private static final Pattern SENSITIVE_NAME = Pattern.compile(
             "(?<![\\p{L}\\p{N}_$])(?:" + String.join("|", SENSITIVE_TABLES)
-                    + "|PHONE_ENC|PHONE_LAST4|PASSWORD_HASH|SOURCE_ENC|BEFORE_JSON|AFTER_JSON)(?![\\p{L}\\p{N}_$])",
+                    + "|PHONE_ENC|PHONE_LAST4|PASSWORD_HASH|SOURCE_ENC|APPLICATION_DETAIL_ENC|BEFORE_JSON|AFTER_JSON)(?![\\p{L}\\p{N}_$])",
             Pattern.CASE_INSENSITIVE);
     /** 숫자 리터럴 전체(소수·지수) 모양. */
     private static final Pattern NUMBER = Pattern.compile("\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?");

@@ -1,0 +1,164 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smoa.districtreport.DistrictDailyReportMapper">
+    <select id="schema" resultType="map">
+        SELECT
+            SUM(COLUMN_NAME = 'CA_DATE') = 1 AS findA,
+            SUM(COLUMN_NAME IN ('INTRO_ORG_MSTR_CODE', 'INTRO_ORG_CODE')) = 2 AS introducerCodes,
+            SUM(COLUMN_NAME IN ('INTRO_ORG_NAME', 'INTRO_DISTRICT_NAME')) = 2 AS introducerNames,
+            SUM(COLUMN_NAME IN ('TEACHER_ORG_MSTR_CODE', 'TEACHER_ORG_CODE')) = 2 AS teacherCodes,
+            SUM(COLUMN_NAME IN ('TEACHER_ORG_NAME', 'TEACHER_DISTRICT_NAME')) = 2 AS teacherNames,
+            EXISTS (SELECT 1 FROM information_schema.TABLES
+                      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'DISTRICT_DAILY_STOCK') AS stock,
+            EXISTS (SELECT 1 FROM information_schema.TABLES
+                      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'DAILY_EVANGELISM_TARGET_LOG') AS journal
+          FROM information_schema.COLUMNS
+         WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'PERSON_MSTR'
+    </select>
+
+    <sql id="scope">
+        <foreach collection="districts" item="district" open="(" separator=" OR " close=")">
+            (s.ORG_MSTR_CODE = #{district.regionCode} AND s.ORG_CODE = #{district.districtCode})
+        </foreach>
+    </sql>
+
+    <sql id="uniqueDistrictLabels">
+        uniqueDistrictLabels AS (
+            SELECT TRIM(o.ORG_MSTR_NAME_HAN) AS regionName, TRIM(d.ORG_NAME_HAN) AS districtName,
+                   MAX(d.ORG_MSTR_CODE) AS ORG_MSTR_CODE, MAX(d.ORG_CODE) AS ORG_CODE
+              FROM ORGMSTR o JOIN ORGDTL d ON d.ORG_MSTR_CODE = o.ORG_MSTR_CODE
+             WHERE o.USE_IND = 'Y' AND d.USE_IND = 'Y'
+             GROUP BY TRIM(o.ORG_MSTR_NAME_HAN), TRIM(d.ORG_NAME_HAN)
+            HAVING COUNT(*) = 1
+        )
+    </sql>
+
+    <sql id="scopeSnapshots">
+                <choose>
+                    <when test="introducerCodes">p.INTRO_ORG_MSTR_CODE, p.INTRO_ORG_CODE,</when>
+                    <otherwise>NULL AS INTRO_ORG_MSTR_CODE, NULL AS INTRO_ORG_CODE,</otherwise>
+                </choose>
+                <choose>
+                    <when test="introducerNames">p.INTRO_ORG_NAME, p.INTRO_DISTRICT_NAME,</when>
+                    <otherwise>NULL AS INTRO_ORG_NAME, NULL AS INTRO_DISTRICT_NAME,</otherwise>
+                </choose>
+                <choose>
+                    <when test="teacherCodes">p.TEACHER_ORG_MSTR_CODE, p.TEACHER_ORG_CODE,</when>
+                    <otherwise>NULL AS TEACHER_ORG_MSTR_CODE, NULL AS TEACHER_ORG_CODE,</otherwise>
+                </choose>
+                <choose>
+                    <when test="teacherNames">p.TEACHER_ORG_NAME, p.TEACHER_DISTRICT_NAME</when>
+                    <otherwise>NULL AS TEACHER_ORG_NAME, NULL AS TEACHER_DISTRICT_NAME</otherwise>
+                </choose>
+    </sql>
+
+    <sql id="attributed">
+        attributed AS (
+            SELECT ev.metric, ev.BASE_DATE,
+                CASE
+                    WHEN ev.ordinal = 3 THEN CASE
+                        WHEN ev.TEACHER_ORG_MSTR_CODE &lt;&gt; '' AND ev.TEACHER_ORG_CODE &lt;&gt; '' THEN ev.TEACHER_ORG_MSTR_CODE
+                        ELSE teacher.ORG_MSTR_CODE END
+                    WHEN ev.INTRO_ORG_MSTR_CODE &lt;&gt; '' AND ev.INTRO_ORG_CODE &lt;&gt; '' THEN ev.INTRO_ORG_MSTR_CODE
+                    WHEN e.ORG_MSTR_CODE &lt;&gt; '' AND e.ORG_CODE &lt;&gt; '' THEN e.ORG_MSTR_CODE
+                    ELSE introducer.ORG_MSTR_CODE
+                END AS ORG_MSTR_CODE,
+                CASE
+                    WHEN ev.ordinal = 3 THEN CASE
+                        WHEN ev.TEACHER_ORG_MSTR_CODE &lt;&gt; '' AND ev.TEACHER_ORG_CODE &lt;&gt; '' THEN ev.TEACHER_ORG_CODE
+                        ELSE teacher.ORG_CODE END
+                    WHEN ev.INTRO_ORG_MSTR_CODE &lt;&gt; '' AND ev.INTRO_ORG_CODE &lt;&gt; '' THEN ev.INTRO_ORG_CODE
+                    WHEN e.ORG_MSTR_CODE &lt;&gt; '' AND e.ORG_CODE &lt;&gt; '' THEN e.ORG_CODE
+                    ELSE introducer.ORG_CODE
+                END AS ORG_CODE
+              FROM rawEvents ev
+              LEFT JOIN PSMSTR e ON e.EMPL_ID = ev.EMPL_ID AND e.EFF_DATE_FROM = (
+                   SELECT MAX(valid.EFF_DATE_FROM) FROM PSMSTR valid
+                    WHERE valid.EMPL_ID = ev.EMPL_ID AND valid.EFF_DATE_FROM &lt;= ev.BASE_DATE
+                      AND valid.EFF_DATE_TO &gt;= ev.BASE_DATE
+              )
+              LEFT JOIN uniqueDistrictLabels introducer ON introducer.regionName = TRIM(ev.INTRO_ORG_NAME)
+                   AND introducer.districtName = TRIM(ev.INTRO_DISTRICT_NAME)
+              LEFT JOIN uniqueDistrictLabels teacher ON teacher.regionName = TRIM(ev.TEACHER_ORG_NAME)
+                   AND teacher.districtName = TRIM(ev.TEACHER_DISTRICT_NAME)
+             WHERE ev.BASE_DATE BETWEEN #{from} AND #{through}
+        )
+    </sql>
+
+    <select id="selectEvents" resultType="map">
+        WITH eventTypes(ordinal, metric) AS (
+            SELECT 0, 'findB' UNION ALL SELECT 1, 'findA' UNION ALL SELECT 2, 'yukTta'
+            UNION ALL SELECT 3, 'youngTta' UNION ALL SELECT 4, 'gospelNew' UNION ALL SELECT 5, 'manpik'
+            UNION ALL SELECT 6, 'hapB' UNION ALL SELECT 7, 'youngTtaIntroducer'
+        ), <include refid="uniqueDistrictLabels"/>, rawEvents AS (
+            SELECT p.EMPL_ID, t.ordinal, t.metric,
+                CASE t.ordinal
+                    WHEN 0 THEN p.FIND_DATE
+                    WHEN 1 THEN
+                        <choose>
+                            <when test="findA and journal">
+                                COALESCE(NULLIF(p.CA_DATE, ''), (SELECT MIN(l.BASE_DATE) FROM DAILY_EVANGELISM_TARGET_LOG l
+                                     WHERE l.PERSON_ID = p.PERSON_ID AND l.TO_STAGE IN ('CA','찾A')))
+                            </when>
+                            <when test="findA">p.CA_DATE</when>
+                            <when test="journal">(SELECT MIN(l.BASE_DATE) FROM DAILY_EVANGELISM_TARGET_LOG l
+                                                    WHERE l.PERSON_ID = p.PERSON_ID AND l.TO_STAGE IN ('CA','찾A'))</when>
+                            <otherwise>NULL</otherwise>
+                        </choose>
+                    WHEN 2 THEN p.HA_DATE WHEN 3 THEN p.YD_DATE WHEN 4 THEN p.BS_DATE
+                    WHEN 5 THEN p.MP_DATE WHEN 6 THEN p.HB_DATE WHEN 7 THEN p.YD_DATE
+                END AS BASE_DATE, <include refid="scopeSnapshots"/>
+              FROM PERSON_MSTR p CROSS JOIN eventTypes t
+        ), <include refid="attributed"/>
+        SELECT s.ORG_MSTR_CODE AS regionCode, s.ORG_CODE AS districtCode, s.BASE_DATE AS baseDate, s.metric, COUNT(*) AS amount
+          FROM attributed s
+         WHERE <include refid="scope"/>
+         GROUP BY s.ORG_MSTR_CODE, s.ORG_CODE, s.BASE_DATE, s.metric
+    </select>
+
+    <select id="selectGoals" resultType="map">
+        SELECT s.ORG_MSTR_CODE AS regionCode, s.ORG_CODE AS districtCode, s.START_DATE AS startDate, s.END_DATE AS endDate,
+               s.CB_TARGET AS findB, s.MP_TARGET AS manpik, s.CA_TARGET AS findA, s.HB_TARGET AS hapB, s.HA_TARGET AS yukTta, s.YD_TARGET AS youngTta,
+               s.BS_TARGET AS gospelNew
+          FROM TARGET_VALUE s
+         WHERE <include refid="scope"/> AND s.TYPE = 'GU' AND COALESCE(s.BAN_CODE, '') = ''
+           AND s.START_DATE BETWEEN #{from} AND #{through} AND s.END_DATE BETWEEN #{through} AND #{targetsThrough}
+    </select>
+
+    <select id="selectStock" resultType="map">
+        SELECT s.ORG_MSTR_CODE AS regionCode, s.ORG_CODE AS districtCode, s.STOCK_CODE AS metric, s.STOCK_COUNT AS amount
+          FROM DISTRICT_DAILY_STOCK s
+         WHERE s.BASE_DATE = #{through} AND <include refid="scope"/>
+    </select>
+
+    <select id="selectCurrentStock" resultType="map">
+        WITH <include refid="uniqueDistrictLabels"/>, currentPeople AS (
+            SELECT p.*, CASE UPPER(REPLACE(p.STATUS_CODE, ' ', ''))
+                   WHEN 'CB' THEN 'findB' WHEN '찾B' THEN 'findB'
+                   WHEN 'CA' THEN 'findA' WHEN '찾A' THEN 'findA'
+                   WHEN 'HB' THEN 'hapB' WHEN '합B' THEN 'hapB'
+                   WHEN 'HA' THEN 'hapA' WHEN '합A' THEN 'hapA' WHEN '육따' THEN 'hapA'
+                   WHEN 'YD' THEN 'youngTta' WHEN '영따' THEN 'youngTta'
+                   WHEN 'BB' THEN 'gospelB' WHEN '복B' THEN 'gospelB'
+                   WHEN 'BA' THEN 'gospelA' WHEN '복A' THEN 'gospelA'
+                   WHEN 'BC' THEN 'gospelC' WHEN '복C' THEN 'gospelC'
+                   WHEN 'BD' THEN 'gospelD' WHEN '복D' THEN 'gospelD'
+                   WHEN 'BS' THEN 'gospelOther' WHEN '복음방' THEN 'gospelOther'
+                END AS currentStock
+              FROM PERSON_MSTR p
+             WHERE (COALESCE(p.FIND_DATE, '') = '' OR p.FIND_DATE &lt;= #{through})
+               AND (COALESCE(p.FAIL_DATE, '') = '' OR p.FAIL_DATE &gt; #{through})
+        ), stockGroups(aggregateGospel) AS (SELECT 0 UNION ALL SELECT 1), rawEvents AS (
+            SELECT p.EMPL_ID, CASE WHEN p.currentStock IN ('findB','findA') THEN 0 ELSE 3 END AS ordinal,
+                   CASE WHEN g.aggregateGospel = 1 THEN 'gospelHolding' ELSE p.currentStock END AS metric,
+                   CAST(#{through} AS CHAR(8)) AS BASE_DATE, <include refid="scopeSnapshots"/>
+              FROM currentPeople p CROSS JOIN stockGroups g
+             WHERE p.currentStock IS NOT NULL AND (g.aggregateGospel = 0
+                OR p.currentStock IN ('gospelA','gospelB','gospelC','gospelD','gospelOther'))
+        ), <include refid="attributed"/>
+        SELECT s.ORG_MSTR_CODE AS regionCode, s.ORG_CODE AS districtCode, s.metric, COUNT(*) AS amount
+          FROM attributed s
+         WHERE <include refid="scope"/>
+         GROUP BY s.ORG_MSTR_CODE, s.ORG_CODE, s.metric
+    </select>
+</mapper>

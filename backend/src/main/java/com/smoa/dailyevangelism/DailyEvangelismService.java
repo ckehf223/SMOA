@@ -1,0 +1,334 @@
+package com.smoa.dailyevangelism;
+
+import static com.smoa.dailyevangelism.DailyEvangelismRules.PROGRAM;
+import static com.smoa.dailyevangelism.DailyEvangelismRules.STATUS_NAMES;
+
+import java.io.IOException;
+import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.smoa.access.AccessGrant;
+import com.smoa.audit.AuditStamp;
+import com.smoa.callingsheet.PhoneMasker;
+import com.smoa.common.ApiException;
+import com.smoa.dailyevangelism.DailyEvangelismData.ActivityRequest;
+import com.smoa.dailyevangelism.DailyEvangelismData.ActivityOption;
+import com.smoa.dailyevangelism.DailyEvangelismData.AssignIntakeRequest;
+import com.smoa.dailyevangelism.DailyEvangelismData.Change;
+import com.smoa.dailyevangelism.DailyEvangelismData.Context;
+import com.smoa.dailyevangelism.DailyEvangelismData.DistrictOption;
+import com.smoa.dailyevangelism.DailyEvangelismData.Employee;
+import com.smoa.dailyevangelism.DailyEvangelismData.Member;
+import com.smoa.dailyevangelism.DailyEvangelismData.NewPerson;
+import com.smoa.dailyevangelism.DailyEvangelismData.NewTargetRequest;
+import com.smoa.dailyevangelism.DailyEvangelismData.Period;
+import com.smoa.dailyevangelism.DailyEvangelismData.Person;
+import com.smoa.dailyevangelism.DailyEvangelismData.RecordedActivity;
+import com.smoa.dailyevangelism.DailyEvangelismData.Stage;
+import com.smoa.dailyevangelism.DailyEvangelismData.Summary;
+import com.smoa.dailyevangelism.DailyEvangelismData.Target;
+import com.smoa.dailyevangelism.DailyEvangelismData.TargetChange;
+import com.smoa.dailyevangelism.DailyEvangelismData.UpdateTargetRequest;
+import com.smoa.dailyevangelism.DailyEvangelismData.WeeklyComparison;
+import com.smoa.permission.DistrictKey;
+import com.smoa.permission.ScopeType;
+import com.smoa.program.ProgramAction;
+import com.smoa.reference.ReferenceRepository;
+import com.smoa.scope.ScopeEnforcer;
+
+@Service
+public class DailyEvangelismService {
+    private final DailyEvangelismRepository records;
+    private final ReferenceRepository reference;
+    private final ScopeEnforcer scope;
+
+    DailyEvangelismService(DailyEvangelismRepository records, ReferenceRepository reference, ScopeEnforcer scope) {
+        this.records = records;
+        this.reference = reference;
+        this.scope = scope;
+    }
+
+    @Transactional(readOnly = true)
+    public Context context(AccessGrant grant, String rawDate, String region, String district) {
+        require(grant, ProgramAction.READ);
+        LocalDate day = DailyEvangelismRules.date(rawDate, true);
+        var options = districts(grant);
+        if (DailyEvangelismRules.blank(region) && DailyEvangelismRules.blank(district)) {
+            var stages = stages();
+            return new Context(day, options, List.of(), List.of(), stages, pendingIntake(grant, stages), type1Options(), activityOptions());
+        }
+        return context(grant, options, district(options, region, district), day);
+    }
+
+    @Transactional
+    public Context saveActivities(AccessGrant grant, ActivityRequest input) {
+        require(grant, ProgramAction.WRITE);
+        LocalDate day = DailyEvangelismRules.date(input.date(), false);
+        var options = districts(grant);
+        DistrictOption selected = district(options, input.regionCode(), input.districtCode());
+        DistrictKey key = key(selected);
+        var roster = records.roster(key, day).stream().map(Employee::id).collect(java.util.stream.Collectors.toSet());
+        if (input.activities() == null || input.activities().size() > 2_000) {
+            throw ApiException.badRequest("INVALID_ACTIVITIES", "저장할 활동 명단을 확인해 주세요.");
+        }
+        Map<Long, Integer> changes = new LinkedHashMap<>();
+        for (var row : input.activities()) {
+            if (row == null) throw ApiException.badRequest("INVALID_ACTIVITIES", "저장할 활동 명단을 확인해 주세요.");
+            long id = DailyEvangelismRules.id(row.employeeId());
+            if (!roster.contains(id) || changes.containsKey(id)) {
+                throw ApiException.badRequest("INVALID_ACTIVITIES", "선택한 날짜와 구역의 명단을 확인해 주세요.");
+            }
+            if (row.status() != null && (row.status() < 1 || row.status() > STATUS_NAMES.size())) {
+                throw ApiException.badRequest("INVALID_ACTIVITY_STATUS", "활동 상태를 확인해 주세요.");
+            }
+            changes.put(id, row.status());
+        }
+        records.saveActivity(key, day, changes, AuditStamp.current());
+        return context(grant, options, selected, day);
+    }
+
+    @Transactional
+    public Target create(AccessGrant grant, NewTargetRequest input) {
+        require(grant, ProgramAction.WRITE);
+        LocalDate day = DailyEvangelismRules.date(input.date(), false);
+        DistrictKey district = key(district(districts(grant), input.regionCode(), input.districtCode()));
+        LocalDate found = DailyEvangelismRules.blank(input.findDate()) ? day
+                : DailyEvangelismRules.date(input.findDate(), false);
+        if (found.isAfter(day)) throw ApiException.badRequest("INVALID_FIND_DATE", "찾기일은 보고일 이후일 수 없습니다.");
+        var employee = introducer(district, day, input.employeeId());
+        var stages = stages();
+        var request = new NewPerson(district, day, employee,
+                DailyEvangelismRules.field(input.name(), 100, "대상자 이름", true),
+                DailyEvangelismRules.stage(input.stageCode(), stages), found,
+                DailyEvangelismRules.field(DailyEvangelismRules.code(input.type1(), type1Options(), "분류1", false),
+                        20, "분류1", false),
+                DailyEvangelismRules.field(input.type2(), 20, "분류2", false));
+        return target(records.createTarget(request, AuditStamp.current()), stages);
+    }
+
+    @Transactional
+    public Target assignIntake(AccessGrant grant, String personId, AssignIntakeRequest input) {
+        require(grant, ProgramAction.WRITE);
+        if (grant.scope().type() != ScopeType.ALL) {
+            throw ApiException.forbidden("INTAKE_SCOPE_DENIED", "전체 구역 범위에서만 미배정 접수를 확인하고 배정할 수 있습니다.");
+        }
+        LocalDate day = DailyEvangelismRules.date(input.date(), false);
+        DistrictKey district = key(district(districts(grant), input.regionCode(), input.districtCode()));
+        return target(records.assignIntake(district, day, DailyEvangelismRules.id(personId),
+                introducer(district, day, input.employeeId()), input.revision(), AuditStamp.current()), stages());
+    }
+
+    @Transactional
+    public Target update(AccessGrant grant, String personId, UpdateTargetRequest input) {
+        require(grant, ProgramAction.WRITE);
+        LocalDate day = DailyEvangelismRules.date(input.date(), false);
+        DistrictKey district = key(district(districts(grant), input.regionCode(), input.districtCode()));
+        long id = DailyEvangelismRules.id(personId);
+        boolean stageChange = !DailyEvangelismRules.blank(input.stageCode());
+        boolean drop = !DailyEvangelismRules.blank(input.dropReason());
+        if (stageChange == drop) {
+            throw ApiException.badRequest("INVALID_TARGET_CHANGE", "단계 변경 또는 탈락을 하나 선택해 주세요.");
+        }
+        var current = records.lockTarget(district, day, id);
+        if (current == null) throw ApiException.notFound("선택한 날짜와 구역에서 대상자를 찾을 수 없습니다.");
+        if (!current.revision().equals(input.revision())) throw stale();
+        if (current.failDate() != null) {
+            throw ApiException.conflict("TARGET_ALREADY_DROPPED", "이미 탈락한 대상자입니다.");
+        }
+        if (current.findDate() != null && day.isBefore(current.findDate())) {
+            throw ApiException.badRequest("INVALID_TARGET_DATE", "대상자 찾기일보다 앞선 변경일은 저장할 수 없습니다.");
+        }
+        var stages = stages();
+        String stage = stageChange ? DailyEvangelismRules.stage(input.stageCode(), stages) : current.stageCode();
+        String reason = drop ? DailyEvangelismRules.field(input.dropReason(), 255, "탈락 사유", true) : null;
+        if (stageChange && DailyEvangelismRules.displayStage(stage, stages)
+                .equals(DailyEvangelismRules.displayStage(current.stageCode(), stages))) return target(current, stages);
+        return target(records.updateTarget(new TargetChange(district, day, current, stage, reason), AuditStamp.current()), stages);
+    }
+
+    @Transactional(readOnly = true)
+    public Summary summary(AccessGrant grant, String rawDate, String region, String district) {
+        require(grant, ProgramAction.READ);
+        LocalDate day = DailyEvangelismRules.date(rawDate, true);
+        DistrictOption selected = district(districts(grant), region, district);
+        DistrictKey key = key(selected);
+        int weekday = day.getDayOfWeek().getValue() % 7;
+        LocalDate weekStart = day.minusDays(Math.floorMod(weekday - records.weekStart(), 7));
+        LocalDate weekEnd = weekStart.plusDays(6);
+        LocalDate previousStart = weekStart.minusWeeks(1);
+        LocalDate previousEnd = weekStart.minusDays(1);
+        var activity = records.activity(key, previousStart, weekEnd);
+        var changes = displayChanges(records.changes(key, previousStart, weekEnd), stages(), type1Options());
+        var statusLabels = activityOptions();
+        var currentDay = period(selected, day, day, activity, changes, statusLabels);
+        var currentWeek = period(selected, weekStart, weekEnd, activity, changes, statusLabels);
+        var previousWeek = period(selected, previousStart, previousEnd, activity, changes, statusLabels);
+        Map<Integer, Integer> differences = statusCounts();
+        differences.replaceAll((status, count) -> currentWeek.statusCounts().get(status) - previousWeek.statusCounts().get(status));
+        return new Summary(day, currentDay, currentWeek, previousWeek,
+                new WeeklyComparison(currentWeek.activeCount() - previousWeek.activeCount(), differences));
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] export(AccessGrant grant, String rawFrom, String rawTo, String region, String district) throws IOException {
+        ExportRows rows = exportRows(grant, rawFrom, rawTo, region, district);
+        return DailyEvangelismWorkbook.create(rows.district(), rows.activity(), rows.changes());
+    }
+
+    @Transactional(readOnly = true)
+    public byte[] applyWorkbook(AccessGrant grant, String rawFrom, String rawTo, String region, String district,
+            java.io.InputStream base, String password) throws IOException {
+        ExportRows rows = exportRows(grant, rawFrom, rawTo, region, district);
+        return DailyEvangelismWorkbook.apply(base, password, rows.district(), rows.activity(), rows.changes());
+    }
+
+    private record ExportRows(DistrictOption district, List<RecordedActivity> activity, List<Change> changes) {}
+
+    private ExportRows exportRows(AccessGrant grant, String rawFrom, String rawTo, String region, String district) {
+        require(grant, ProgramAction.EXPORT);
+        LocalDate from = DailyEvangelismRules.date(rawFrom, false);
+        LocalDate to = DailyEvangelismRules.date(rawTo, false);
+        if (from.isAfter(to) || ChronoUnit.DAYS.between(from, to) > 366) {
+            throw ApiException.badRequest("INVALID_REPORT_RANGE", "조회 기간은 최대 1년으로 선택해 주세요.");
+        }
+        DistrictOption selected = district(districts(grant), region, district);
+        DistrictKey key = key(selected);
+        var activity = records.activity(key, from, to);
+        var changes = displayChanges(records.changes(key, from, to), stages(), type1Options());
+        if (activity.size() + changes.size() > 100_000) {
+            throw ApiException.badRequest("REPORT_TOO_LARGE", "기간을 줄여 100,000행 이하로 내려받아 주세요.");
+        }
+        return new ExportRows(selected, activity, changes);
+    }
+
+    private Context context(AccessGrant grant, List<DistrictOption> options, DistrictOption selected, LocalDate day) {
+        DistrictKey key = key(selected);
+        Map<Long, Integer> statuses = new HashMap<>();
+        records.activity(key, day, day).forEach(row -> statuses.put(row.employeeId(), row.status()));
+        var members = records.roster(key, day).stream()
+                .map(row -> new Member(Long.toString(row.id()), row.name(), row.className(), statuses.get(row.id()))).toList();
+        var stages = stages();
+        var targets = records.targets(key, day).stream().map(row -> target(row, stages)).toList();
+        return new Context(day, options, members, targets, stages, pendingIntake(grant, stages), type1Options(), activityOptions());
+    }
+
+    private List<Target> pendingIntake(AccessGrant grant, List<Stage> stages) {
+        return grant.scope().type() == ScopeType.ALL
+                ? records.pendingIntake().stream().map(row -> target(row, stages)).toList() : List.of();
+    }
+
+    private List<Stage> stages() { return records.codes("JD01"); }
+
+    private List<Stage> type1Options() { return records.codes("AT03"); }
+
+    private List<ActivityOption> activityOptions() {
+        var options = new LinkedHashMap<String, ActivityOption>();
+        for (var stage : records.codes("AT01")) {
+            if (stage.code().matches("AT[1-4]")) {
+                options.putIfAbsent(stage.code(), new ActivityOption(stage.code().charAt(2) - '0', stage.code(), stage.name()));
+            }
+        }
+        for (int status = 1; status <= STATUS_NAMES.size(); status++) {
+            String code = "AT" + status;
+            options.putIfAbsent(code, new ActivityOption(status, code, STATUS_NAMES.get(status - 1)));
+        }
+        return List.copyOf(options.values());
+    }
+
+    private Employee introducer(DistrictKey district, LocalDate day, String id) {
+        long employeeId = DailyEvangelismRules.id(id);
+        return records.roster(district, day).stream().filter(member -> member.id() == employeeId).findFirst()
+                .orElseThrow(() -> ApiException.badRequest("INVALID_INTRODUCER", "선택한 날짜와 구역의 인도자를 확인해 주세요."));
+    }
+
+    private List<DistrictOption> districts(AccessGrant grant) {
+        var visible = scope.visibility(grant);
+        Map<String, String> regions = new HashMap<>();
+        reference.regions().forEach(region -> regions.put(region.regionCode(), region.name()));
+        return reference.districts().stream().filter(row -> visible.test(row.key()))
+                .map(row -> new DistrictOption(row.key().regionCode(), row.key().districtCode(), row.name(),
+                        regions.getOrDefault(row.key().regionCode(), ""))).toList();
+    }
+
+    private static DistrictOption district(List<DistrictOption> options, String region, String district) {
+        if (!DistrictKey.valid(region, district)) throw ApiException.badRequest("INVALID_DISTRICT", "구역을 선택해 주세요.");
+        return options.stream().filter(row -> row.regionCode().equals(region) && row.districtCode().equals(district))
+                .findFirst().orElseThrow(() -> ApiException.forbidden("OUT_OF_SCOPE", "접근할 수 없는 구역입니다."));
+    }
+
+    private static DistrictKey key(DistrictOption row) {
+        return new DistrictKey(row.regionCode(), row.districtCode());
+    }
+
+    private static void require(AccessGrant grant, ProgramAction action) {
+        if (!grant.canAll(PROGRAM, ProgramAction.ACCESS, ProgramAction.READ, action)) {
+            throw ApiException.forbidden("REPORT_ACCESS_DENIED", "전도일보 권한을 확인해 주세요.");
+        }
+    }
+
+    private static Target target(Person row, List<Stage> stages) {
+        return new Target(Long.toString(row.id()), safe(row.name()), row.stageCode(), DailyEvangelismRules.displayStage(row.stageCode(), stages),
+                row.failDate() == null ? "ACTIVE" : "DROPPED", safe(row.failReason()), row.source(), row.findDate(),
+                row.revision(), safe(row.employeeName()));
+    }
+
+    static String safe(String text) {
+        return text == null ? null : PhoneMasker.mask(text).text();
+    }
+
+    static ApiException stale() {
+        return ApiException.conflict("TARGET_CHANGED", "대상자 기록이 변경되었습니다. 새로 조회해 주세요.");
+    }
+
+    private static Period period(DistrictOption district, LocalDate from, LocalDate to, List<RecordedActivity> activity,
+            List<Change> changes, List<ActivityOption> statusLabels) {
+        Map<Long, RecordedActivity> strongest = new LinkedHashMap<>();
+        activity.stream().filter(row -> inPeriod(row.date(), from, to)).forEach(row -> strongest.merge(
+                row.employeeId(), row, (before, after) -> before.status() <= after.status() ? before : after));
+        var counts = statusCounts();
+        strongest.values().forEach(row -> counts.computeIfPresent(row.status(), (status, count) -> count + 1));
+        var periodChanges = changes.stream().filter(row -> inPeriod(row.date(), from, to)).toList();
+        int active = counts.get(1) + counts.get(2) + counts.get(3);
+        List<String> lines = new ArrayList<>();
+        lines.add("[" + district.name() + " 전도일보]");
+        lines.add(from.equals(to) ? from.toString() : from + " ~ " + to);
+        lines.add("활동자 " + active + "명");
+        counts.forEach((status, count) -> {
+            var names = strongest.values().stream().filter(row -> row.status() == status).map(row -> safe(row.name())).toList();
+            lines.add(statusLabels.get(status - 1).name() + " " + count + "명" + (names.isEmpty() ? "" : "  " + String.join(", ", names)));
+        });
+        lines.add("대상자 변경 " + periodChanges.size() + "건");
+        periodChanges.forEach(row -> lines.add(row.date() + "  " + row.name() + "  " + switch (row.action()) {
+            case "NEW" -> "신규 " + row.toStage();
+            case "DROP" -> "탈락 " + row.dropReason();
+            default -> row.fromStage() == null ? "도달 " + row.toStage() : row.fromStage() + " → " + row.toStage();
+        }));
+        return new Period(from, to, counts, active, periodChanges, String.join("\n", lines));
+    }
+
+    private static List<Change> displayChanges(List<Change> changes, List<Stage> stageCodes, List<Stage> type1Codes) {
+        return changes.stream().map(row -> new Change(row.date(), row.personId(), safe(row.name()), row.action(),
+                DailyEvangelismRules.displayStage(row.fromStage(), stageCodes), DailyEvangelismRules.displayStage(row.toStage(), stageCodes),
+                safe(row.dropReason()), safe(row.employeeName()), row.className(), row.findDate(),
+                type1Codes.stream().filter(item -> item.code().equals(row.type1())).findFirst().map(Stage::name).orElse(row.type1()),
+                row.type2())).toList();
+    }
+
+    private static Map<Integer, Integer> statusCounts() {
+        Map<Integer, Integer> counts = new LinkedHashMap<>();
+        for (int status = 1; status <= STATUS_NAMES.size(); status++) counts.put(status, 0);
+        return counts;
+    }
+
+    private static boolean inPeriod(LocalDate date, LocalDate from, LocalDate to) {
+        return !date.isBefore(from) && !date.isAfter(to);
+    }
+}

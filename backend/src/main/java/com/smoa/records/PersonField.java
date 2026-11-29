@@ -51,6 +51,7 @@ public enum PersonField implements RecordField {
     DISTRICT_CODE("districtCode", "구역", Type.STRING, 64, false, false),
     STAGE("stageId", "단계", Type.STRING, 60, false, false),
     STATUS("status", "상태", Type.STRING, 20, false, false),
+    DROPOUT_DATE("dropoutDate", "탈락일", Type.DATE, 0, false, false),
     DELETED("deleted", "삭제", Type.BOOL, 0, false, false);
 
     private static final Map<String, PersonField> BY_KEY =

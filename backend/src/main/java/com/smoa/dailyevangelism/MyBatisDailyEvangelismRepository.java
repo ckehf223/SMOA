@@ -1,0 +1,253 @@
+package com.smoa.dailyevangelism;
+
+import static com.smoa.dailyevangelism.DailyEvangelismRules.databaseDate;
+import static com.smoa.dailyevangelism.DailyEvangelismRules.storedDate;
+
+import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.regex.Pattern;
+
+import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Repository;
+
+import com.smoa.audit.AuditStamp;
+import com.smoa.common.ApiException;
+import com.smoa.config.LibraryContext;
+import com.smoa.dailyevangelism.DailyEvangelismData.Change;
+import com.smoa.dailyevangelism.DailyEvangelismData.Employee;
+import com.smoa.dailyevangelism.DailyEvangelismData.NewPerson;
+import com.smoa.dailyevangelism.DailyEvangelismData.Person;
+import com.smoa.dailyevangelism.DailyEvangelismData.RecordedActivity;
+import com.smoa.dailyevangelism.DailyEvangelismData.Stage;
+import com.smoa.dailyevangelism.DailyEvangelismData.TargetChange;
+import com.smoa.permission.DistrictKey;
+import com.smoa.reference.ReferenceRepository;
+
+@Repository
+@Profile({"local", "prod"})
+class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
+    private static final Pattern WEEK_START = Pattern.compile("[0-6]|\"[0-6]\"");
+    private final DailyEvangelismMapper mapper;
+    private final ReferenceRepository reference;
+    private final String compatibilityKey;
+
+    MyBatisDailyEvangelismRepository(DailyEvangelismMapper mapper, LibraryContext library, ReferenceRepository reference) {
+        this.mapper = mapper;
+        this.reference = reference;
+        this.compatibilityKey = library.id();
+    }
+
+    @Override
+    public List<Employee> roster(DistrictKey district, LocalDate date) {
+        var parameters = query(district, date, date);
+        parameters.put("rosterSort", reference.hasRosterSort());
+        return mapper.roster(parameters).stream().map(row -> new Employee(
+                number(row, "employeeId"), text(row, "name"), text(row, "className"))).toList();
+    }
+
+    @Override
+    public List<RecordedActivity> activity(DistrictKey district, LocalDate from, LocalDate to) {
+        var parameters = query(district, from, to);
+        parameters.put("rosterSort", reference.hasRosterSort());
+        return mapper.activity(parameters).stream().map(row -> new RecordedActivity(
+                storedDate(row.get("date")), number(row, "employeeId"), text(row, "name"), text(row, "className"),
+                status(row.get("status")))).filter(row -> row.date() != null && row.status() >= 1).toList();
+    }
+
+    @Override
+    public void saveActivity(DistrictKey district, LocalDate date, Map<Long, Integer> selections, AuditStamp stamp) {
+        var values = query(district, date, date);
+        values.put("stamp", stamp);
+        for (Long id : selections.keySet().stream().sorted().toList()) {
+            Integer status = selections.get(id);
+            values.put("employeeId", id);
+            values.put("status", status == null ? null : "AT" + status);
+            if (status == null) mapper.deleteActivity(values);
+            else mapper.upsertActivity(values);
+        }
+    }
+
+    @Override
+    public List<Person> targets(DistrictKey district, LocalDate date) {
+        return mapper.targets(targetQuery(district, date)).stream().map(MyBatisDailyEvangelismRepository::person).toList();
+    }
+
+    @Override
+    public List<Person> pendingIntake() {
+        if (!mapper.intakeAvailable()) return List.of();
+        return mapper.pendingIntake(Map.of("intakeAvailable", true, "journalAvailable", false)).stream()
+                .map(MyBatisDailyEvangelismRepository::person).toList();
+    }
+
+    @Override
+    public Person assignIntake(DistrictKey district, LocalDate date, long personId, Employee employee,
+            String revision, AuditStamp stamp) {
+        if (!mapper.intakeAvailable()) throw ApiException.notFound("미배정 여백 접수를 찾을 수 없습니다.");
+        var values = query(district, date, date);
+        values.put("intakeAvailable", true);
+        values.put("journalAvailable", false);
+        values.put("personId", personId);
+        values.put("employeeId", employee.id());
+        values.put("employeeName", employee.name());
+        values.put("stamp", stamp);
+        var pending = mapper.lockPendingIntake(values);
+        if (pending == null) throw ApiException.notFound("미배정 여백 접수를 찾을 수 없습니다.");
+        if (!person(pending).revision().equals(revision)) throw DailyEvangelismService.stale();
+        if (mapper.assignIntakeSheet(values) != 1 || mapper.assignIntakeTarget(values) != 1) {
+            throw DailyEvangelismService.stale();
+        }
+        return requiredTarget(district, date, personId);
+    }
+
+    @Override
+    public Person lockTarget(DistrictKey district, LocalDate date, long id) {
+        var values = targetQuery(district, date);
+        values.put("personId", id);
+        Map<String, Object> row = mapper.lockTarget(values);
+        return row == null ? null : person(row);
+    }
+
+    @Override
+    public Person createTarget(NewPerson input, AuditStamp stamp) {
+        requireJournal();
+        var values = query(input.district(), input.date(), input.date());
+        values.put("date", databaseDate(input.date()));
+        values.put("employeeId", input.employee().id());
+        values.put("employeeName", input.employee().name());
+        values.put("className", input.employee().className());
+        values.put("name", input.name());
+        values.put("findDate", databaseDate(input.findDate()));
+        values.put("type1", input.type1());
+        values.put("type2", input.type2());
+        values.put("toStage", input.stageCode());
+        values.put("stamp", stamp);
+        mapper.insertTarget(values);
+        long id = number(values, "personId");
+        values.put("kind", "NEW");
+        mapper.insertChange(values);
+        return requiredTarget(input.district(), input.date(), id);
+    }
+
+    @Override
+    public Person updateTarget(TargetChange input, AuditStamp stamp) {
+        requireJournal();
+        var values = query(input.district(), input.date(), input.date());
+        Person person = input.person();
+        boolean drop = input.dropReason() != null;
+        boolean firstFinding = person.findDate() == null && "NEW".equals(person.stageCode())
+                && DailyEvangelismRules.findingStage(input.nextStage());
+        values.put("personId", person.id());
+        values.put("date", databaseDate(input.date()));
+        values.put("findDate", databaseDate(firstFinding ? input.date() : person.findDate()));
+        values.put("firstFinding", firstFinding);
+        values.put("name", person.name());
+        values.put("employeeName", person.employeeName());
+        values.put("className", person.className());
+        values.put("type1", person.type1());
+        values.put("type2", person.type2());
+        values.put("fromStage", person.stageCode());
+        values.put("toStage", drop ? null : input.nextStage());
+        values.put("dropReason", input.dropReason());
+        values.put("stamp", stamp);
+        values.put("kind", drop ? "DROP" : "STAGE");
+        if (mapper.updateTarget(values) != 1) throw DailyEvangelismService.stale();
+        mapper.insertChange(values);
+        return requiredTarget(input.district(), input.date(), person.id());
+    }
+
+    @Override
+    public List<Change> changes(DistrictKey district, LocalDate from, LocalDate to) {
+        boolean hasJournal = mapper.journalAvailable();
+        var values = query(district, from, to);
+        values.put("journalAvailable", hasJournal);
+        includeIntroducerSnapshot(values);
+        var historical = mapper.listHistoricalChanges(values).stream();
+        var recorded = hasJournal ? mapper.listChanges(values).stream() : java.util.stream.Stream.<Map<String, Object>>empty();
+        return java.util.stream.Stream.concat(historical, recorded).map(row -> new Change(
+                storedDate(row.get("date")), Long.toString(number(row, "personId")), text(row, "name"), text(row, "action"),
+                text(row, "fromStage"), text(row, "toStage"), text(row, "dropReason"), text(row, "employeeName"),
+                text(row, "className"), storedDate(row.get("findDate")), text(row, "type1"), text(row, "type2")))
+                .filter(row -> row.date() != null).sorted(java.util.Comparator.comparing(Change::date)).toList();
+    }
+
+    @Override
+    public int weekStart() {
+        String stored = mapper.selectWeekStart(compatibilityKey);
+        String value = stored == null ? "" : stored.strip();
+        return WEEK_START.matcher(value).matches() ? Integer.parseInt(value.replace("\"", "")) : 0;
+    }
+
+    @Override
+    public List<Stage> codes(String group) {
+        var configured = mapper.selectCodes(group).stream().map(row -> new Stage(text(row, "code"), text(row, "name")))
+                .filter(row -> !DailyEvangelismRules.blank(row.code()) && !DailyEvangelismRules.blank(row.name())).toList();
+        return configured.isEmpty() ? DailyEvangelismRepository.super.codes(group) : configured;
+    }
+
+    private void requireJournal() {
+        if (!mapper.journalAvailable()) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "DATA_SCHEMA_NOT_READY",
+                "전도일보의 단계·탈락 기록 구조가 준비되면 대상자를 저장할 수 있습니다.");
+    }
+
+    private Person requiredTarget(DistrictKey district, LocalDate date, long id) {
+        Person result = lockTarget(district, date, id);
+        if (result == null) throw DailyEvangelismService.stale();
+        return result;
+    }
+
+    private Map<String, Object> targetQuery(DistrictKey district, LocalDate date) {
+        var values = query(district, date, date);
+        values.put("intakeAvailable", mapper.intakeAvailable());
+        values.put("journalAvailable", mapper.journalAvailable());
+        includeIntroducerSnapshot(values);
+        return values;
+    }
+
+    private void includeIntroducerSnapshot(Map<String, Object> values) {
+        Map<String, Object> fields = mapper.introducerColumns();
+        for (String key : List.of("introducerCodes", "introducerNames", "introducerEmployeeName")) {
+            Object raw = fields.get(key);
+            values.put(key, raw instanceof Number number ? number.intValue() != 0 : Boolean.TRUE.equals(raw));
+        }
+    }
+
+    private static Map<String, Object> query(DistrictKey district, LocalDate from, LocalDate to) {
+        Map<String, Object> values = new HashMap<>();
+        values.put("regionCode", district.regionCode());
+        values.put("districtCode", district.districtCode());
+        values.put("from", databaseDate(from));
+        values.put("to", databaseDate(to));
+        return values;
+    }
+
+    private static Person person(Map<String, Object> row) {
+        Object employee = row.get("employeeId");
+        return new Person(number(row, "personId"), employee instanceof Number id ? id.longValue() : null,
+                text(row, "name"), text(row, "employeeName"), text(row, "className"), text(row, "stageCode"),
+                storedDate(row.get("findDate")), storedDate(row.get("failDate")), text(row, "dropReason"),
+                text(row, "source"), text(row, "revision"), text(row, "type1"), text(row, "type2"));
+    }
+
+    private static long number(Map<String, Object> row, String field) {
+        return ((Number) row.get(field)).longValue();
+    }
+
+    private static String text(Map<String, Object> row, String field) {
+        return Objects.toString(row.get(field), null);
+    }
+
+    private static int status(Object raw) {
+        String value = Objects.toString(raw, "").strip();
+        for (int index = 0; index < DailyEvangelismRules.STATUS_NAMES.size(); index++) {
+            if (value.equals(Integer.toString(index + 1)) || value.equalsIgnoreCase("AT" + (index + 1))
+                    || value.equals(DailyEvangelismRules.STATUS_NAMES.get(index))) {
+                return index + 1;
+            }
+        }
+        return 0;
+    }
+}

@@ -34,33 +34,52 @@ export async function mountData(ctx, view) {
   let values = { ...view.defaults };
   let busy = false;
   let lastQuery = '';
-  const controls = h('section', { class: 'panel' });
-  const result = h('section', { class: 'panel', 'aria-live': 'polite' });
-  const status = h('div', { role: 'status' });
+  let hasResult = false;
+  const controls = h('section', { class: 'panel business-filters', hidden: true });
+  const result = h('section', { class: 'panel business-results', hidden: true });
+  const status = h('div', { class: 'business-status' });
   clear(page).append(controls, status, result);
 
   async function load() {
     if (busy) return;
     busy = true;
+    const focused = document.activeElement;
+    const refocus = controls.contains(focused);
+    const controlName = refocus ? focused.name : '';
+    const fields = [...controls.querySelectorAll('button, input, select, textarea')].filter((element) => !element.disabled);
+    fields.forEach((element) => { element.disabled = true; });
+    result.setAttribute('aria-busy', 'true');
     status.replaceChildren(notice('info', '자료를 조회하는 중입니다.'));
     const params = new URLSearchParams();
     Object.entries(values).forEach(([key, value]) => {
       if (value !== '' && !clientKeys.includes(key)) params.set(key, value);
     });
     const query = params.size ? '?' + params.toString() : '';
+    let success = false;
     try {
       const data = await ctx.api.get(base + (view.path || '/data/list') + query);
       lastQuery = query;
       renderControls(data);
-      clear(result).append(...view.render(data, values, ctx, load).filter(Boolean));
+      const content = view.render(data, values, ctx, load).filter(Boolean);
+      clear(result).append(...content);
+      hasResult = true;
+      result.hidden = false;
+      success = true;
       clear(status);
     } catch (error) {
-      const message = notice('error', errorMessage(error));
-      if (!controls.firstChild) message.append(action('다시 시도', load));
-      status.replaceChildren(message);
-      clear(result);
+      status.replaceChildren(h('section', { class: 'panel business-feedback' }, notice('error', errorMessage(error)),
+        hasResult ? h('p', { class: 'muted', text: '아래에는 이전 조회 결과가 표시됩니다.' }) : null,
+        action('다시 조회', load, 'small')));
     } finally {
       busy = false;
+      result.removeAttribute('aria-busy');
+      fields.forEach((element) => { element.disabled = false; });
+      const exportButton = controls.querySelector('[data-business-export]');
+      if (exportButton) exportButton.disabled = !success;
+      if (refocus && page.isConnected && document.activeElement === document.body) {
+        const replacement = [...controls.querySelectorAll('input, select, textarea')].find((element) => controlName && element.name === controlName);
+        (replacement || controls.querySelector('button[type="submit"]'))?.focus({ preventScroll: true });
+      }
     }
   }
 
@@ -70,6 +89,7 @@ export async function mountData(ctx, view) {
       controls.hidden = true;
       return;
     }
+    controls.hidden = false;
     const submit = h('button', { class: 'btn primary', type: 'submit', text: '조회' });
     const form = h('form', { class: 'row dashboard-reading-filters', onsubmit: (event) => {
       event.preventDefault();
@@ -77,14 +97,21 @@ export async function mountData(ctx, view) {
       values = queryValues(form);
       load();
     } }, fields, submit);
+    const reset = action('초기화', () => {
+      values = { ...view.defaults };
+      void load();
+    }, 'ghost');
+    form.append(reset);
     if (ctx.permissions?.export && view.xlsx) {
-      form.append(action('엑셀 내보내기', async () => {
+      const download = action('엑셀 내보내기', async () => {
         try {
           await ctx.api.download(base + '/export' + lastQuery, view.xlsx);
         } catch (error) {
           status.replaceChildren(notice('error', errorMessage(error)));
         }
-      }));
+      });
+      download.dataset.businessExport = '';
+      form.append(download);
     }
     clear(controls).append(form);
   }
@@ -104,13 +131,17 @@ export function dateFields(values) {
 }
 
 export function editor(ctx, heading, fields, save, refresh) {
-  const status = h('div', { role: 'alert' });
+  const status = h('p', { class: 'notice error', role: 'alert', hidden: true, tabindex: -1 });
   const submit = h('button', { type: 'submit', class: 'btn primary', text: '저장' });
   const cancel = action('취소', () => dialog.close());
   const form = h('form', { onsubmit: async (event) => {
     event.preventDefault();
+    if (submit.disabled) return;
     submit.disabled = true;
     cancel.disabled = true;
+    form.setAttribute('aria-busy', 'true');
+    submit.textContent = '저장 중…';
+    status.hidden = true;
     try {
       await save(queryValues(form));
       dialog.close();
@@ -118,16 +149,21 @@ export function editor(ctx, heading, fields, save, refresh) {
       await refresh();
     } catch (error) {
       status.textContent = errorMessage(error);
+      status.hidden = false;
       submit.disabled = false;
       cancel.disabled = false;
+      submit.textContent = '저장';
+      form.removeAttribute('aria-busy');
+      status.focus();
     }
   } },
-  h('div', { class: 'grid2' }, fields), status, h('div', { class: 'actions' }, submit, cancel));
-  const dialog = h('dialog', { class: 'panel', 'aria-labelledby': 'business-editor-title',
+  h('div', { class: 'grid2 business-editor-fields' }, fields), status, h('div', { class: 'actions business-editor-actions' }, cancel, submit));
+  const dialog = h('dialog', { class: 'panel business-editor', 'aria-labelledby': 'business-editor-title',
     onclose: () => dialog.remove(), oncancel: (event) => { if (submit.disabled) event.preventDefault(); } },
   h('h3', { id: 'business-editor-title', text: heading }), form);
   ctx.container.append(dialog);
   dialog.showModal();
+  dialog.querySelector('input:not([type="hidden"]), select, textarea')?.focus();
 }
 
 export function editorActions(ctx, endpoint, row, open, refresh, operation = '삭제') {

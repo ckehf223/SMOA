@@ -5,17 +5,17 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.TreeMap;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.smoa.access.AccessGrant;
 import com.smoa.common.ApiException;
-import com.smoa.config.LibraryContext;
 import com.smoa.module.mapper.AnalyticsMapper;
 import com.smoa.permission.DataScope;
 import com.smoa.permission.DistrictKey;
@@ -32,21 +32,20 @@ public class AnalyticsService {
 
     public record Query(String from, String to, String regionCode, String districtCode) {}
     public record DistrictOption(String regionCode, String districtCode, String name) {}
-    public record DistrictTotals(String name, long people, long dropped, long findings, long activities, long minutes) {}
+    public record DistrictTotals(String name, String regionCode, String districtCode,
+            long people, long dropped, long findings, long activities, long minutes) {}
     public record StageTotal(String stage, long total) {}
     public record DayTotal(String day, long total) {}
     public record Dashboard(Query period, DistrictTotals totals, List<DistrictTotals> districts,
             List<StageTotal> stages, List<DayTotal> days) {}
 
-    private final ObjectProvider<LibraryContext> library;
     private final ObjectProvider<AnalyticsMapper> mapper;
     private final RecordRepository records;
     private final ScopeEnforcer enforcer;
     private final ReferenceRepository reference;
 
-    public AnalyticsService(ObjectProvider<LibraryContext> library, ObjectProvider<AnalyticsMapper> mapper,
+    public AnalyticsService(ObjectProvider<AnalyticsMapper> mapper,
             RecordRepository records, ScopeEnforcer enforcer, ReferenceRepository reference) {
-        this.library = library;
         this.mapper = mapper;
         this.records = records;
         this.enforcer = enforcer;
@@ -59,6 +58,7 @@ public class AnalyticsService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
     public Dashboard dashboard(AccessGrant grant, String from, String to, String region, String district) {
         Query query = period(from, to, region, district);
         DataScope scope = enforcer.effectiveScope(grant);
@@ -66,18 +66,18 @@ public class AnalyticsService {
         List<Map<String, Object>> people = new ArrayList<>();
         List<Map<String, Object>> activities = new ArrayList<>();
         if (!scope.isEmptyAssignment()) {
-            LibraryContext db = library.getIfAvailable();
-            if (db == null) {
+            AnalyticsMapper sql = mapper.getIfAvailable();
+            if (sql == null) {
                 readMemory(query, scope, people, activities);
             } else {
-                AnalyticsMapper sql = mapper.getObject();
-                boolean unassigned = scope.type() == ScopeType.ALL;
+                boolean unassigned = scope.type() == ScopeType.ALL && query.regionCode() == null;
                 List<DistrictKey> districts = List.copyOf(scope.districts());
-                people = sql.selectPeopleMetrics(db.id(), query, districts, unassigned);
-                activities = sql.selectActivityMetrics(db.id(), query, districts, unassigned);
+                var schema = sql.dashboardSchema();
+                people = sql.selectPeopleMetrics(schema, query, districts, unassigned);
+                activities = sql.selectActivityMetrics(schema, query, districts, unassigned);
             }
         }
-        return summarize(query, names, people, activities);
+        return summarize(query, names, people, activities, reference.displayCodes("JD01"));
     }
 
     static Query period(String from, String to, String region, String district) {
@@ -98,9 +98,12 @@ public class AnalyticsService {
         reference.regions().forEach(r -> regions.put(r.regionCode(), r.name()));
         Map<DistrictKey, String> names = new LinkedHashMap<>();
         reference.districts().stream().filter(d -> scope.covers(d.key()))
-                .sorted(Comparator.comparing(d -> d.name(), java.text.Collator.getInstance(java.util.Locale.KOREAN)))
                 .forEach(d -> names.put(d.key(), regions.getOrDefault(d.key().regionCode(), d.key().regionCode()) + " / " + d.name()));
         return names;
+    }
+
+    Map<String, String> classNames() {
+        return reference.displayCodes("PS02");
     }
 
     private void readMemory(Query query, DataScope scope, List<Map<String, Object>> people,
@@ -113,7 +116,8 @@ public class AnalyticsService {
                 Map<String, Object> row = new LinkedHashMap<>();
                 putDistrict(row, person.districtKey());
                 row.put("stage", person.stageId());
-                row.put("day", person.str(PersonField.FOUND_DATE));
+                row.put("day", Boolean.TRUE.equals(person.values().get(PersonField.DATE_UNKNOWN))
+                        ? null : person.str(PersonField.FOUND_DATE));
                 row.put("total", 1L);
                 row.put("dropped", "dropped".equals(person.status()) ? 1L : 0L);
                 people.add(row);
@@ -127,7 +131,8 @@ public class AnalyticsService {
                 Map<String, Object> row = new LinkedHashMap<>();
                 putDistrict(row, activity.districtKey());
                 row.put("total", 1L);
-                row.put("minutes", (long) activity.minutes());
+                row.put("minutes", "노방".equals(activity.str(com.smoa.records.ActivityField.CLASSIFICATION2))
+                        ? (long) activity.minutes() : 0L);
                 activities.add(row);
             });
             if (page.size() < batchSize) break;
@@ -135,15 +140,15 @@ public class AnalyticsService {
     }
 
     private static Dashboard summarize(Query period, Map<DistrictKey, String> names,
-            List<Map<String, Object>> people, List<Map<String, Object>> activities) {
+            List<Map<String, Object>> people, List<Map<String, Object>> activities, Map<String, String> stageLabels) {
         Map<DistrictKey, Totals> districts = new LinkedHashMap<>();
         names.forEach((key, name) -> {
             if (period.regionCode() == null || key.equals(new DistrictKey(period.regionCode(), period.districtCode()))) {
-                districts.put(key, new Totals(name));
+                districts.put(key, new Totals(name, key));
             }
         });
-        Totals overall = new Totals("합계");
-        Map<String, Long> stages = new TreeMap<>();
+        Totals overall = new Totals("합계", null);
+        Map<String, Long> stages = new HashMap<>();
         Map<String, Long> days = new LinkedHashMap<>();
         LocalDate.parse(period.from()).datesUntil(LocalDate.parse(period.to()).plusDays(1))
                 .forEach(day -> days.put(day.toString(), 0L));
@@ -174,8 +179,12 @@ public class AnalyticsService {
             overall.activities += total;
             overall.minutes += minutes;
         }
+        List<String> stageOrder = stageLabels.entrySet().stream()
+                .flatMap(code -> java.util.stream.Stream.of(code.getKey(), code.getValue())).toList();
         return new Dashboard(period, overall.view(), districts.values().stream().map(Totals::view).toList(),
-                stages.entrySet().stream().map(e -> new StageTotal(e.getKey(), e.getValue())).toList(),
+                stages.keySet().stream().sorted(Comparator.comparingInt((String stage) -> ReferenceRepository.displayPosition(stageOrder, stage))
+                                .thenComparing(Comparator.naturalOrder()))
+                        .map(stage -> new StageTotal(stageLabels.getOrDefault(stage, stage), stages.get(stage))).toList(),
                 days.entrySet().stream().map(e -> new DayTotal(e.getKey(), e.getValue())).toList());
     }
 
@@ -183,7 +192,7 @@ public class AnalyticsService {
         String region = (String) row.get("regionCode");
         String district = (String) row.get("districtCode");
         DistrictKey key = DistrictKey.valid(region, district) ? new DistrictKey(region, district) : null;
-        return districts.computeIfAbsent(key, ignored -> new Totals("구역 미지정"));
+        return districts.computeIfAbsent(key, ignored -> new Totals("구역 미지정", null));
     }
 
     private static void putDistrict(Map<String, Object> row, DistrictKey district) {
@@ -196,7 +205,7 @@ public class AnalyticsService {
         return ((Number) row.get(key)).longValue();
     }
 
-    private static LocalDate date(String value, LocalDate fallback) {
+    static LocalDate date(String value, LocalDate fallback) {
         if (value == null || value.isBlank()) return fallback;
         try {
             LocalDate date = LocalDate.parse(value);
@@ -209,18 +218,21 @@ public class AnalyticsService {
 
     private static final class Totals {
         private final String name;
+        private final DistrictKey district;
         private long people;
         private long dropped;
         private long findings;
         private long activities;
         private long minutes;
 
-        Totals(String name) {
+        Totals(String name, DistrictKey district) {
             this.name = name;
+            this.district = district;
         }
 
         DistrictTotals view() {
-            return new DistrictTotals(name, people, dropped, findings, activities, minutes);
+            return new DistrictTotals(name, district == null ? null : district.regionCode(),
+                    district == null ? null : district.districtCode(), people, dropped, findings, activities, minutes);
         }
     }
 }

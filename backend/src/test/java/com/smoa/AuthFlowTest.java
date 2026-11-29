@@ -31,6 +31,7 @@ class AuthFlowTest extends ApiTestBase {
         assertThat(body).doesNotContain(PASSWORD, "$2a$", "passwordHash", "password", "credentialVersion");
         client.refreshCsrf();
 
+        client.get("/api/auth/calendar").andExpect(status().isOk()).andExpect(jsonPath("$.weekStart").isNumber());
         JsonNode me = client.json(client.get("/api/auth/me").andExpect(status().isOk())
                 .andExpect(jsonPath("$.pkg.name").value(pkg.name()))
                 .andExpect(jsonPath("$.noMenu").value(false)).andExpect(jsonPath("$.admin").value(false))

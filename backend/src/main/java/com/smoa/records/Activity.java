@@ -20,9 +20,15 @@ public final class Activity implements DistrictScoped {
     private final long rowVersion;
     private final String createdAt;
     private final String updatedAt;
+    private final String reportRole;
 
     public Activity(String id, String personId, String legacyId, Map<ActivityField, Object> values, long rowVersion,
             String createdAt, String updatedAt) {
+        this(id, personId, legacyId, values, rowVersion, createdAt, updatedAt, null);
+    }
+
+    public Activity(String id, String personId, String legacyId, Map<ActivityField, Object> values, long rowVersion,
+            String createdAt, String updatedAt, String reportRole) {
         this.id = id;
         this.personId = personId;
         this.legacyId = legacyId;
@@ -36,6 +42,7 @@ public final class Activity implements DistrictScoped {
         this.rowVersion = rowVersion;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+        this.reportRole = reportRole;
     }
 
     public String id() {
@@ -69,6 +76,10 @@ public final class Activity implements DistrictScoped {
 
     public String updatedAt() {
         return updatedAt;
+    }
+
+    public String reportRole() {
+        return reportRole;
     }
 
     public String str(ActivityField field) {
@@ -106,11 +117,11 @@ public final class Activity implements DistrictScoped {
                 next.put(k, v);
             }
         });
-        return new Activity(id, personId, legacyId, next, rowVersion, createdAt, updatedAt);
+        return new Activity(id, personId, legacyId, next, rowVersion, createdAt, updatedAt, reportRole);
     }
 
     public Activity withMeta(String newId, long newRowVersion, String newCreatedAt, String newUpdatedAt) {
-        return new Activity(newId, personId, legacyId, values, newRowVersion, newCreatedAt, newUpdatedAt);
+        return new Activity(newId, personId, legacyId, values, newRowVersion, newCreatedAt, newUpdatedAt, reportRole);
     }
 
     @Override

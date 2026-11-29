@@ -14,6 +14,8 @@ import java.util.regex.Pattern;
 public final class PhoneMasker {
 
     private static final Pattern CANDIDATE = Pattern.compile("(?<!\\d)[+0][\\d\\-. ()]{7,22}\\d(?!\\d)");
+    private static final Pattern DISPLAY_CANDIDATE = Pattern.compile(
+            "(?<!\\p{Nd})[+＋0０][\\p{Nd}\\p{Zs}\\t\\r\\n().\\-‐‑–]*\\p{Nd}(?!\\p{Nd})");
 
     public record Masked(String text, List<String> numbers) {
         public boolean found() {
@@ -25,16 +27,25 @@ public final class PhoneMasker {
     }
 
     public static Masked mask(String text) {
+        return mask(text, CANDIDATE, 15);
+    }
+
+    /** 조회 전용. 공백과 줄바꿈으로 이어 쓴 전화번호 여러 개도 화면에서 원문을 내보내지 않는다. */
+    public static String maskForDisplay(String text) {
+        return mask(text, DISPLAY_CANDIDATE, Integer.MAX_VALUE).text();
+    }
+
+    private static Masked mask(String text, Pattern pattern, int maxDigits) {
         if (text == null || text.isEmpty()) {
             return new Masked(text, List.of());
         }
-        Matcher m = CANDIDATE.matcher(text);
+        Matcher m = pattern.matcher(text);
         StringBuilder out = new StringBuilder();
         List<String> numbers = new ArrayList<>();
         while (m.find()) {
             String candidate = m.group();
             int digits = (int) candidate.chars().filter(Character::isDigit).count();
-            if (digits < 9 || digits > 15) {
+            if (digits < 9 || digits > maxDigits) {
                 m.appendReplacement(out, Matcher.quoteReplacement(candidate));
                 continue;
             }

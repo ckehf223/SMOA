@@ -1,6 +1,7 @@
 package com.smoa.reference;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -14,8 +15,22 @@ public interface ReferenceRepository {
 
     List<Region> regions();
 
-    /** 지역코드, 구역코드 오름차순. */
+    /** 지역과 구역 각각의 DB 표시 순서. 순서가 같으면 해당 코드를 기준으로 한다. */
     List<District> districts();
+
+    /** 공통코드 이름을 DB 표시 순서로 반환한다. */
+    default Map<String, String> displayCodes(String group) {
+        return Map.of();
+    }
+
+    default boolean hasRosterSort() {
+        return false;
+    }
+
+    static <T> int displayPosition(List<T> values, T value) {
+        int index = value == null ? -1 : values.indexOf(value);
+        return index < 0 ? Integer.MAX_VALUE : index;
+    }
 
     Optional<District> findDistrict(DistrictKey key);
 

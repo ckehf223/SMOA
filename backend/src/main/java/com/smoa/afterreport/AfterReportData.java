@@ -23,8 +23,8 @@ public final class AfterReportData {
         }
     }
 
-    record Payload(String location, String name, List<TimeRange> timeRanges, int findings, Integer headcount,
-            Integer personalFindings, String potionName, List<Boolean> organizerChecklist, String notes,
+    record Payload(String location, String name, List<TimeRange> timeRanges, long findings, Long headcount,
+            Long personalFindings, String potionName, List<Boolean> organizerChecklist, String notes,
             List<Integer> participantScores, String remarks) {
         @Override
         public String toString() {
@@ -37,14 +37,15 @@ public final class AfterReportData {
     record Row(String id, ReportKey key, Payload payload, String updatedAt) {}
 
     public record Report(String id, Role role, LocalDate date, String slot, String regionCode, String districtCode,
-            String location, String name, List<TimeRange> timeRanges, int findings, Integer headcount,
-            Integer personalFindings, String potionName, List<Boolean> organizerChecklist, String notes,
+            String location, String name, List<TimeRange> timeRanges, long findings, Long headcount,
+            Long personalFindings, String potionName, List<Boolean> organizerChecklist, String notes,
             List<Integer> participantScores, String remarks, String updatedAt) {
         static Report from(Row row) {
             ReportKey key = row.key();
             Payload p = row.payload();
-            return new Report(row.id(), key.role(), key.date(), key.slot(), key.district().regionCode(),
-                    key.district().districtCode(), p.location(), p.name(), p.timeRanges(), p.findings(), p.headcount(),
+            DistrictKey district = key.district();
+            return new Report(row.id(), key.role(), key.date(), key.slot(), district == null ? null : district.regionCode(),
+                    district == null ? null : district.districtCode(), p.location(), p.name(), p.timeRanges(), p.findings(), p.headcount(),
                     p.personalFindings(), p.potionName(), p.organizerChecklist(), p.notes(), p.participantScores(),
                     p.remarks(), row.updatedAt());
         }
@@ -70,7 +71,12 @@ public final class AfterReportData {
     public record ChecklistTotals(String label, long score1, long score2, long score3, long total,
             Double score3Rate) {}
 
-    record Filter(LocalDate from, LocalDate to, List<DistrictKey> districts, Role role, int page, int size) {
+    record Filter(LocalDate from, LocalDate to, List<DistrictKey> districts, boolean includeUnassigned,
+            Role role, int page, int size) {
+        boolean hasScope() {
+            return includeUnassigned || !districts.isEmpty();
+        }
+
         public long offset() {
             return ((long) page - 1) * size;
         }

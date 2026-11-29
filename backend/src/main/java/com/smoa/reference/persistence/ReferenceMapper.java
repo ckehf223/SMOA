@@ -1,8 +1,10 @@
 package com.smoa.reference.persistence;
 
 import java.util.List;
+import java.util.Map;
 
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 
 /**
  * 지역·구역 기준 정보 Mapper(읽기 전용). ORGMSTR(지역, PK ORG_MSTR_CODE)과 ORGDTL(구역, PK(ORG_MSTR_CODE, ORG_CODE))을
@@ -17,4 +19,6 @@ public interface ReferenceMapper {
 
     /** 지역·구역이 모두 활성인 구역(범위 판정용 단일 조회). */
     List<DistrictRow> selectActiveDistricts();
+    List<Map<String, String>> selectDisplayCodes(@Param("group") String group);
+    boolean hasRosterSort();
 }

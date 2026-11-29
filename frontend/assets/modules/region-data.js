@@ -1,28 +1,59 @@
-import { clear, field, h, select, table } from '../js/ui.js';
+import { clear, field, h, table } from '../js/ui.js';
 import { column, districtKey, districtSelect, input, mountData } from './business-ui.js';
-import { reportCards, reportNumber, reportPeriod, reportTable, useReportLayout } from './report-view.js';
+import { reportGrid, reportNumber, reportPeriod, reportTable, useReportLayout } from './report-view.js';
+import { cohortTable, currentWeek, dimensionSelects, initialScope, periodLabel } from './performance-filters.js';
+import { weeklyTrend } from './region-weekly-trend.js';
 
-const percent = (count, total) => total ? `${(100 * count / total).toFixed(1)}%` : '—';
-const rate = (count, minutes) => minutes ? (count * 60 / minutes).toFixed(2) : '—';
-const hours = (minutes) => minutes ? `${Math.floor(minutes / 60)}시간 ${minutes % 60}분` : '—';
+const percent = (count, total) => Number.isFinite(count) && total > 0 ? `${(100 * count / total).toFixed(1)}%` : '—';
+const rate = (count, minutes) => Number.isFinite(count) && minutes > 0 ? (count * 60 / minutes).toFixed(2) : '—';
+const hours = (minutes) => !Number.isFinite(minutes) ? '—' : minutes < 60 ? `${minutes}분`
+  : `${reportNumber(Math.floor(minutes / 60))}시간 ${minutes % 60}분`;
+const change = (count) => Number.isFinite(count) ? (count > 0 ? '+' : '') + reportNumber(count) + '건' : '—';
+const direction = (count) => count > 0 ? 'up' : count < 0 ? 'down' : 'even';
+const districtName = (row) => [row.regionName || row.regionCode, row.districtName || row.districtCode].join(' / ');
+const districtOrder = new Intl.Collator('ko', { numeric: true });
+const metricPaths = {
+  people: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M20 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75',
+  activity: 'M3 12h4l3-8 4 16 3-8h4',
+  clock: 'M12 8v4l3 2 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',
+};
 
-function periodCards(total) {
-  return reportCards([
-    ['노방 참여율', percent(total.street, total.members), `${reportNumber(total.street)} / ${reportNumber(total.members)}명`],
-    ['소셜링 참여율', percent(total.socialing, total.members), `${reportNumber(total.socialing)} / ${reportNumber(total.members)}명`],
-    ['노방·소셜링 합산 참여율', percent(total.combined, total.members), `고유 참여자 ${reportNumber(total.combined)}명`],
-    ['노방 1인·1시간당 찾기', rate(total.matched, total.minutes),
-      `순활동 ${hours(total.minutes)} · 연결 ${reportNumber(total.matched)}건`],
-  ], '구역별 핵심 지표');
+function metricIcon(name) {
+  const namespace = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(namespace, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(namespace, 'path');
+  path.setAttribute('d', metricPaths[name]);
+  svg.append(path);
+  return svg;
 }
 
-function districtColumn(scope, total) {
+function periodCards(total) {
+  const rosterNote = (workers) => `명부 ${reportNumber(total.members)}명 중 ${reportNumber(workers)}명`;
+  const efficiency = total.minutes > 0 ? rate(total.matched, total.minutes) + '건' : '—';
+  const metrics = [
+    ['노방 참여율', percent(total.street, total.members), rosterNote(total.street), 'people'],
+    ['소셜링 참여율', percent(total.socialing, total.members), rosterNote(total.socialing), 'people'],
+    ['노방·소셜링 합산 참여율', percent(total.combined, total.members), `고유 참여자 ${reportNumber(total.combined)}명`, 'activity'],
+    ['노방 1인·1시간당 찾기', efficiency, `순활동 ${hours(total.minutes)} · 연결 ${reportNumber(total.matched)}건`, 'clock'],
+  ];
+  return h('section', { class: 'region-kpis', 'aria-label': '조회 범위 핵심 지표' },
+    metrics.map(([title, value, detail, icon]) => h('article', { class: 'region-kpi' },
+      h('div', { class: 'region-kpi-heading' }, h('h3', { text: title }), metricIcon(icon)),
+      h('strong', { text: value }), h('small', { text: detail }))));
+}
+
+function districtColumn(container, selectedKey, available, total, districtLabel = (row) => row.name) {
   return column('name', '구역', (row) => {
     if (row === total) return h('strong', { class: 'report-total', text: row.name });
     const key = districtKey(row);
-    if (!key || key === scope.value || ![...scope.options].some((option) => option.value === key)) return row.name;
-    return h('button', { type: 'button', class: 'report-group-link', text: row.name,
+    const label = districtLabel(row);
+    if (!key || key === selectedKey || !available.has(key)) return label;
+    return h('button', { type: 'button', class: 'report-group-link', text: label,
       'aria-label': `${row.name} 조회`, onclick: () => {
+        const scope = container.querySelector('select[name="scope"]');
+        if (!scope || scope.disabled) return;
         scope.value = key;
         scope.form.requestSubmit();
       } });
@@ -30,10 +61,42 @@ function districtColumn(scope, total) {
 }
 
 function findingChange(row, peak) {
-  const direction = row.change > 0 ? 'up' : row.change < 0 ? 'down' : 'even';
-  return h('span', { class: 'report-change', 'data-direction': direction },
-    h('meter', { min: 0, max: peak, value: Math.abs(row.change), 'aria-hidden': 'true' }),
-    h('strong', { text: (row.change > 0 ? '+' : '') + reportNumber(row.change) }));
+  return h('span', { class: 'region-change-cell', 'data-direction': direction(row.change) },
+    h('span', { class: 'region-change-track', 'aria-hidden': 'true' },
+      row.change ? h('progress', { max: peak, value: Math.abs(row.change) }) : null),
+    h('strong', { text: change(row.change) }));
+}
+
+function findingSummary(data, district, districtLabel) {
+  const comparing = Boolean(data.previousFrom && data.previousTo);
+  const rows = data.items.filter((row) => row.findings > 0 || comparing && row.previous > 0)
+    .sort((left, right) => Math.abs(right.change ?? 0) - Math.abs(left.change ?? 0)
+      || right.findings - left.findings || districtOrder.compare(districtLabel(left), districtLabel(right)));
+  const peak = Math.max(1, ...rows.map((row) => Math.abs(row.change ?? 0)));
+  const title = comparing ? '구역별 찾기 증감' : '구역별 찾기 비중';
+  const description = comparing ? '직전 같은 일수와 비교해 찾기 건수가 많이 달라진 구역부터 표시합니다.'
+    : '조회 범위의 전체 찾기에서 각 구역이 차지하는 비중입니다.';
+  const columns = [
+    district, column('findings', '조회 기간', (row) => `${reportNumber(row.findings)}건`),
+    ...(comparing ? [column('previous', '직전 기간', (row) => `${reportNumber(row.previous)}건`),
+      column('change', '증감', (row) => findingChange(row, peak))] : []),
+    column('share', '현재 비중', (row) => percent(row.findings, data.total.findings)),
+  ];
+  return h('section', { class: 'region-summary-panel', 'aria-label': title },
+    h('header', { class: 'region-summary-heading' }, h('h3', { text: title }), h('p', { text: description })),
+    h('div', { class: 'region-summary-layout' },
+      h('div', { class: 'region-summary-total' },
+        h('span', { text: '조회 기간 찾기' }),
+        h('strong', { class: 'region-summary-number' }, reportNumber(data.total.findings), h('small', { text: '건' })),
+        comparing
+          ? h('strong', { class: 'region-summary-net', 'data-direction': direction(data.total.change), text: '직전보다 ' + change(data.total.change) })
+          : null,
+        comparing
+          ? h('span', { class: 'region-summary-baseline' }, `직전 ${reportNumber(data.total.previous)}건`, h('br'),
+            `${data.previousFrom} ~ ${data.previousTo}`)
+          : h('span', { class: 'region-summary-baseline', text: '시작일과 종료일을 선택하면 직전 기간과 비교합니다.' })),
+      rows.length ? reportGrid(title, columns, rows) : h('p', { class: 'region-summary-empty',
+        text: comparing ? '두 기간 모두 조회 조건에 해당하는 찾기 기록이 없습니다.' : '조회 조건에 해당하는 찾기 기록이 없습니다.' })));
 }
 
 function hourlyEfficiency(data, populatedHours) {
@@ -60,11 +123,14 @@ const intervalCols = [
   column('efficiency', '시간당 찾기', (row) => rate(row.matched, row.minutes)),
 ];
 
-function weeklyRows(days) {
+function weeklyRows(days, weekStart) {
   const weeks = [];
   for (const day of days) {
-    if (!weeks.length || new Date(day.time + 'T00:00:00Z').getUTCDay() === 0) {
-      weeks.push({ from: day.time, to: day.time, findings: 0, streetFindings: 0, minutes: 0, matched: 0 });
+    const start = new Date(day.time + 'T00:00:00Z');
+    start.setUTCDate(start.getUTCDate() - (start.getUTCDay() - weekStart + 7) % 7);
+    const key = start.toISOString().slice(0, 10);
+    if (weeks.at(-1)?.key !== key) {
+      weeks.push({ key, from: day.time, to: day.time, findings: 0, streetFindings: 0, minutes: 0, matched: 0 });
     }
     const week = weeks.at(-1);
     week.to = day.time;
@@ -73,12 +139,13 @@ function weeklyRows(days) {
   return weeks.map((week) => ({ ...week, time: `${week.from} ~ ${week.to}` }));
 }
 
-function periodDetail(days) {
+function periodDetail(days, initialWeekly, remember, weekStart) {
   const content = h('div');
   const daysButton = h('button', { type: 'button', class: 'btn small', text: '일별', onclick: () => view(false) });
   const weeksButton = h('button', { type: 'button', class: 'btn small', text: '주별', onclick: () => view(true) });
-  const weekly = weeklyRows(days);
+  const weekly = weeklyRows(days, weekStart);
   function view(byWeek) {
+    remember(byWeek);
     daysButton.setAttribute('aria-pressed', String(!byWeek));
     weeksButton.setAttribute('aria-pressed', String(byWeek));
     const scroll = table(intervalCols, byWeek ? weekly : days);
@@ -87,64 +154,138 @@ function periodDetail(days) {
     scroll.setAttribute('aria-label', byWeek ? '주별 찾기·노방 실적' : '일별 찾기·노방 실적');
     clear(content).append(scroll);
   }
-  view(false);
+  view(initialWeekly);
   return h('section', { class: 'report-block' },
     h('h3', { text: '기간별 찾기·노방 실적' }),
+    h('p', { class: 'muted', text: '매주 ' + '일월화수목금토'[weekStart] + '요일부터 조회 기간에 포함된 날짜를 묶습니다.' }),
     h('div', { class: 'report-segments', role: 'group', 'aria-label': '실적 집계 단위' }, daysButton, weeksButton),
     content);
 }
 
 export async function mount(ctx) {
   useReportLayout(ctx.container);
-  let scopeInput;
-  return mountData(ctx, {
+  for (const stylesheet of ['/assets/css/analysis-detail.css', '/assets/css/region-weekly-trend.css', '/assets/css/region-overview.css']) {
+    if (!document.querySelector(`link[href="${stylesheet}"]`)) {
+      document.head.append(h('link', { rel: 'stylesheet', href: stylesheet }));
+    }
+  }
+  ctx.container.classList.add('detail-analysis', 'region-analysis');
+  let active = 0;
+  let showWeekly = false;
+  const trendState = {};
+  const overview = h('div');
+  const trend = h('div', { hidden: true });
+  const overviewTab = h('button', { type: 'button', class: 'btn', text: '구역별 실적', 'aria-pressed': 'true',
+    onclick: () => showAnalysis(false) });
+  const trendTab = h('button', { type: 'button', class: 'btn', text: '구역별 8주 추이', 'aria-pressed': 'false',
+    onclick: () => showAnalysis(true) });
+  ctx.container.append(h('div', { class: 'detail-switch region-analysis-views', role: 'group', 'aria-label': '구역별 데이터 보기' },
+    overviewTab, trendTab), overview, trend);
+
+  function showAnalysis(weekly) {
+    overview.hidden = weekly;
+    trend.hidden = !weekly;
+    overviewTab.setAttribute('aria-pressed', String(!weekly));
+    trendTab.setAttribute('aria-pressed', String(weekly));
+    if (weekly && !trend.firstChild) trend.append(weeklyTrend(ctx, trendState));
+  }
+
+  const options = await ctx.api.get('/api/programs/regionData/data/filter-options');
+  const initialPeriod = currentWeek(options.weekStart);
+  const routed = initialScope(ctx.initialQuery, options.districts, options);
+  const defaults = { ...initialPeriod, ...routed };
+  if (!defaults.from || !defaults.to) defaults.allPeriod = 'true';
+  delete defaults.classification;
+  delete defaults.district;
+  return mountData({ ...ctx, container: overview }, {
+    defaults,
     path: '/data/overview',
     xlsx: 'region-data.xlsx',
     fields(data, values) {
-      const classes = [...new Set(['노방', '소셜링', '온라인', '세미나', '기타', ...data.classifications])];
-      scopeInput = districtSelect(data.districts, 'scope', districtKey(values));
-      return [
-        reportPeriod(
-          input('from', values.from || data.from, { type: 'date', required: true }),
-          input('to', values.to || data.to, { type: 'date', required: true })),
-        field('구역', scopeInput),
-        field('분류2', select([['all', '전체 분류'], ...classes, ['__unclassified__', '미입력']],
-          values.classification2 || '노방', { name: 'classification2' })),
+      const { className, employment, classification } = dimensionSelects(options, {
+        ...values, classification: values.classification2 === 'all' ? '' : values.classification2,
+      });
+      classification.name = 'classification2';
+      classification.options[0].value = 'all';
+      const from = input('from', values.from ?? data.from ?? '', { type: 'date' });
+      const to = input('to', values.to ?? data.to ?? '', { type: 'date' });
+      const period = reportPeriod(from, to, { weekStart: options.weekStart, all: true });
+      period.append(input('allPeriod', String(!from.value || !to.value), { type: 'hidden' }));
+      queueMicrotask(() => from.form?.addEventListener('formdata', (event) => {
+        event.formData.set('allPeriod', String(!from.value || !to.value));
+      }));
+      return [period, field('구역', districtSelect(data.districts, 'scope', districtKey(values))),
+        field('반', className), field('직업구분', employment), field('분류2', classification),
       ];
     },
-    render(data) {
+    render(data, values) {
       const rows = [...data.items, data.total];
-      const compare = [...data.items].sort((left, right) => Math.abs(right.change) - Math.abs(left.change)
-        || right.findings - left.findings);
-      const peakChange = Math.max(1, ...rows.map((item) => Math.abs(item.change)));
       const populatedHours = data.hours.map((row, index) => row.minutes || row.streetFindings ? index : -1)
         .filter((index) => index >= 0);
-      const share = (key) => (row) => `${percent(row[key], row.members)} (${row[key]}명)`;
-      const district = districtColumn(scopeInput, data.total);
-      return [
-        h('p', { class: 'muted report-scope', text: `${data.from} ~ ${data.to} · ${scopeInput.selectedOptions[0].textContent}
-          · 분류2 ${data.classification2 === '__unclassified__' ? '미입력' : data.classification2 || '전체'}` }),
-        periodCards(data.total),
-        reportTable('구역별 찾기 증감', [
-          district, column('findings', '조회 기간'), column('previous', '직전 기간'),
-          column('change', '증감', (row) => findingChange(row, peakChange)),
-          column('share', '현재 비중', (row) => percent(row.findings, data.total.findings)),
-        ], [...compare, data.total], undefined, `직전 기간 ${data.previousFrom} ~ ${data.previousTo}`),
-        reportTable('구역별 노방·소셜링 참여 구성', [
+      const share = (key) => (row) => Number.isFinite(row[key]) ? `${percent(row[key], row.members)} (${row[key]}명)` : '—';
+      const scope = districtKey(values);
+      if (!trend.firstChild) {
+        trendState.district = scope;
+        trendState.region = values.regionCode;
+      }
+      const available = new Map(data.districts.map((row) => [districtKey(row), districtName(row)]));
+      const district = districtColumn(ctx.container, scope, available, data.total);
+      const matchingDistricts = data.districts.filter((row) => !scope || districtKey(row) === scope);
+      const shortNames = new Map(matchingDistricts.map((row) => [districtKey(row), row.districtName || row.districtCode]));
+      const duplicates = new Set();
+      const seenNames = new Set();
+      for (const name of shortNames.values()) {
+        if (seenNames.has(name)) duplicates.add(name);
+        seenNames.add(name);
+      }
+      const districtLabel = (row) => {
+        const name = shortNames.get(districtKey(row));
+        return !name || duplicates.has(name) ? row.name : name;
+      };
+      const classification = data.classification2 === '__unclassified__' ? '미입력'
+        : !data.classification2 || data.classification2 === 'all' ? '전체' : data.classification2;
+      const dimension = (value, choices) => choices.find((item) => item.value === value)?.label
+        ?? ({ __unclassified__: '미입력', __unlinked__: '명부 미연결' })[value] ?? value;
+      const filterSummary = [`찾기·단계 분류2 ${classification}`];
+      if (values.className) filterSummary.push(`반 ${dimension(values.className, options.classes)}`);
+      if (values.employment) filterSummary.push(`직업구분 ${dimension(values.employment, options.employments)}`);
+      const views = [
+        ['찾기 증감', () => findingSummary(data, districtColumn(ctx.container, scope, available, data.total, districtLabel), districtLabel)],
+        ['참여 현황', () => [reportTable('구역별 노방·소셜링 참여 구성', [
           district, column('members', '명부'), column('streetOnly', '노방만'),
           column('both', '두 활동 모두'), column('socialingOnly', '소셜링만'), column('neither', '두 활동 기록 없음'),
-        ], rows),
+        ], rows, undefined, '명부 인원을 노방만, 소셜링만, 두 활동 모두, 기록 없음으로 나눠 집계합니다.'),
         reportTable('구역별 핵심 지표', [
           district, column('street', '노방 참여', share('street')),
           column('socialing', '소셜링 참여', share('socialing')), column('combined', '합산 참여', share('combined')),
           column('minutes', '노방 순활동', (row) => hours(row.minutes)),
           column('efficiency', '시간당 찾기', (row) => rate(row.matched, row.minutes)),
           column('findings', '찾기 실적'),
-        ], rows),
-        hourlyEfficiency(data, populatedHours),
-        h('details', { class: 'panel' }, h('summary', { text: '기간 실적과 기록 상세' }),
+        ], rows, undefined, '참여율의 분모는 조회 범위 내 명부 인원입니다.')]],
+        ['단계향상률', () => [cohortTable(data.stages, '구역'),
+          reportTable('기간 내 단계별 실적', [column('district', '구역'),
+          ...data.stages.metrics.map(({ key, label }) => column(key, label, (row) => reportNumber(row.values[key])))],
+          [...data.stages.rows, { district: '조회 합계', values: data.stages.total }])]],
+        ['시간대·기록', () => [hourlyEfficiency(data, populatedHours),
           reportTable('시간대별 전체 노방 실적', intervalCols, populatedHours.map((index) => data.hours[index])),
-          periodDetail(data.days)),
+          periodDetail(data.days, showWeekly, (byWeek) => { showWeekly = byWeek; }, options.weekStart)]],
+      ];
+      const body = h('div');
+      const buttons = views.map(([label], index) => h('button', { type: 'button', class: 'btn', text: label,
+        onclick: () => show(index) }));
+      function show(index) {
+        active = index;
+        buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
+        clear(body).append(...[views[index][1]()].flat());
+      }
+      show(active);
+      return [
+        h('div', { class: 'detail-switch region-summary-tabs', role: 'group', 'aria-label': '구역별 분석 보기' }, buttons),
+        h('div', { class: 'region-summary-scope' },
+          h('strong', { text: `${periodLabel(data)} · ${available.get(scope) || '전체 구역'}` }),
+          h('span', { text: filterSummary.join(' · ') })),
+        periodCards(data.total),
+        body,
       ];
     },
   });

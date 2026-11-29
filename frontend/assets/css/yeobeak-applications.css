@@ -1,0 +1,310 @@
+.yeobeak-applications {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.yeobeak-applications .ya-filters,
+.yeobeak-applications .ya-list {
+  margin: 0;
+  min-width: 0;
+}
+
+.yeobeak-applications .ya-filters {
+  display: grid;
+  grid-template-columns: minmax(15rem, 1fr) minmax(12rem, 1.2fr) minmax(13rem, 1fr) auto;
+  align-items: end;
+  gap: 12px 16px;
+}
+
+.yeobeak-applications .ya-filter-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.yeobeak-applications .ya-filters .field {
+  min-width: 0;
+  margin: 0;
+}
+
+.yeobeak-applications .ya-filters :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+
+.yeobeak-applications :is(.ya-filter-actions, .ya-paging, .ya-error-action) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.yeobeak-applications .ya-filters :is(input, select, .btn),
+.yeobeak-applications .ya-paging .btn {
+  min-height: 44px;
+}
+
+.yeobeak-applications .ya-list-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 6px 14px;
+  margin-bottom: 10px;
+}
+
+.yeobeak-applications .ya-list-head h3,
+.yeobeak-applications .ya-list-head p {
+  margin: 0;
+}
+
+.yeobeak-applications .ya-list-head p {
+  color: var(--muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.yeobeak-applications .ya-applied-filter,
+.yeobeak-applications .ya-status {
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.yeobeak-applications .ya-applied-filter {
+  margin: -2px 0 10px;
+}
+
+.yeobeak-applications .ya-status:empty {
+  display: none;
+}
+
+.yeobeak-applications .ya-status .notice {
+  margin: 0;
+}
+
+.yeobeak-applications .ya-error-action {
+  flex-wrap: wrap;
+  margin-top: 8px;
+}
+
+.yeobeak-applications .ya-error-action p {
+  margin: 0;
+}
+
+.yeobeak-applications .ya-results[aria-busy="true"] {
+  opacity: .65;
+}
+
+.yeobeak-applications .ya-table {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.yeobeak-applications .ya-table :is(th, td) {
+  vertical-align: middle;
+}
+
+.yeobeak-applications .ya-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 38px;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--primary);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.yeobeak-applications .ya-name:hover {
+  text-decoration: underline;
+}
+
+.yeobeak-applications .ya-empty {
+  display: grid;
+  place-items: center;
+  gap: 8px;
+  min-height: 168px;
+  padding: 16px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  background: var(--design-table-row, var(--panel));
+  text-align: center;
+}
+
+.yeobeak-applications .ya-empty > * {
+  margin: 0;
+}
+
+.yeobeak-applications .ya-empty p {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.yeobeak-applications .ya-paging {
+  justify-content: end;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+.yeobeak-applications .ya-paging span {
+  min-width: 4.5em;
+  color: var(--muted);
+  text-align: center;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.yeobeak-applications .ya-dialog {
+  box-sizing: border-box;
+  width: min(calc(100% - 28px), 48rem);
+  max-height: min(88dvh, 840px);
+  padding: 0;
+  margin: auto;
+  overflow: auto;
+  color: var(--text, var(--ink));
+}
+
+.yeobeak-applications .ya-dialog::backdrop {
+  background: rgb(0 0 0 / 48%);
+}
+
+.yeobeak-applications .ya-dialog-head {
+  position: sticky;
+  z-index: 1;
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.yeobeak-applications .ya-dialog-head h3 {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.yeobeak-applications .ya-dialog-head p {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.yeobeak-applications .ya-dialog-head .btn {
+  flex: none;
+  min-height: 44px;
+}
+
+.yeobeak-applications .ya-dialog-content {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 16px 18px 18px;
+}
+
+.yeobeak-applications .ya-detail-group {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.yeobeak-applications .ya-detail-group h4 {
+  margin: 0;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--design-table-head, var(--panel));
+  font-size: 14px;
+}
+
+.yeobeak-applications .ya-detail-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  margin: 0;
+  background: var(--line);
+}
+
+.yeobeak-applications .ya-detail-fields > div {
+  min-width: 0;
+  padding: 10px 12px;
+  background: var(--panel);
+}
+
+.yeobeak-applications .ya-detail-fields > .ya-wide {
+  grid-column: 1 / -1;
+}
+
+.yeobeak-applications .ya-detail-fields dt {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.yeobeak-applications .ya-detail-fields dd {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.yeobeak-applications .ya-plan-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.yeobeak-applications .ya-plan-list li {
+  padding: 3px 7px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--design-table-row, var(--panel));
+  font-size: 13px;
+}
+
+@media (max-width: 1060px) {
+  .yeobeak-applications .ya-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .yeobeak-applications .ya-filter-actions { justify-content: end; }
+}
+
+@media (max-width: 600px) {
+  .yeobeak-applications .ya-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .yeobeak-applications .ya-filters :is(input, select) {
+    padding-inline: 6px;
+    font-size: 16px;
+  }
+
+  .yeobeak-applications .ya-filter-actions .btn {
+    flex: 1;
+  }
+
+  .yeobeak-applications .ya-table {
+    overflow: clip;
+  }
+
+  .yeobeak-applications .ya-name {
+    min-height: 44px;
+  }
+
+  .yeobeak-applications .ya-dialog-head,
+  .yeobeak-applications .ya-dialog-content {
+    padding-inline: 11px;
+  }
+}

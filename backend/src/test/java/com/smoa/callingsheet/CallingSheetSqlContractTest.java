@@ -36,20 +36,20 @@ class CallingSheetSqlContractTest {
             assertThat(CONFIG.hasStatement(NAMESPACE + method.getName())).as(method.getName()).isTrue();
         }
         Map<String, Object> params = new HashMap<>();
-        params.put("libId", "library-for-test");
         params.put("scopeUnassigned", false);
         params.put("districts", List.of(Map.of("regionCode", "R1", "districtCode", "D1")));
-        params.put("f", Map.of("deleted", "N", "roundCode", "4", "roundState", "none", "manpik", "any",
+        params.put("f", Map.of("roundCode", "4", "roundState", "none", "manpik", "any",
                 "qLike", "%literal!_%", "phoneLast4", "2468", "sort", "district", "desc", true));
         params.put("offset", 0);
         params.put("limit", 25);
 
         for (String name : List.of("selectSheets", "countSheets", "selectStatsSummary", "selectStatsByStatus",
-                "selectStatsByResult", "selectStatsByDistrict")) {
+                "selectStatsByDistrict")) {
             BoundSql bound = sql(name, params);
-            assertThat(normalized(bound)).contains("S.LIB_ID = ?", "S.DEL_IND = ?",
+            assertThat(normalized(bound)).contains("FROM CALLING_SHEET S", "FROM CALLING_ASSIGN R",
                     "OR (S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?)", "NOT EXISTS", "S.PHONE_LAST4 = ?", "ESCAPE '!'",
-                    "S.MANPIK_CONFIRMED_AT IS NOT NULL").doesNotContain("PHONE_ENC", "SOURCE_ENC", "2468", "%literal");
+                    "S.MANPIK_DATE IS NOT NULL").doesNotContain("LIB_ID", "PHONE_ENC", "SOURCE_ENC",
+                    "APPLICATION_DETAIL_ENC", "2468", "%literal");
             assertThat(parameters(bound)).contains("f.roundCode", "f.phoneLast4", "f.qLike");
         }
         assertThat(normalized(sql("selectSheets", params))).containsPattern("ORDER BY S\\.ORG_MSTR_CODE DESC *, S\\.ORG_CODE DESC");
@@ -66,9 +66,10 @@ class CallingSheetSqlContractTest {
         params.put("scopeUnassigned", true);
         params.put("districts", List.of());
         BoundSql bound = sql("updateSheet", params);
-        assertThat(normalized(bound)).contains("NOTES = ?", "SOURCE_ENC = ?", "ROW_VERSION = ROW_VERSION + 1",
-                "S.LIB_ID = ?", "S.SHEET_ID = ?", "S.DEL_IND = 'N'", "S.ROW_VERSION = ?", "S.ORG_CODE IS NULL")
-                .doesNotContain("PHONE_ENC", "TARGET_NAME");
+        assertThat(normalized(bound)).contains("UPDATE CALLING_SHEET S", "SHEET_MEMO = ?", "SOURCE_ENC = ?",
+                "ROW_VERSION = ROW_VERSION + 1", "S.SHEET_ID = ?", "S.ROW_VERSION = ?",
+                "(S.ORG_MSTR_CODE IS NULL AND S.ORG_CODE IS NULL)")
+                .doesNotContain("LIB_ID", "PHONE_ENC", "PERSON_NAME", "APPLICATION_DETAIL_ENC");
         assertThat(parameters(bound)).contains("notes", "sourceEnc", "expectedVersion");
     }
 

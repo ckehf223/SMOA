@@ -8,14 +8,19 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.Map;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 
+import com.smoa.config.SmoaProperties;
 import com.smoa.permission.PermissionPackage;
 import com.smoa.support.ApiTestBase;
 import com.smoa.support.TestClient;
 
 /** 공개 정적 자원 / 보호 페이지 / 알 수 없는 경로를 구분하고, 직접 page/api 우회를 차단한다. */
 class PageAndStaticAccessTest extends ApiTestBase {
+    @Autowired
+    private SmoaProperties configuration;
+
 
     @Test
     void 로그인과_셸_정적_자원은_로그인_없이_받을_수_있다() throws Exception {
@@ -89,9 +94,9 @@ class PageAndStaticAccessTest extends ApiTestBase {
         }
         String modulesJs = new String(new ClassPathResource("static/assets/js/modules.js").getInputStream().readAllBytes(),
                 java.nio.charset.StandardCharsets.UTF_8);
-        for (com.smoa.program.Program program : programs.findAll()) {
-            assertThat(new ClassPathResource("static" + program.pagePath()).exists()).as(program.programId()).isTrue();
-            assertThat(modulesJs).as("modules.js 에 모듈 등록: " + program.moduleId()).contains(program.moduleId() + ":");
+        for (SmoaProperties.SeedProgram program : configuration.seedPrograms()) {
+            assertThat(new ClassPathResource("static" + program.page()).exists()).as(program.programId()).isTrue();
+            assertThat(modulesJs).as("modules.js 에 모듈 등록: " + program.module()).contains(program.module() + ":");
         }
     }
 }

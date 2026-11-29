@@ -10,7 +10,11 @@ record CallingRecord(
         LocalDate date, LocalTime time, String caller, Round round, Outcome outcome, String notes) {
 
     record Subject(String id, String name, String code, String introducer, DistrictKey district,
-            String className, LocalDate foundDate, boolean deleted) {
+            String className, LocalDate foundDate, boolean deleted, String introducerId, String reportedDistrict) {
+        Subject(String id, String name, String code, String introducer, DistrictKey district,
+                String className, LocalDate foundDate, boolean deleted) {
+            this(id, name, code, introducer, district, className, foundDate, deleted, null, null);
+        }
     }
 
     record Round(int number, String name) {

@@ -1,6 +1,8 @@
 package com.smoa.web;
 
 import java.util.List;
+import java.sql.SQLException;
+import org.springframework.dao.DataAccessException;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -42,6 +44,21 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         log.error("처리되지 않은 오류", e);
         return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                 .body(ApiError.of("INTERNAL_ERROR", "서버 오류가 발생했습니다."));
+    }
+
+    @ExceptionHandler(DataAccessException.class)
+    public ResponseEntity<ApiError> handleDataAccess(DataAccessException e) {
+        // MariaDB: 없는 테이블(1146), 없는 컬럼(1054). SQL/입력값을 화면·로그에 노출하지 않는다.
+        for (Throwable cause = e; cause != null; cause = cause.getCause()) {
+            if (cause instanceof SQLException sql && (sql.getErrorCode() == 1146 || sql.getErrorCode() == 1054)) {
+                log.error("업무 데이터 구조와 조회 코드가 일치하지 않습니다(DB 오류 코드 {}).", sql.getErrorCode());
+                return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(ApiError.of(
+                        "DATA_SCHEMA_NOT_READY", "자료 구조 연결이 완료되지 않아 조회할 수 없습니다. 관리자에게 문의해 주세요."));
+            }
+        }
+        log.error("자료 조회·저장에 실패했습니다(오류 유형 {}).", e.getClass().getSimpleName());
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(ApiError.of("DATA_ACCESS_FAILED", "자료를 처리할 수 없습니다. 잠시 후 다시 시도해 주세요."));
     }
 
     @Override
