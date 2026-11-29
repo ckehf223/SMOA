@@ -164,3 +164,99 @@
   .dashboard-wb-grid, .dashboard-wb-goals { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dashboard-wb-panel .panel-head { flex-wrap: wrap; }
 }
+
+.dashboard-hero {
+  margin-block-end: var(--workspace-gap, 20px);
+  padding: clamp(18px, 2vw, 24px) clamp(18px, 2.4vw, 28px);
+  border-radius: 11px;
+  background: linear-gradient(106deg, var(--design-score-surface, #172946),
+    color-mix(in srgb, var(--design-action, #225a96) 49%, var(--design-score-surface, #172946)));
+  color: #f8fbff;
+}
+.dashboard-hero h2 { margin: 0; font-size: clamp(24px, 2.1vw, 32px); line-height: 1.2; letter-spacing: -.03em; }
+.dashboard-hero p { margin: 7px 0 0; color: #e1ebf8; font-size: 13px; }
+
+.dashboard-analysis .dashboard-period-bar { align-items: center; }
+.dashboard-analysis .dashboard-current-period {
+  min-height: 38px;
+  min-width: max-content;
+  padding-inline: 11px;
+  border-color: transparent;
+  color: var(--d-ink);
+  font-weight: 650;
+}
+.dashboard-analysis .dashboard-current-period:hover { background: var(--d-hover); }
+.dashboard-analysis .dashboard-period-scope { text-align: end; overflow-wrap: anywhere; }
+.dashboard-analysis .dashboard-period-navigation[hidden] { display: none; }
+
+.dashboard-root .dashboard-reading-tabs { grid-template-columns: repeat(3, minmax(0, 1fr)); width: min(100%, 430px); }
+.dashboard-reading-tabs button[data-workbench-tab] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.dashboard-tab-icon { flex: 0 0 auto; width: 17px; height: 17px; }
+
+.dashboard-analysis .dashboard-delta-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.dashboard-delta-tiles article {
+  --delta-ink: var(--d-accent);
+  min-width: 0;
+  padding: 12px 14px;
+  border: 1px solid var(--d-border);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--d-soft) 28%, var(--d-surface));
+}
+.dashboard-delta-tiles article[data-direction="down"] { --delta-ink: var(--dashboard-prior); }
+.dashboard-delta-tiles article > div { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.dashboard-delta-tiles .dashboard-delta-value { color: var(--delta-ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dashboard-delta-tiles article p { margin: 6px 0 0; color: var(--d-muted); font-size: 12px; overflow-wrap: anywhere; }
+.dashboard-delta-tiles article .dashboard-analysis-link { min-height: 28px; padding: 0; border: 0; overflow-wrap: anywhere; }
+
+.dashboard-analysis .dashboard-trend-guide { pointer-events: none; }
+.dashboard-chart-link { cursor: pointer; }
+.dashboard-chart-link .dashboard-trend-hit { fill: transparent; }
+.dashboard-chart-link:focus-visible .dashboard-trend-hit {
+  stroke: var(--d-accent);
+  stroke-width: 1.5;
+  fill: color-mix(in srgb, var(--d-accent) 15%, transparent);
+}
+.dashboard-chart-link:is(:hover, :focus-visible) .dashboard-trend-point { fill: var(--d-accent); }
+
+.dashboard-analysis .dashboard-overview-trends > section { min-width: 0; }
+.dashboard-analysis .dashboard-extra-panel > summary {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 44px;
+  padding: 14px var(--dashboard-gutter);
+  cursor: pointer;
+  font-weight: 700;
+}
+.dashboard-extra-panel > summary::after { content: '＋'; color: var(--d-accent); }
+.dashboard-extra-panel[open] > summary::after { content: '−'; }
+.dashboard-extra-panel > summary small { margin-inline-start: auto; color: var(--d-muted); font-weight: 500; }
+
+@media (max-width: 760px) {
+  .dashboard-analysis .dashboard-period-navigation:not(.dashboard-custom-period):not([hidden]) {
+    grid-template-columns: 38px minmax(0, 1fr) 38px auto;
+  }
+  .dashboard-analysis .dashboard-period-navigation > button.icon { min-width: 38px; }
+  .dashboard-analysis .dashboard-current-period { padding-inline: 6px; }
+  .dashboard-analysis .dashboard-trend-panel .panel-head { flex-wrap: wrap; }
+}
+@media (max-width: 460px) {
+  .dashboard-reading-tabs button[data-workbench-tab] { gap: 4px; padding-inline: 5px; }
+  .dashboard-tab-icon { width: 14px; height: 14px; }
+  .dashboard-analysis .dashboard-delta-tiles { grid-template-columns: 1fr; gap: 6px; }
+  .dashboard-delta-tiles article { padding: 9px 12px; }
+  .dashboard-analysis .dashboard-period-scope { text-align: start; }
+}

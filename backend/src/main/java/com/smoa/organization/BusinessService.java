@@ -26,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.smoa.access.AccessGrant;
 import com.smoa.analysis.AnalysisData.GoalAttainment;
+import com.smoa.analysis.AnalysisData.Member;
 import com.smoa.analysis.DatabaseAnalysis;
 import com.smoa.common.ApiException;
 import com.smoa.config.LibraryContext;
@@ -69,6 +70,49 @@ public class BusinessService {
     public record Filters(String regionCode, String districtCode, String from, String to, String className,
             String stage, String mode, String month, String date, Integer status, String programId, String q,
             String use, String socialStatus) {
+    }
+
+    public record ActivityCoverage(int active, int inactive, int missing) {}
+
+    public record DashboardRegionalActivity(List<Member> activeRoster, List<Member> inactiveRoster,
+            ActivityCoverage current, ActivityCoverage previous) {
+        public static DashboardRegionalActivity empty() {
+            var coverage = new ActivityCoverage(0, 0, 0);
+            return new DashboardRegionalActivity(List.of(), List.of(), coverage, coverage);
+        }
+    }
+
+    /** Compares the strongest activity status for each eligible member on the current roster. */
+    public DashboardRegionalActivity dashboardRegionalActivity(AccessGrant grant, Filters filters,
+            LocalDate previousFrom, LocalDate previousTo, boolean monthly) {
+        var criteria = query(grant, filters);
+        var members = mapper.selectOrganizationMembers(criteria);
+        var rules = regionalActivityStore.readRules();
+        var excluded = new HashSet<String>();
+        var roster = RegionalActivityReport.roster(activityMembers(members, rules, excluded), null);
+        var current = new RegionalActivityReport.Window((LocalDate) criteria.get("from"), (LocalDate) criteria.get("to"));
+        var previous = new RegionalActivityReport.Window(previousFrom, previousTo);
+        var records = activityRecords(grant, criteria, previous.from(), current.to(), rules, excluded, Map.of());
+        var selected = key(text(criteria, "regionCode"), text(criteria, "districtCode"));
+        var datedOrMonthly = RegionalActivityReport.visible(records, selected).stream()
+                .filter(row -> monthly || !text(row, "date").isEmpty()).toList();
+        List<Member> active = new ArrayList<>(), inactive = new ArrayList<>();
+        for (var row : members) {
+            String id = text(row, "id");
+            if (id.isEmpty()) continue;
+            var member = new Member(id, text(row, "name"), text(row, "regionCode"), text(row, "districtCode"),
+                    text(row, "job"), text(row, "className"));
+            (activeMember(row) ? active : inactive).add(member);
+        }
+        return new DashboardRegionalActivity(List.copyOf(active), List.copyOf(inactive),
+                dashboardCoverage(datedOrMonthly, current, roster), dashboardCoverage(datedOrMonthly, previous, roster));
+    }
+
+    private static ActivityCoverage dashboardCoverage(List<Map<String, Object>> records,
+            RegionalActivityReport.Window window, Map<String, Map<String, Object>> roster) {
+        var greatest = RegionalActivityReport.strongest(records, window, roster);
+        var tally = RegionalActivityReport.tally(List.copyOf(greatest.values()), roster);
+        return new ActivityCoverage(tally.active(), tally.inactive(), tally.unrecorded());
     }
 
     public Map<String, Object> organization(AccessGrant grant, Filters filters) {
@@ -349,8 +393,12 @@ public class BusinessService {
     }
 
     private List<Map<String, Object>> activityMembers(Map<String, Object> query, RegionalActivityStore.Rules rules, Set<String> excluded) {
+        return activityMembers(mapper.selectOrganizationMembers(query), rules, excluded);
+    }
+
+    private List<Map<String, Object>> activityMembers(List<Map<String, Object>> rows, RegionalActivityStore.Rules rules, Set<String> excluded) {
         var members = new ArrayList<Map<String, Object>>();
-        for (var row : mapper.selectOrganizationMembers(query)) {
+        for (var row : rows) {
             var district = RegionalActivityReport.district(row);
             String name = text(row, "name");
             if (rules.hides(district, name)) {

@@ -12,25 +12,4 @@
            <include refid="com.smoa.module.mapper.AnalyticsMapper.scope"/>
          GROUP BY R.ORG_MSTR_CODE, R.ORG_CODE
     </select>
-    <select id="coverage" resultType="map">
-        <bind name="scopeAll" value="false"/>
-        SELECT CAST(a.EMPL_ID AS CHAR) AS employee,
-               MIN(CASE WHEN a.BASE_DATE BETWEEN REPLACE(#{f.from}, '-', '') AND REPLACE(#{f.to}, '-', '')
-                        THEN RIGHT(a.ACTIVE_LOG_TYPE, 1) END) AS currentStatus,
-               MIN(CASE WHEN a.BASE_DATE BETWEEN #{priorFrom} AND #{priorTo} THEN RIGHT(a.ACTIVE_LOG_TYPE, 1) END) AS previousStatus
-          FROM LOCAL_ACTIVE_LOG a JOIN PSMSTR R ON R.EMPL_ID = a.EMPL_ID AND R.EFF_DATE_FROM = (
-               SELECT MAX(e.EFF_DATE_FROM) FROM PSMSTR e WHERE e.EMPL_ID = a.EMPL_ID
-               AND a.BASE_DATE BETWEEN e.EFF_DATE_FROM AND e.EFF_DATE_TO)
-         WHERE a.BASE_DATE BETWEEN #{priorFrom} AND REPLACE(#{f.to}, '-', '')
-           AND a.ACTIVE_LOG_TYPE IN ('AT1', 'AT2', 'AT3', 'AT4')
-           <include refid="com.smoa.module.mapper.AnalyticsMapper.scope"/>
-         GROUP BY a.EMPL_ID
-    </select>
-    <select id="participants" resultType="map">
-        <bind name="scopeAll" value="false"/>
-        WITH <include refid="com.smoa.module.mapper.AnalyticsMapper.dashboardActivitySource"/>
-        SELECT DISTINCT CAST(R.EMPL_ID AS CHAR) AS employee, R.CLASS2_CODE AS channel
-          FROM dashboard_activity R WHERE R.EMPL_ID IS NOT NULL
-           <include refid="com.smoa.module.mapper.AnalyticsMapper.scope"/>
-    </select>
 </mapper>

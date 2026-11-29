@@ -135,6 +135,40 @@ class BusinessServiceTest {
         assertThat(rows(response).getFirst()).containsEntry("status", 1);
     }
 
+    @Test
+    void dashboardCoverageUsesStrongestScopedStatusAndTheEligibleCurrentRoster() {
+        when(reference.activeDistricts()).thenReturn(Set.of(DISTRICT, new DistrictKey("R2", "D1")));
+        when(regionalStore.readRules()).thenReturn(new RegionalActivityStore.Rules(
+                Map.of(DISTRICT, Map.of("옛이름", "제외")), Map.of(DISTRICT, Set.of("제외"))));
+        when(mapper.selectOrganizationMembers(anyMap())).thenReturn(List.of(
+                member("1", "테스트"), member("2", "테스트2"), member("3", "옛이름"),
+                Map.of("id", "4", "name", "테스트4", "useInd", "N", "regionCode", "R1", "districtCode", "D1")));
+        var excludedSnapshot = new java.util.LinkedHashMap<>(record("2", "20261014:2", "2026-10-14", 1));
+        excludedSnapshot.put("memberName", "옛이름");
+        when(mapper.selectRegionalRecords(anyMap())).thenReturn(List.of(
+                record("1", "20261128:1", "2026-11-28", 4), record("1", "20261118:1", "2026-11-18", 1),
+                record("1", "20261013:1", "2026-10-13", 4), record("3", "20261120:3", "2026-11-20", 1),
+                record("4", "20261120:4", "2026-11-20", 1), excludedSnapshot));
+        when(regionalStore.monthRows(any(), any(), any())).thenReturn(List.of(
+                Map.of("id", "M202611:2", "memberId", "2", "month", "2026-11", "regionCode", "R1", "districtCode", "D1", "status", 2),
+                Map.of("id", "M202610:2", "memberId", "2", "month", "2026-10", "regionCode", "R2", "districtCode", "D1", "status", 1)));
+
+        var month = service.dashboardRegionalActivity(grant(), filters("R1", "D1", "2026-11-01", "2026-11-30", null),
+                LocalDate.of(2026, 10, 1), LocalDate.of(2026, 10, 31), true);
+        assertThat(month.activeRoster()).extracting(AnalysisData.Member::id).containsExactly("1", "2", "3");
+        assertThat(month.inactiveRoster()).extracting(AnalysisData.Member::id).containsExactly("4");
+        assertThat(month.current()).isEqualTo(new BusinessService.ActivityCoverage(2, 0, 0));
+        assertThat(month.previous()).isEqualTo(new BusinessService.ActivityCoverage(0, 1, 1));
+        verify(mapper).selectRegionalRecords(org.mockito.ArgumentMatchers.argThat(criteria ->
+                "20261001".equals(criteria.get("activityFrom")) && "20261130".equals(criteria.get("activityTo"))
+                && "R1".equals(criteria.get("regionCode")) && "D1".equals(criteria.get("districtCode"))));
+
+        var week = service.dashboardRegionalActivity(grant(), filters("R1", "D1", "2026-11-22", "2026-11-28", null),
+                LocalDate.of(2026, 11, 15), LocalDate.of(2026, 11, 21), false);
+        assertThat(week.current()).isEqualTo(new BusinessService.ActivityCoverage(0, 1, 1));
+        assertThat(week.previous()).isEqualTo(new BusinessService.ActivityCoverage(1, 0, 1));
+    }
+
     private static Map<String, Object> member(String id, String name) {
         return Map.of("id", id, "name", name, "useInd", "Y", "regionCode", "R1", "districtCode", "D1");
     }

@@ -7,10 +7,6 @@
   min-width: 0;
   padding-bottom: var(--dashboard-gutter);
 }
-.dashboard-root .dashboard-reading-tabs {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  width: min(100%, 270px);
-}
 .dashboard-root .dashboard-period-navigation .field {
   margin: 0;
 }

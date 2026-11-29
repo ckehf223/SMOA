@@ -1,6 +1,7 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { districtKey } from './business-ui.js';
 import { reportGrid } from './report-view.js';
+import { districtTrendCard } from './region-trend-chart.js';
 
 const METRICS = [['count', '신규 건수'], ['rate', '기간 실적 비율'], ['stock', '주차 말 보유 건수']];
 const DAYS = ['일', '월', '화', '수', '목', '금', '토'];
@@ -80,10 +81,13 @@ function cell(measure, metric) {
 
 export function weeklyTrend(ctx, state) {
   const today = todayInSeoul();
-  const anchor = h('input', { type: 'date', max: today, value: state.anchor || today, required: true, 'aria-label': '조회 기준일' });
+  const parsedAnchor = /^\d{4}-\d{2}-\d{2}$/.test(state.anchor || '') ? new Date(state.anchor + 'T00:00:00Z') : null;
+  const validAnchor = parsedAnchor && Number.isFinite(parsedAnchor.getTime()) && parsedAnchor.toISOString().slice(0, 10) === state.anchor;
+  const initialAnchor = validAnchor && state.anchor <= today ? state.anchor : today;
+  const anchor = h('input', { type: 'date', max: today, value: initialAnchor, required: true, 'aria-label': '조회 기준일' });
   const window = select([['complete', '완료된 8주'], ['current', '진행 중인 주 포함']], state.includeCurrent ? 'current' : 'complete',
     { 'aria-label': '조회 범위' });
-  const region = select([['', '권한 내 전체 지역']], '', { 'aria-label': '지역' });
+  const region = select([['', '전체 지역']], '', { 'aria-label': '지역' });
   const district = select([['', '전체 구역']], '', { 'aria-label': '구역' });
   const compare = select([['', '비교 안 함']], '', { 'aria-label': '비교 구역' });
   const stage = select([['findings', '찾B']], 'findings', { 'aria-label': '단계' });
@@ -106,7 +110,8 @@ export function weeklyTrend(ctx, state) {
   const filters = h('form', { class: 'panel region-trend-filters', 'aria-label': '8주 추이 조회 조건',
     onsubmit: (event) => { event.preventDefault(); void load(); } },
   field('조회 기준일', anchor), field('조회 범위', window), field('지역', region), field('구역', district),
-  field('비교 구역', compare), field('단계', stage), field('지표', metric), submit, download);
+  field('비교 구역', compare), field('단계', stage), field('지표', metric),
+  h('div', { class: 'region-trend-actions' }, submit, download));
   const root = h('section', { class: 'region-weekly-trend', 'aria-label': '구역별 8주 추이' }, filters, status, results);
   let data;
   let loadId = 0;
@@ -143,7 +148,7 @@ export function weeklyTrend(ctx, state) {
       data = next;
       Object.assign(state, applied);
       const regions = [...new Map(data.districts.map((option) => [option.regionCode, option.regionName]))];
-      options(region, [['', '권한 내 전체 지역'], ...regions], state.region);
+      options(region, [['', '전체 지역'], ...regions], state.region);
       options(stage, data.stages.map(({ key, label }) => [key, label]), state.stage);
       render();
       if (download) download.disabled = false;
@@ -201,21 +206,29 @@ export function weeklyTrend(ctx, state) {
     }))], tableRows);
     const legends = series.map((line, index) => h('span', { class: index ? 'secondary' : 'primary', text: line.label }));
     if (comparison) legends.push(h('span', { class: 'prior', text: '전주 같은 요일' }));
-    clear(results).append(h('section', { class: 'panel region-trend-summary' },
-      h('h3', { text: `${stageLabel} ${metricLabel} 추이` }),
-      h('p', { class: 'muted', text: `${weeks[0].from} ~ ${latest.to} · 매주 ${DAYS[data.weekStart]}요일 시작` }),
-      h('p', { class: 'muted', text: explanation }), hasPlottableData ? [
-        h('div', { class: 'region-trend-legend' }, legends), chart(weeks, series, metric.value, scale),
-        chart(weeks, series, metric.value, scale, true),
-      ] : notice('info', '선택한 지표로 그릴 수 있는 주차별 값이 없습니다.'), table));
-    if (mini.length > 1) {
-      const figures = mini.map((line) => h('figure', {},
-        h('figcaption', {}, h('strong', { text: line.label }), cell(line.measures.at(-1), metric.value)),
-        chart(weeks, [line], metric.value, smallScale, true)));
-      results.append(h('details', { class: 'panel region-trend-multiples' },
-        h('summary', { text: `구역별 그래프 ${mini.length}개` }), h('p', { class: 'muted', text: '모든 그래프의 세로축 기준이 같습니다.' }),
-        h('div', { class: 'region-trend-small-grid' }, figures)));
-    }
+    const metricTitle = stageLabel + ' · ' + metricLabel;
+    const range = weeks[0].from + ' ~ ' + latest.to;
+    const figures = mini.map((line) => districtTrendCard({
+      weeks, line, metric: metric.value, ceiling: smallScale, metricTitle, range,
+      latest: cell(line.measures.at(-1), metric.value), canExport: ctx.permissions.export,
+      onError: (error) => ctx.toast(errorMessage(error), 'error'),
+    }));
+    clear(results).append(
+      h('section', { class: 'panel region-trend-multiples', 'aria-label': '구역별 주간 그래프' },
+        h('header', { class: 'region-trend-gallery-head' },
+          h('div', {}, h('h3', { text: '구역별 8주 추이' }), h('p', { text: metricTitle + ' · ' + range })),
+          h('div', { class: 'region-trend-gallery-keys' },
+            figures.some((figure) => figure.querySelector('.region-trend-regression')) ? h('span', { text: '완료 주 추세' }) : null,
+            latest.partial ? h('span', { class: 'region-trend-key-partial', text: '진행 중인 주' }) : null)),
+        h('div', { class: 'region-trend-small-grid' }, figures)),
+      h('section', { class: 'panel region-trend-summary', 'aria-label': '구역별 주간 비교' },
+        h('h3', { text: metricTitle + ' 비교' }),
+        h('p', { class: 'muted', text: range + ' · 매주 ' + DAYS[data.weekStart] + '요일 시작' }),
+        h('p', { class: 'muted', text: explanation }), hasPlottableData ? [
+          h('div', { class: 'region-trend-legend' }, legends), chart(weeks, series, metric.value, scale),
+          chart(weeks, series, metric.value, scale, true),
+        ] : notice('info', '선택한 지표로 그릴 수 있는 주차별 값이 없습니다.'), table));
+
   }
 
   region.addEventListener('change', () => void load());

@@ -7,6 +7,8 @@
 .region-weekly-trend {
   --trend-first: var(--design-action, var(--primary));
   --trend-second: #8b5319;
+  --trend-card-bar: color-mix(in srgb, var(--trend-first) 55%, var(--panel));
+  container-type: inline-size;
   min-width: 0;
 }
 
@@ -89,22 +91,96 @@
 .region-weekly-trend .region-trend-summary td:first-child { overflow-wrap: anywhere; }
 .region-weekly-trend .region-trend-cell { display: inline-flex; gap: 3px 6px; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
 .region-weekly-trend .region-trend-cell small { color: var(--muted); }
-.region-weekly-trend .region-trend-multiples summary { min-height: 38px; }
-.region-weekly-trend .region-trend-small-grid {
+.region-weekly-trend .region-trend-actions { display: flex; grid-column: 1 / -1; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.region-trend-actions .btn { white-space: nowrap; }
+.region-trend-results { display: grid; gap: var(--dashboard-gutter, 14px); }
+
+.region-trend-gallery-head, .region-trend-card figcaption, .region-trend-card-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.region-trend-gallery-head { margin-bottom: 14px; }
+.region-trend-gallery-head h3, .region-trend-card h4 { margin: 0; }
+.region-trend-gallery-head p { margin: 4px 0 0; }
+.region-trend-gallery-head p, .region-trend-card-footer small { color: var(--muted); font-size: 13px; }
+
+.region-trend-gallery-keys, .region-trend-gallery-keys span {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.region-trend-gallery-keys { column-gap: 14px; }
+
+.region-trend-gallery-keys span::before {
+  content: "";
+  flex: 0 0 18px;
+  border-top: 2px dashed var(--trend-second);
+}
+
+.region-trend-gallery-keys .region-trend-key-partial::before {
+  flex-basis: 10px;
+  block-size: 10px;
+  border: 1px dashed var(--trend-first);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--trend-first) 20%, transparent);
+}
+
+.region-trend-small-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 265px), 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
 }
 
-.region-weekly-trend .region-trend-small-grid figure {
+.region-trend-small-grid:has(> :only-child) { grid-template-columns: minmax(0, 33rem); }
+.region-trend-small-grid:has(> :nth-child(2):last-child) { grid-template-columns: repeat(2, minmax(0, 33rem)); }
+
+.region-trend-small-grid .region-trend-card {
   min-width: 0;
   margin: 0;
-  padding: 9px;
+  padding: 12px 13px 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
+  background: var(--panel);
 }
 
-.region-weekly-trend .region-trend-small-grid figcaption { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 5px; }
+.region-trend-card figcaption { align-items: baseline; padding-block-end: 6px; }
+.region-trend-card h4 { font-size: 15px; line-height: 1.45; overflow-wrap: anywhere; flex: 1 1 7rem; }
+.region-trend-latest {
+  color: var(--trend-first);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.region-trend-bar-chart { display: block; inline-size: 100%; block-size: auto; overflow: visible; }
+.region-trend-card-footer { align-items: center; margin-top: 2px; }
+.region-trend-card-footer .region-trend-jpg { min-height: 38px; margin-inline-start: auto; white-space: nowrap; }
+
+@container (max-width: 940px) {
+  .region-trend-small-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container (max-width: 610px) {
+  .region-trend-small-grid, .region-trend-small-grid:has(> :nth-child(2):last-child) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .region-trend-card-footer .region-trend-jpg { min-height: 44px; }
+}
+
+@container (min-width: 1080px) {
+  .region-weekly-trend .region-trend-filters {
+    grid-template-columns: minmax(8.5rem, 1.15fr) minmax(8.4rem, 1.2fr) minmax(7rem, 1fr) minmax(5.7rem, .85fr) minmax(5.7rem, .85fr) minmax(4.5rem, .7fr) minmax(7rem, 1fr) auto;
+  }
+  .region-weekly-trend .region-trend-actions { grid-column: auto; }
+}
 
 @media (max-width: 760px) {
   .region-weekly-trend .region-trend-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }

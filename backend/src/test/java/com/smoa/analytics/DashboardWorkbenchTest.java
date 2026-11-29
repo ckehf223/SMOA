@@ -5,7 +5,10 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import com.smoa.analysis.AnalysisData.Member;
+import com.smoa.analysis.DashboardActivityMetrics;
 import com.smoa.analytics.StageFlowService.Stage;
+import com.smoa.organization.BusinessService.ActivityCoverage;
+import com.smoa.organization.BusinessService.DashboardRegionalActivity;
 import com.smoa.permission.DistrictKey;
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -22,11 +25,9 @@ class DashboardWorkbenchTest {
         var goals = List.<Map<String, Object>>of(Map.of("regionCode", "F1", "districtCode", "D1", "CB", 3L, "CA", 0L));
         var members = List.of(new Member("1", "", "F1", "D1", "F", "A"), new Member("2", "", "F1", "D1"),
                 new Member("3", "", "F1", "D1"));
-        var logs = List.<Map<String, Object>>of(Map.of("employee", "1", "currentStatus", "1", "previousStatus", "4"),
-                Map.of("employee", "2", "currentStatus", "4"), Map.of("employee", "outside", "currentStatus", "1"));
-        var participants = List.<Map<String, Object>>of(Map.of("employee", "1", "channel", "LB"), Map.of("employee", "1", "channel", "노방"),
-                Map.of("employee", "outside", "channel", "LB"));
-        var data = DashboardWorkbench.calculate(periods, at("2026-11-28"), List.of(current, other, prior), goals, members, logs,
+        var regional = new DashboardRegionalActivity(members, List.of(), new ActivityCoverage(1, 1, 0), new ActivityCoverage(0, 1, 1));
+        var participants = new DashboardActivityMetrics.Totals(1, 1, 1, 120, 0, 0, 1, 0, 0, 3, Map.of("노방", 1L));
+        var data = DashboardWorkbench.calculate(periods, at("2026-11-28"), List.of(current, other, prior), goals, regional,
                 participants, Map.of(new DistrictKey("F1", "D1"), "가 구역", new DistrictKey("F2", "D1"), "나 구역"),
                 Map.of("A", "가반", "B", "나반"), Map.of(), Map.of("LB", "노방"), Map.of("F", "전일자"));
         assertThat(data.history()).hasSize(6);
@@ -40,9 +41,15 @@ class DashboardWorkbenchTest {
         });
         assertThat(data.goals()).contains(new DashboardWorkbench.Goal("찾B", 2L, 1, 3L, 1L, 2L),
             new DashboardWorkbench.Goal("찾A", 1L, 1, 0L, 0L, 0L), new DashboardWorkbench.Goal("만픽", 0L, 0, null, 0L, 0L));
-        assertThat(data.gaps()).containsExactly(new DashboardWorkbench.Gap("가 구역", "찾B", 1L, 3L, 2L));
-        assertThat(data.activity().current()).isEqualTo(new DashboardWorkbench.Coverage(1, 1, 1));
-        assertThat(data.activity().previous()).isEqualTo(new DashboardWorkbench.Coverage(0, 1, 2));
+        assertThat(data.gaps()).containsExactly(new DashboardWorkbench.Gap("가 구역", "찾B", 1L, 3L, 2L, "F1", "D1"));
+        assertThat(data.activity().members()).isEqualTo(3);
+        assertThat(data.activity().coverageMembers()).isEqualTo(2);
+        assertThat(data.activity().current()).isEqualTo(new DashboardWorkbench.Coverage(1, 1, 0));
+        assertThat(data.activity().previous()).isEqualTo(new DashboardWorkbench.Coverage(0, 1, 1));
+        assertThat(data.activity().previousFrom()).isEqualTo(at("2026-10-25"));
+        assertThat(data.activity().previousTo()).isEqualTo(at("2026-10-31"));
+        assertThat(data.activity().workers()).isEqualTo(1);
+        assertThat(data.activity().streetMinutes()).isEqualTo(120);
         assertThat(data.activity().channels()).contains(new DashboardWorkbench.Channel("노방", 1, 1));
         assertThat(data.activity().employments()).containsEntry("전일자", 1L);
     }

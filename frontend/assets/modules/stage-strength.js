@@ -19,14 +19,14 @@ function tierList(groups) {
     h('li', {}, h('strong', { text: row.label }), h('span', { text: `${count(stage.count)} · ${deviation(stage.deviation)}` }))));
 }
 
-function benchmarkPanel(rows, data, stageIndex) {
+function benchmarkPanel(rows, data, stageIndex, rankCount) {
   const benchmark = data.benchmarks[stageIndex];
   const ranked = rows.filter((row) => row.benchmarkEligible)
     .map((row) => ({ row, stage: row.stages[stageIndex] }))
     .sort((first, second) => second.stage.count - first.stage.count);
   const label = data.grouping === 'class' ? '반' : '구역';
-  const leaders = ranked.filter(({ stage }) => stage.deviation > 0).slice(0, 2);
-  const followers = ranked.filter(({ stage }) => stage.deviation < 0).reverse().slice(0, 2);
+  const leaders = ranked.filter(({ stage }) => stage.deviation > 0).slice(0, rankCount);
+  const followers = ranked.filter(({ stage }) => stage.deviation < 0).reverse().slice(0, rankCount);
   return h('section', { class: 'panel stage-strength-panel' },
     h('h2', { text: `${benchmark.label} 강약 비교` }),
     h('p', { class: 'muted', text: `${reportNumber(benchmark.groups)}개 ${label}의 신규 건수를 기준으로 비교합니다.` }),
@@ -47,7 +47,7 @@ function strengthLabel(stage) {
   return stage ? `${stage.label} · ${count(stage.count)} · ${deviation(stage.deviation)}` : '—';
 }
 
-function renderResults(host, data, stageIndex, visibleKey, openBasis) {
+function renderResults(host, data, stageIndex, visibleKey, rankCount, openBasis) {
   const shown = visibleKey === '' ? data.rows : data.rows.filter((row) => groupKey(row, data.grouping) === visibleKey);
   const stage = data.total.stages[stageIndex];
   const groups = [...shown, data.total];
@@ -65,15 +65,15 @@ function renderResults(host, data, stageIndex, visibleKey, openBasis) {
   clear(host).append(
     reportCards([[stage.label + ' 신규 실적', count(stage.count)], ['권한 범위 고유 활동자', workers(data.total.workers)],
       ['활동자 100명당', decimalCount(stage.per100)]], '단계별 조회 요약'),
-    reportTable('기간별 단계 실적과 향상률', columns, groups, '조회 조건에 해당하는 자료가 없습니다.',
-      '신규 건수, 직전 단계 대비 비율, 조직 평균 건수 대비 차이를 표시합니다. 건수를 누르면 산정 내역이 열립니다.'),
-    h('p', { class: 'muted stage-strength-basis-note', text: '비율은 같은 기간의 두 단계 건수를 비교하므로 100%를 넘을 수 있습니다. 분모가 0건이면 —로 표시합니다.' }),
-    benchmarkPanel(data.rows, data, stageIndex),
+    benchmarkPanel(data.rows, data, stageIndex, rankCount),
     reportTable(`${groupLabel}별 강점과 보완 단계`, [
       { key: 'label', label: groupLabel },
       { label: '평균 대비 가장 높은 단계', render: ({ strong }) => strengthLabel(strong) },
       { label: '평균 대비 가장 낮은 단계', render: ({ weak }) => strengthLabel(weak) },
     ], shown.map(extrema), '비교할 조직 자료가 없습니다.'),
+    reportTable('기간별 단계 실적과 향상률', columns, groups, '조회 조건에 해당하는 자료가 없습니다.',
+      '건수를 선택하면 해당 실적의 산정 내역이 열립니다.'),
+    h('p', { class: 'muted stage-strength-basis-note', text: '같은 기간의 단계 실적 비율은 100%를 넘을 수 있습니다. 분모가 0건인 항목은 —로 표시합니다.' }),
     reportTable(`${stage.label} 활동자 100명당 실적`, [
       { key: 'label', label: groupLabel },
       { label: '신규 건수', render: (row) => count(row.stages[stageIndex].count) },
@@ -137,6 +137,15 @@ function showBasis(ctx, host, base, data, row, cell, trigger) {
   }
 }
 
+function previousMonths(today, count) {
+  const date = new Date(today + 'T00:00:00Z');
+  date.setUTCDate(0);
+  const to = date.toISOString().slice(0, 10);
+  date.setUTCDate(1);
+  date.setUTCMonth(date.getUTCMonth() - (count - 1));
+  return [date.toISOString().slice(0, 10), to];
+}
+
 export async function mountStageStrength(ctx, container) {
   const root = h('div', { class: 'stage-strength' });
   useReportLayout(root);
@@ -158,12 +167,25 @@ export async function mountStageStrength(ctx, container) {
     try { await ctx.api.download(`${base}/export/strength.xlsx?${query}`, 'stage-strength.xlsx'); }
     catch (error) { ctx.toast(errorMessage(error), 'error'); }
   } });
+  const range = reportPeriod(from, to, calendar);
+  const shortcuts = h('div', { class: 'stage-strength-quick-periods', role: 'group', 'aria-label': '완료된 월로 조회' },
+    h('span', { text: '완료된 월' }), [1, 3, 6].map((months) => h('button', {
+      type: 'button', class: 'btn small', text: `${months}개월`, 'aria-pressed': 'false',
+      onclick: () => {
+        [from.value, to.value] = previousMonths(defaultDate(), months);
+        from.dispatchEvent(new Event('input', { bubbles: true }));
+        to.dispatchEvent(new Event('input', { bubbles: true }));
+        filters.requestSubmit();
+      }
+    })));
+  range.append(shortcuts);
   const filters = h('form', { class: 'panel stage-strength-controls', 'aria-label': '단계 강약 조회 조건',
-    onsubmit: (event) => { event.preventDefault(); void load(); } }, reportPeriod(from, to, calendar), field('비교 단위', grouping),
+    onsubmit: (event) => { event.preventDefault(); void load(); } }, range, field('비교 단위', grouping),
     h('div', { class: 'report-filter-actions' }, search, ctx.permissions.export ? download : null));
   let applied = '';
   let selectedStage = 'findings';
   let selectedGroup = '';
+  let ranks = '2';
   grouping.addEventListener('change', () => { selectedGroup = ''; filters.requestSubmit(); });
   root.append(filters, status, queryPanel);
   container.append(root);
@@ -184,18 +206,25 @@ export async function mountStageStrength(ctx, container) {
       const label = data.grouping === 'class' ? '반' : '구역';
       if (!data.rows.some((row) => groupKey(row, data.grouping) === selectedGroup)) selectedGroup = '';
       const visible = select([['', `전체 ${label}`], ...data.rows.map((item) => [groupKey(item, data.grouping), item.label])], selectedGroup, { 'aria-label': `표시 ${label}` });
+      const rank = select(['2', '3', '5'].map((value) => [value, `상위·하위 각 ${value}개`]), ranks);
       const results = h('div', { class: 'stage-strength-result' });
       const render = () => {
         selectedStage = compare.value;
         selectedGroup = visible.value;
+        ranks = rank.value;
         const stageIndex = Math.max(0, data.total.stages.findIndex((item) => item.key === selectedStage));
-        renderResults(results, data, stageIndex, visible.value, (summary, row, cell, trigger) => showBasis(ctx, root, base, summary, row, cell, trigger));
+        renderResults(results, data, stageIndex, visible.value, Number(rank.value),
+          (summary, row, cell, trigger) => showBasis(ctx, root, base, summary, row, cell, trigger));
       };
-      compare.addEventListener('change', render);
-      visible.addEventListener('change', render);
-      clear(queryPanel).append(h('div', { class: 'stage-strength-display-controls' }, field('비교할 단계', compare), field(`표시 ${label}`, visible)), results);
+      for (const control of [compare, visible, rank]) control.addEventListener('change', render);
+      clear(queryPanel).append(h('div', { class: 'stage-strength-display-controls' },
+        field('비교할 단계', compare), field(`표시 ${label}`, visible), field('강점·보완 표시 수', rank)), results);
       render();
       applied = query.toString();
+      [...shortcuts.querySelectorAll('button')].forEach((button, index) => {
+        const [first, last] = previousMonths(defaultDate(), [1, 3, 6][index]);
+        button.setAttribute('aria-pressed', String(data.period.from === first && data.period.to === last));
+      });
       download.disabled = false;
       status.textContent = `${data.period.from} ~ ${data.period.to} · ${reportNumber(data.rows.length)}개 ${label}`;
     } catch (error) {

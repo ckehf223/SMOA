@@ -170,11 +170,18 @@ export async function mount(ctx) {
     }
   }
   ctx.container.classList.add('detail-analysis', 'region-analysis');
-  let active = 0;
-  let showWeekly = false;
-  const trendState = {};
+  const options = await ctx.api.get('/api/programs/regionData/data/filter-options');
+  const routed = initialScope(ctx.initialQuery, options.districts, options);
+  const openTrend = ctx.initialQuery?.get('view') === 'trend';
+  const requestedRegion = ctx.initialQuery?.get('regionCode');
+  const trendState = openTrend ? {
+    anchor: ctx.initialQuery.get('anchor') || ctx.initialQuery.get('to'),
+    region: options.districts.some((row) => row.regionCode === requestedRegion) ? requestedRegion : '',
+    district: districtKey(routed),
+  } : {};
   const overview = h('div');
   const trend = h('div', { hidden: true });
+  let overviewStarted = false;
   const overviewTab = h('button', { type: 'button', class: 'btn', text: '구역별 실적', 'aria-pressed': 'true',
     onclick: () => showAnalysis(false) });
   const trendTab = h('button', { type: 'button', class: 'btn', text: '구역별 8주 추이', 'aria-pressed': 'false',
@@ -188,11 +195,20 @@ export async function mount(ctx) {
     overviewTab.setAttribute('aria-pressed', String(!weekly));
     trendTab.setAttribute('aria-pressed', String(weekly));
     if (weekly && !trend.firstChild) trend.append(weeklyTrend(ctx, trendState));
+    if (!weekly && !overviewStarted) {
+      overviewStarted = true;
+      return mountOverview(ctx, overview, trend, trendState, options, routed);
+    }
   }
 
-  const options = await ctx.api.get('/api/programs/regionData/data/filter-options');
+  await showAnalysis(openTrend);
+}
+
+function mountOverview(ctx, overview, trend, trendState, options, routed) {
+  let active = 0;
+  let showWeekly = false;
   const initialPeriod = currentWeek(options.weekStart);
-  const routed = initialScope(ctx.initialQuery, options.districts, options);
+
   const defaults = { ...initialPeriod, ...routed };
   if (!defaults.from || !defaults.to) defaults.allPeriod = 'true';
   delete defaults.classification;

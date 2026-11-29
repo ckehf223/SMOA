@@ -128,3 +128,15 @@
     flex: 1 1 100%;
   }
 }
+
+.stage-strength-quick-periods {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-block-start: 7px;
+}
+.stage-strength-quick-periods > span { margin-inline-end: 3px; color: var(--muted); font-size: .78rem; }
+.stage-strength-quick-periods > button { min-height: 36px; }
+.stage-strength-benchmarks article[data-strength="above"] { border-block-start: 3px solid var(--design-action, var(--primary)); }
+.stage-strength-benchmarks article[data-strength="below"] { border-block-start: 3px solid var(--ct-amber, #af7a2b); }

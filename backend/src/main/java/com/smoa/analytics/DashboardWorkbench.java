@@ -8,7 +8,6 @@ import java.util.Arrays;
 import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,11 +18,14 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.smoa.access.AccessGrant;
 import com.smoa.analysis.AnalysisData.Filter;
-import com.smoa.analysis.AnalysisData.Member;
+import com.smoa.analysis.DashboardActivityMetrics;
 import com.smoa.analysis.DatabaseAnalysis;
 import com.smoa.analytics.StageFlowService.Stage;
 import com.smoa.common.ApiException;
 import com.smoa.module.mapper.AnalyticsMapper;
+import com.smoa.organization.BusinessService;
+import com.smoa.organization.BusinessService.ActivityCoverage;
+import com.smoa.organization.BusinessService.DashboardRegionalActivity;
 import com.smoa.permission.DistrictKey;
 import com.smoa.permission.ScopeType;
 import com.smoa.program.ProgramAction;
@@ -37,16 +39,18 @@ public class DashboardWorkbench {
     private final AnalyticsMapper analytics;
     private final DashboardWorkbenchMapper mapper;
     private final DatabaseAnalysis database;
+    private final BusinessService organization;
     private final ReferenceRepository reference;
     private final ScopeEnforcer enforcer;
     private final AnalyticsService summary;
 
     public DashboardWorkbench(StageFlowMapper stages, AnalyticsMapper analytics, DashboardWorkbenchMapper mapper,
-            DatabaseAnalysis database, ReferenceRepository reference, ScopeEnforcer enforcer, AnalyticsService summary) {
+            DatabaseAnalysis database, BusinessService organization, ReferenceRepository reference, ScopeEnforcer enforcer, AnalyticsService summary) {
         this.stages = stages;
         this.analytics = analytics;
         this.mapper = mapper;
         this.database = database;
+        this.organization = organization;
         this.reference = reference;
         this.enforcer = enforcer;
         this.summary = summary;
@@ -59,10 +63,13 @@ public class DashboardWorkbench {
     public record Conversion(String from, String to, long started, long reached) {}
     public record ClassRow(String code, String name, Map<Stage, Integer> counts, List<Conversion> conversions) {}
     public record Goal(String stage, long allActual, int configured, Long target, long compared, long remaining) {}
-    public record Gap(String district, String stage, long actual, long target, long remaining) {}
+    public record Gap(String district, String stage, long actual, long target, long remaining, String regionCode, String districtCode) {}
     public record Coverage(long active, long inactive, long missing) {}
     public record Channel(String name, long workers, long findings) {}
-    public record Activity(int members, Coverage current, Coverage previous, List<Channel> channels, Map<String, Long> employments) {}
+    public record Activity(int members, Coverage current, Coverage previous, List<Channel> channels, Map<String, Long> employments,
+            long coverageMembers, long workers, long streetWorkers, long streetSocialWorkers, long streetMinutes,
+            long streetUnknownTimeCount, long streetUnassignedTimeCount, long externalWorkers, long inactiveWorkers,
+            long unknownActivityCount, long activityCount, LocalDate previousFrom, LocalDate previousTo) {}
     public record Result(List<Period> history, List<Conversion> conversions, List<ClassRow> classes,
             List<Goal> goals, List<Gap> gaps, long achieved, Activity activity) {}
 
@@ -89,13 +96,16 @@ public class DashboardWorkbench {
         var stageLabels = reference.displayCodes("JD01");
         var kinds = reference.displayCodes("AT02");
         var jobs = reference.displayCodes("PS03");
-        if (scope.isEmptyAssignment()) return calculate(history, today, List.of(), List.of(), List.of(), List.of(), List.of(),
-                names, classLabels, stageLabels, kinds, jobs);
+        if (scope.isEmptyAssignment()) return calculate(history, today, List.of(), List.of(), DashboardRegionalActivity.empty(),
+                DashboardActivityMetrics.Totals.empty(), names, classLabels, stageLabels, kinds, jobs);
         var schema = analytics.dashboardSchema();
+        var regional = organization.dashboardRegionalActivity(grant,
+                new BusinessService.Filters(region, district, query.from(), query.to(), null, null, null, null, null, null, null, null, null, null),
+                prior.from(), prior.to(), "month".equals(unit));
+        var participation = DashboardActivityMetrics.summarize(filter, regional.activeRoster(), regional.inactiveRoster(),
+                database.activities(schema, scope, filter));
         return calculate(history, today, stages.selectDatedStages(schema, query, districts, unassigned),
-                mapper.targets(query, districts, false), database.districtMembers(scope, filter, today),
-                mapper.coverage(query, districts, unassigned, compact(prior.from()), compact(prior.to())),
-                mapper.participants(schema, query, districts, unassigned), names, classLabels, stageLabels, kinds, jobs);
+                mapper.targets(query, districts, false), regional, participation, names, classLabels, stageLabels, kinds, jobs);
     }
 
     static List<Period> periods(LocalDate from, LocalDate to, String unit) {
@@ -117,8 +127,6 @@ public class DashboardWorkbench {
         }
         return result;
     }
-
-    private static String compact(LocalDate date) { return date.toString().replace("-", ""); }
 
     private static Map<Stage, Integer> trackedCounts() {
         var counts = new EnumMap<Stage, Integer>(Stage.class);
@@ -143,8 +151,8 @@ public class DashboardWorkbench {
     }
 
     static Result calculate(List<Period> history, LocalDate today, List<Map<String, Object>> people,
-            List<Map<String, Object>> targets, List<Member> members, List<Map<String, Object>> activityLogs,
-            List<Map<String, Object>> workers, Map<DistrictKey, String> districtNames, Map<String, String> classLabels,
+            List<Map<String, Object>> targets, DashboardRegionalActivity regional, DashboardActivityMetrics.Totals participation,
+            Map<DistrictKey, String> districtNames, Map<String, String> classLabels,
             Map<String, String> stageLabels, Map<String, String> channels, Map<String, String> jobs) {
         var current = history.getLast();
         var overall = new Group();
@@ -203,7 +211,8 @@ public class DashboardWorkbench {
                 total += target;
                 compared += actual;
                 remaining += gap;
-                if (gap > 0) gaps.add(new Gap(districtNames.get(district), label, actual, target, gap));
+                if (gap > 0) gaps.add(new Gap(districtNames.get(district), label, actual, target, gap,
+                        district.regionCode(), district.districtCode()));
                 else if (target > 0) achieved++;
             }
             goals.add(new Goal(label, overall.counts.getOrDefault(stage, 0), configured, configured == 0 ? null : total, compared, remaining));
@@ -212,7 +221,7 @@ public class DashboardWorkbench {
         gaps.sort(Comparator.comparingLong(Gap::remaining).reversed().thenComparingInt(gap ->
                 ReferenceRepository.displayPosition(districtOrder, gap.district())));
         return new Result(history, overall.conversions(), classRows, goals, gaps, achieved,
-                activity(members, activityLogs, workers, found, channels, jobs));
+                activity(regional, participation, history.get(history.size() - 2), found, channels, jobs));
     }
 
     private static Group classGroup(Map<String, Group> groups, Map<String, String> labels, Map<String, Object> person, Stage stage) {
@@ -234,33 +243,27 @@ public class DashboardWorkbench {
         return value.isEmpty() ? "미입력" : labels.getOrDefault(value, value);
     }
 
-    private static Activity activity(List<Member> members, List<Map<String, Object>> logs, List<Map<String, Object>> rows,
-            Map<String, Integer> found, Map<String, String> channels, Map<String, String> jobs) {
-        Set<String> ids = new HashSet<>();
+    private static Activity activity(DashboardRegionalActivity regional, DashboardActivityMetrics.Totals participation,
+            Period prior, Map<String, Integer> found, Map<String, String> channels, Map<String, String> jobs) {
         var employment = new LinkedHashMap<String, Long>();
-        members.forEach(member -> {
-            if (ids.add(member.id())) employment.merge(label(jobs, member.jobCode()), 1L, Long::sum);
-        });
-        var workers = new LinkedHashMap<String, Set<String>>();
-        rows.forEach(row -> {
-            String employee = (String) row.get("employee");
-            if (ids.contains(employee)) workers.computeIfAbsent(label(channels, row.get("channel")), ignored -> new HashSet<>()).add(employee);
-        });
+        regional.activeRoster().forEach(member -> employment.merge(label(jobs, member.jobCode()), 1L, Long::sum));
+        var workers = participation.workersByChannel();
         var names = new java.util.LinkedHashSet<>(channels.values());
         names.addAll(found.keySet());
         names.addAll(workers.keySet());
-        var mix = names.stream().map(name -> new Channel(name, workers.getOrDefault(name, Set.of()).size(), found.getOrDefault(name, 0)))
+        var mix = names.stream().map(name -> new Channel(name, workers.getOrDefault(name, 0L), found.getOrDefault(name, 0)))
                 .filter(row -> row.findings > 0 || row.workers > 0).sorted(Comparator.comparingLong(Channel::findings).reversed()
                         .thenComparing(Comparator.comparingLong(Channel::workers).reversed())).toList();
-        return new Activity(ids.size(), coverage(ids, logs, "currentStatus"), coverage(ids, logs, "previousStatus"), mix, employment);
+        var eligible = regional.current();
+        long coverageMembers = (long) eligible.active() + eligible.inactive() + eligible.missing();
+        return new Activity(regional.activeRoster().size(), coverage(eligible), coverage(regional.previous()), mix, employment,
+                coverageMembers, participation.workers(), participation.streetWorkers(), participation.streetSocialWorkers(),
+                participation.streetMinutes(), participation.streetUnknownTimeCount(), participation.streetUnassignedTimeCount(),
+                participation.externalWorkers(), participation.inactiveWorkers(), participation.unknownActivityCount(),
+                participation.activityCount(), prior.from(), prior.to());
     }
 
-    private static Coverage coverage(Set<String> members, List<Map<String, Object>> rows, String field) {
-        long active = 0, inactive = 0;
-        for (var row : rows) {
-            if (!members.contains(row.get("employee")) || row.get(field) == null) continue;
-            if ("4".equals(row.get(field).toString())) inactive++; else active++;
-        }
-        return new Coverage(active, inactive, members.size() - active - inactive);
+    private static Coverage coverage(ActivityCoverage result) {
+        return new Coverage(result.active(), result.inactive(), result.missing());
     }
 }
