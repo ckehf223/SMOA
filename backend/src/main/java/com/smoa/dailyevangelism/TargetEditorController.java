@@ -10,7 +10,11 @@ import com.smoa.security.CurrentAccount;
 @RequestMapping("/api/programs/{program:people|dailyEvangelism}/target-editor")
 public class TargetEditorController {
     private final TargetEditorService editor;
-    TargetEditorController(TargetEditorService editor) { this.editor = editor; }
+    private final DailyReportDraftService drafts;
+    TargetEditorController(TargetEditorService editor, DailyReportDraftService drafts) {
+        this.editor = editor;
+        this.drafts = drafts;
+    }
 
     @GetMapping("/options")
     public Map<String,Object> options(@PathVariable String program, @RequestParam String date,
@@ -20,17 +24,26 @@ public class TargetEditorController {
 
     @GetMapping("/items/{id}")
     public ResponseEntity<Map<String,Object>> read(@PathVariable String program, @PathVariable long id,
-            @RequestParam String regionCode, @RequestParam String districtCode) {
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(editor.read(CurrentAccount.require(), program, regionCode, districtCode, id));
+            @RequestParam(required=false) String date, @RequestParam String regionCode, @RequestParam String districtCode) {
+        var grant = CurrentAccount.require();
+        var row = DailyEvangelismRules.PROGRAM.equals(program) ? drafts.readForm(grant,date,regionCode,districtCode,id)
+                : editor.read(grant,program,regionCode,districtCode,id);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(row);
     }
 
     @PostMapping("/items")
     public Map<String,String> create(@PathVariable String program, @RequestBody Map<String,String> fields) {
-        return Map.of("id", editor.save(CurrentAccount.require(), program, null, fields));
+        return save(program,null,fields);
     }
 
     @PutMapping("/items/{id}")
     public Map<String,String> update(@PathVariable String program, @PathVariable long id, @RequestBody Map<String,String> fields) {
-        return Map.of("id", editor.save(CurrentAccount.require(), program, id, fields));
+        return save(program,id,fields);
+    }
+
+    private Map<String,String> save(String program,Long id,Map<String,String> fields) {
+        var grant = CurrentAccount.require();
+        return Map.of("id",DailyEvangelismRules.PROGRAM.equals(program) ? drafts.saveForm(grant,id,fields)
+                : editor.save(grant,program,id,fields));
     }
 }

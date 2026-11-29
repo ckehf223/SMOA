@@ -1,5 +1,8 @@
 package com.smoa.callingsheet.persistence;
 
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -25,6 +28,7 @@ import com.smoa.common.ApiException;
 @Profile({"local", "prod"})
 public class MyBatisCallingSheetRepository implements CallingSheetRepository {
     private static final int ROUND_PAGE_SIZE = 500;
+    private static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
     private final CallingSheetMapper mapper;
 
     public MyBatisCallingSheetRepository(CallingSheetMapper mapper) {
@@ -80,8 +84,10 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
                 .map(row -> new Count(str(row, "labelValue"), num(row.get("cnt")))).toList();
         var byDistrict = mapper.selectStatsByDistrict(filters, scope.unassigned(), districts).stream()
                 .map(row -> new DistrictCount(str(row, "regionCode"), str(row, "districtCode"), num(row.get("cnt")))).toList();
+        var byResult = mapper.selectStatsByResult(filters, scope.unassigned(), districts).stream()
+                .map(row -> new Count(str(row, "labelValue"), num(row.get("cnt")))).toList();
         return new Stats(num(summary.get("total")), num(summary.get("unassigned")), num(summary.get("manpik")),
-                byStatus, byDistrict, List.of());
+                byStatus, byDistrict, byResult);
     }
 
     @Override
@@ -95,7 +101,8 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
     public Result update(long id, Update update, long expectedVersion, ScopeSpec scope, AuditStamp stamp) {
         if (update.phoneChange() || update.changes().keySet().stream()
                 .anyMatch(field -> field != SheetField.ASSIGNED_USER_ID && field != SheetField.NOTES
-                        && field != SheetField.MANPIK_INFO && field != SheetField.MANPIK_CONFIRMED_AT)) {
+                        && field != SheetField.MANPIK_INFO && field != SheetField.MANPIK_CONFIRMED_AT
+                        && field != SheetField.CALL_STATUS && field != SheetField.CALL_RESULT)) {
             throw unsupported();
         }
         Map<String, Object> values = writeParams(stamp);
@@ -120,7 +127,7 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
     public List<String> distinctValues(String field, ScopeSpec scope, int limit) {
         return switch (field) {
             case "callStatus" -> mapper.selectDistinctStatuses(scope.unassigned(), scope.districtPairs(), limit);
-            case "callResult" -> List.of();
+            case "callResult" -> mapper.selectDistinctResults(scope.unassigned(), scope.districtPairs(), limit);
             default -> throw new IllegalArgumentException("지원하지 않는 콜링시트 필드입니다.");
         };
     }
@@ -163,12 +170,30 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
 
     @Override
     public List<Lookup> members(String q, ScopeSpec scope, int limit) {
-        throw unsupported();
+        return mapper.selectMembers(like(q), null, rosterDate(), scope.unassigned(), scope.districtPairs(), limit)
+                .stream().map(MyBatisCallingSheetRepository::toLookup).toList();
     }
 
     @Override
-    public boolean memberVisible(String employeeId, ScopeSpec scope) {
-        throw unsupported();
+    public Optional<Lookup> member(String employeeId, ScopeSpec scope) {
+        long id;
+        try {
+            id = Long.parseLong(employeeId);
+        } catch (NumberFormatException invalidId) {
+            return Optional.empty();
+        }
+        if (id < 1) return Optional.empty();
+        return mapper.selectMembers(null, id, rosterDate(), scope.unassigned(), scope.districtPairs(), 1)
+                .stream().findFirst().map(MyBatisCallingSheetRepository::toLookup);
+    }
+
+    private static String rosterDate() {
+        return LocalDate.now(KOREA).format(DateTimeFormatter.BASIC_ISO_DATE);
+    }
+
+    private static Lookup toLookup(Map<String, Object> row) {
+        return new Lookup(str(row, "id"), str(row, "name"), str(row, "code"),
+                str(row, "regionCode"), str(row, "districtCode"));
     }
 
     @Override
@@ -193,6 +218,7 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
         values.put("sheetId", id);
         values.put("code", round.code());
         values.put("callerUserId", round.callerUserId());
+        values.put("callerEmployeeId", round.callerEmployeeId() == null ? null : Long.valueOf(round.callerEmployeeId()));
         values.put("callerName", round.callerName() == null ? "" : round.callerName());
         mapper.upsertRound(values);
     }
@@ -205,8 +231,10 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
             for (Map<String, Object> round : mapper.selectRounds(slice, scope.unassigned(), scope.districtPairs())) {
                 long id = num(round.get("sheetId"));
                 String code = str(round, "code");
+                String label = str(round, "label");
                 rounds.computeIfAbsent(id, ignored -> new ArrayList<>()).add(new RoundEntry(code,
-                        RoundEntry.defaultLabel(code), str(round, "callerUserId"), str(round, "callerName")));
+                        label == null ? RoundEntry.defaultLabel(code) : label, str(round, "callerUserId"),
+                        str(round, "callerName"), str(round, "callerEmployeeId")));
             }
         }
         return rows.stream().map(row -> toSheet(row, rounds.get(num(row.get("id"))))).toList();
@@ -214,13 +242,14 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
 
     private static SheetRow toSheet(Map<String, Object> r, List<RoundEntry> rounds) {
         Long targetId = r.get("targetId") == null ? null : num(r.get("targetId"));
-        return new SheetRow(num(r.get("id")), targetId, str(r, "callStatus"), str(r, "foundDate"), "",
+        return new SheetRow(num(r.get("id")), targetId, str(r, "callStatus"), str(r, "foundDate"), str(r, "callResult"),
                 str(r, "targetName"), str(r, "introducerId"), str(r, "introducerName"),
                 str(r, "regionCode"), str(r, "districtCode"), str(r, "sexCode"), str(r, "ageText"), str(r, "residence"),
                 str(r, "preferredPlace"), str(r, "notes"), str(r, "consultTopic"), str(r, "manpikConfirmedAt"),
                 str(r, "manpikInfo"), str(r, "assignedUserId"), PhoneMasker.mask(str(r, "assignedUserName")).text(),
                 str(r, "phoneLast4"),
-                rounds, num(r.get("rowVersion")), false, str(r, "createdAt"), str(r, "updatedAt"), str(r, "sourceEnc"));
+                rounds, num(r.get("rowVersion")), false, str(r, "createdAt"), str(r, "updatedAt"), str(r, "sourceEnc"),
+                PhoneMasker.maskForDisplay(str(r, "applicationRemarks")));
     }
 
     private static Map<String, Object> filters(SheetQuery q) {
@@ -230,6 +259,7 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
         filters.put("regionCode", q.regionCode());
         filters.put("districtCode", q.districtCode());
         filters.put("callStatus", q.callStatus());
+        filters.put("callResult", q.callResult());
         filters.put("foundFrom", q.foundFrom());
         filters.put("foundTo", q.foundTo());
         filters.put("createdFrom", q.createdFromUtc());

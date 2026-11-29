@@ -196,11 +196,11 @@ function breakdownCharts(data) {
   const grid = h('div', { class: 'performance-breakdown-grid' },
     bars('장소별 찾기', data.places), bars('전체 시간대별 찾기', data.hours.map((row) => ({ ...row, label: hourText(row.hour) }))),
     bars('대상자 나이별 찾기', data.ages),
-    h('section', { class: 'panel performance-insight' }, h('h3', { text: '장소별 찾기 시간대' }),
-      data.places.length ? data.places.map((row) => h('details', { class: 'member-history-place' },
+    h('section', { class: 'panel performance-insight member-history-place-panel' }, h('h3', { text: '장소별 찾기 시간대' }),
+      data.places.length ? h('div', { class: 'member-history-places' }, data.places.map((row) => h('details', { class: 'member-history-place' },
         h('summary', {}, h('strong', { text: row.label }), h('span', { text: reportNumber(row.findings) + '건' })),
         h('dl', {}, row.hours.map((item) => h('div', {}, h('dt', { text: hourText(item.hour) }),
-          h('dd', { text: reportNumber(item.findings) + '건' }))))))
+          h('dd', { text: reportNumber(item.findings) + '건' })))))))
         : h('p', { class: 'muted', text: '조회된 장소가 없습니다.' })));
   if (!data.classTrends.length) return grid;
   const counts = data.classTrends.map((row) => {

@@ -37,6 +37,7 @@ import com.smoa.scope.ScopeEnforcer;
 
 class DailyEvangelismServiceTest {
     private static final String DAY = "2026-11-30";
+    private static final String PREVIOUS = "2026-11-29";
     private static final DistrictKey FIRST = new DistrictKey("R1", "D1");
     private final AccessGrant district = grant(DataScope.org(List.of(FIRST)));
     private final AccessGrant administrator = grant(DataScope.all());
@@ -115,6 +116,9 @@ class DailyEvangelismServiceTest {
         save(DAY, new ActivityInput("101", 1));
         service.create(district, new NewTargetRequest(DAY, "R1", "D1", "가상 대상",
                 "101", "찾B", DAY, "개척", "노방"));
+        assertThatThrownBy(() -> service.export(administrator, DAY, DAY, "R1", "D1"))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("NO_CONFIRMED_REPORTS");
+        confirm(DAY);
         byte[] first = service.export(administrator, DAY, DAY, "R1", "D1");
         byte[] reapplied = apply(first, null, DAY, DAY);
         try (var book = new XSSFWorkbook(new ByteArrayInputStream(reapplied))) {
@@ -127,10 +131,11 @@ class DailyEvangelismServiceTest {
 
     @Test
     void 암호화_엑셀_상신은_같은_비밀번호와_수식을_보존하고_재반영해도_중복되지_않는다() throws Exception {
-        var target = service.create(district, new NewTargetRequest(DAY, "R1", "D1", "가상 상신",
-                "101", "CA", DAY, "GC", "노방"));
+        var target = service.create(district, new NewTargetRequest(PREVIOUS, "R1", "D1", "가상 상신",
+                "101", "CA", PREVIOUS, "GC", "노방"));
         String password = " 가상-파일-비밀번호  ";
-        byte[] base = service.export(administrator, DAY, DAY, "R1", "D1");
+        confirm(PREVIOUS);
+        byte[] base = service.export(administrator, PREVIOUS, PREVIOUS, "R1", "D1");
         byte[] encrypted;
         try (var book = new XSSFWorkbook(new ByteArrayInputStream(base))) {
             book.getSheet("교사DB").getRow(0).createCell(30).setCellFormula("1+1");
@@ -138,6 +143,7 @@ class DailyEvangelismServiceTest {
         }
         service.update(district, target.personId(),
                 new UpdateTargetRequest(DAY, "R1", "D1", "HB", null, target.revision()));
+        confirm(DAY);
         assertThatThrownBy(() -> apply(encrypted, null, DAY, DAY))
                 .isInstanceOf(ApiException.class).extracting("code").isEqualTo("WORKBOOK_PASSWORD_REQUIRED");
         assertThatThrownBy(() -> apply(encrypted, password.strip(), DAY, DAY))
@@ -165,11 +171,12 @@ class DailyEvangelismServiceTest {
 
     @Test
     void 상신은_기존_실제_탈락과_수식을_덮지_않고_검토_행을_중복_기록하지_않는다() throws Exception {
-        var first = service.create(district, new NewTargetRequest(DAY, "R1", "D1", "가상 실제 탈락",
-                "101", "CA", DAY, "GC", "노방"));
-        var second = service.create(district, new NewTargetRequest(DAY, "R1", "D1", "가상 수식",
-                "101", "CA", DAY, "GC", "노방"));
-        byte[] base = service.export(administrator, DAY, DAY, "R1", "D1");
+        var first = service.create(district, new NewTargetRequest(PREVIOUS, "R1", "D1", "가상 실제 탈락",
+                "101", "CA", PREVIOUS, "GC", "노방"));
+        var second = service.create(district, new NewTargetRequest(PREVIOUS, "R1", "D1", "가상 수식",
+                "101", "CA", PREVIOUS, "GC", "노방"));
+        confirm(PREVIOUS);
+        byte[] base = service.export(administrator, PREVIOUS, PREVIOUS, "R1", "D1");
         byte[] existing;
         try (var book = new XSSFWorkbook(new ByteArrayInputStream(base)); var bytes = new ByteArrayOutputStream()) {
             Sheet finding = book.getSheet("찾기DB");
@@ -182,6 +189,7 @@ class DailyEvangelismServiceTest {
             service.update(district, target.personId(),
                     new UpdateTargetRequest(DAY, "R1", "D1", "HB", null, target.revision()));
         }
+        confirm(DAY);
         byte[] firstApply = apply(existing, null, DAY, DAY);
         try (var book = new XSSFWorkbook(new ByteArrayInputStream(apply(firstApply, null, DAY, DAY)))) {
             Sheet finding = book.getSheet("찾기DB");
@@ -196,6 +204,8 @@ class DailyEvangelismServiceTest {
     void 활동수에_날짜_열이_없으면_여러_업무일의_기록을_덮어쓰지_않는다() throws Exception {
         save("2026-11-29", new ActivityInput("101", 1));
         save(DAY, new ActivityInput("101", 3));
+        confirm(PREVIOUS);
+        confirm(DAY);
         byte[] base;
         try (var book = new XSSFWorkbook(); var bytes = new ByteArrayOutputStream()) {
             headers(book.createSheet("활동수"), "부", "구역", "반", "이름", "활동여부", "note");
@@ -265,6 +275,10 @@ class DailyEvangelismServiceTest {
 
     private byte[] apply(byte[] input, String password, String from, String to) throws Exception {
         return service.applyWorkbook(administrator, from, to, "R1", "D1", new ByteArrayInputStream(input), password);
+    }
+
+    private void confirm(String day) {
+        service.confirm(administrator,new DailyEvangelismData.ConfirmRequest(day,"R1","D1"));
     }
 
     private static byte[] fixtureEncryption(XSSFWorkbook book, String password) throws Exception {

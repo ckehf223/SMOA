@@ -66,6 +66,8 @@ function memberPicker(ctx, members, person, required) {
 
 /** Both entry points save the same person and use the permissions of the open program. */
 export async function openTargetEditor(ctx, initial, id, refresh) {
+  const daily = ctx.programId === 'dailyEvangelism';
+  const visibleMilestones = daily ? milestones.slice(0, -2) : milestones;
   const api = '/api/programs/' + encodeURIComponent(ctx.programId) + '/target-editor';
   const date = initial.date || new Date(Date.now() + 32400000).toISOString().slice(0, 10);
   const scope = { date, regionCode: initial.regionCode || '', districtCode: initial.districtCode || '' };
@@ -87,7 +89,7 @@ export async function openTargetEditor(ctx, initial, id, refresh) {
       return select([['', '미입력'], ...pairs], value, { name, ...attrs });
     }
 
-    const addDistrictPicker = !id && options.districts.length > 1;
+    const addDistrictPicker = !daily && !id && options.districts.length > 1;
     const worker = memberPicker(ctx, options.members, person, !id);
     const picker = addDistrictPicker ? select(options.districts.map(row => [
       JSON.stringify([row.regionCode, row.districtCode]), [row.regionName, row.name].filter(Boolean).join(' / '),
@@ -116,12 +118,12 @@ export async function openTargetEditor(ctx, initial, id, refresh) {
     const originalFailDate = String(person.failDate || '').replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
     const originalStage = person.stageCode || options.stages[0]?.code || '';
     const stage = choices('stageCode', options.stages, originalStage, { disabled: Boolean(originalFailDate), required: true });
-    const stageDate = input('stageApplyDate', '', { type: 'date', max: date });
+    const stageDate = input('stageApplyDate', daily ? date : '', { type: 'date', max: date, readOnly: daily });
     const stageDateField = field('단계 상신일', stageDate, '비우면 기준일을 사용합니다.');
     const lifecycle = select([['active', '아니오 · 진행'], ['dropped', '예 · 탈락']], originalFailDate ? 'dropped' : 'active');
-    const failDate = input('failDate', originalFailDate, { type: 'date', max: date });
+    const failDate = input('failDate', originalFailDate || (daily ? date : ''), { type: 'date', max: date, readOnly: daily });
     const failDateField = field('탈락일자 *', failDate);
-    const returnDate = input('returnDate', date, { type: 'date', min: originalFailDate || undefined, max: date });
+    const returnDate = input('returnDate', date, { type: 'date', min: originalFailDate || undefined, max: date, readOnly: daily });
     const returnDateField = field('복귀일 *', returnDate, '이전 탈락 이력은 보존합니다.');
     function syncDates() {
       stageDateField.hidden = stageDate.disabled = stage.value === originalStage;
@@ -138,7 +140,8 @@ export async function openTargetEditor(ctx, initial, id, refresh) {
 
     const fields = [
       field(id && !person.findDate ? '찾은 날짜 · 원본 미기록' : '찾은 날짜 *',
-        input('findDate', id ? person.findDate || '' : date, { type: 'date', max: date, required: !id || Boolean(person.findDate) })),
+        input('findDate', id ? person.findDate || '' : date, { type: 'date', max: date,
+          required: !id || Boolean(person.findDate), readOnly: daily && Boolean(id) })),
       text('foundTime', '시간', { type: 'time' }),
       field('분류1', choices('type1', options.type1)),
       field('분류2', choices('type2', options.type2.length ? options.type2 :
@@ -153,8 +156,10 @@ export async function openTargetEditor(ctx, initial, id, refresh) {
       h('div', { class: 'target-editor-assignment' }, worker.element, picker && field('구역', picker)),
       field('단계 *', stage), stageDateField,
       h('fieldset', { class: 'target-editor-milestones' }, h('legend', { text: '단계별 최초 도달일' }),
-        h('div', { class: 'grid2' }, milestones.map(([key, label]) => text(key, label, { type: 'date' })))),
-      text('dropReason', '사유', { maxlength: 255 }), text('teacher', '교사', { maxlength: 100 }),
+        h('div', { class: 'grid2' }, visibleMilestones.map(([key, label]) => text(key, label, {
+          type: 'date', ...(daily ? { min: date, max: date, readOnly: Boolean(person[key] && person[key] !== date) } : {}),
+        })))),
+      text('dropReason', '탈락 사유', { maxlength: 255 }), text('teacher', '교사', { maxlength: 100 }),
       field('탈락 여부 *', lifecycle), failDateField, returnDateField,
       h('div', { class: 'target-editor-full' }, field('메모', h('textarea', {
         name: 'notes', maxlength: 250, rows: 2, text: person.notes || '',
@@ -165,7 +170,7 @@ export async function openTargetEditor(ctx, initial, id, refresh) {
       if (!rosterReady) throw new Error('구역 명부를 불러온 뒤 저장해 주세요.');
       if (!id && !worker.selected.value) throw new Error('인도자를 선택해 주세요.');
       const body = { ...values, ...scope, revision: person.revision };
-      for (const [key] of milestones) if ((body[key] || '') === (person[key] || '')) delete body[key];
+      for (const [key] of visibleMilestones) if ((body[key] || '') === (person[key] || '')) delete body[key];
       if (!body.stageApplyDate) delete body.stageApplyDate;
       if ((body.dropReason || '') === (person.dropReason || '')) delete body.dropReason;
       const editedFailDate = body.failDate || '';

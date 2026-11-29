@@ -28,10 +28,20 @@ public interface CallingSheetMapper {
     List<String> selectDistinctStatuses(@Param("scopeUnassigned") boolean scopeUnassigned,
             @Param("districts") List<Map<String, String>> districts, @Param("limit") int limit);
 
+    List<String> selectDistinctResults(@Param("scopeUnassigned") boolean scopeUnassigned,
+            @Param("districts") List<Map<String, String>> districts, @Param("limit") int limit);
+
+    List<Map<String, Object>> selectMembers(@Param("query") String query, @Param("employeeId") Long employeeId,
+            @Param("asOf") String asOf, @Param("scopeUnassigned") boolean unassigned,
+            @Param("districts") List<Map<String, String>> districts, @Param("limit") int limit);
+
     Map<String, Object> selectStatsSummary(@Param("f") Map<String, Object> filters,
             @Param("scopeUnassigned") boolean scopeUnassigned, @Param("districts") List<Map<String, String>> districts);
 
     List<Map<String, Object>> selectStatsByStatus(@Param("f") Map<String, Object> filters,
+            @Param("scopeUnassigned") boolean scopeUnassigned, @Param("districts") List<Map<String, String>> districts);
+
+    List<Map<String, Object>> selectStatsByResult(@Param("f") Map<String, Object> filters,
             @Param("scopeUnassigned") boolean scopeUnassigned, @Param("districts") List<Map<String, String>> districts);
 
     List<Map<String, Object>> selectStatsByDistrict(@Param("f") Map<String, Object> filters,

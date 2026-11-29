@@ -39,7 +39,8 @@ public record SheetRow(
         boolean deleted,
         String createdAt,
         String updatedAt,
-        String sourceEnc) {
+        String sourceEnc,
+        String applicationRemarks) {
 
     public SheetRow {
         rounds = rounds == null ? List.of()
@@ -96,14 +97,14 @@ public record SheetRow(
                 (String) v.apply(SheetField.MANPIK_INFO), (String) v.apply(SheetField.ASSIGNED_USER_ID),
                 (String) v.apply(SheetField.ASSIGNED_USER_NAME), phoneChange ? newLast4 : phoneLast4,
                 newRounds == null ? rounds : new ArrayList<>(newRounds), newVersion, deleted, createdAt, updated,
-                sourceChange ? newSourceEnc : sourceEnc);
+                sourceChange ? newSourceEnc : sourceEnc, applicationRemarks);
     }
 
     public SheetRow withDeleted(boolean value, long newVersion, String updated) {
         return new SheetRow(id, targetId, callStatus, foundDate, callResult, targetName, introducerId, introducerName,
                 regionCode, districtCode, sexCode, ageText, residence, preferredPlace, notes, consultTopic,
                 manpikConfirmedAt, manpikInfo, assignedUserId, assignedUserName, phoneLast4, rounds, newVersion, value,
-                createdAt, updated, sourceEnc);
+                createdAt, updated, sourceEnc, applicationRemarks);
     }
 
     @Override

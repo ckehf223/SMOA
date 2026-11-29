@@ -67,6 +67,25 @@ final class DailyEvangelismRules {
         return code(value, stages, "단계", true);
     }
 
+    static List<Stage> reportStages(List<Stage> stages) {
+        return stages.stream().filter(stage -> isReportStage(stage.code(), stages)).toList();
+    }
+
+    static boolean isReportStage(String stage, List<Stage> stages) {
+        if (blank(stage)) return true;
+        return !List.of("SC", "SD", "신카접수", "신커접수", "신가접수", "신카", "수강신청서", "수신서", "센터등록")
+                .contains(normalized(displayStage(stage, stages)))
+                && !List.of("SC", "SD").contains(normalized(stage));
+    }
+
+    static String dropReason(String value, boolean required) {
+        var reason = field(value, 255, "탈락 사유", required);
+        if (reason.codePoints().anyMatch(ch -> ch == '\n' || ch == '\r' || ch == 0x85 || ch == 0x2028 || ch == 0x2029)) {
+            throw ApiException.badRequest("INVALID_REPORT_FIELD", "탈락 사유는 한 줄로 입력해 주세요.");
+        }
+        return reason;
+    }
+
     static String code(String input, List<Stage> options, String label, boolean required) {
         String value = field(input, 30, label, required);
         if (value.isEmpty()) return "";

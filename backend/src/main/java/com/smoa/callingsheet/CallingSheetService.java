@@ -62,9 +62,10 @@ public class CallingSheetService {
     private static final Pattern CODE = Pattern.compile("[\\p{L}\\p{N}_.:@-]{1,64}");
     private static final Pattern DIGITS = Pattern.compile("\\d{1,18}");
     private static final Set<String> BODY_KEYS = new LinkedHashSet<>();
-    private static final Set<String> ROUND_KEYS = Set.of("code", "label", "callerUserId", "callerName", "remove");
-    private static final Set<String> ASSIGNMENT_FIELDS = Set.of("rowVersion", "assignedUserId", "notes", "rounds", "manpikInfo", "manpikConfirmedAt");
-    private static final Set<String> MANUAL_FIELDS = Set.of("targetName", "phone", "callStatus", "foundDate", "introducerName",
+    private static final Set<String> ROUND_KEYS = Set.of("code", "label", "callerUserId", "callerName", "callerEmployeeId", "remove");
+    private static final Set<String> ASSIGNMENT_FIELDS = Set.of("rowVersion", "assignedUserId", "notes", "rounds",
+            "manpikInfo", "manpikConfirmedAt", "callStatus", "callResult");
+    private static final Set<String> MANUAL_FIELDS = Set.of("targetName", "phone", "callStatus", "callResult", "foundDate", "introducerName",
             "regionCode", "districtCode", "notes", "consultTopic", "manpikInfo", "manpikConfirmedAt", "assignedUserId", "rounds");
     private static final LocalDate MIN_DATE = LocalDate.of(1900, 1, 1);
     private static final LocalDate MAX_DATE = LocalDate.of(2100, 12, 31);
@@ -106,20 +107,24 @@ public class CallingSheetService {
         }
         result.put("districts", districts);
         result.put("unassignedAllowed", scope.unassigned());
-        result.put("defaultRounds", RoundEntry.DEFAULT_CODES.stream()
-                .map(c -> Map.of("code", c, "label", RoundEntry.defaultLabel(c))).toList());
-        result.put("statuses", repository.distinctValues("callStatus", scope, 200));
+        Map<String, String> codes = roundCodes();
+        result.put("rounds", codes.entrySet().stream()
+                .map(round -> Map.of("code", round.getKey(), "label", round.getValue())).toList());
+        result.put("defaultRounds", RoundEntry.DEFAULT_CODES.stream().filter(codes::containsKey)
+                .map(c -> Map.of("code", c, "label", codes.get(c))).toList());
+        Set<String> statuses = new LinkedHashSet<>();
+        statuses.add("NEW");
+        statuses.addAll(repository.distinctValues("callStatus", scope, 200));
+        result.put("statuses", statuses);
         result.put("results", repository.distinctValues("callResult", scope, 200));
         boolean write = grant.can(PROGRAM_ID, ProgramAction.WRITE);
         boolean assignmentOnly = repository.assignmentOnly();
         result.put("assignmentOnly", assignmentOnly);
         result.put("canWrite", write);
         result.put("canExport", grant.can(PROGRAM_ID, ProgramAction.EXPORT));
-        var sortKeys = new TreeSet<>(SheetQuery.SORT_KEYS);
-        if (assignmentOnly) sortKeys.remove("callResult");
-        result.put("sortKeys", sortKeys);
+        result.put("sortKeys", new TreeSet<>(SheetQuery.SORT_KEYS));
         result.put("fields", java.util.Arrays.stream(SheetField.values())
-                .filter(f -> !assignmentOnly || f != SheetField.CALL_RESULT).map(f -> Map.of("key", f.key(), "label",
+                .map(f -> Map.of("key", f.key(), "label",
                 f.label(), "kind", f.kind().name(), "max", f.max())).toList());
         if (write) {
             // 쓰기 권한자에게만: 콜링 담당 선택용 활성 계정(내부 ID + 표시명만).
@@ -128,6 +133,17 @@ public class CallingSheetService {
             result.put("contactKeyAvailable", vault.available());
         }
         return result;
+    }
+
+    private Map<String, String> roundCodes() {
+        Map<String, String> codes = new LinkedHashMap<>();
+        reference.displayCodes(RoundEntry.CODE_GROUP).forEach((code, name) -> {
+            if (code.length() <= 20 && RoundEntry.CODE.matcher(code).matches()) codes.put(code, name);
+        });
+        if (codes.isEmpty() && !repository.assignmentOnly()) {
+            RoundEntry.LOCAL_CODES.forEach(code -> codes.put(code, RoundEntry.defaultLabel(code)));
+        }
+        return codes;
     }
 
     public SheetPage list(AccessGrant grant, Map<String, String> params) {
@@ -203,7 +219,7 @@ public class CallingSheetService {
     }
 
     public List<Lookup> members(AccessGrant grant, String q, int limit) {
-        requireFullWrite(grant);
+        requireAction(grant, ProgramAction.WRITE);
         return repository.members(trimOrNull(q, 100), ScopeSpec.of(grant, reference), clamp(limit, 1, 30, 20));
     }
 
@@ -215,9 +231,7 @@ public class CallingSheetService {
         Parsed p = parse(body, true);
         if (repository.assignmentOnly()) {
             if (!MANUAL_FIELDS.containsAll(body.keySet())) throw ApiException.badRequest("INVALID_FIELD", "콜링시트 등록 항목을 확인하세요.");
-            validateSheetLimits(p);
-            if (p.fields.get(SheetField.CALL_STATUS) instanceof String status && status.length() > 20)
-                throw invalid(SheetField.CALL_STATUS);
+            validateSheetStatus(p, true);
         }
         if (p.rowVersion != null) {
             throw ApiException.badRequest("INVALID_FIELD", "새 행에는 rowVersion 을 보낼 수 없습니다.");
@@ -231,7 +245,7 @@ public class CallingSheetService {
         }
         checkDistrict((String) values.get(SheetField.REGION_CODE), (String) values.get(SheetField.DISTRICT_CODE), scope,
                 true);
-        List<RoundEntry> rounds = mergeRounds(List.of(), p.rounds, new ArrayList<>(), new ArrayList<>());
+        List<RoundEntry> rounds = mergeRounds(List.of(), p.rounds, new ArrayList<>(), new ArrayList<>(), scope);
         checkReferences(values, rounds, p.fields.keySet(), scope);
         requireKeyIfNeeded(p);
         AuditStamp stamp = AuditStamp.current();
@@ -355,11 +369,7 @@ public class CallingSheetService {
                 changes.containsKey(SheetField.REGION_CODE) || changes.containsKey(SheetField.DISTRICT_CODE));
         List<RoundEntry> upserts = new ArrayList<>();
         List<String> removals = new ArrayList<>();
-        mergeRounds(current.rounds(), p.rounds, upserts, removals);
-        if (repository.assignmentOnly() && upserts.stream().anyMatch(round ->
-                round.callerName() != null && round.callerName().length() > 60)) {
-            throw ApiException.badRequest("INVALID_ROUNDS", "회차 담당 이름을 60자 이내로 입력하세요.");
-        }
+        mergeRounds(current.rounds(), p.rounds, upserts, removals, scope);
         checkReferences(changes, upserts, p.fields.keySet(), scope);
         Set<SheetField> touched = changes.keySet();
         Parsed effective = p.restrictedTo(touched);
@@ -416,25 +426,18 @@ public class CallingSheetService {
         if (!ASSIGNMENT_FIELDS.containsAll(body.keySet())) {
             throw ApiException.badRequest("INVALID_FIELD", "콜링시트에서 수정할 수 없는 항목입니다.");
         }
-        validateSheetLimits(patch);
+        validateSheetStatus(patch, false);
     }
 
-    private static void validateSheetLimits(Parsed patch) {
-        if (patch.fields.get(SheetField.MANPIK_INFO) instanceof String info && info.length() > 1000)
-            throw invalid(SheetField.MANPIK_INFO);
-        if (patch.fields.get(SheetField.NOTES) instanceof String notes && notes.length() > 2000) {
-            throw ApiException.badRequest("INVALID_FIELD", "특이사항을 2,000자 이내로 입력하세요.");
-        }
-        if (patch.rounds.stream().anyMatch(round -> !RoundEntry.DEFAULT_CODES.contains(round.code())
-                || round.labelPresent() && !RoundEntry.defaultLabel(round.code()).equals(round.label()))) {
-            throw ApiException.badRequest("INVALID_ROUNDS", "콜링시트에서 1~5차 담당을 지정할 수 있습니다.");
-        }
+    private static void validateSheetStatus(Parsed patch, boolean create) {
+        if (patch.fields.get(SheetField.CALL_STATUS) instanceof String status
+                && (status.length() > 20 || !create && status.isBlank())) throw invalid(SheetField.CALL_STATUS);
     }
 
     // ================= 파싱·검증 =================
 
     private record RoundInput(String code, boolean remove, boolean labelPresent, String label, boolean userPresent,
-            String userId, boolean namePresent, String name) {
+            String userId, boolean namePresent, String name, String employeeId) {
     }
 
     /** 검증이 끝난 요청. fields 는 정규화된 값(개인 문자열은 마스킹됨), masked 는 봉인할 원문 번호. */
@@ -550,8 +553,14 @@ public class CallingSheetService {
                 }
                 userId = s.strip();
             }
+            String employeeId = null;
+            if (m.get("callerEmployeeId") != null) {
+                if (!(m.get("callerEmployeeId") instanceof String id) || !CODE.matcher(id).matches())
+                    throw ApiException.badRequest("INVALID_MEMBER", "콜링자 명부 연결을 확인하세요.");
+                employeeId = id;
+            }
             p.rounds.add(new RoundInput(code, remove, m.containsKey("label"), label, m.containsKey("callerUserId"),
-                    userId, m.containsKey("callerName"), name));
+                    userId, m.containsKey("callerName"), name, employeeId));
         }
     }
 
@@ -575,15 +584,33 @@ public class CallingSheetService {
 
     /** 현재 회차에 요청을 코드 기준으로 합친다(요청에 없는 회차는 보존). 업서트/삭제 목록도 채운다. */
     private List<RoundEntry> mergeRounds(List<RoundEntry> current, List<RoundInput> inputs,
-            List<RoundEntry> upserts, List<String> removals) {
+            List<RoundEntry> upserts, List<String> removals, ScopeSpec scope) {
         Map<String, RoundEntry> byCode = new LinkedHashMap<>();
         current.forEach(r -> byCode.put(r.code(), r));
+        Map<String, String> codes = inputs.isEmpty() ? Map.of() : roundCodes();
         for (RoundInput in : inputs) {
             RoundEntry old = byCode.get(in.code());
             if (in.remove()) {
                 if (old != null) {
                     byCode.remove(in.code());
                     removals.add(in.code());
+                }
+                continue;
+            }
+            if (in.employeeId() != null || repository.assignmentOnly()) {
+                String label = codes.get(in.code());
+                if (label == null) {
+                    throw ApiException.badRequest("INVALID_ROUNDS", "공통코드에 등록된 회차를 선택하세요.");
+                }
+                if (in.employeeId() == null || in.userPresent()) {
+                    throw ApiException.badRequest("INVALID_MEMBER", "조직 명부에서 콜링자를 선택하세요.");
+                }
+                Lookup member = repository.member(in.employeeId(), scope)
+                        .orElseThrow(() -> ApiException.badRequest("INVALID_MEMBER", "연결할 콜링자를 조직 명부에서 찾을 수 없습니다."));
+                RoundEntry next = new RoundEntry(in.code(), label, null, PhoneMasker.mask(member.name()).text(), member.id());
+                if (!next.equals(old)) {
+                    byCode.put(in.code(), next);
+                    upserts.add(next);
                 }
                 continue;
             }
@@ -717,7 +744,7 @@ public class CallingSheetService {
             throw ApiException.badRequest("INVALID_TARGET", "연결할 대상자를 찾을 수 없습니다.");
         }
         Object member = values.get(SheetField.INTRO_EMPL_ID);
-        if (member instanceof String id && !repository.memberVisible(id, scope)) {
+        if (member instanceof String id && repository.member(id, scope).isEmpty()) {
             throw ApiException.badRequest("INVALID_MEMBER", "연결할 인도자(명부)를 찾을 수 없습니다.");
         }
         Object assigned = values.get(SheetField.ASSIGNED_USER_ID);
@@ -814,8 +841,8 @@ public class CallingSheetService {
         }
         String sort = trimOrNull(params.get("sort"), 30);
         String callResult = trimOrNull(params.get("callResult"), 100);
-        if (repository.assignmentOnly() && (trash || callResult != null || "callResult".equals(sort))) {
-            throw ApiException.badRequest("INVALID_QUERY", "콜링 결과는 콜링 관리에서 조회할 수 있습니다.");
+        if (repository.assignmentOnly() && trash) {
+            throw ApiException.badRequest("INVALID_QUERY", "운영 콜링시트는 휴지통 조회를 지원하지 않습니다.");
         }
         if (sort != null && !SheetQuery.SORT_KEYS.contains(sort)) {
             throw ApiException.badRequest("INVALID_QUERY", "정렬 조건이 올바르지 않습니다.");
@@ -937,12 +964,14 @@ public class CallingSheetService {
             m.put(f.key(), v instanceof Long l ? Long.toString(l) : v);
         }
         m.put("phoneLast4", r.phoneLast4());
+        m.put("applicationRemarks", r.applicationRemarks());
         m.put("hasPhone", r.hasPhone());
         m.put("rounds", r.rounds().stream().map(x -> {
             Map<String, Object> rm = new LinkedHashMap<>();
             rm.put("code", x.code());
             rm.put("label", x.label());
             rm.put("callerUserId", x.callerUserId());
+            rm.put("callerEmployeeId", x.callerEmployeeId());
             rm.put("callerName", x.callerName());
             return rm;
         }).toList());

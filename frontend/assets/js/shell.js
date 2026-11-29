@@ -29,7 +29,7 @@ let pageRequest;
 let routeState;
 
 document.getElementById('program-find').prepend(icon('search'));
-document.getElementById('logout').append(icon('lock'));
+document.getElementById('logout').prepend(icon('logout'));
 
 const finder = installProgramFinder({
   navigate(id) {

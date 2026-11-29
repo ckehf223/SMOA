@@ -117,15 +117,23 @@
 .table-scroll-viewport > .smoa-grid > thead > tr > th {
   position: relative !important;
   inset: auto;
-  overflow: hidden;
+  z-index: auto !important;
+  overflow: visible;
   padding-inline: 10px;
   white-space: nowrap;
   cursor: grab;
   touch-action: pan-y;
   user-select: none;
 }
+.smoa-grid .grid-heading-clip {
+  display: flex;
+  justify-content: safe center;
+  align-items: center;
+  overflow: hidden;
+}
 .smoa-grid .grid-heading {
   display: inline-flex;
+  flex: none;
   inline-size: max-content;
   align-items: center;
   justify-content: center;
@@ -147,13 +155,19 @@
   align-self: center;
 }
 .smoa-grid .grid-resizer {
+  --grid-resizer-half: 5px;
   position: absolute;
   inset-block: 0;
-  inset-inline-end: 0;
+  inset-inline-end: calc(-1 * var(--grid-resizer-half));
   z-index: 2;
-  inline-size: 10px;
+  inline-size: calc(2 * var(--grid-resizer-half));
   cursor: col-resize;
   touch-action: none;
+}
+.smoa-grid .grid-resizer-edge {
+  /* Keep the outer grip inside the table so it does not add scrollable width. */
+  inset-inline-end: 0;
+  inline-size: var(--grid-resizer-half);
 }
 .smoa-grid .grid-sort-button {
   all: unset;
@@ -170,7 +184,7 @@
   font-size: .72em;
 }
 .smoa-grid th[aria-sort="descending"] .grid-sort-button::after { content: '↓'; }
-.smoa-grid .grid-sort-button:focus-visible { outline: 2px solid var(--primary); }
+.smoa-grid .grid-sort-button:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .smoa-grid :is(.grid-resizer, .grid-heading):focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }
 .smoa-grid.grid-moving th { cursor: grabbing !important; }
 .smoa-grid .grid-active-column { background-color: var(--design-table-hover, var(--panel)) !important; }
@@ -187,7 +201,11 @@
     overflow: auto;
   }
 
-  .smoa-grid .grid-resizer { inline-size: 13px; }
   .table-page-size select { min-block-size: 40px; }
   .table-view-pagination .btn { min-block-size: 44px; }
+}
+
+@media (pointer: coarse) {
+  .table-scroll-viewport > .smoa-grid > thead > tr > th { touch-action: auto; }
+  .smoa-grid .grid-resizer { --grid-resizer-half: 9px; }
 }

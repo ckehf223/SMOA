@@ -66,8 +66,10 @@ record CallingPatterns(List<Bucket> ageHours, List<Bucket> weekdays, List<Bucket
             } catch (DateTimeParseException ex) { return null; }
         } else if (text.matches("[0-9]{1,3}(세|살|대)?")) {
             age = Integer.parseInt(text.replaceAll("[^0-9]", ""));
+        } else if (text.matches("[0-9]{4}년생")) {
+            age = callDate.getYear() - Integer.parseInt(text.substring(0, 4));
         } else return null;
-        if (age > 120) return null;
+        if (age < 0 || age > 120) return null;
         return age < 10 ? "10세 미만" : (age / 10 * 10) + "대";
     }
 }

@@ -121,7 +121,7 @@ public interface CallingSheetRepository {
 
     List<Lookup> members(String q, ScopeSpec scope, int limit);
 
-    boolean memberVisible(String employeeId, ScopeSpec scope);
+    Optional<Lookup> member(String employeeId, ScopeSpec scope);
 
     /** 메모리 저장소에서는 일괄 수정 동안 다른 쓰기가 끼어들지 않도록 잠근다. DB는 서비스 트랜잭션을 사용한다. */
     default <T> T executeBatch(Supplier<T> work) {

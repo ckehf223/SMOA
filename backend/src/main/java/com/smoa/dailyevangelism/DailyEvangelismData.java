@@ -16,11 +16,15 @@ public final class DailyEvangelismData {
     public record Target(String personId, String name, String stageCode, String stageName, String status,
             String dropReason, String source, LocalDate findDate, String revision, String introducer, String reportGroup) {}
     public record Context(LocalDate date, List<DistrictOption> districts, List<Member> members, List<Target> targets,
-            List<Stage> stages, List<Target> pendingIntake, List<Stage> type1Options, List<ActivityOption> activityOptions, boolean confirmed) {}
+            List<Stage> stages, List<Target> pendingIntake, List<Stage> type1Options, List<ActivityOption> activityOptions,
+            boolean confirmed, List<String> pendingChanges) {}
 
     public record ConfirmRequest(String date, String regionCode, String districtCode) {}
-    record Snapshot(List<Member> members, List<Target> targets, List<RecordedActivity> activity, List<Change> changes) {}
+    record Snapshot(List<Member> members, List<Target> targets, List<RecordedActivity> activity, List<Change> changes,
+            Map<String,Map<String,String>> details) {}
     record DatedTarget(Person person, String group, boolean laterStage, boolean laterLifecycle) {}
+    enum DraftAction { FORM, STAGE, DROP, RETURN, ASSIGN }
+    record DraftEdit(long id, DraftAction action, Map<String,String> values, String baseRevision, Target target) {}
 
     public record ActivityInput(String employeeId, Integer status) {}
     public record ActivityRequest(String date, String regionCode, String districtCode, List<ActivityInput> activities) {}

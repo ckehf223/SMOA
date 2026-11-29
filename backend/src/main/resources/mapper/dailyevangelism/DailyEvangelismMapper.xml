@@ -161,6 +161,18 @@
         INSERT INTO SYSCFG (LIB_ID,CONFIG_CODE,CONFIG_NAME,CONFIG_VALUE,<include refid="auditColumns"/>)
         VALUES (#{storageKey},#{fromKey},'전도일보 확정',#{snapshot},<include refid="auditValues"/>)
     </insert>
+    <select id="selectDraft" resultType="string">
+        SELECT CONFIG_VALUE FROM SYSCFG WHERE LIB_ID=#{storageKey} AND CONFIG_CODE=#{fromKey}
+    </select>
+    <insert id="upsertDraft">
+        INSERT INTO SYSCFG (LIB_ID,CONFIG_CODE,CONFIG_NAME,CONFIG_VALUE,<include refid="auditColumns"/>)
+        VALUES (#{storageKey},#{fromKey},'전도일보 편집 중',#{snapshot},<include refid="auditValues"/>)
+        ON DUPLICATE KEY UPDATE CONFIG_VALUE=VALUES(CONFIG_VALUE),SYS_MUSR_ID=#{stamp.userId},
+          SYS_MUSR_IP=#{stamp.ip},SYS_MUSR_DTTM=#{stamp.utcNow}
+    </insert>
+    <delete id="deleteDraft">
+        DELETE FROM SYSCFG WHERE LIB_ID=#{storageKey} AND CONFIG_CODE=#{fromKey}
+    </delete>
     <select id="scopedJournal" resultType="map">
         SELECT j.PERSON_ID AS personId,j.BASE_DATE AS day,j.EVENT_KIND AS kind,j.FROM_STAGE AS fromStage,
                j.TO_STAGE AS toStage,j.FAIL_RSN AS reason

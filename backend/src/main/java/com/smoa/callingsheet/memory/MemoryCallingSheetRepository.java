@@ -162,7 +162,7 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
         String now = UTC.format(stamp.utcNow());
         Map<SheetField, Object> v = sheet.values();
         SheetRow base = new SheetRow(id, null, "", null, "", "", null, "", null, null, "", "", "", "", "", "", null, "",
-                null, "", null, List.of(), 1L, false, now, now, null);
+                null, "", null, List.of(), 1L, false, now, now, null, null);
         SheetRow created = base.with(v, sheet.rounds(), secrets.phone() != null,
                 secrets.phone() == null ? null : secrets.phone().last4(), secrets.sourceEnc() != null,
                 secrets.sourceEnc(), 1L, now);
@@ -259,17 +259,19 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
 
     @Override
     public List<Lookup> members(String q, ScopeSpec scope, int limit) {
-        return records.searchEmployees(q, dataScope(scope), limit).items().stream().map(entry -> {
-            DistrictKey key = entry.districtKey();
-            return new Lookup(entry.id(), entry.name(), entry.code(), key == null ? null : key.regionCode(),
-                    key == null ? null : key.districtCode());
-        }).toList();
+        return records.searchEmployees(q, dataScope(scope), limit).items().stream().map(MemoryCallingSheetRepository::memberLookup).toList();
     }
 
     @Override
-    public boolean memberVisible(String employeeId, ScopeSpec scope) {
-        return records.searchEmployees(null, dataScope(scope), 30).items().stream()
-                .anyMatch(entry -> employeeId.equals(entry.id()));
+    public Optional<Lookup> member(String employeeId, ScopeSpec scope) {
+        return records.searchEmployees(null, dataScope(scope), Integer.MAX_VALUE).items().stream()
+                .filter(entry -> employeeId.equals(entry.id())).findFirst().map(MemoryCallingSheetRepository::memberLookup);
+    }
+
+    private static Lookup memberLookup(RecordRepository.EmployeeOption entry) {
+        DistrictKey key = entry.districtKey();
+        return new Lookup(entry.id(), entry.name(), entry.code(), key == null ? null : key.regionCode(),
+                key == null ? null : key.districtCode());
     }
 
     @Override

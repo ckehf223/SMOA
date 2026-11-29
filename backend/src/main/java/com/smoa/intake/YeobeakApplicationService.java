@@ -1,5 +1,6 @@
 package com.smoa.intake;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
@@ -58,7 +59,7 @@ public class YeobeakApplicationService {
 
     public record Plans(List<String> selected, String other) { }
 
-    public record Detail(@JsonUnwrapped Summary summary, String originalBirthDate, String residence, String directing, Plans plans,
+    public record Detail(@JsonUnwrapped Summary summary, String originalBirthDate, String age, String residence, String directing, Plans plans,
             String occupation, String field, String availability, String referral, String notes,
             boolean consented, String consentVersion, String consentedAt) { }
 
@@ -102,10 +103,20 @@ public class YeobeakApplicationService {
         var plans = answers.plans();
         var selected = plans == null || plans.selected() == null ? List.<String>of()
                 : plans.selected().stream().filter(Objects::nonNull).map(YeobeakApplicationService::masked).toList();
-        return new Detail(summary, masked(answers.birthDate()), masked(answers.residence()), masked(answers.directing()),
+        return new Detail(summary, masked(answers.birthDate()), submittedAge(answers.birthDate(), summary.submittedAt()),
+                masked(answers.residence()), masked(answers.directing()),
                 new Plans(selected, plans == null ? null : masked(plans.other())), masked(answers.occupation()),
                 masked(answers.field()), masked(answers.availability()), masked(answers.referral()), masked(answers.notes()),
                 "Y".equals(value(row, "consentInd")), masked(value(row, "consentVersion")), value(row, "consentedAt"));
+    }
+
+    private static String submittedAge(String answer, String submittedAt) {
+        if (submittedAt == null) return null;
+        try {
+            return YeobeakAge.parse(answer, Instant.parse(submittedAt)).displayAge();
+        } catch (DateTimeParseException ignored) {
+            return null;
+        }
     }
 
     private OriginalAnswers readAnswers(String applicationId, String envelope) {

@@ -171,6 +171,15 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
     @Override public synchronized void confirm(DistrictKey district, LocalDate day, DailyEvangelismData.Snapshot snapshot, AuditStamp stamp) {
         confirmed.computeIfAbsent(district,k->new java.util.HashMap<>()).putIfAbsent(day,snapshot);
     }
+    private final Map<DistrictKey,Map<LocalDate,List<DailyEvangelismData.DraftEdit>>> drafts = new java.util.HashMap<>();
+    @Override public synchronized List<DailyEvangelismData.DraftEdit> draft(DistrictKey district,LocalDate day) {
+        return drafts.getOrDefault(district,Map.of()).getOrDefault(day,List.of());
+    }
+    @Override public synchronized void saveDraft(DistrictKey district,LocalDate day,List<DailyEvangelismData.DraftEdit> edits,AuditStamp stamp) {
+        var days=drafts.computeIfAbsent(district,key->new java.util.HashMap<>());
+        if (edits.isEmpty()) days.remove(day);
+        else days.put(day,List.copyOf(edits));
+    }
     @Override public synchronized List<DailyEvangelismData.DatedTarget> reportTargets(DistrictKey district, LocalDate day) {
         var events=changes.stream().map(StoredChange::change).collect(java.util.stream.Collectors.groupingBy(Change::personId));
         return targets(district,day).stream().map(p->DailyTargetHistory.at(p,profiles.getOrDefault(p.id(),Map.of()),

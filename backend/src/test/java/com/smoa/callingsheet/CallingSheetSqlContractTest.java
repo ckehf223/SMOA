@@ -44,7 +44,7 @@ class CallingSheetSqlContractTest {
         params.put("limit", 25);
 
         for (String name : List.of("selectSheets", "countSheets", "selectStatsSummary", "selectStatsByStatus",
-                "selectStatsByDistrict")) {
+                "selectStatsByDistrict", "selectStatsByResult")) {
             BoundSql bound = sql(name, params);
             assertThat(normalized(bound)).contains("FROM CALLING_SHEET S", "FROM CALLING_ASSIGN R",
                     "OR (S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?)", "NOT EXISTS", "S.PHONE_LAST4 = ?", "ESCAPE '!'",
@@ -75,7 +75,7 @@ class CallingSheetSqlContractTest {
         var insert = CONFIG.getMappedStatement(NAMESPACE + "insertManualSheet");
         assertThat(insert.getKeyProperties()).containsExactly("id");
         assertThat(normalized(insert.getBoundSql(Map.of()))).contains("INSERT INTO CALLING_SHEET", "CONSULT_TOPIC",
-                "ORG_MSTR_CODE, ORG_CODE", "MANPIK_DATE", "SHEET_MEMO").doesNotContain("PHONE_ENC");
+                "ORG_MSTR_CODE, ORG_CODE", "MANPIK_DATE", "CALLING_NOTE").doesNotContain("PHONE_ENC", "SHEET_MEMO");
         assertThat(normalized(sql("attachManualSecrets", Map.of()))).contains("PHONE_ENC=?", "PHONE_LAST4=?",
                 "SHEET_ID=?", "APPLICATION_ID IS NULL", "ROW_VERSION=1");
         var params = Map.<String, Object>of("scopeUnassigned", false, "districts",
@@ -95,11 +95,24 @@ class CallingSheetSqlContractTest {
         params.put("scopeUnassigned", true);
         params.put("districts", List.of());
         BoundSql bound = sql("updateSheet", params);
-        assertThat(normalized(bound)).contains("UPDATE CALLING_SHEET S", "SHEET_MEMO = ?", "SOURCE_ENC = ?",
+        assertThat(normalized(bound)).contains("UPDATE CALLING_SHEET S", "CALLING_NOTE = ?", "SOURCE_ENC = ?",
                 "ROW_VERSION = ROW_VERSION + 1", "S.SHEET_ID = ?", "S.ROW_VERSION = ?",
                 "(S.ORG_MSTR_CODE IS NULL AND S.ORG_CODE IS NULL)")
-                .doesNotContain("LIB_ID", "PHONE_ENC", "PERSON_NAME", "APPLICATION_DETAIL_ENC");
+                .doesNotContain("LIB_ID", "PHONE_ENC", "PERSON_NAME", "APPLICATION_DETAIL_ENC", "SHEET_MEMO");
         assertThat(parameters(bound)).contains("notes", "sourceEnc", "expectedVersion");
+    }
+
+    @Test
+    void 명부_조회는_기준일과_허용_지역_구역을_확인하고_배정에_직원_ID를_저장한다() {
+        var params = Map.<String, Object>of("scopeUnassigned", false, "asOf", "20261130", "employeeId", 900L, "limit", 1,
+                "districts", List.of(Map.of("regionCode", "R1", "districtCode", "D1")));
+        BoundSql lookup = sql("selectMembers", params);
+        assertThat(normalized(lookup)).contains("FROM PSMSTR E", "BETWEEN E.EFF_DATE_FROM AND E.EFF_DATE_TO",
+                "(E.ORG_MSTR_CODE = ? AND E.ORG_CODE = ?)", "E.EMPL_ID = ?").doesNotContain("900", "20261130", "R1");
+        assertThat(parameters(lookup)).contains("employeeId", "asOf", "limit");
+        BoundSql update = sql("upsertRound", Map.of());
+        assertThat(normalized(update)).contains("CALL_EMPL_ID", "CALL_EMPL_ID = VALUES(CALL_EMPL_ID)");
+        assertThat(parameters(update)).contains("callerEmployeeId");
     }
 
     private static BoundSql sql(String name, Map<String, Object> args) {

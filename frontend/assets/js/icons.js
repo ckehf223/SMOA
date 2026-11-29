@@ -10,6 +10,7 @@ const paths = {
   settings:
     "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z",
   lock: "M5 10h14v11H5z M8 10V6a4 4 0 0 1 8 0v4",
+  logout: "M10 17v2H4V5h6v2 M8 12h12 M16 8l4 4-4 4",
   plus: "M12 5v14 M5 12h14",
   download: "M12 3v12 M7 10l5 5 5-5 M4 16v5h16v-5",
   upload: "M12 16V4 M7 9l5-5 5 5 M4 16v5h16v-5",

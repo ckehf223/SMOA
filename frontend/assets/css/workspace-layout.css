@@ -33,7 +33,15 @@
 .operator-text { flex: 1; }
 .operator-text strong { font-size: 12px; }
 .operator-text small { font-size: 10px; }
-.sidebar #logout { background: transparent; border-color: transparent; }
+.sidebar #logout {
+  flex: none;
+  gap: 4px;
+  padding-inline: 6px;
+  background: transparent;
+  border-color: transparent;
+  white-space: nowrap;
+}
+.sidebar #logout .ico { width: 14px; height: 14px; }
 .sidebar #logout:hover { background: var(--design-nav-control); }
 .workarea .breadcrumb { font-size: 11px; }
 .workarea .display-preference { font-size: 11px; }
@@ -366,7 +374,7 @@
 
 @media (max-width: 760px) {
   .sidebar-scope { margin-block-end: 8px; }
-  .sidebar #logout { min-width: 44px; min-height: 44px; display: inline-grid; place-items: center; }
+  .sidebar #logout { min-block-size: 44px; padding-inline: 8px; }
   .page-head > .actions { width: 100%; }
   .page-head .btn { min-height: 44px; }
   .shell-body .workarea {

@@ -122,6 +122,34 @@ class CallingSheetApiTest extends ApiTestBase {
     }
 
     @Test
+    void 명부_동명이인과_구역_권한을_검증하고_선택한_ID를_보존한다() throws Exception {
+        TestClient admin = loggedInAdmin();
+        String id = create(admin, "R1", "가상 신규 배정").path("id").asText();
+        TestClient restricted = loggedIn(createAccount(createPackage("명부배정", perms("callingSheet", full()), org("R1", "D1"))));
+        restricted.get(BASE + "/options").andExpect(status().isOk())
+                .andExpect(jsonPath("$.defaultRounds[0].code").value("0"))
+                .andExpect(jsonPath("$.defaultRounds.length()").value(4));
+        restricted.get(BASE + "/members").andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].name").value("가상인도자"))
+                .andExpect(jsonPath("$[1].name").value("가상인도자"));
+        String url = ITEMS + "/" + id;
+        restricted.patch(url, Map.of("rowVersion", 1, "rounds", List.of(Map.of("code", "0", "callerEmployeeId", "E-VIRT-3"))))
+                .andExpect(status().isBadRequest());
+        restricted.patch(url, Map.of("rowVersion", 1, "rounds", List.of(Map.of("code", "99", "callerEmployeeId", "E-VIRT-1"))))
+                .andExpect(status().isBadRequest());
+        restricted.patch(url, Map.of("rowVersion", 1, "manpikInfo", "여러\n줄"))
+                .andExpect(status().isBadRequest());
+        restricted.patch(url, Map.of("rowVersion", 1, "notes", "명부 배정 확인", "rounds",
+                        List.of(Map.of("code", "0", "callerEmployeeId", "E-VIRT-2", "callerName", "임의 이름"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rounds[0].callerEmployeeId").value("E-VIRT-2"))
+                .andExpect(jsonPath("$.rounds[0].callerName").value("가상인도자"))
+                .andExpect(jsonPath("$.rounds[0].label").value("신규"))
+                .andExpect(jsonPath("$.notes").value("명부 배정 확인"));
+    }
+
+    @Test
     void 일괄_변경에서_하나의_버전이_만료되면_다른_행도_변하지_않는다() throws Exception {
         TestClient admin = loggedInAdmin();
         String first = create(admin, "R1", "첫 행").path("id").asText();

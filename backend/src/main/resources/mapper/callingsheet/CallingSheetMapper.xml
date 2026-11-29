@@ -3,14 +3,20 @@
 <mapper namespace="com.smoa.callingsheet.persistence.CallingSheetMapper">
     <sql id="columns">
         S.SHEET_ID AS id, S.PERSON_ID AS targetId, S.CALL_STATUS AS callStatus,
+        COALESCE(S.CALL_RESULT, '') AS callResult,
         DATE_FORMAT(STR_TO_DATE(S.FIND_DATE, '%Y%m%d'), '%Y-%m-%d') AS foundDate,
         S.PERSON_NAME AS targetName, S.EMPL_ID AS introducerId,
         COALESCE(S.EMPL_NAME_HAN, '') AS introducerName, S.ORG_MSTR_CODE AS regionCode,
         S.ORG_CODE AS districtCode,
         CASE S.SEX_CODE WHEN 'MM' THEN '남' WHEN 'FM' THEN '여' ELSE COALESCE(S.SEX_CODE, '') END AS sexCode,
-        COALESCE(S.AGE, DATE_FORMAT(STR_TO_DATE(S.BIRTH_DATE, '%Y%m%d'), '%Y-%m-%d'), '') AS ageText,
+        COALESCE(NULLIF(TRIM(S.AGE), ''),
+            CASE WHEN S.BIRTH_DATE BETWEEN '19000101' AND DATE_FORMAT(UTC_TIMESTAMP() + INTERVAL 9 HOUR, '%Y%m%d')
+                 THEN TIMESTAMPDIFF(YEAR, STR_TO_DATE(S.BIRTH_DATE, '%Y%m%d'),
+                   COALESCE(S.APPLIED_DTTM, UTC_TIMESTAMP()) + INTERVAL 9 HOUR) END, '') AS ageText,
         COALESCE(S.RESIDENCE, '') AS residence, COALESCE(S.PREFERRED_PLACE, '') AS preferredPlace,
-        COALESCE(S.SHEET_MEMO, '') AS notes, COALESCE(S.CONSULT_TOPIC, '') AS consultTopic,
+        COALESCE(S.CALLING_NOTE, '') AS notes,
+        CASE WHEN S.APPLICATION_ID IS NOT NULL THEN S.SHEET_MEMO END AS applicationRemarks,
+        COALESCE(S.CONSULT_TOPIC, '') AS consultTopic,
         DATE_FORMAT(STR_TO_DATE(S.MANPIK_DATE, '%Y%m%d'), '%Y-%m-%d') AS manpikConfirmedAt,
         COALESCE(S.MANPIK_INFO, '') AS manpikInfo, S.OWNER_USER_ID AS assignedUserId,
         COALESCE(U.USER_NAME_HAN, '') AS assignedUserName,
@@ -39,6 +45,7 @@
           AND S.ORG_MSTR_CODE = #{f.regionCode} AND S.ORG_CODE = #{f.districtCode}
         </if>
         <if test="f.callStatus != null"> AND BINARY S.CALL_STATUS = BINARY #{f.callStatus} </if>
+        <if test="f.callResult != null"> AND BINARY S.CALL_RESULT = BINARY #{f.callResult} </if>
         <if test="f.foundFrom != null"> AND S.FIND_DATE &gt;= DATE_FORMAT(#{f.foundFrom}, '%Y%m%d') </if>
         <if test="f.foundTo != null"> AND S.FIND_DATE &lt;= DATE_FORMAT(#{f.foundTo}, '%Y%m%d') </if>
         <if test="f.createdFrom != null"> AND COALESCE(S.APPLIED_DTTM, S.SYS_RUSR_DTTM) &gt;= #{f.createdFrom} </if>
@@ -63,7 +70,8 @@
                 OR S.EMPL_NAME_HAN LIKE #{f.qLike} ESCAPE '!'
                 OR S.RESIDENCE LIKE #{f.qLike} ESCAPE '!'
                 OR S.PREFERRED_PLACE LIKE #{f.qLike} ESCAPE '!'
-                OR S.SHEET_MEMO LIKE #{f.qLike} ESCAPE '!'
+                OR S.CALLING_NOTE LIKE #{f.qLike} ESCAPE '!'
+                OR (S.APPLICATION_ID IS NOT NULL AND S.SHEET_MEMO LIKE #{f.qLike} ESCAPE '!')
                 OR S.CONSULT_TOPIC LIKE #{f.qLike} ESCAPE '!'
                 OR S.CALL_STATUS LIKE #{f.qLike} ESCAPE '!'
                 OR U.USER_NAME_HAN LIKE #{f.qLike} ESCAPE '!'
@@ -87,6 +95,7 @@
         <choose>
             <when test="f.sort == 'id'">S.SHEET_ID</when>
             <when test="f.sort == 'callStatus'">S.CALL_STATUS</when>
+            <when test="f.sort == 'callResult'">S.CALL_RESULT</when>
             <when test="f.sort == 'targetName'">S.PERSON_NAME</when>
             <when test="f.sort == 'introducerName'">S.EMPL_NAME_HAN</when>
             <when test="f.sort == 'district'">S.ORG_MSTR_CODE <include refid="direction"/>, S.ORG_CODE</when>
@@ -119,10 +128,10 @@
           <include refid="scope"/>
     </select>
     <insert id="insertManualSheet" useGeneratedKeys="true" keyProperty="id" keyColumn="SHEET_ID">
-        INSERT INTO CALLING_SHEET (PERSON_NAME, CALL_STATUS, FIND_DATE, EMPL_NAME_HAN, ORG_MSTR_CODE, ORG_CODE,
-            SHEET_MEMO, MANPIK_DATE, MANPIK_INFO, CONSULT_TOPIC, OWNER_USER_ID,
+        INSERT INTO CALLING_SHEET (PERSON_NAME, CALL_STATUS, CALL_RESULT, FIND_DATE, EMPL_NAME_HAN, ORG_MSTR_CODE, ORG_CODE,
+            CALLING_NOTE, MANPIK_DATE, MANPIK_INFO, CONSULT_TOPIC, OWNER_USER_ID,
             SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
-        VALUES (#{targetName}, COALESCE(NULLIF(#{callStatus},''),'NEW'), REPLACE(#{foundDate},'-',''), #{introducerName},
+        VALUES (#{targetName}, COALESCE(NULLIF(#{callStatus},''),'NEW'), #{callResult}, REPLACE(#{foundDate},'-',''), #{introducerName},
             #{regionCode},#{districtCode},#{notes},REPLACE(LEFT(#{manpikConfirmedAt},10),'-',''),#{manpikInfo},#{consultTopic},#{assignedUserId},
             #{sysUserId},#{sysIp},#{sysAt},#{sysUserId},#{sysIp},#{sysAt})
     </insert>
@@ -131,9 +140,10 @@
          WHERE SHEET_ID=#{id} AND APPLICATION_ID IS NULL AND ROW_VERSION=1
     </update>
     <select id="selectRounds" resultType="map">
-        SELECT R.SHEET_ID AS sheetId, R.CALL_SEQ AS code,
-               R.CALL_USER_ID AS callerUserId, R.CALL_USER_NAME AS callerName
+        SELECT R.SHEET_ID AS sheetId, R.CALL_SEQ AS code, C.CODE_NAME_HAN AS label,
+               R.CALL_USER_ID AS callerUserId, R.CALL_USER_NAME AS callerName, CAST(R.CALL_EMPL_ID AS CHAR) AS callerEmployeeId
         FROM CALLING_ASSIGN R JOIN CALLING_SHEET S ON S.SHEET_ID = R.SHEET_ID
+        LEFT JOIN CDBASE C ON C.PATTERN_ID = 'CA01' AND C.BASE_CODE = R.CALL_SEQ
         <choose>
             <when test="ids != null and !ids.isEmpty()">
                 WHERE R.SHEET_ID IN
@@ -142,6 +152,34 @@
             <otherwise>WHERE 1 = 0</otherwise>
         </choose>
         <include refid="scope"/>
+    </select>
+
+    <select id="selectDistinctResults" resultType="string">
+        SELECT DISTINCT S.CALL_RESULT COLLATE utf8mb4_bin AS resultValue FROM CALLING_SHEET S
+         WHERE S.CALL_RESULT &lt;&gt; ''
+         <include refid="scope"/>
+         ORDER BY resultValue LIMIT #{limit}
+    </select>
+
+    <select id="selectMembers" resultType="map">
+        SELECT CAST(E.EMPL_ID AS CHAR) AS id, E.EMPL_NAME_HAN AS name, E.EMPL_CODE AS code,
+               E.ORG_MSTR_CODE AS regionCode, E.ORG_CODE AS districtCode
+          FROM PSMSTR E
+         WHERE #{asOf} BETWEEN E.EFF_DATE_FROM AND E.EFF_DATE_TO
+           AND E.EFF_DATE_FROM = (SELECT MAX(R.EFF_DATE_FROM) FROM PSMSTR R WHERE R.EMPL_ID = E.EMPL_ID
+                                 AND #{asOf} BETWEEN R.EFF_DATE_FROM AND R.EFF_DATE_TO)
+           AND (1 = 0
+                <if test="scopeUnassigned">OR E.ORG_CODE IS NULL</if>
+                <foreach collection="districts" item="district">
+                  OR (E.ORG_MSTR_CODE = #{district.regionCode} AND E.ORG_CODE = #{district.districtCode})
+                </foreach>
+           )
+           <if test="employeeId != null">AND E.EMPL_ID = #{employeeId}</if>
+           <if test="query != null">
+             AND (E.EMPL_NAME_HAN LIKE #{query} ESCAPE '!' OR E.EMPL_CODE LIKE #{query} ESCAPE '!')
+           </if>
+         ORDER BY E.EMPL_NAME_HAN, E.ORG_MSTR_CODE, E.ORG_CODE, E.EMPL_ID
+         LIMIT #{limit}
     </select>
 
     <select id="selectDistinctStatuses" resultType="string">
@@ -163,6 +201,12 @@
         GROUP BY labelValue ORDER BY cnt DESC, labelValue
     </select>
 
+    <select id="selectStatsByResult" resultType="map">
+        SELECT S.CALL_RESULT COLLATE utf8mb4_bin AS labelValue, COUNT(*) AS cnt
+        <include refid="fromSheets"/> <include refid="filters"/>
+        GROUP BY labelValue ORDER BY cnt DESC, labelValue
+    </select>
+
     <select id="selectStatsByDistrict" resultType="map">
         SELECT S.ORG_MSTR_CODE AS regionCode, S.ORG_CODE AS districtCode, COUNT(*) AS cnt
         <include refid="fromSheets"/> <include refid="filters"/>
@@ -172,7 +216,9 @@
     <update id="updateSheet">
         UPDATE CALLING_SHEET S
         <set>
-            <if test="changed.contains('notes')">SHEET_MEMO = #{notes},</if>
+            <if test="changed.contains('notes')">CALLING_NOTE = #{notes},</if>
+            <if test="changed.contains('callStatus')">CALL_STATUS = #{callStatus},</if>
+            <if test="changed.contains('callResult')">CALL_RESULT = #{callResult},</if>
             <if test="changed.contains('manpikInfo')">MANPIK_INFO = #{manpikInfo},</if>
             <if test="changed.contains('manpikConfirmedAt')">MANPIK_DATE = REPLACE(LEFT(#{manpikConfirmedAt},10),'-',''),</if>
             <if test="changed.contains('assignedUserId')">OWNER_USER_ID = #{assignedUserId},</if>
@@ -186,13 +232,14 @@
     <!-- Called after the scoped parent update in the same transaction. -->
     <insert id="upsertRound">
         INSERT INTO CALLING_ASSIGN (
-            SHEET_ID, CALL_SEQ, CALL_USER_ID, CALL_USER_NAME,
+            SHEET_ID, CALL_SEQ, CALL_USER_ID, CALL_USER_NAME, CALL_EMPL_ID,
             SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM
         ) VALUES (
-            #{sheetId}, #{code}, #{callerUserId}, #{callerName},
+            #{sheetId}, #{code}, #{callerUserId}, #{callerName}, #{callerEmployeeId},
             #{sysUserId}, #{sysIp}, #{sysAt}, #{sysUserId}, #{sysIp}, #{sysAt}
         )
         ON DUPLICATE KEY UPDATE CALL_USER_ID = VALUES(CALL_USER_ID), CALL_USER_NAME = VALUES(CALL_USER_NAME),
+            CALL_EMPL_ID = VALUES(CALL_EMPL_ID),
             SYS_MUSR_ID = VALUES(SYS_MUSR_ID), SYS_MUSR_IP = VALUES(SYS_MUSR_IP), SYS_MUSR_DTTM = VALUES(SYS_MUSR_DTTM)
     </insert>
 

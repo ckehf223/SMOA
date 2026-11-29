@@ -83,6 +83,7 @@ class YeobeakIntakeServiceTest {
         Map<String, Object> row = stored.get();
         assertThat(row).containsEntry("personId", 77L).containsEntry("documentId", 4L)
                 .containsEntry("gender", "FM").containsEntry("birthDate", "20000101").containsEntry("phoneLast4", "1234")
+                .containsEntry("callingAge", "26세").containsEntry("personAge", "20000101")
                 .containsEntry("consentedAt", LocalDateTime.parse("2026-11-29T02:00:01.123"))
                 .containsEntry("notes", "별도 연락처 ***-****-4321")
                 .doesNotContainKeys("phone", "emplId", "findDate", "orgCode");
@@ -103,6 +104,32 @@ class YeobeakIntakeServiceTest {
         assertThat(detail.path("availability").asText()).isEqualTo(answers.availability());
         assertThat(detail.path("referral").asText()).isEqualTo(answers.referral());
         assertThat(detail.path("notes").asText()).isEqualTo(answers.notes());
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {
+        "07.08.12, 20070812, 20070812, 19세",
+        "07.12.12, 20071212, 20071212, 18세",
+        "2007, NULL, 2007년생, 약 19세",
+        "2007년생, NULL, 2007년생, 약 19세",
+        "만 24세, NULL, 24, 24세",
+        "24, NULL, 24, 24세",
+        "26.12.12, NULL, NULL, NULL",
+        "1999.02.29, NULL, NULL, NULL",
+        "입력하지 않음, NULL, NULL, NULL"
+    }, nullValues = "NULL")
+    void storesAComputedAgeWithoutInventingMissingBirthDateParts(String answer, String birthDate, String personAge,
+            String callingAge) {
+        allowWrites();
+        assertThat(service.accept(request(answer, PHONE, List.of("없음")), "").created()).isTrue();
+        assertThat(stored.get()).containsEntry("birthDate", birthDate).containsEntry("personAge", personAge)
+                .containsEntry("callingAge", callingAge);
+    }
+
+    @Test
+    void usesKoreanCalendarDayWhenCalculatingTheAgeOnTheApplicantsBirthday() {
+        var age = YeobeakAge.parse("07.08.12", Instant.parse("2026-08-11T15:00:01Z"));
+        assertThat(age.displayAge()).isEqualTo("19세");
     }
 
     @ParameterizedTest

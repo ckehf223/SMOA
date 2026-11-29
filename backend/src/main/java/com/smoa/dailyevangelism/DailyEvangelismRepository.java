@@ -27,6 +27,8 @@ interface DailyEvangelismRepository {
     default boolean readConfirmation(DistrictKey district, LocalDate day) { return isConfirmed(district,day); }
     Map<LocalDate,DailyEvangelismData.Snapshot> snapshots(DistrictKey district, LocalDate from, LocalDate to);
     void confirm(DistrictKey district, LocalDate day, DailyEvangelismData.Snapshot snapshot, AuditStamp stamp);
+    List<DailyEvangelismData.DraftEdit> draft(DistrictKey district, LocalDate day);
+    void saveDraft(DistrictKey district, LocalDate day, List<DailyEvangelismData.DraftEdit> draft, AuditStamp stamp);
 
     List<Person> targets(DistrictKey district, LocalDate date);
 

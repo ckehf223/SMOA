@@ -7,7 +7,8 @@ import { reportScopeFromQuery } from './report-view.js';
 const API = '/api/programs/dailyEvangelism';
 const ACTIVITY = [['1', '적극적 활동자'], ['2', '전도비 후원자'], ['3', '소극적 활동자'], ['4', '비활동자']];
 const VIEWS = [['activities', '구성원 활동'], ['targets', '대상자'], ['report', '일보·주간 보고']];
-const TARGET_ACTION = { NEW: '신규 등록', STAGE: '단계 변경', DROP: '탈락' };
+const TARGET_ACTION = { NEW: '신규 등록', STAGE: '단계 변경', DROP: '탈락', RETURN: '복귀', DETAIL: '정보 수정' };
+const changeKind = row => row.action === 'STAGE' && !row.toStage ? 'RETURN' : row.action;
 const seoulDay = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
 const count = (value) => value == null ? '—' : value.toLocaleString('ko-KR');
 const difference = (value) => value > 0 ? '+' + count(value) : count(value);
@@ -277,7 +278,7 @@ export async function mount(ctx) {
     const dropping = kind === 'drop';
     const alternatives = context.stages.filter(stage => stage.code !== target.stageCode).map(stage => [stage.code, stage.name]);
     const control = dropping
-      ? field('탈락 사유', h('textarea', { name: 'dropReason', required: true, maxlength: 255, rows: 3 }))
+      ? field('탈락 사유', h('input', { type: 'text', name: 'dropReason', required: true, maxlength: 255 }))
       : field('전도 단계', select([['', '단계 선택'], ...alternatives], '', { name: 'stageCode', required: true }));
     editor(ctx, dropping ? '대상자 탈락' : '전도 단계 변경', [
       h('p', { class: 'muted', text: [target.name, target.stageName].filter(Boolean).join(' · ') }), control,
@@ -317,15 +318,24 @@ export async function mount(ctx) {
     }
     const rows = context.targets.filter((target) => !focusedTarget || target.personId === focusedTarget).map((target) => {
       const dropped = target.status === 'DROPPED';
+      const pending = context.pendingChanges?.includes(target.personId);
       const actions = canWrite ? h('div', { class: 'actions daily-report-target-actions' },
         action('정보 수정', () => editTarget('edit',target), 'small'),
         !dropped && context.stages.some(({ code }) => code !== target.stageCode) ? action('단계 변경', () => editTarget('stage', target), 'small') : null,
-        dropped ? action('복귀', () => editTarget('return',target), 'small') : action('탈락', () => editTarget('drop', target), 'small danger')) : null;
+        dropped ? action('복귀', () => editTarget('return',target), 'small') : action('탈락', () => editTarget('drop', target), 'small danger'),
+        pending ? action('임시 변경 취소', async () => {
+          if (!confirmAction(target.name + '의 이 일보에서 작성한 변경을 모두 취소하시겠습니까?')) return;
+          try {
+            await ctx.api.del(API + '/data/targets/' + encodeURIComponent(target.personId) + '/draft?' + scopeQuery(scope));
+            await load(scope,{keepDraft:true});
+          } catch (error) { ctx.toast(errorMessage(error),'error'); }
+        },'small') : null) : null;
       const source = target.source === 'YEOBEAK' ? h('span', { class: 'badge', text: '여백 신청' }) : null;
       const stage = target.stageName ? badge(target.stageName, 'workflow-stage stage-tone-' +
         (Math.max(0, context.stages.findIndex(({ code }) => code === target.stageCode)) % 5)) : null;
       const drop = dropped ? h('span', { class: 'badge error', text: '탈락' }) : null;
       return [target, h('li', {}, h('div', {}, h('strong', { text: target.name }), source, stage, drop,
+        pending ? badge('확정 대기') : null,
         target.introducer ? h('span', { class: 'muted', text: `인도자 ${target.introducer}` }) : null,
         target.findDate ? h('span', { class: 'muted', text: target.findDate }) : null,
         dropped && target.dropReason ? h('span', { class: 'muted', text: target.dropReason }) : null), actions)];
@@ -382,7 +392,7 @@ export async function mount(ctx) {
     const changeList = h('ul', { class: 'daily-change-list' }, changes.map((row) => {
       const detail = row.action === 'DROP' ? row.dropReason : [row.fromStage, row.toStage].filter(Boolean).join(' → ');
       return h('li', {}, h('strong', { text: row.name }),
-        h('span', { class: 'badge', text: TARGET_ACTION[row.action] || row.action }),
+        h('span', { class: 'badge', text: TARGET_ACTION[changeKind(row)] || row.action }),
         h('span', { class: 'muted daily-change-date', text: row.date }),
         detail ? h('p', { class: 'daily-change-detail', text: detail }) : null);
     }));
@@ -405,7 +415,7 @@ export async function mount(ctx) {
     const rows = [activity, ...activityOptions().map(([code, name]) =>
       compare(name, week.statusCounts?.[code], previous.statusCounts?.[code])),
     ...Object.entries(TARGET_ACTION).map(([code, name]) => compare(name,
-      week.changes?.filter(({ action }) => action === code).length, previous.changes?.filter(({ action }) => action === code).length))];
+      week.changes?.filter(row => changeKind(row) === code).length, previous.changes?.filter(row => changeKind(row) === code).length))];
     return h('section', { id: 'daily-report-comparison', class: 'panel daily-report-section daily-report-comparison' }, heading('전주 비교'),
       h('p', { class: 'daily-comparison-period daily-report-period' },
         h('span', { text: `이번 주 ${dateRange(week)}` }), h('span', { text: `지난주 ${dateRange(previous)}` })), table([
@@ -418,7 +428,7 @@ export async function mount(ctx) {
   }
 
   function renderExport() {
-    const from = input('from', `${scope.date.slice(0, 7)}-01`, { type: 'date', required: true });
+    const from = input('from', scope.date, { type: 'date', required: true });
     const to = input('to', scope.date, { type: 'date', required: true });
     const workbook = h('input', { type: 'file', name: 'file', accept: '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const password = h('input', { type: 'password', name: 'password', autocomplete: 'off', disabled: true });
@@ -463,7 +473,8 @@ export async function mount(ctx) {
         password.disabled = !workbook.files.length;
       }
     } }, field('시작일', from), field('종료일', to), fileField, passwordField, button);
-    return h('section', { id: 'daily-export', class: 'panel daily-report-section' }, heading('누적 엑셀'), form, exportStatus);
+    return h('section', { id: 'daily-export', class: 'panel daily-report-section' }, heading('누적 엑셀'),
+      h('p', { class: 'muted', text: '선택한 구역과 기간의 확정 일보만 엑셀에 반영합니다.' }), form, exportStatus);
   }
 
   async function showReport(id) {
@@ -505,7 +516,15 @@ export async function mount(ctx) {
     clear(content);
     clear(confirmation);
     if (scope.districtCode && context) {
-      if (context.confirmed) confirmation.append(notice('info','관리자가 확정한 일보입니다.'));
+      if (context.confirmed) {
+        confirmation.append(notice('info','관리자가 확정한 일보입니다.'));
+        if (ctx.me?.admin && canExport && view !== 'report') {
+          confirmation.append(action('누적 엑셀 반영', () => {
+            activateTab(views.findIndex(([key]) => key === 'report'));
+            content.querySelector('#daily-export')?.scrollIntoView({ block: 'start' });
+          },'small'));
+        }
+      }
       else if (writeGranted && ctx.me?.admin) {
         const confirmDay = action('일보 확정', async () => {
           if (saving || loading) return;

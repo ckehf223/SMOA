@@ -78,9 +78,13 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
             new com.fasterxml.jackson.databind.ObjectMapper().findAndRegisterModules();
 
     private Map<String,Object> snapshotQuery(DistrictKey scope, LocalDate from, LocalDate to) {
+        return storedDayQuery(scope,from,to,"DR1_");
+    }
+
+    private Map<String,Object> storedDayQuery(DistrictKey scope, LocalDate from, LocalDate to, String group) {
         String identity = scope.regionCode().length() + ":" + scope.regionCode() + scope.districtCode();
         String digest = org.apache.commons.codec.digest.DigestUtils.sha256Hex(identity);
-        String prefix = "DR1_" + digest + "_";
+        String prefix = group + digest + "_";
         return new HashMap<>(Map.of("storageKey",compatibilityKey,"fromKey",prefix + databaseDate(from),"toKey",prefix + databaseDate(to)));
     }
 
@@ -125,6 +129,33 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         }
         row.put("stamp",stamp);
         mapper.insertConfirmation(row);
+    }
+
+    @Override
+    public List<DailyEvangelismData.DraftEdit> draft(DistrictKey district,LocalDate day) {
+        String value = mapper.selectDraft(storedDayQuery(district,day,day,"DD1_"));
+        if (value == null) return List.of();
+        try {
+            return SNAPSHOT_JSON.readValue(value,new com.fasterxml.jackson.core.type.TypeReference<>() {});
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException("작성 중인 전도일보를 읽을 수 없습니다.",e);
+        }
+    }
+
+    @Override
+    public void saveDraft(DistrictKey district,LocalDate day,List<DailyEvangelismData.DraftEdit> edits,AuditStamp stamp) {
+        var row = storedDayQuery(district,day,day,"DD1_");
+        if (edits.isEmpty()) {
+            mapper.deleteDraft(row);
+            return;
+        }
+        try {
+            row.put("snapshot", SNAPSHOT_JSON.writeValueAsString(edits));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException("작성 중인 전도일보를 저장할 수 없습니다.",e);
+        }
+        row.put("stamp",stamp);
+        mapper.upsertDraft(row);
     }
 
     @Override

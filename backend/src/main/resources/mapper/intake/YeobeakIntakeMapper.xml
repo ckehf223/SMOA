@@ -17,12 +17,12 @@
 
     <insert id="insertSheet">
         INSERT INTO CALLING_SHEET
-            (APPLICATION_ID, APPLIED_DTTM, PERSON_NAME, SEX_CODE, BIRTH_DATE, RESIDENCE,
+            (APPLICATION_ID, APPLIED_DTTM, PERSON_NAME, SEX_CODE, BIRTH_DATE, AGE, RESIDENCE,
              REFERRAL_CODE, PREFERRED_PLACE, SHEET_MEMO, CONSULT_TOPIC, PHONE_ENC, PHONE_LAST4, APPLICATION_DETAIL_ENC,
              CONSENT_IND, CONSENT_VERSION, CONSENT_DTTM, CALL_STATUS,
              SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM)
         VALUES
-            (#{applicationId}, #{appliedAt}, #{name}, #{gender}, #{birthDate}, #{residence},
+            (#{applicationId}, #{appliedAt}, #{name}, #{gender}, #{birthDate}, #{callingAge}, #{residence},
              #{referral}, #{place}, #{notes}, #{consultTopic}, #{phoneEnvelope}, #{phoneLast4}, #{applicationDetail},
              'Y', #{consentVersion}, #{consentedAt}, 'NEW',
              'YEOBEAK', #{remoteAddress}, UTC_TIMESTAMP(), 'YEOBEAK', #{remoteAddress}, UTC_TIMESTAMP())
@@ -33,7 +33,7 @@
             (NAME, AGE, RESIDENCE, STATUS_CODE,
              SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM)
         VALUES
-            (#{name}, #{birthDate}, #{residence}, 'NEW',
+            (#{name}, #{personAge}, #{residence}, 'NEW',
              'YEOBEAK', #{remoteAddress}, UTC_TIMESTAMP(), 'YEOBEAK', #{remoteAddress}, UTC_TIMESTAMP())
     </insert>
 

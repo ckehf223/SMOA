@@ -1,0 +1,321 @@
+package com.smoa.dailyevangelism;
+
+import static com.smoa.dailyevangelism.DailyEvangelismRules.PROGRAM;
+import static com.smoa.dailyevangelism.DailyEvangelismRules.blank;
+import static com.smoa.dailyevangelism.DailyEvangelismService.safe;
+import static com.smoa.dailyevangelism.DailyEvangelismService.stale;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
+
+import com.smoa.access.AccessGrant;
+import com.smoa.audit.AuditStamp;
+import com.smoa.common.ApiException;
+import com.smoa.crypto.ContactVault;
+import com.smoa.dailyevangelism.DailyEvangelismData.AssignIntakeRequest;
+import com.smoa.dailyevangelism.DailyEvangelismData.ConfirmRequest;
+import com.smoa.dailyevangelism.DailyEvangelismData.Context;
+import com.smoa.dailyevangelism.DailyEvangelismData.DraftAction;
+import com.smoa.dailyevangelism.DailyEvangelismData.DraftEdit;
+import com.smoa.dailyevangelism.DailyEvangelismData.Target;
+import com.smoa.dailyevangelism.DailyEvangelismData.UpdateTargetRequest;
+import com.smoa.permission.DistrictKey;
+import com.smoa.permission.ScopeType;
+import com.smoa.program.ProgramAction;
+
+@Service
+public class DailyReportDraftService {
+    private final DailyEvangelismService daily;
+    private final DailyEvangelismRepository records;
+    private final TargetEditorService editor;
+    private final ContactVault vault;
+
+    DailyReportDraftService(DailyEvangelismService daily, DailyEvangelismRepository records,
+            TargetEditorService editor, ContactVault vault) {
+        this.daily = daily;
+        this.records = records;
+        this.editor = editor;
+        this.vault = vault;
+    }
+
+    private record ReportScope(DistrictKey district, LocalDate day) {
+        Map<String,String> inputs() {
+            return Map.of("date",day.toString(),"regionCode",district.regionCode(),"districtCode",district.districtCode());
+        }
+        String aad(long id) {
+            var region = district.regionCode();
+            return "SMOA:v1:DAILY_DRAFT:" + region.length() + ":" + region + district.districtCode() + ":" + day + ":" + id;
+        }
+    }
+
+    @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
+    public Context context(AccessGrant grant, String date, String region, String district) {
+        var current = daily.context(grant,date,region,district);
+        if (blank(region) && blank(district) || current.confirmed()) return current;
+        return overlay(current, records.draft(new DistrictKey(region,district),current.date()));
+    }
+
+    private static Context overlay(Context context, List<DraftEdit> edits) {
+        if (edits.isEmpty()) return context;
+        var targets = new LinkedHashMap<String,Target>();
+        for (var target : context.targets()) targets.put(target.personId(),target);
+        for (var edit : edits) targets.put(edit.target().personId(),edit.target());
+        var pending = context.pendingIntake().stream().filter(target -> !targets.containsKey(target.personId())).toList();
+        return new Context(context.date(),context.districts(),context.members(),List.copyOf(targets.values()),
+                context.stages(),pending,context.type1Options(),context.activityOptions(),false,
+                edits.stream().map(edit -> edit.target().personId()).distinct().toList());
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public String saveForm(AccessGrant grant, Long requestedId, Map<String,String> input) {
+        var scope = editable(grant,input.get("date"),input.get("regionCode"),input.get("districtCode"));
+        var edits = records.draft(scope.district(),scope.day());
+        long id = requestedId == null ? edits.stream().mapToLong(DraftEdit::id).filter(value -> value < 0).min().orElse(0) - 1 : requestedId;
+        var old = requestedId == null ? null : target(current(grant,scope,edits).targets(),id);
+        if (old != null && !Objects.equals(old.revision(),input.get("revision"))) throw stale();
+        var before = old == null ? Map.<String,Object>of() : readForm(grant,scope,old,edits);
+        var values = editor.validateDailyDraft(scope.district(),scope.day(),old,before,input);
+        var employee = values.containsKey("employeeId") && !blank(values.get("employeeId"))
+                && !values.get("employeeId").equals(Objects.toString(before.get("employeeId"),""))
+                ? daily.introducer(scope.district(),scope.day(),values.get("employeeId")) : null;
+        if (values.containsKey("phone") && !blank(values.get("phone"))) {
+            values.put("phone",vault.seal(values.get("phone"),scope.aad(id)).envelope());
+        }
+        String stage = values.getOrDefault("stageCode", old == null ? "" : old.stageCode());
+        boolean stageChanged = old == null || !Objects.equals(stage,old.stageCode());
+        boolean dropped = values.containsKey("failDate") ? !blank(values.get("failDate")) : old != null && "DROPPED".equals(old.status());
+        var target = new Target(Long.toString(id),safe(values.get("name")),stage,
+                DailyEvangelismRules.displayStage(stage,daily.reportStages()),dropped ? "DROPPED" : "ACTIVE",
+                dropped ? safe(values.getOrDefault("dropReason",Objects.toString(before.get("dropReason"),""))) : null,
+                old == null ? "DAILY_REPORT" : old.source(),
+                blank(values.get("findDate")) ? null : DailyEvangelismRules.date(values.get("findDate"),false),
+                UUID.randomUUID().toString(), employee == null ? (old == null ? null : old.introducer()) : safe(employee.name()),
+                dropped ? "DROP" : stageChanged ? "NEW" : "DROPPED".equals(old.status()) ? "KEEP" : old.reportGroup());
+        append(scope,edits,new DraftEdit(id,DraftAction.FORM,Map.copyOf(values),baseRevision(edits,id,old),target));
+        return target.personId();
+    }
+
+    @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
+    public Map<String,Object> readForm(AccessGrant grant,String date,String region,String district,long id) {
+        DailyEvangelismService.require(grant,ProgramAction.WRITE);
+        var scope = scope(grant,date,region,district);
+        var edits = records.draft(scope.district(),scope.day());
+        return readForm(grant,scope,target(current(grant,scope,edits).targets(),id),edits);
+    }
+
+    private Map<String,Object> readForm(AccessGrant grant,ReportScope scope,Target projected,List<DraftEdit> edits) {
+        long id = Long.parseLong(projected.personId());
+        // A pending intake has no district person form until its assignment is confirmed.
+        boolean assignedHere = edits.stream().anyMatch(edit -> edit.id()==id && edit.action()==DraftAction.ASSIGN);
+        if (assignedHere) throw ApiException.conflict("ASSIGNMENT_PENDING","인도자 배정을 확정한 뒤 상세 정보를 수정할 수 있습니다.");
+        var fields = id < 0 ? new HashMap<String,Object>()
+                : editor.read(grant,PROGRAM,scope.district().regionCode(),scope.district().districtCode(),id);
+        for (var edit : edits) {
+            if (edit.id() != id) continue;
+            if (edit.action()==DraftAction.FORM) fields.putAll(openValues(scope,edit));
+        }
+        fields.put("name",projected.name());
+        fields.put("employeeName",projected.introducer());
+        fields.put("stageCode",projected.stageCode());
+        fields.put("findDate",projected.findDate()==null ? "" : projected.findDate().toString());
+        fields.put("dropReason",Objects.toString(projected.dropReason(),""));
+        fields.put("failDate","DROPPED".equals(projected.status()) ? scope.day().toString() : "");
+        fields.put("revision",projected.revision());
+        fields.remove("cardReceivedDate");
+        fields.remove("centerRegisteredDate");
+        return fields;
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public Target change(AccessGrant grant,String rawId,UpdateTargetRequest input,boolean restore) {
+        var scope = editable(grant,input.date(),input.regionCode(),input.districtCode());
+        var edits = records.draft(scope.district(),scope.day());
+        long id;
+        try { id = Long.parseLong(rawId); }
+        catch (NumberFormatException invalid) { throw ApiException.badRequest("INVALID_REPORT_ID","대상자 식별자를 확인해 주세요."); }
+        var old = target(current(grant,scope,edits).targets(),id);
+        if (!Objects.equals(old.revision(),input.revision())) throw stale();
+        boolean dropped = "DROPPED".equals(old.status());
+        if (dropped != restore) throw ApiException.conflict("INVALID_TARGET_STATUS",
+                restore ? "이미 진행 중인 대상자입니다." : "탈락한 대상자는 먼저 복귀해 주세요.");
+        boolean stageChange = !blank(input.stageCode());
+        boolean drop = !blank(input.dropReason());
+        if (restore ? stageChange || drop : stageChange==drop)
+            throw ApiException.badRequest("INVALID_TARGET_CHANGE","변경할 단계를 선택하거나 탈락 사유를 입력해 주세요.");
+        String stage = stageChange ? DailyEvangelismRules.stage(input.stageCode(),daily.reportStages()) : old.stageCode();
+        if (stageChange && stage.equals(old.stageCode())) return old;
+        String reason = drop ? DailyEvangelismRules.dropReason(input.dropReason(),true) : "";
+        var action = restore ? DraftAction.RETURN : drop ? DraftAction.DROP : DraftAction.STAGE;
+        var projected = new Target(old.personId(),old.name(),stage,DailyEvangelismRules.displayStage(stage,daily.reportStages()),
+                drop ? "DROPPED" : "ACTIVE",safe(reason),old.source(),
+                old.findDate()==null && DailyEvangelismRules.findingStage(stage) ? scope.day() : old.findDate(),
+                UUID.randomUUID().toString(),old.introducer(),drop ? "DROP" : stageChange ? "NEW" : "KEEP");
+        append(scope,edits,new DraftEdit(id,action,Map.of("stageCode",stageChange ? stage : "","dropReason",reason),
+                baseRevision(edits,id,old),projected));
+        return projected;
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public Target assign(AccessGrant grant,String rawId,AssignIntakeRequest input) {
+        if (grant.scope().type()!=ScopeType.ALL)
+            throw ApiException.forbidden("INTAKE_SCOPE_DENIED","전체 구역 범위에서만 미배정 접수를 확인하고 배정할 수 있습니다.");
+        var scope = editable(grant,input.date(),input.regionCode(),input.districtCode());
+        var edits = records.draft(scope.district(),scope.day());
+        long id = DailyEvangelismRules.id(rawId);
+        var old = target(current(grant,scope,edits).pendingIntake(),id);
+        if (!Objects.equals(old.revision(),input.revision())) throw stale();
+        var employee = daily.introducer(scope.district(),scope.day(),input.employeeId());
+        var projected = new Target(rawId,old.name(),old.stageCode(),old.stageName(),"ACTIVE",null,old.source(),old.findDate(),
+                UUID.randomUUID().toString(),safe(employee.name()),"KEEP");
+        append(scope,edits,new DraftEdit(id,DraftAction.ASSIGN,Map.of("employeeId",input.employeeId()),old.revision(),projected));
+        return projected;
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public void discard(AccessGrant grant,String rawId,ConfirmRequest input) {
+        var scope = editable(grant,input.date(),input.regionCode(),input.districtCode());
+        var edits = records.draft(scope.district(),scope.day()).stream()
+                .filter(edit -> !edit.target().personId().equals(rawId)).toList();
+        records.saveDraft(scope.district(),scope.day(),edits,AuditStamp.current());
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public Context confirm(AccessGrant grant,ConfirmRequest input) {
+        DailyEvangelismService.requireReportAdmin(grant);
+        DailyEvangelismService.require(grant,ProgramAction.WRITE);
+        var scope = scope(grant,input.date(),input.regionCode(),input.districtCode());
+        records.lockDistrict(scope.district());
+        var editedForms = new java.util.LinkedHashSet<String>();
+        if (!records.isConfirmed(scope.district(),scope.day())) {
+            var edits = records.draft(scope.district(),scope.day());
+            var master = daily.context(grant,input.date(),input.regionCode(),input.districtCode());
+            var live = new HashMap<String,String>();
+            var projected = new HashMap<Long,Target>();
+            master.targets().forEach(row -> {
+                live.put(row.personId(),row.revision());
+                projected.put(Long.parseLong(row.personId()),row);
+            });
+            master.pendingIntake().forEach(row -> live.put(row.personId(),row.revision()));
+            for (var edit : edits) {
+                if (edit.id()>0 && !Objects.equals(edit.baseRevision(),live.get(edit.target().personId())))
+                    throw ApiException.conflict("TARGET_CHANGED","대상자 원본이 변경되었습니다. 일보의 임시 변경을 취소하고 다시 저장해 주세요.");
+            }
+            var assigned = new HashMap<Long,Long>();
+            var latest = new HashMap<>(live);
+            for (var edit : edits) {
+                long id = assigned.getOrDefault(edit.id(),edit.id());
+                var so = scope.inputs();
+                var key = scope.district();
+                var day = scope.day();
+                if (edit.action()==DraftAction.FORM) {
+                    var values = openValues(scope,edit);
+                    values.putAll(so);
+                    if (id>0) {
+                        values.put("revision",latest.get(Long.toString(id)));
+                        values.remove("stageCode");
+                    }
+                    values.remove("failDate");
+                    values.remove("returnDate");
+                    String dropReason = values.remove("dropReason");
+                    values.remove("stageApplyDate");
+                    id = Long.parseLong(editor.save(grant,PROGRAM,id<0 ? null : id,values));
+                    assigned.put(edit.id(),id);
+                    editedForms.add(Long.toString(id));
+                    persistFormChanges(grant,scope,id,projected.get(edit.id()),edit.target(),dropReason);
+                    latest.put(Long.toString(id),persistedRevision(scope,id));
+                } else if (edit.action()==DraftAction.ASSIGN) {
+                    var changed = daily.assignIntake(grant,Long.toString(id),new AssignIntakeRequest(day.toString(),
+                            key.regionCode(),key.districtCode(),edit.values().get("employeeId"),latest.get(Long.toString(id))));
+                    latest.put(Long.toString(id),changed.revision());
+                } else {
+                    var change = new UpdateTargetRequest(day.toString(),key.regionCode(),key.districtCode(),
+                            edit.values().get("stageCode"),edit.values().get("dropReason"),latest.get(Long.toString(id)));
+                    var changed = edit.action()==DraftAction.RETURN ? daily.restore(grant,Long.toString(id),change)
+                            : daily.update(grant,Long.toString(id),change);
+                    latest.put(Long.toString(id),changed.revision());
+                }
+                projected.put(edit.id(),edit.target());
+            }
+            if (!edits.isEmpty()) records.saveDraft(scope.district(),scope.day(),List.of(),AuditStamp.current());
+        }
+        return daily.confirm(grant,input,editedForms);
+    }
+
+    private void persistFormChanges(AccessGrant grant,ReportScope scope,long id,Target before,Target after,String reason) {
+        String personId = Long.toString(id);
+        boolean wasDropped = before!=null && "DROPPED".equals(before.status());
+        boolean dropped = "DROPPED".equals(after.status());
+        if (wasDropped && !dropped) {
+            daily.restore(grant,personId,change(scope,id,null,null));
+        }
+        if (before!=null && !Objects.equals(before.stageCode(),after.stageCode())) {
+            daily.update(grant,personId,change(scope,id,after.stageCode(),null));
+        }
+        if (dropped && !wasDropped) {
+            daily.update(grant,personId,change(scope,id,null,reason));
+        } else if (dropped && reason!=null && !Objects.equals(before.dropReason(),safe(reason))) {
+            daily.correctReportDropReason(scope.district(),scope.day(),id,reason);
+        }
+    }
+
+    private UpdateTargetRequest change(ReportScope scope,long id,String stage,String reason) {
+        return new UpdateTargetRequest(scope.day().toString(),scope.district().regionCode(),scope.district().districtCode(),
+                stage,reason,persistedRevision(scope,id));
+    }
+
+    private String persistedRevision(ReportScope scope,long id) {
+        var stored=records.lockTarget(scope.district(),scope.day(),id);
+        if (stored==null) throw stale();
+        return stored.revision();
+    }
+
+    private Context current(AccessGrant grant,ReportScope scope,List<DraftEdit> edits) {
+        return overlay(daily.context(grant,scope.day().toString(),scope.district().regionCode(),scope.district().districtCode()),edits);
+    }
+
+    private ReportScope scope(AccessGrant grant,String date,String region,String district) {
+        var key = DailyEvangelismService.key(DailyEvangelismService.district(daily.districts(grant),region,district));
+        return new ReportScope(key,DailyEvangelismRules.date(date,false));
+    }
+
+    private ReportScope editable(AccessGrant grant,String date,String region,String district) {
+        DailyEvangelismService.require(grant,ProgramAction.WRITE);
+        var scope = scope(grant,date,region,district);
+        daily.requireEditable(scope.district(),scope.day());
+        return scope;
+    }
+
+    private static Target target(List<Target> rows,long id) {
+        return rows.stream().filter(row -> row.personId().equals(Long.toString(id))).findFirst()
+                .orElseThrow(() -> ApiException.notFound("선택한 일보의 대상자를 찾을 수 없습니다."));
+    }
+
+    private static String baseRevision(List<DraftEdit> edits,long id,Target old) {
+        if (id<0) return null;
+        return edits.stream().filter(edit -> edit.id()==id).findFirst().map(DraftEdit::baseRevision)
+                .orElse(old==null ? null : old.revision());
+    }
+
+    private Map<String,String> openValues(ReportScope scope,DraftEdit edit) {
+        var values = new HashMap<>(edit.values());
+        if (!blank(values.get("phone"))) values.put("phone",vault.openText(values.get("phone"),scope.aad(edit.id())));
+        return values;
+    }
+
+    private void append(ReportScope scope,List<DraftEdit> edits,DraftEdit next) {
+        if (edits.size()>=5_000) throw ApiException.badRequest("REPORT_TOO_LARGE","해당 일보의 변경 건수를 줄여 주세요.");
+        var all = new ArrayList<>(edits);
+        all.add(next);
+        records.saveDraft(scope.district(),scope.day(),all,AuditStamp.current());
+    }
+}

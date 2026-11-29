@@ -25,6 +25,7 @@ public class TargetEditorService {
     private final DailyEvangelismRepository records;
     private final ContactVault vault;
     private static final List<String> MILESTONES = List.of("manpikDate", "findADate", "habBDate", "habADate", "youngTtaDate", "bokshinDate", "cardReceivedDate", "centerRegisteredDate");
+    private static final List<String> PEOPLE_MILESTONES = List.of("cardReceivedDate", "centerRegisteredDate");
     private static final Map<String,Integer> TEXT = Map.of("gender",20,"age",50,"residence",120,"tool",100,
             "place",80,"foundTime",5,"teacher",100,"notes",250);
     TargetEditorService(DailyEvangelismService daily, DailyEvangelismRepository records, ContactVault vault) {
@@ -43,10 +44,70 @@ public class TargetEditorService {
     public Map<String,Object> options(AccessGrant grant, String program, String date, String region, String district) {
         require(grant,program);
         var day = DailyEvangelismRules.date(date,false);
-        return Map.of("districts",daily.districts(grant),"stages",records.codes("JD01"),"type1",records.codes("AT03"),
+        var stages = DailyEvangelismRules.PROGRAM.equals(program) ? daily.reportStages() : records.codes("JD01");
+        return Map.of("districts",daily.districts(grant),"stages",stages,"type1",records.codes("AT03"),
                 "type2",records.codes("AT02"),"genders",records.codes("PS04"),"members",
                 DailyEvangelismRules.blank(district) ? List.of() : records.roster(district(grant,region,district),day).stream()
                     .map(row -> Map.of("id", Long.toString(row.id()), "name",row.name(),"className",Objects.toString(row.className(),""))).toList());
+    }
+
+    Map<String,String> validateDailyDraft(DistrictKey district,LocalDate day,DailyEvangelismData.Target old,
+            Map<String,Object> before,Map<String,String> input) {
+        var values = new HashMap<String,String>();
+        values.put("name",DailyEvangelismRules.field(input.get("name"),100,"대상자 이름",true));
+        values.put("type1",DailyEvangelismRules.field(input.get("type1"),20,"분류1",false));
+        values.put("type2",DailyEvangelismRules.field(input.get("type2"),20,"분류2",false));
+        TEXT.forEach((key,limit) -> values.put(key,DailyEvangelismRules.field(input.get(key),limit,key,false)));
+        String time = values.get("foundTime");
+        if (!time.isEmpty() && !time.matches("([01][0-9]|2[0-3]):[0-5][0-9]"))
+            throw ApiException.badRequest("INVALID_FIND_TIME","찾은 시간을 확인해 주세요.");
+        var found = input.get("findDate");
+        LocalDate foundDay = DailyEvangelismRules.blank(found) ? null : DailyEvangelismRules.date(found,false);
+        if (old == null && foundDay == null || foundDay != null && foundDay.isAfter(day))
+            throw ApiException.badRequest("INVALID_FIND_DATE","찾B 날짜를 확인해 주세요.");
+        if (old != null && !Objects.equals(old.findDate(),foundDay))
+            throw ApiException.badRequest("INVALID_FIND_DATE","기존 찾B 날짜는 대상자 관리에서 수정해 주세요.");
+        if (old == null && !day.equals(foundDay)) daily.requireEditable(district,foundDay);
+        values.put("findDate",Objects.toString(foundDay,""));
+        var employeeId = Objects.toString(input.get("employeeId"),"");
+        if (old == null || !employeeId.equals(Objects.toString(before.get("employeeId"),""))) daily.introducer(district,day,employeeId);
+        values.put("employeeId",employeeId);
+        String nextStage = input.get("stageCode");
+        if (!DailyEvangelismRules.blank(nextStage) && (old == null || !nextStage.equals(old.stageCode()))) {
+            values.put("stageCode",DailyEvangelismRules.stage(nextStage,daily.reportStages()));
+        } else if (old == null) throw ApiException.badRequest("INVALID_REPORT_CODE","전도 단계를 선택해 주세요.");
+        for (String field : PEOPLE_MILESTONES) {
+            if (input.containsKey(field)) throw ApiException.badRequest("INVALID_REPORT_CODE","신카접수와 센터등록은 대상자 관리에서 수정해 주세요.");
+        }
+        for (String field : MILESTONES) {
+            if (!input.containsKey(field)) continue;
+            var prior = Objects.toString(before.get(field),"");
+            var next = Objects.toString(input.get(field),"");
+            if (!prior.isEmpty() && !prior.equals(day.toString()) || !next.isEmpty() && !next.equals(day.toString()))
+                throw ApiException.badRequest("INVALID_REPORT_DATE","선택한 일보 날짜의 단계 도달일만 수정할 수 있습니다.");
+            values.put(field,next);
+        }
+        for (String field : List.of("stageApplyDate","returnDate","failDate")) {
+            if (!input.containsKey(field)) continue;
+            var next = Objects.toString(input.get(field),"");
+            if (!next.isEmpty() && !next.equals(day.toString()))
+                throw ApiException.badRequest("INVALID_REPORT_DATE","단계 변경과 탈락·복귀는 선택한 일보 날짜에 기록해 주세요.");
+            values.put(field,next);
+        }
+        boolean wasDropped = old != null && "DROPPED".equals(old.status());
+        boolean isDropped = values.containsKey("failDate") ? !values.get("failDate").isEmpty() : wasDropped;
+        if (isDropped && values.containsKey("stageCode") && old != null)
+            throw ApiException.badRequest("INVALID_TARGET_CHANGE","탈락한 대상자는 복귀 후 단계를 변경해 주세요.");
+        if (input.containsKey("dropReason"))
+            values.put("dropReason",DailyEvangelismRules.dropReason(input.get("dropReason"),isDropped));
+        if (isDropped && !wasDropped && DailyEvangelismRules.blank(values.get("dropReason")))
+            throw ApiException.badRequest("INVALID_REPORT_FIELD","탈락 사유를 한 줄로 입력해 주세요.");
+        if (input.containsKey("phone")) {
+            var phone = Objects.toString(input.get("phone"),"");
+            if (!DailyEvangelismRules.blank(phone)) ContactVault.digitsOf(phone);
+            values.put("phone",phone);
+        }
+        return values;
     }
     private Map<String,Object> form(DistrictKey district, long id) {
         var row = records.targetForm(district,id);
@@ -94,7 +155,9 @@ public class TargetEditorService {
         require(grant,program);
         var day = DailyEvangelismRules.date(input.get("date"),false);
         var key = district(grant,input.get("regionCode"),input.get("districtCode"));
-        daily.requireEditable(key,day);
+        boolean peopleEdit = "people".equals(program) && id!=null;
+        if (peopleEdit) records.lockDistrict(key);
+        else daily.requireEditable(key,day);
         var before = id == null ? Map.<String,Object>of() : form(key,id);
         if (id != null && !Objects.equals(before.get("revision"),input.get("revision"))) throw DailyEvangelismService.stale();
         var name = DailyEvangelismRules.field(input.get("name"),100,"대상자 이름",true);
@@ -125,6 +188,7 @@ public class TargetEditorService {
         boolean changeStage = id != null && !DailyEvangelismRules.blank(requestedStage)
                 && !requestedStage.equals(before.get("stageCode"));
         if (changeStage) requestedStage = DailyEvangelismRules.stage(requestedStage,records.codes("JD01"));
+        boolean peopleOnlyStage = peopleEdit && changeStage && !DailyEvangelismRules.isReportStage(requestedStage,records.codes("JD01"));
         LocalDate stageDay = changeStage && !DailyEvangelismRules.blank(input.get("stageApplyDate"))
                 ? DailyEvangelismRules.date(input.get("stageApplyDate"),false) : day;
         if (changeStage && (stageDay.isAfter(day) || found != null && stageDay.isBefore(found)))
@@ -145,7 +209,7 @@ public class TargetEditorService {
         if (id != null && changeStage && returnDay == null) daily.requireAfterReturn(id,stageDay);
         String priorReason = Objects.toString(before.get("dropReason"),"");
         String nextReason = !input.containsKey("dropReason") ? priorReason :
-                DailyEvangelismRules.field(input.get("dropReason"),255,"탈락 사유",false);
+                DailyEvangelismRules.dropReason(input.get("dropReason"),false);
         boolean reasonChanged = !Objects.equals(priorReason,nextReason);
         if (dateChanged && nextDrop != null && (nextDrop.isAfter(day) || found != null && nextDrop.isBefore(found)))
             throw ApiException.badRequest("INVALID_DROPOUT_DATE","탈락일은 찾B 날짜부터 보고일까지여야 합니다.");
@@ -153,12 +217,22 @@ public class TargetEditorService {
             throw ApiException.conflict("TARGET_ALREADY_DROPPED","탈락한 대상자는 진행으로 복귀한 뒤 단계를 변경할 수 있습니다.");
         var changedDays = new java.util.TreeSet<LocalDate>();
         LocalDate oldFound=DailyEvangelismRules.storedDate(before.get("findDate"));
+        boolean peopleOnlyMilestones = peopleEdit && fields.keySet().stream().anyMatch(PEOPLE_MILESTONES::contains);
+        var original = before;
+        boolean touchesReport = !peopleEdit || changeStage && !peopleOnlyStage || dateChanged || reasonChanged || input.containsKey("phone")
+                || !Objects.equals(oldFound,found) || employee!=null || !Objects.equals(before.get("name"),name)
+                || !Objects.equals(Objects.toString(before.get("type1"),""),type1)
+                || !Objects.equals(Objects.toString(before.get("type2"),""),type2)
+                || TEXT.keySet().stream().anyMatch(keyName -> !Objects.equals(Objects.toString(original.get(keyName),""),fields.get(keyName)))
+                || MILESTONES.stream().anyMatch(milestone -> !PEOPLE_MILESTONES.contains(milestone) && fields.containsKey(milestone));
+        if (peopleEdit && (touchesReport || !peopleOnlyStage && !peopleOnlyMilestones)) daily.requireEditable(key,day);
         if (!Objects.equals(oldFound,found)) {
             if (oldFound!=null) changedDays.add(oldFound);
             if (found!=null) changedDays.add(found);
         }
         for (String milestone : MILESTONES) {
             if (!fields.containsKey(milestone)) continue;
+            if (peopleEdit && PEOPLE_MILESTONES.contains(milestone)) continue;
             var oldDate=DailyEvangelismRules.storedDate(before.get(milestone));
             var newDate=DailyEvangelismRules.storedDate(fields.get(milestone));
             if (!Objects.equals(oldDate,newDate)) {
@@ -166,7 +240,7 @@ public class TargetEditorService {
                 if (newDate!=null) changedDays.add(newDate);
             }
         }
-        if (changeStage) changedDays.add(stageDay);
+        if (changeStage && !peopleOnlyStage) changedDays.add(stageDay);
         if (returnDay!=null) changedDays.add(returnDay);
         if (nextDrop!=null && (dateChanged||reasonChanged)) {
             changedDays.add(nextDrop);
@@ -211,8 +285,10 @@ public class TargetEditorService {
         if ((dateChanged || reasonChanged) && nextDrop == null) records.saveDropout(row);
         if (changeStage) {
             String revision = form(key,id).get("revision").toString();
-            daily.changeTarget(key,stageDay,id,new DailyEvangelismData.UpdateTargetRequest(stageDay.toString(),key.regionCode(),
-                    key.districtCode(),requestedStage,null,revision));
+            var change = new DailyEvangelismData.UpdateTargetRequest(stageDay.toString(),key.regionCode(),
+                    key.districtCode(),requestedStage,null,revision);
+            if (peopleOnlyStage) daily.changeTarget(key,stageDay,id,change,true);
+            else daily.changeTarget(key,stageDay,id,change);
         }
         if ((dateChanged || reasonChanged) && nextDrop != null) {
             if (changeStage) row.put("fromStage",requestedStage);

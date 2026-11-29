@@ -44,7 +44,8 @@ function applicationDetails(row) {
   return [
     detailGroup('신청자 정보', [
       ['이름', row.name], ['전화번호', contact(row.phoneLast4)], ['성별', gender(row.gender)],
-      ['생년월일', row.originalBirthDate ?? dateText(row.birthDate)], ['거주지', row.residence, true],
+      ['생년월일·나이 응답', row.originalBirthDate ?? dateText(row.birthDate)],
+      ['접수 당시 나이', row.age], ['거주지', row.residence, true],
     ]),
     detailGroup('체험 신청 응답', [
       ['필요한 디렉팅', row.directing], ['선호 장소', row.location], ['직종', row.occupation], ['공부·종사 분야', row.field],

@@ -6,7 +6,6 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
-import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -36,8 +35,6 @@ class YeobeakIntakeService {
     private static final Set<String> PLACES = Set.of("잠실", "건대", "군자", "천호");
     private static final Set<String> OCCUPATIONS = Set.of("학생", "직장인", "기타");
     private static final int MAX_FREE_FORMAT_LENGTH = 64;
-    private static final Pattern BIRTH_DATE_PARTS = Pattern.compile(
-            "([0-9]{4})[ ./년-]+([0-9]{1,2})[ ./월-]+([0-9]{1,2})[.일]?");
     private static final Pattern PHONE_NUMBER = Pattern.compile("\\+?[\\p{Nd}\\p{Zs}().\\p{Pd}]+");
 
     private final YeobeakIntakeMapper mapper;
@@ -86,7 +83,10 @@ class YeobeakIntakeService {
         row.put("documentId", documentId);
         row.put("name", PhoneMasker.mask(answers.name()).text());
         row.put("gender", "남".equals(answers.gender()) ? "MM" : "FM");
-        row.put("birthDate", standardBirthDate(answers.birthDate(), request.submittedAt()));
+        var age = YeobeakAge.parse(answers.birthDate(), request.submittedAt());
+        row.put("birthDate", age.birthDate());
+        row.put("personAge", age.personAge());
+        row.put("callingAge", age.displayAge());
         row.put("residence", PhoneMasker.mask(answers.residence()).text());
         row.put("place", answers.location());
         row.put("consultTopic", answers.directing());
@@ -175,25 +175,6 @@ class YeobeakIntakeService {
         if (plans.selected().contains("없음") && plans.selected().size() != 1) throw invalid();
         text(plans.other(), 400, plans.selected().contains("기타"));
         return applicationId;
-    }
-
-    private static String standardBirthDate(String answer, Instant submittedAt) {
-        String text = Normalizer.normalize(answer, Normalizer.Form.NFKC).strip();
-        try {
-            LocalDate date;
-            if (text.matches("[0-9]{8}")) {
-                date = LocalDate.parse(text, DateTimeFormatter.BASIC_ISO_DATE);
-            } else {
-                var parts = BIRTH_DATE_PARTS.matcher(text);
-                if (!parts.matches()) return null;
-                date = LocalDate.of(Integer.parseInt(parts.group(1)), Integer.parseInt(parts.group(2)),
-                        Integer.parseInt(parts.group(3)));
-            }
-            LocalDate received = LocalDate.ofInstant(submittedAt, ZoneOffset.UTC);
-            return date.getYear() >= 1900 && !date.isAfter(received) ? date.format(DateTimeFormatter.BASIC_ISO_DATE) : null;
-        } catch (DateTimeException ignored) {
-            return null;
-        }
     }
 
     private static String phoneLast4(String answer) {

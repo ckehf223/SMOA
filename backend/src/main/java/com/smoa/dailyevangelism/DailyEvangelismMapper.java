@@ -19,6 +19,9 @@ public interface DailyEvangelismMapper {
     boolean intakeAvailable();
     String lockDistrict(Map<String,Object> query);
     String confirmedDay(Map<String,Object> query);
+    String selectDraft(Map<String,Object> query);
+    int upsertDraft(Map<String,Object> row);
+    int deleteDraft(Map<String,Object> row);
     List<Map<String,Object>> snapshots(Map<String,Object> query);
     int insertConfirmation(Map<String,Object> row);
     List<Map<String,Object>> scopedJournal(Map<String,Object> query);

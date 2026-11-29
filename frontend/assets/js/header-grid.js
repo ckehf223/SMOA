@@ -77,9 +77,12 @@ export function attachHeaderGrid(table, key) {
       if (col.style.width !== css) col.style.width = css;
     });
     table.style.width = Math.max(preferred, available) + change + 'px';
+    const lastColumn = model.order.at(-1);
     for (const [cell, { handle }] of headings) {
       const ids = model.headers.get(cell);
-      if (ids) handle.setAttribute('aria-valuenow', String(ids.reduce((sum, i) => sum + renderedWidths[i], 0)));
+      if (!ids) continue;
+      handle.classList.toggle('grid-resizer-edge', ids.includes(lastColumn));
+      handle.setAttribute('aria-valuenow', String(ids.reduce((sum, i) => sum + renderedWidths[i], 0)));
     }
   }
 
@@ -137,7 +140,10 @@ export function attachHeaderGrid(table, key) {
       handle.setAttribute('aria-valuemax', String(MAX_WIDTH * ids.length));
       handle.title = '끌어서 너비 조절 · 두 번 클릭하면 기본 너비';
       heading.title = label + ' · 클릭하여 정렬 · 끌어서 열 이동 (Alt + ←/→)';
-      cell.append(heading, handle);
+      const clip = document.createElement('div');
+      clip.className = 'grid-heading-clip';
+      clip.append(heading);
+      cell.append(clip, handle);
       headings.set(cell, { heading, handle });
       observer.observe(heading);
       added = true;
@@ -193,6 +199,7 @@ export function attachHeaderGrid(table, key) {
       } else if (event.altKey) {
         const focused = document.activeElement;
         if (model.step(cell, direction)) {
+          layout();
           focused.focus({ preventScroll: true });
           save();
         }
@@ -223,6 +230,7 @@ export function attachHeaderGrid(table, key) {
     const cell = event.target.closest('th');
     if (active || !event.isPrimary || event.button !== 0 || !model.headers.has(cell)) return;
     const resizing = event.target.closest('.grid-resizer');
+    if (!resizing && event.pointerType === 'touch') return;
     if (!resizing && event.target.closest('input, select, a, button:not(.report-column-sort, .grid-sort-button)')) return;
     const ids = model.headers.get(cell);
     const startX = event.clientX, startScroll = viewport.scrollLeft;
@@ -278,7 +286,7 @@ export function attachHeaderGrid(table, key) {
           ids.forEach((id, i) => prior[i] === undefined ? adjustments.delete(id) : adjustments.set(id, prior[i]));
           layout();
         } else if (!cancelled) {
-          if (!resizing && target) model.move(cell, target, side);
+          if (!resizing && target && model.move(cell, target, side)) layout();
           save();
         }
         suppressClick = true;
