@@ -9,17 +9,6 @@
   padding-inline: 9px;
 }
 
-.program-find kbd {
-  padding: 3px 5px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  color: var(--muted);
-  font: inherit;
-  font-size: .72rem;
-  white-space: nowrap;
-  margin-inline-start: auto;
-}
-
 .program-finder {
   position: fixed;
   inset: 0;
@@ -81,6 +70,5 @@
 
 @media (max-width: 760px) {
   .sidebar .program-find { min-block-size: 44px; }
-  .program-find kbd { display: none; }
   .program-finder { max-height: 82dvh; }
 }

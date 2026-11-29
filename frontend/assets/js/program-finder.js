@@ -126,13 +126,6 @@ export function installProgramFinder({ navigate, closeNavigation }) {
       markActive((active + offset + options.length) % options.length, true);
     }
   });
-  document.addEventListener('keydown', (event) => {
-    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 'k') return;
-    if (trigger.disabled || (document.querySelector('dialog[open]') && !dialog.open)) return;
-    event.preventDefault();
-    open();
-  });
-
   return {
     setMenus(items, accountId) {
       menus = items;
