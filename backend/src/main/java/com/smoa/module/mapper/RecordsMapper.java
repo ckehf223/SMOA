@@ -66,6 +66,10 @@ public interface RecordsMapper {
     /** 평평한 Map(libId, 필드 키들, sys*). 생성된 TGT_ID 는 "id" 키로 채워진다. */
     int insertPerson(Map<String, Object> row);
 
+    String selectEditPhone(@Param("libId") String libId, @Param("id") String id,
+            @Param("scopeAll") boolean scopeAll, @Param("districts") List<Map<String,String>> districts,
+            @Param("unassigned") boolean unassigned);
+
     /** 평평한 Map(libId, id, expectedVersion, changed(Set), 필드 키들, phoneChange/phoneEnc/phoneLast4/phoneKeyVer, scopeAll, districts, unassigned, sys*). */
     int updatePerson(Map<String, Object> row);
 
@@ -100,6 +104,10 @@ public interface RecordsMapper {
             @Param("unassigned") boolean unassigned);
 
     int insertActivity(Map<String, Object> row);
+
+    Map<String,Object> lockTimeSegment(@Param("id") long id);
+    int insertTimeSegment(Map<String,Object> row);
+    int updateTimeSegment(Map<String,Object> row);
 
     int updateActivity(Map<String, Object> row);
 

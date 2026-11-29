@@ -31,6 +31,10 @@ interface DailyEvangelismRepository {
 
     Person createTarget(NewPerson input, AuditStamp stamp);
 
+    Map<String, Object> targetForm(DistrictKey district, long personId);
+
+    void saveTargetForm(Map<String, Object> values);
+
     Person updateTarget(TargetChange input, AuditStamp stamp);
 
     List<Change> changes(DistrictKey district, LocalDate from, LocalDate to);

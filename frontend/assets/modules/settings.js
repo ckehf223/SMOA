@@ -1,5 +1,6 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { icon } from '../js/icons.js';
+import { programLinkAttrs } from '../js/app-route.js';
 
 const WEEK_START_SETTINGS = '/api/programs/settings/data/week-start';
 const WEEKDAYS = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
@@ -12,7 +13,7 @@ export async function mount(ctx) {
   clear(ctx.container).append(display, panel);
   document.dispatchEvent(new Event('smoa:display-controls-ready'));
   const menu = ctx.me?.menus?.find((item) => item.programId === 'programs');
-  if (menu) ctx.container.append(h('a', { href: '#/programs', class: 'btn settings-menu' }, icon('flow'), menu.name));
+  if (menu) ctx.container.append(h('a', { ...programLinkAttrs('programs'), class: 'btn settings-menu' }, icon('flow'), menu.name));
   panel.append(notice('info', '주 시작 요일을 조회하는 중입니다.'));
 
   function render(settings) {

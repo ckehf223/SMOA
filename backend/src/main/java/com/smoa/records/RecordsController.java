@@ -185,6 +185,17 @@ public class RecordsController {
         return view(service.createPerson(grant(), body));
     }
 
+    @GetMapping("/people/items/{id}/edit-phone")
+    public ResponseEntity<Map<String,String>> editPhone(@PathVariable String id) {
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore())
+                .body(Map.of("phone",service.editPhone(grant(),id)));
+    }
+
+    @PutMapping("/people/items/{id}/editor")
+    public Map<String,Object> updateFromEditor(@PathVariable String id, @RequestBody Map<String,Object> body) {
+        return view(service.updateFromEditor(grant(),id,body));
+    }
+
     @PutMapping("/people/items/{id}")
     public Map<String, Object> updatePerson(@PathVariable String id, @RequestBody Map<String, Object> body) {
         return view(service.updatePerson(grant(), id, body));

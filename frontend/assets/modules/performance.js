@@ -103,7 +103,7 @@ function classParticipation(detail) {
 }
 
 function leaders(data, selectMember) {
-  const stages = data.metrics.filter((m) => !['minutes', 'activities', 'matched'].includes(m.key));
+  const stages = data.metrics.filter((m) => ['findings', 'findA', 'habB', 'bokshin', 'cardReceived'].includes(m.key));
   const cards = stages.map((m) => {
     const top = Math.max(0, ...data.rows.map((r) => r.values[m.key]));
     const tied = top ? data.rows.filter((r) => r.values[m.key] === top) : [];
@@ -118,7 +118,7 @@ function leaders(data, selectMember) {
     h('div', { class: 'performance-leader-cards' }, cards));
 }
 
-function renderOverview(results, data, group, districtName, classification, className, chooseMember, sort = 'configured') {
+function renderOverview(results, data, group, districtName, classification, className, chooseMember) {
   const total = { district: '전체', values: data.total };
   const columns = [];
   if (group) columns.push({ label: group, render: (row) => row === total
@@ -130,12 +130,7 @@ function renderOverview(results, data, group, districtName, classification, clas
     render: (row) => group ? reportNumber(row.values[metric.key])
       : stageCell(metric, data.metrics[index - 1], row.values, data.total),
   }));
-  const sorted = [...data.rows];
-  if (sort === 'name') sorted.sort((a, b) => a.group.localeCompare(b.group, 'ko', { numeric: true }));
-  else if (sort === 'findings') sorted.sort((a, b) => b.values.findings - a.values.findings);
-  else if (sort === 'efficiency') sorted.sort((a, b) =>
-    (b.values.minutes ? b.values.matched / b.values.minutes : -1) - (a.values.minutes ? a.values.matched / a.values.minutes : -1));
-  const visible = sorted.length ? [...sorted, total] : [];
+  const visible = data.rows.length ? [...data.rows, total] : [];
   const cards = group ? [
     ['찾B', countText(data.total.findings), null, 'target'],
     ['만픽', countText(data.total.manpik), null, 'flow'],
@@ -291,7 +286,6 @@ async function mountOverview(ctx) {
   });
   let query = '';
   let pending = false;
-  let sortMode = 'configured';
   const period = reportPeriod(from, to, { weekStart: choices.weekStart, all: true });
   const form = h('form', { class: 'panel performance-filters performance-overview-filters', 'aria-label': '성과 분석 조회 조건',
     onsubmit: (event) => { event.preventDefault(); void load(); } },
@@ -331,18 +325,13 @@ async function mountOverview(ctx) {
         routed.set('className', value || '__unclassified__');
         routed.set('classification2', filters.get('classification') || 'all');
         routed.delete('classification');
-        location.hash = '#/memberData?' + routed;
+        ctx.navigate('memberData', routed);
       } : null;
       function render() {
-        renderOverview(results, data, group, districtName, kind, classLabel, choose, sortMode);
+        renderOverview(results, data, group, districtName, kind, classLabel, choose);
         const scopeHeading = results.querySelector('.performance-result-scope');
         if (introducer && !filters.has('member')) scopeHeading.after(leaders(data, choose));
         if (group) {
-          const order = select([['configured', '등록 순서'], ['findings', '찾기순'], ['efficiency', '시간당 찾기순'],
-            ['name', group === '반' ? '반 이름순' : '이름순']], sortMode);
-          order.addEventListener('change', () => { sortMode = order.value; render(); results.querySelector('[name="row-order"]')?.focus(); });
-          order.name = 'row-order';
-          results.querySelector('.performance-result-scope')?.append(field('표 정렬', order));
           const detail = data.participation;
           if (group === '반') {
             scopeHeading.after(classParticipation(detail));
@@ -352,15 +341,6 @@ async function mountOverview(ctx) {
             ], detail.goals, '선택한 기간과 구역에 등록된 반별 목표가 없습니다.',
             '기간이 일치하는 목표와 같은 반의 전체 분류·직업 실적을 비교합니다.'));
           }
-          const intervals = detail.intervals;
-          results.append(h('details', { class: 'performance-ratio-details' },
-            h('summary', { text: '활동 구간 원기록 · ' + reportNumber(detail.intervalCount) + '구간' }),
-            reportTable('활동 구간 원기록', [
-              { key: 'name', label: '활동자' }, { key: 'district', label: '구역' }, { key: 'date', label: '활동일' },
-              { key: 'start', label: '시작' }, { key: 'end', label: '종료' },
-              { label: '원기록 시간', render: (r) => duration(r.minutes) },
-            ], intervals.slice(0, 500), '조회 조건에 맞는 노방 활동 구간이 없습니다.',
-            detail.intervalCount > 500 ? '화면에는 처음 500구간을 표시하며 엑셀에서 전체를 확인할 수 있습니다.' : null)));
         }
       }
       render();

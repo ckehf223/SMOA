@@ -113,12 +113,13 @@ class CallingXlsx {
             statsSheet(workbook, "콜링자와 시간대별", summary.byCallerHour());
             statsSheet(workbook, "콜링자와 차수별", summary.byCallerRound());
             if (!summary.connected().isEmpty()) {
-                var connected = heading(workbook, "연결된 콜링자와 인도자", List.of("콜링자", "인도자"));
+                var connected = heading(workbook, "만픽 정보", List.of("콜링자", "인도자", "대상자"));
                 i = 1;
                 for (var pair : summary.connected()) {
                     Row row = connected.createRow(i++);
                     text(row, 0, pair.caller());
                     text(row, 1, pair.introducer());
+                    text(row, 2, pair.personName());
                 }
             }
             var report = workbook.createSheet("결과 보고");

@@ -37,6 +37,7 @@ final class MemberHistoryWorkbook {
                     append(members, List.of(district.label(), member.name(), member.className()), member.current(),
                             member.previous(), member.holdings());
                 }
+                append(members, List.of(district.label(), "구역 소계", total.members()), total.current(), total.previous(), total.holdings());
             }
             var total = data.totals();
             append(overview, List.of("조회 합계", total.members()), total.current(), total.previous(), total.holdings());
@@ -54,6 +55,12 @@ final class MemberHistoryWorkbook {
 
     static byte[] writeFinding(MemberHistoryService.FindingDetail data) throws IOException {
         try (var book = new XSSFWorkbook(); var out = new ByteArrayOutputStream()) {
+            var score = book.createSheet("장소·시간대·요일 창출 점수");
+            append(score, List.of("찾은 장소", "시간대", "요일", "찾B (1점)", "찾A (2점)", "합B (3점)", "점수"));
+            for (var item : data.scores()) {
+                append(score, List.of(item.place(), item.hour() == null ? "시간 미입력" : item.hour() + "시",
+                        item.weekday(), item.findings(), item.findA(), item.habB(), item.getScore()));
+            }
             var weekdays = book.createSheet("요일·장소·시간대");
             append(weekdays, List.of("요일", "장소", "시간대", "찾기"));
             for (var day : data.weekdays()) for (var place : day.places()) for (var hour : place.hours()) {

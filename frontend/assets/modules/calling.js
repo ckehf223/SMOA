@@ -97,7 +97,7 @@ function buildFilters(options, isStats, submit) {
   const district = select([...empty('전체 구역'), ...options.districts.map(d => [composite(d), d.name])], '');
   const round = isStats ? select([...empty('전체 차수'), ...options.rounds.map(r => [r.value, r.label])], '') : null;
   let active = 'all';
-  const periods = [['today', '오늘'], ['week', '금주'], ['month', '금월'], ['all', '전체']];
+  const periods = [['today', '오늘'], ['lastWeek', '지난주'], ['week', '금주'], ['month', '금월'], ['all', '전체']];
   const submitFilters = () => {
     to.setCustomValidity(from.value && to.value && from.value > to.value ? '종료일은 시작일과 같거나 이후여야 합니다.' : '');
     if (to.reportValidity()) submit();
@@ -184,13 +184,14 @@ function reportPanel(ctx, summary, usedQuery) {
     const refocus = pairBox.querySelector('nav')?.contains(document.activeElement);
     const grid = callingTable([
       { key: 'caller', label: '콜링자' }, { label: '인도자', render: (row) => row.introducer || '미입력' },
-    ], connected.slice(offset, offset + pairPageSize), '연결된 콜링자와 인도자',
-    { emptyText: '조회 조건에 맞는 연결 기록이 없습니다.' });
+      { key: 'personName', label: '대상자' },
+    ], connected.slice(offset, offset + pairPageSize), '만픽 정보',
+    { emptyText: '조회 조건에 맞는 만픽 기록이 없습니다.' });
     grid.dataset.tablePaging = 'external';
     grid.id = 'calling-pair-results';
     range.textContent = pageCount(offset, pairPageSize, connected.length);
     const pager = tablePagination({ page: Math.floor(offset / pairPageSize) + 1, pages: Math.ceil(connected.length / pairPageSize),
-      label: '연결된 콜링자·인도자 페이지', controls: grid.id, onPage: (next) => pairs((next - 1) * pairPageSize) });
+      label: '만픽 정보 페이지', controls: grid.id, onPage: (next) => pairs((next - 1) * pairPageSize) });
     clear(pairBox).append(grid, pager);
     if (refocus) pager.querySelector('[aria-current="page"]')?.focus({ preventScroll: true });
   }
@@ -210,7 +211,7 @@ function reportPanel(ctx, summary, usedQuery) {
           ctx.api.download(manage + '/export/report.xlsx?' + usedQuery, 'SMOA-콜링-결과보고.xlsx')), 'small') : null)),
     h('div', { class: 'calling-report-grid' },
       h('section', {}, h('h3', { text: '차수별 연결 결과' }), callingTable(roundColumns(0), summary.byRound, '차수별 연결 결과')),
-      h('section', {}, h('div', { class: 'calling-report-head' }, h('h3', { text: '연결된 콜링자·인도자' }),
+      h('section', {}, h('div', { class: 'calling-report-head' }, h('h3', { text: '만픽 정보' }),
         connected.length ? h('div', { class: 'actions' }, range, pairPageControl) : null), pairBox)));
 }
 
@@ -517,8 +518,29 @@ function statsPanel(summary) {
       callingTable([...cols, ...countColumns(1, '만픽')], rows, label, { emptyText }));
   const hourEmpty = summary.missingTime ? '시간이 기록된 콜링이 없습니다.' : undefined;
   const lagMetrics = [['평균 소요일', lag.average], ['중앙값', lag.median], ['80% 도달 추정', lag.p80]];
+  const winners = summary.byRound.filter(r => r.count > 0).map(r => {
+    const callers = summary.byCallerRound.filter(c => c.round === r.round);
+    const best = Math.max(0, ...callers.map(c => c.successes));
+    const names = callers.filter(c => c.successes === best).map(c => c.caller).join(' · ');
+    return h('article', { class: 'panel calling-metric' }, h('strong', { text: r.roundLabel }),
+      h('p', { class: 'calling-metric-value', text: best ? names : '만픽 없음' }),
+      h('span', { class: 'calling-metric-foot', text: best ? number(best) + '건' : '시도 ' + number(r.count) + '건' }));
+  });
+  const patterns = summary.patterns;
+  const weekLabel = row => ['월', '화', '수', '목', '금', '토', '일'][row.period - 1] + '요일';
+  const byAge = { key: 'age', label: '나이대' };
   return h('div', { class: 'calling-stats' },
+    h('section', { class: 'panel calling-panel' }, h('div', { class: 'calling-panel-head' }, h('h2', { text: '차수별 최다 만픽 콜링자' })),
+      winners.length ? h('div', { class: 'calling-metrics' }, winners) : h('p', { class: 'muted', text: '선택한 기간에 콜링 기록이 없습니다.' })),
     h('section', { class: 'calling-metrics', 'aria-label': '콜링 요약' }, metrics.map(metric)),
+    patterns ? h('section', { class: 'calling-patterns' },
+      h('p', { class: 'muted', text: '만픽률은 해당 조건의 만픽 건수를 콜링 시도 건수로 나눈 비율입니다. 같은 대상자의 재콜링도 한 건씩 셉니다.' }),
+      h('div', { class: 'calling-breakdowns' },
+        breakdown('나이·시간대별 만픽률', [byAge, { label: '시간대', render: r => r.period < 0 ? '시간 미입력' : r.period + '시' }], patterns.ageHours),
+        breakdown('요일별 만픽률', [{ label: '요일', render: weekLabel }], patterns.weekdays),
+        breakdown('나이·요일별 연결률', [byAge, { label: '요일', render: weekLabel }], patterns.ageWeekdays),
+        breakdown('찾B 후 기간별 만픽률', [{ label: '찾B 이후', render: r => r.period ? r.period + '일 이내' : '당일' }], patterns.sinceFinding)),
+      h('p', { class: 'muted', text: '나이를 확인할 수 없는 시도 ' + number(patterns.missingAge) + '건은 나이 미상으로 표시합니다. 찾B 후 기간별 집계는 해당 일수 이내의 모든 시도가 분모이며, 찾기일 미입력·역순 ' + number(patterns.missingFindingDate) + '건은 제외합니다.' })) : null,
     summary.missingTime ? notice('info', '시간 미입력 ' + number(summary.missingTime) + '건은 시간대별 집계에서 제외됩니다.') : null,
     h('div', { class: 'calling-breakdowns calling-breakdowns-three' },
       breakdown('시간대별 만픽', [byHour], summary.byHour, hourEmpty), breakdown('콜링자별 만픽', [byCaller], summary.byCaller),

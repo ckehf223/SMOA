@@ -2,11 +2,13 @@ package com.smoa.organization;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.context.annotation.Profile;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -46,13 +48,25 @@ public class BusinessController {
     }
 
     @GetMapping("/organization/data/list")
-    public Map<String, Object> organization(@ModelAttribute Filters filters) {
-        return service.organization(CurrentAccount.require(), filters);
+    public Map<String, Object> organization(@ModelAttribute Filters filters, @RequestParam(required = false) String regionFilter,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf) {
+        return service.organization(CurrentAccount.require(), filters, regionFilter, asOf);
     }
 
     @GetMapping("/codes/data/list")
     public Map<String, Object> codes() {
         return service.codes();
+    }
+
+    @PostMapping("/codes/data/items")
+    public Map<String, String> addCode(@RequestBody BusinessWriteService.CodeInput input) {
+        return write.saveCode(input.groupCode(), input.code(), input, false);
+    }
+
+    @PutMapping("/codes/data/items/{group}/{code}")
+    public Map<String, String> editCode(@PathVariable String group, @PathVariable String code,
+            @RequestBody BusinessWriteService.CodeInput input) {
+        return write.saveCode(group, code, input, true);
     }
 
     @GetMapping("/goals/data/list")
@@ -118,7 +132,7 @@ public class BusinessController {
                         item.combined(), item.minutes(), item.matched(), item.findings(), item.previous(), item.change());
             }
             district.createFreezePane(0, 1);
-            for (var entry : Map.of("일자별", result.days(), "시간대별", result.hours()).entrySet()) {
+            for (var entry : Map.of("일자별", result.days(), "시간대별", result.hours(), "요일별", result.weekdays()).entrySet()) {
                 var sheet = workbook.createSheet(entry.getKey());
                 xlsxRow(sheet.createRow(0), entry.getKey(), "찾기", "노방 찾기", "노방 활동 중 찾기", "노방 분");
                 int index = 1;
@@ -195,6 +209,11 @@ public class BusinessController {
         return write.saveGoalPeriod(CurrentAccount.require(), null, input);
     }
 
+    @PostMapping("/goals/data/periods/batch")
+    public Map<String, Integer> copyGoalPeriods(@RequestBody BusinessWriteService.GoalBatchInput input) {
+        return write.copyGoalPeriods(CurrentAccount.require(), input);
+    }
+
     @PutMapping("/goals/data/periods/{id}")
     public Map<String, String> updateGoalPeriod(@PathVariable String id, @RequestBody GoalPeriodInput input) {
         return write.saveGoalPeriod(CurrentAccount.require(), id, input);
@@ -217,10 +236,13 @@ public class BusinessController {
     }
 
     @GetMapping("/organization/export")
-    public ResponseEntity<byte[]> exportOrganization(@ModelAttribute Filters filters) throws IOException {
-        return export("organization.xlsx", "구성원", rows(organization(filters), "members"),
+    public ResponseEntity<byte[]> exportOrganization(@ModelAttribute Filters filters,
+            @RequestParam(required = false) String regionFilter,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf) throws IOException {
+        return export("organization.xlsx", "구성원", rows(organization(filters, regionFilter, asOf), "members"),
                 "name", "이름", "regionName", "지역", "districtName", "구역",
-                "classLabel", "반", "title", "직책", "job", "직업구분", "status", "상태", "useInd", "사용여부");
+                "classLabel", "반", "title", "직책", "job", "직업구분", "status", "상태", "useInd", "사용여부",
+                "effectiveFrom", "사용 시작일", "effectiveTo", "사용 종료일");
     }
 
     @GetMapping("/goals/export")

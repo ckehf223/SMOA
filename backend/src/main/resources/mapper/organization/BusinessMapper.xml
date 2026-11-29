@@ -70,7 +70,11 @@
           FROM PSMSTR s
           <include refid="districtNames"/>
           LEFT JOIN CDBASE b ON b.PATTERN_ID = 'PS02' AND b.BASE_CODE = s.BAN_CODE
-         WHERE (s.EFF_DATE_FROM = COALESCE(
+         WHERE (
+            <choose>
+                <when test="exactMembership != null">s.EFF_DATE_FROM = #{exactMembership}</when>
+                <otherwise>
+            s.EFF_DATE_FROM = COALESCE(
                (SELECT MAX(e.EFF_DATE_FROM) FROM PSMSTR e
                  WHERE e.EMPL_ID = s.EMPL_ID AND e.EFF_DATE_FROM &lt;= #{memberAsOf}
                    AND e.EFF_DATE_TO &gt;= #{memberAsOf}),
@@ -79,7 +83,11 @@
                <if test="regionalRosterFallback">
                  OR (#{memberAsOf} &lt; s.EFF_DATE_FROM AND <include refid="initialRegionalRoster"/>)
                </if>
+                </otherwise>
+            </choose>
          )
+         <if test="strictRosterDate == true">AND #{memberAsOf} BETWEEN s.EFF_DATE_FROM AND s.EFF_DATE_TO</if>
+         <if test="regionFilter != null">AND s.ORG_MSTR_CODE = #{regionFilter}</if>
          <include refid="scope"><property name="a" value="s"/></include>
          <if test="id != null">AND s.EMPL_ID = #{id}</if>
          ORDER BY <include refid="memberDisplayOrder"/>
@@ -100,10 +108,26 @@
 
     <select id="selectCodes" resultType="map">
         SELECT PATTERN_ID AS groupCode, BASE_CODE AS code, CODE_NAME_HAN AS name,
-               SORT_NO AS sortOrder, 'Y' AS useInd, '[]' AS aliasesJson
+               SORT_NO AS sortOrder, 'Y' AS useInd, '[]' AS aliasesJson,
+               <include refid="codeVersion"/> AS version
           FROM CDBASE
          ORDER BY PATTERN_ID, SORT_NO, BASE_CODE
     </select>
+
+    <sql id="codeVersion">SHA2(JSON_ARRAY(CODE_NAME_HAN, SORT_NO, SYS_MUSR_DTTM), 256)</sql>
+
+    <insert id="insertCode">
+        INSERT INTO CDBASE (PATTERN_ID, BASE_CODE, CODE_NAME_HAN, SORT_NO, <include refid="auditColumns"/>)
+        VALUES (#{group}, #{code}, #{name}, #{sortOrder}, <include refid="auditValues"/>)
+    </insert>
+
+    <update id="updateCode">
+        UPDATE CDBASE
+           SET CODE_NAME_HAN = #{name}, SORT_NO = #{sortOrder},
+               SYS_MUSR_ID = #{stamp.userId}, SYS_MUSR_IP = #{stamp.ip},
+               SYS_MUSR_DTTM = GREATEST(#{stamp.utcNow}, DATE_ADD(SYS_MUSR_DTTM, INTERVAL 1 SECOND))
+         WHERE PATTERN_ID = #{group} AND BASE_CODE = #{code} AND <include refid="codeVersion"/> = #{version}
+    </update>
 
     <sql id="goalVersion">
         SHA2(JSON_ARRAY(s.TARGET_ID, s.START_DATE, s.END_DATE, s.TYPE, s.BAN_CODE, s.ORG_MSTR_CODE, s.ORG_CODE,
@@ -269,10 +293,18 @@
         UPDATE PSMSTR s
          SET s.EMPL_CODE = #{code}, s.EMPL_NAME_HAN = #{name}, s.ORG_MSTR_CODE = #{newRegion},
              s.ORG_CODE = #{newDistrict}, s.BAN_CODE = #{className}, s.TITLE_CODE = #{title},
-             s.JOB_CODE = #{job}, <include refid="auditUpdate"/>
+             s.JOB_CODE = #{job},
+             <if test="newEffectiveFrom != null">s.EFF_DATE_FROM = #{newEffectiveFrom}, s.EFF_DATE_TO = #{newEffectiveTo},</if>
+             <include refid="auditUpdate"/>
          WHERE s.EMPL_ID = #{id} AND s.EFF_DATE_FROM = #{effectiveFrom} AND s.SYS_MUSR_DTTM = #{version}
          <include refid="scope"><property name="a" value="s"/></include>
     </update>
+
+    <select id="countMembershipOverlap" resultType="int">
+        SELECT COUNT(*) FROM PSMSTR
+         WHERE EMPL_ID = #{id} AND EFF_DATE_FROM &lt;= #{newEffectiveTo} AND EFF_DATE_TO &gt;= #{newEffectiveFrom}
+         <if test="effectiveFrom != null">AND EFF_DATE_FROM &lt;&gt; #{effectiveFrom}</if>
+    </select>
 
     <update id="archiveMember">
         UPDATE PSMSTR s SET s.EFF_DATE_TO = #{previousDay}, <include refid="auditUpdate"/>

@@ -22,6 +22,40 @@ import com.smoa.permission.DistrictKey;
 @Repository
 @Profile("local-memory")
 class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
+    private final Map<Long, Map<String, Object>> profiles = new java.util.HashMap<>();
+
+    @Override
+    public synchronized Map<String, Object> targetForm(DistrictKey district, long id) {
+        Person row = lockTarget(district, LocalDate.now(), id);
+        if (row == null) return null;
+        var form = new java.util.HashMap<>(profiles.getOrDefault(id, Map.of()));
+        form.put("name", row.name());
+        form.put("employeeId", row.employeeId());
+        form.put("employeeName", row.employeeName());
+        form.put("className", row.className());
+        form.put("failDate", DailyEvangelismRules.databaseDate(row.failDate()));
+        form.put("revision", row.revision());
+        form.put("stageCode", row.stageCode());
+        form.put("findDate", DailyEvangelismRules.databaseDate(row.findDate()));
+        form.put("type1", row.type1());
+        form.put("type2", row.type2());
+        return form;
+    }
+
+    @Override
+    public synchronized void saveTargetForm(Map<String,Object> values) {
+        long id = (long) values.get("personId");
+        var stored = people.get(id);
+        if (stored == null || !stored.row().revision().equals(values.get("revision"))) throw DailyEvangelismService.stale();
+        var profile = profiles.computeIfAbsent(id, ignored -> new java.util.HashMap<>());
+        ((Map<?,?>) values.get("fields")).forEach((key, value) -> profile.put(key.toString(), value));
+        if (Boolean.TRUE.equals(values.get("phoneChanged"))) profile.put("phoneEnc", values.get("phoneEnc"));
+        Person before = stored.row();
+        var row = new Person(id, (Long) values.get("employeeId"), (String) values.get("name"), (String) values.get("employeeName"),
+                (String) values.get("className"), before.stageCode(), DailyEvangelismRules.storedDate(values.get("findDate")), before.failDate(),
+                before.failReason(), before.source(), String.valueOf(Long.parseLong(before.revision()) + 1), (String) values.get("type1"), (String) values.get("type2"));
+        people.put(id, new StoredPerson(stored.district(), row));
+    }
     private static final DistrictKey FIRST = new DistrictKey("R1", "D1");
     private static final Employee FIRST_INTRODUCER = new Employee(101, "가상 활동자 1", "1반");
     private final Map<DistrictKey, List<Employee>> roster = Map.of(

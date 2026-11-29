@@ -21,7 +21,7 @@
 .scope-value { display: flex; align-items: center; gap: 8px; padding: 9px 11px; font-size: 12px; border: 1px solid var(--design-nav-line); border-radius: 7px; background: var(--design-nav-control); }
 .scope-value .ico { width: 15px; height: 15px; }
 .menu-heading { display: flex; align-items: center; justify-content: space-between; min-height: 28px; margin: 0 4px 7px 10px; }
-.menu-heading a { padding: 3px 7px; border: 1px solid var(--design-nav-line); border-radius: 6px; background: var(--design-nav-control); font-size: 10px; font-weight: 600; color: var(--design-nav-ink); text-decoration: none; }
+.shell-body dialog:modal { position: fixed; inset: 0; margin: auto; max-block-size: calc(100dvh - 24px); }
 .sidenav a.nav-link { display: flex; align-items: center; gap: 8px; font-weight: 500; border-radius: 5px; }
 .sidenav .nav-link[aria-current="page"] { font-weight: 700; }
 .sidenav .nav-link-root, .sidenav .nav-group > summary { font-size: 12px; }
@@ -302,7 +302,7 @@
 
 @media (max-width: 760px) {
   .sidebar-scope { margin-block-end: 8px; }
-  .sidebar #logout, .menu-heading a { min-width: 44px; min-height: 44px; display: inline-grid; place-items: center; }
+  .sidebar #logout { min-width: 44px; min-height: 44px; display: inline-grid; place-items: center; }
   .page-head > .actions { width: 100%; }
   .page-head .btn { min-height: 44px; }
   .shell-body .workarea {

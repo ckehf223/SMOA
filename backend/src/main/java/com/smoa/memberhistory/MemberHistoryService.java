@@ -77,9 +77,12 @@ public class MemberHistoryService {
     public record Weekday(String label, long findings, List<Place> places) { }
     public record Bucket(String label, long findings) {}
     public record ClassTrend(String label, List<Bucket> dates, List<Hour> hours) {}
+    public record FindingScore(String place, Integer hour, String weekday, long findings, long findA, long habB) {
+        public long getScore() { return findings + 2 * findA + 3 * habB; }
+    }
     public record FindingDetail(Period period, List<Choice> choices, String selected, long findings,
             long missingPlaces, long missingTimes, List<Weekday> weekdays, List<Place> places, List<Hour> hours,
-            List<Bucket> ages, List<ClassTrend> classTrends) { }
+            List<Bucket> ages, List<ClassTrend> classTrends, List<FindingScore> scores) { }
 
     @Transactional(readOnly = true)
     public FullTime fullTime(AccessGrant grant, String anchor, String region, String district, String search) {
@@ -138,7 +141,8 @@ public class MemberHistoryService {
             result.add(new District(pair == null ? null : pair.regionCode(), pair == null ? null : pair.districtCode(),
                     pair == null ? "구역 미지정" : labels.getOrDefault(pair, pair.districtCode()), List.copyOf(rows), summarize(rows)));
         });
-        result.sort(Comparator.comparingInt((District item) -> ReferenceRepository.displayPosition(districtOrder,
+        result.sort(Comparator.comparing((District item) -> item.regionCode() != null)
+                .thenComparingInt(item -> ReferenceRepository.displayPosition(districtOrder,
                         DistrictKey.valid(item.regionCode(), item.districtCode()) ? new DistrictKey(item.regionCode(), item.districtCode()) : null))
                 .thenComparing(item -> Objects.toString(item.regionCode(), ""))
                 .thenComparing(item -> Objects.toString(item.districtCode(), "")));
@@ -199,6 +203,8 @@ public class MemberHistoryService {
         var hourCounts = new java.util.TreeMap<Integer, Long>(Comparator.nullsLast(Comparator.naturalOrder()));
         var classDays = new LinkedHashMap<String, java.util.SortedMap<String, Long>>();
         var classHours = new LinkedHashMap<String, java.util.SortedMap<Integer, Long>>();
+        record Slot(String place, Integer hour, int weekday) {}
+        var scored = new HashMap<Slot, long[]>();
         long missingPlaces = 0;
         long missingTimes = 0;
         for (var row : facts) {
@@ -207,6 +213,10 @@ public class MemberHistoryService {
             long count = ((Number) row.get("amount")).longValue();
             String place = Normalizer.normalize(text(row, "place"), Normalizer.Form.NFC);
             Integer hour = row.get("hourOfDay") instanceof Number n ? n.intValue() : null;
+            var amounts = scored.computeIfAbsent(new Slot(place, hour, dayIndex), ignored -> new long[3]);
+            amounts[0] += count;
+            amounts[1] += ((Number) row.getOrDefault("findA", 0)).longValue();
+            amounts[2] += ((Number) row.getOrDefault("habB", 0)).longValue();
             findings += count;
             Integer age = row.get("age") instanceof Number n ? n.intValue() : null;
             ageCounts.merge(age, count, Long::sum);
@@ -234,7 +244,16 @@ public class MemberHistoryService {
                 ageCounts.entrySet().stream().map(e -> new Bucket(e.getKey() == null ? "나이 미입력" : e.getKey() + "세", e.getValue())).toList(),
                 trends.stream().filter(classDays::containsKey).map(label -> new ClassTrend(label,
                         classDays.get(label).entrySet().stream().map(e -> new Bucket(e.getKey(), e.getValue())).toList(),
-                        hours(classHours.getOrDefault(label, java.util.Collections.emptySortedMap())))).toList());
+                        hours(classHours.getOrDefault(label, java.util.Collections.emptySortedMap())))).toList(),
+                scored.entrySet().stream().map(entry -> {
+                    var slot = entry.getKey();
+                    var amounts = entry.getValue();
+                    return new FindingScore(slot.place().isEmpty() ? "장소 미입력" : safe(slot.place()), slot.hour(),
+                            WEEKDAYS.get(slot.weekday()), amounts[0], amounts[1], amounts[2]);
+                }).sorted(Comparator.comparingLong(FindingScore::getScore).reversed()
+                        .thenComparing(FindingScore::place, comparable)
+                        .thenComparing(FindingScore::hour, Comparator.nullsLast(Comparator.naturalOrder()))
+                        .thenComparingInt(score -> WEEKDAYS.indexOf(score.weekday()))).toList());
     }
 
     private static List<Hour> hours(Map<Integer, Long> counts) {

@@ -89,6 +89,7 @@ class YeobeakIntakeService {
         row.put("birthDate", standardBirthDate(answers.birthDate(), request.submittedAt()));
         row.put("residence", PhoneMasker.mask(answers.residence()).text());
         row.put("place", answers.location());
+        row.put("consultTopic", answers.directing());
         row.put("referral", PhoneMasker.mask(answers.referral()).text());
         row.put("notes", PhoneMasker.mask(answers.notes()).text());
         row.put("phoneEnvelope", vault.sealText(answers.phone(), aad(applicationId, "PHONE_ENC")));

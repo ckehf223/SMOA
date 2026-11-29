@@ -37,6 +37,7 @@ import com.smoa.callingsheet.CallingSheetRepository.Update;
 import com.smoa.common.ApiException;
 import com.smoa.crypto.ContactVault;
 import com.smoa.crypto.ContactVault.PhoneSecret;
+import com.smoa.crypto.ContactCrypto.ContactCryptoException;
 import com.smoa.permission.DistrictKey;
 import com.smoa.program.ProgramAction;
 import com.smoa.reference.District;
@@ -48,7 +49,7 @@ import com.smoa.reference.ReferenceRepository;
  *   <li>범위: 매 호출마다 {@link ScopeSpec} 을 grant + 활성 구역으로 새로 계산한다. 요청의 지역·구역은 필터일 뿐 권한이 아니다.</li>
  *   <li>쓰기: 입력 전체를 먼저 검증한 뒤(허용 목록·길이·형식·참조) 저장한다. PATCH 는 키가 없으면 보존, 명시 null/빈 값이면 비움.
  *       기존 행 변경은 rowVersion 필수이며 다르면 409. 본표·회차·감사는 한 UnitOfWork 에서 처리한다.</li>
- *   <li>연락처: 일반 값은 전화번호 형태를 마스킹해 저장하고 원문은 ContactVault 로 봉인 보존한다. 원문·봉투는 응답·감사·예외에 없다.</li>
+ *   <li>연락처는 ContactVault 로 봉인한다. 전용 시트가 조회 권한과 구역을 확인한 뒤 원문을 표시하며 일반 조회와 엑셀에는 끝 네 자리만 제공한다.</li>
  * </ul>
  */
 @Service
@@ -62,7 +63,9 @@ public class CallingSheetService {
     private static final Pattern DIGITS = Pattern.compile("\\d{1,18}");
     private static final Set<String> BODY_KEYS = new LinkedHashSet<>();
     private static final Set<String> ROUND_KEYS = Set.of("code", "label", "callerUserId", "callerName", "remove");
-    private static final Set<String> ASSIGNMENT_FIELDS = Set.of("rowVersion", "assignedUserId", "notes", "rounds");
+    private static final Set<String> ASSIGNMENT_FIELDS = Set.of("rowVersion", "assignedUserId", "notes", "rounds", "manpikInfo", "manpikConfirmedAt");
+    private static final Set<String> MANUAL_FIELDS = Set.of("targetName", "phone", "callStatus", "foundDate", "introducerName",
+            "regionCode", "districtCode", "notes", "consultTopic", "manpikInfo", "manpikConfirmedAt", "assignedUserId", "rounds");
     private static final LocalDate MIN_DATE = LocalDate.of(1900, 1, 1);
     private static final LocalDate MAX_DATE = LocalDate.of(2100, 12, 31);
 
@@ -138,6 +141,35 @@ public class CallingSheetService {
     public record SheetPage(List<SheetRow> items, long total, int page, int size, String sort, boolean desc) {
     }
 
+    /** Dedicated worksheet response. Other screens, write responses and exports retain their masked projections. */
+    public Map<String, Object> worksheet(AccessGrant grant, Map<String, String> params) {
+        var page = list(grant, params);
+        var secrets = repository.worksheetSecrets(page.items().stream().map(SheetRow::id).toList(), ScopeSpec.of(grant, reference));
+        var items = page.items().stream().map(row -> {
+            var item = view(row);
+            var secret = secrets.get(row.id());
+            if (secret != null && vault.available()) {
+                String application = secret.applicationId();
+                String prefix = application == null ? null : "SMOA:v1:CALLING_SHEET:application:" + application + ":";
+                if (secret.phoneEnc() != null) {
+                    String aad = prefix == null ? CallingSheetAad.phone(repository.libraryId(), row.id()) : prefix + "PHONE_ENC";
+                    try { item.put("phone", vault.openText(secret.phoneEnc(), aad)); }
+                    catch (ContactCryptoException ex) { item.put("phoneUnavailable", true); }
+                }
+                if (prefix != null && secret.detailEnc() != null && isBlank(row.consultTopic())) {
+                    try {
+                        String value = vault.openText(secret.detailEnc(), prefix + "APPLICATION_DETAIL_ENC");
+                        item.put("consultTopic", PhoneMasker.mask(JSON.readTree(value).path("directing").asText("")).text());
+                    } catch (ContactCryptoException | com.fasterxml.jackson.core.JsonProcessingException ex) {
+                        item.put("topicUnavailable", true);
+                    }
+                }
+            }
+            return item;
+        }).toList();
+        return Map.of("items", items, "total", page.total(), "page", page.page(), "size", page.size(), "sort", page.sort(), "dir", page.desc() ? "desc" : "asc");
+    }
+
     public SheetRow get(AccessGrant grant, long id, boolean includeDeleted) {
         requireAction(grant, ProgramAction.READ);
         if (includeDeleted) {
@@ -178,9 +210,15 @@ public class CallingSheetService {
     // ================= 쓰기 =================
 
     public SheetRow create(AccessGrant grant, Map<String, Object> body) {
-        requireFullWrite(grant);
+        requireAction(grant, ProgramAction.WRITE);
         ScopeSpec scope = ScopeSpec.of(grant, reference);
         Parsed p = parse(body, true);
+        if (repository.assignmentOnly()) {
+            if (!MANUAL_FIELDS.containsAll(body.keySet())) throw ApiException.badRequest("INVALID_FIELD", "콜링시트 등록 항목을 확인하세요.");
+            validateSheetLimits(p);
+            if (p.fields.get(SheetField.CALL_STATUS) instanceof String status && status.length() > 20)
+                throw invalid(SheetField.CALL_STATUS);
+        }
         if (p.rowVersion != null) {
             throw ApiException.badRequest("INVALID_FIELD", "새 행에는 rowVersion 을 보낼 수 없습니다.");
         }
@@ -201,7 +239,7 @@ public class CallingSheetService {
             repository.lockForWrite();
             SheetRow created = repository.insert(new NewSheet(values, rounds),
                     id -> sealAll(id, p, null, p.fields.keySet()), stamp);
-            repository.appendAudit(audit("callingSheet.create", created.id(), grant, null, createdJson(created)), stamp);
+            if (!repository.assignmentOnly()) repository.appendAudit(audit("callingSheet.create", created.id(), grant, null, createdJson(created)), stamp);
             return created;
         });
     }
@@ -376,8 +414,14 @@ public class CallingSheetService {
 
     private static void validateAssignmentPatch(Map<String, Object> body, Parsed patch) {
         if (!ASSIGNMENT_FIELDS.containsAll(body.keySet())) {
-            throw ApiException.badRequest("INVALID_FIELD", "콜링 담당, 회차 배정, 특이사항만 수정할 수 있습니다.");
+            throw ApiException.badRequest("INVALID_FIELD", "콜링시트에서 수정할 수 없는 항목입니다.");
         }
+        validateSheetLimits(patch);
+    }
+
+    private static void validateSheetLimits(Parsed patch) {
+        if (patch.fields.get(SheetField.MANPIK_INFO) instanceof String info && info.length() > 1000)
+            throw invalid(SheetField.MANPIK_INFO);
         if (patch.fields.get(SheetField.NOTES) instanceof String notes && notes.length() > 2000) {
             throw ApiException.badRequest("INVALID_FIELD", "특이사항을 2,000자 이내로 입력하세요.");
         }

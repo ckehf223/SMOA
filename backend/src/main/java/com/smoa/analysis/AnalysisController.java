@@ -140,8 +140,8 @@ public class AnalysisController {
                 row(teams, g.district(), g.className(), c.label(), c.days(), c.started(), c.completed(), c.reached(), c.observing(), c.rate());
             });
             var staffing = book.createSheet("반별 인력");
-            row(staffing, "반", "명부", "전일자", "반일자", "직장인", "기타", "미입력", "참여자", "참여 전일자", "참여 반일자",
-                    "참여 직장인", "참여 기타", "참여 미입력", "순인분", "연결 찾기", "찾B", "관찰 완료", "7일 내 만픽", "관찰 중");
+            row(staffing, "반", "명부", "전일자", "반일자", "직장인", "미입력", "참여자", "참여 전일자", "참여 반일자",
+                    "참여 직장인", "참여 미입력", "순인분", "연결 찾기", "찾B", "관찰 완료", "7일 내 만픽", "관찰 중");
             result.staffing().classes().forEach(c -> {
                 var values = new java.util.ArrayList<Object>(List.of(c.label(), c.roster()));
                 DiagnosticStaffing.ROLES.forEach(role -> values.add(c.roles().getOrDefault(role, 0L)));

@@ -1,5 +1,6 @@
 import { h, select } from './ui.js';
 import { attachHeaderGrid } from './header-grid.js';
+import { programPreferenceRoute } from './app-route.js';
 
 export const TABLE_PAGE_SIZES = Object.freeze([10, 25, 50, 100]);
 
@@ -61,7 +62,7 @@ function tableTitle(table, viewport) {
 
 function preferenceKey(table, viewport, title) {
   if (viewport.dataset.tableKey) return viewport.dataset.tableKey;
-  const route = location.hash.split('?')[0];
+  const route = programPreferenceRoute();
   const heading = title.replace(/\d+/g, '#');
   const visibleColumns = [...table.tHead?.rows || []].map((row) =>
     [...row.cells].map((cell) => cell.textContent.trim()).join('|')).join('/');

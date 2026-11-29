@@ -63,7 +63,9 @@ public final class AfterReportData {
     public record Page(List<Report> items, long total, int page, int size) {}
 
     public record Analysis(List<PeriodTotals> daily, List<PeriodTotals> monthly,
-            List<ChecklistTotals> checklist) {}
+            List<ChecklistTotals> checklist, long opinionCount, List<OpinionTheme> opinionThemes) {}
+
+    public record OpinionTheme(String label, long reports) {}
 
     public record PeriodTotals(String period, long organizerReports, long participantReports, long headcount,
             long organizerFindings, long participantFindings) {}

@@ -20,6 +20,11 @@ import com.smoa.crypto.ContactVault.PhoneSecret;
  * </ul>
  */
 public interface CallingSheetRepository {
+    record WorksheetSecret(String phoneEnc, String applicationId, String detailEnc) {
+        @Override public String toString() { return "WorksheetSecret[sealed]"; }
+    }
+
+    Map<Long, WorksheetSecret> worksheetSecrets(List<Long> ids, ScopeSpec scope);
 
     enum Outcome { OK, NOT_FOUND, CONFLICT }
 
@@ -80,7 +85,7 @@ public interface CallingSheetRepository {
     /** 기존 연락처 암호화의 AAD에 사용하는 호환 키. */
     String libraryId();
 
-    /** 신규 DB 스키마는 본표의 담당·특이사항과 회차 배정을 수정한다. */
+    /** DB 시트의 신규 등록 및 담당·회차·만픽·특이사항 편집 방식을 사용한다. */
     default boolean assignmentOnly() {
         return false;
     }

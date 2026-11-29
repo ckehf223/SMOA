@@ -3,6 +3,7 @@ import { mobileRecordList } from './mobile-record-list.js';
 import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
 import { clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
+import { calendarPeriod } from './report-view.js';
 
 const LABELS = { ORGANIZER: '주관자', PARTICIPANT: '활동자' };
 const SCORES = [['1', '1 아니다'], ['2', '2 때때로'], ['3', '3 그렇다']];
@@ -11,6 +12,7 @@ const MAX_RANGES = 24;
 const MAX_COUNT = 9_999_999_999_999;
 const CSS_PATH = '/assets/css/after-report.css';
 const VIEWS = {
+  opinions: '의견 종합',
   records: '전체 기록',
   daily: '일별 활동 집계',
   monthly: '월별 찾기 실적',
@@ -46,6 +48,32 @@ function reportTable(columns, rows, label, emptyMessage) {
 }
 
 function analysisTable(view, data) {
+  if (view === 'opinions') {
+    const total = (key) => data.daily.reduce((sum, row) => sum + (row[key] || 0), 0);
+    const questions = data.checklist.filter(row => row.total);
+    const ordered = questions.slice().sort((a, b) => b.score3Rate - a.score3Rate);
+    const strongest = ordered[0];
+    const followUp = ordered.at(-1);
+    const themes = data.opinionThemes || [];
+    const opinionCount = data.opinionCount || 0;
+    const rate = (question) => percent.format(question.score3Rate / 100);
+    return h('div', { class: 'after-report-insights' },
+      h('div', { class: 'after-report-insight-cards' }, [
+        ['주관자 보고', total('organizerReports')], ['활동자 보고', total('participantReports')],
+        ['주관자 보고의 전체 찾기', total('organizerFindings')], ['활동자 보고의 본인 찾기', total('participantFindings')],
+      ].map(([label, value]) => h('article', {}, h('span', { text: label }), h('strong', { text: number.format(value) + '건' })))),
+      h('section', {}, h('h4', { text: '활동자 체크리스트 해석' }),
+        strongest ? h('p', { text: `‘${strongest.label}’에서 ‘그렇다’ 응답이 ${rate(strongest)}로 가장 높았습니다(응답 ${number.format(strongest.total)}건).` })
+          : h('p', { class: 'muted', text: '조회 기간에 체크리스트 응답이 없습니다.' }),
+        followUp && followUp.score3Rate < strongest.score3Rate ? h('p', {
+          text: `‘${followUp.label}’의 ‘그렇다’ 비율은 ${rate(followUp)}입니다(응답 ${number.format(followUp.total)}건). 다음 활동 전에 이 항목의 진행 방식을 함께 점검해 보세요.`,
+        }) : null),
+      h('section', {}, h('h4', { text: '특이사항·비고의 주요 주제' }),
+        h('p', { class: 'muted', text: opinionCount ? `의견이 입력된 보고 ${number.format(opinionCount)}건에서 정해진 주제별 키워드를 집계했습니다. 같은 보고가 여러 주제에 포함될 수 있습니다.` : '조회 기간에 입력된 의견이 없습니다.' }),
+        themes.length ? h('ul', {}, themes.map(theme => h('li', {}, h('strong', { text: theme.label }), ' ',
+          h('span', { text: number.format(theme.reports) + '건' })))) :
+          opinionCount ? h('p', { class: 'muted', text: '반복해서 확인할 수 있는 분류 키워드가 없습니다.' }) : null));
+  }
   const count = (key, label) => ({ label, render: (row) => h('span', { class: 'numeric', text: number.format(row[key]) }) });
   if (view === 'checklist') {
     return reportTable([
@@ -88,7 +116,9 @@ export async function mount(ctx) {
   const tabs = all ? h('div', { class: 'after-report-tabs', role: 'tablist', 'aria-label': '전체 사후 보기' }) : null;
   const results = new Map();
   const tabButtons = new Map();
-  let activeView = 'records';
+  let activeView = all ? 'opinions' : 'records';
+  const weekStart = (await ctx.api.get('/api/auth/calendar').catch(() => null))?.weekStart ?? 0;
+  if (!root.isConnected) return;
   let applied = {};
   let requestId = 0;
   const sizeKey = `${ctx.programId}:사후 보고 목록`;
@@ -140,7 +170,7 @@ export async function mount(ctx) {
         selectView(views[next][0], true);
       },
     });
-    button.prepend(icon({ records: 'file', daily: 'activity', monthly: 'target', checklist: 'check' }[view]));
+    button.prepend(icon({ opinions: 'activity', records: 'file', daily: 'activity', monthly: 'target', checklist: 'check' }[view]));
     tabButtons.set(view, button);
     tabs.append(button);
   });
@@ -159,7 +189,9 @@ export async function mount(ctx) {
   } },
   field('활동 시작일', from), field('활동 종료일', to), field('구역', scope),
   h('button', { type: 'submit', class: 'btn primary' }, icon('search'), '조회'),
-  action('초기화', () => { filters.reset(); apply(); }));
+  action('초기화', () => { filters.reset(); apply(); }),
+  h('div', { class: 'actions after-report-periods' }, [['lastWeek', '지난주'], ['week', '금주']].map(([period, label]) =>
+    action(label, () => { [from.value, to.value] = calendarPeriod(period, weekStart); apply(); }, 'small'))));
   if (canWrite) {
     const add = action('보고 등록', (event) => {
       showEditor(ctx, options, districtChoices, scope.value, organizer, event.currentTarget, () => load(1));
@@ -231,23 +263,29 @@ export async function mount(ctx) {
 function showReport(ctx, options, report, district, trigger) {
   const organizer = report.role === 'ORGANIZER';
   const { dialog, heading, content } = dialogWithTitle(ctx, `${LABELS[report.role]} 사후 보고`, trigger);
-  const rows = [
-    ['활동일', report.date], ['구역', district], ['타임', report.slot], ['활동 장소', report.location], ['성명', report.name],
-    [organizer ? '주관 시간' : '활동 시간', report.timeRanges.map(({ start, end }) => `${start} – ${end}`).join('\n')],
-    ...(organizer
-      ? [['활동자 수', report.headcount], ['전체 찾기 건수', report.findings], ['본인 찾기 건수', report.personalFindings],
-        ['물약 포지션', report.potionName], ['특이사항', report.notes]]
-      : [['본인 찾기 건수', report.findings], ['비고', report.remarks]]),
-  ];
+  const rows = [['활동일', report.date], ['구역', district], ['타임', report.slot],
+    ['활동 장소', report.location], ['성명', report.name],
+    ...(organizer && report.potionName ? [['물약 포지션', report.potionName]] : [])];
+  const outcomes = organizer ? [['활동자 수', report.headcount], ['전체 찾기', report.findings],
+    ['본인 찾기', report.personalFindings]] : [['본인 찾기', report.findings]];
   const questions = organizer ? options.organizerChecks : options.participantChecks;
   const answers = organizer ? report.organizerChecklist : report.participantScores;
   const labels = organizer ? { true: '예', false: '아니오' } : Object.fromEntries(SCORES);
   content.append(
+    h('div', { class: 'after-report-insight-cards' }, outcomes.map(([label, value]) =>
+      h('article', {}, h('span', { text: label }), h('strong', { text: value == null ? '—' : number.format(value) })))),
     h('dl', { class: 'after-report-details' }, rows.map(([label, value]) =>
       h('div', { class: 'after-report-detail-pair' }, h('dt', { text: label }), h('dd', { text: value ?? '—' })))),
+    h('section', { class: 'after-report-detail-section' },
+      h('h4', { text: organizer ? '주관 시간' : '활동 시간' }),
+      report.timeRanges?.length ? h('ul', { class: 'after-report-time-summary' },
+        report.timeRanges.map(({ start, end }) => h('li', { text: `${start} – ${end}` }))) :
+        h('p', { class: 'muted', text: '미입력' })),
     h('h4', { text: organizer ? '주관자 체크리스트' : '활동 체크리스트' }),
     h('ol', { class: 'after-report-check-results' }, questions.map((question, index) =>
-      h('li', {}, question, ' ', h('strong', { text: labels[answers?.[index]] ?? '—' })))),
+      h('li', {}, h('span', { text: question }), h('strong', { class: 'badge', text: labels[answers?.[index]] ?? '—' })))),
+    h('section', { class: 'after-report-detail-section' }, h('h4', { text: organizer ? '특이사항' : '비고' }),
+      h('p', { class: 'after-report-opinion', text: (organizer ? report.notes : report.remarks) || '미입력' })),
     h('div', { class: 'record-dialog-actions actions' }, action('닫기', () => dialog.close(), 'primary')),
   );
   dialog.showModal();

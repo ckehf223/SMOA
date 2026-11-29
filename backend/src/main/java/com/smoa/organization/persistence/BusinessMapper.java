@@ -17,6 +17,10 @@ public interface BusinessMapper {
 
     List<Map<String, Object>> selectCodes(Map<String, Object> query);
 
+    int insertCode(Map<String, Object> row);
+
+    int updateCode(Map<String, Object> row);
+
     List<Map<String, Object>> selectGoals(Map<String, Object> query);
 
     List<Map<String, Object>> selectMatchingGoalPeriods(Map<String, Object> query);
@@ -43,6 +47,8 @@ public interface BusinessMapper {
     int updateMember(Map<String, Object> row);
 
     int archiveMember(Map<String, Object> row);
+
+    int countMembershipOverlap(Map<String, Object> row);
 
 
     int insertGoal(Map<String, Object> row);

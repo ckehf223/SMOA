@@ -107,6 +107,8 @@ public interface RecordRepository {
     /** 삭제된 행도 돌려준다(삭제 여부는 Person.deleted()). 범위 밖이면 empty. */
     Optional<Person> findPerson(String id, DataScope scope);
 
+    Optional<String> editPhoneEnvelope(String id, DataScope scope);
+
     /** 새 행을 만든다(PK 는 저장소가 부여, 중복 이름·코드 허용). 연락처는 {@link #attachInitialPhone} 로 따로 붙인다. */
     Person insertPerson(Person person);
 

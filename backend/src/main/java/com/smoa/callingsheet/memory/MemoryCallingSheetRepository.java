@@ -41,6 +41,17 @@ import com.smoa.records.RecordRepository;
 @Repository
 @Profile("local-memory")
 public class MemoryCallingSheetRepository implements CallingSheetRepository {
+    @Override
+    public synchronized Map<Long, WorksheetSecret> worksheetSecrets(List<Long> ids, ScopeSpec scope) {
+        Map<Long, WorksheetSecret> result = new TreeMap<>();
+        for (long id : ids) {
+            var row = rows.get(id);
+            if (row != null && !row.deleted() && scope.covers(row.regionCode(), row.districtCode()) && phones.containsKey(id)) {
+                result.put(id, new WorksheetSecret(phones.get(id).envelope(), null, null));
+            }
+        }
+        return result;
+    }
 
     public static final String LIBRARY_ID = "LOCAL-MEMORY";
     private static final DateTimeFormatter UTC = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'");

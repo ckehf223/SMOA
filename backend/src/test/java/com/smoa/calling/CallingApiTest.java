@@ -31,7 +31,8 @@ class CallingApiTest extends ApiTestBase {
                     .andExpect(jsonPath("$.items[0].personId").value(visibleTarget))
                     .andExpect(jsonPath("$.items[0].date").value("2026-01-04"))
                     .andExpect(jsonPath("$.summary.totals.count").value(1))
-                    .andExpect(jsonPath("$.summary.connected.length()").value(1));
+                    .andExpect(jsonPath("$.summary.connected.length()").value(1))
+                    .andExpect(jsonPath("$.summary.connected[0].personName").value("가상R1"));
             reader.get(STATS + "/summary?round=1").andExpect(status().isOk())
                     .andExpect(jsonPath("$.totals.successes").value(1)).andExpect(jsonPath("$.connected.length()").value(0));
             reader.get(firstItem).andExpect(status().isOk()).andExpect(jsonPath("$.notes").value("***-****-0000"));

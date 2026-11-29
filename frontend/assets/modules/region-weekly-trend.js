@@ -116,7 +116,7 @@ export function weeklyTrend(ctx, state) {
   const root = h('section', { class: 'region-weekly-trend', 'aria-label': '구역별 8주 추이' }, filters, status, results);
   let data;
   let loadId = 0;
-  const label = (option) => state.region ? option.name : `${option.regionName} / ${option.name}`;
+  const label = (option) => state.region === option.regionCode ? option.name : `${option.regionName} / ${option.name}`;
 
   function options(control, choices, value) {
     const chosen = choices.some(([key]) => key === value) ? value : choices[0][0];
@@ -129,7 +129,8 @@ export function weeklyTrend(ctx, state) {
     const choices = items.map((option) => [districtKey(option), label(option)]);
     options(district, [['', '전체 구역'], ...choices], state.district);
     state.district = district.value;
-    options(compare, [['', '비교 안 함'], ...choices.filter(([key]) => key !== state.district)], state.compare);
+    const comparisonOptions = (data.compareDistricts || data.districts).map(option => [districtKey(option), label(option)]);
+    options(compare, [['', '비교 안 함'], ...comparisonOptions.filter(([key]) => key !== state.district)], state.compare);
     state.compare = compare.value;
     return items;
   }
@@ -139,6 +140,11 @@ export function weeklyTrend(ctx, state) {
     const applied = { anchor: anchor.value, includeCurrent: window.value === 'current', region: data ? region.value : state.region || '' };
     const query = new URLSearchParams({ anchor: applied.anchor, includeCurrent: String(applied.includeCurrent) });
     if (applied.region) query.set('regionCode', applied.region);
+    if (state.compare) {
+      const [regionCode, districtCode] = JSON.parse(state.compare);
+      query.set('compareRegion', regionCode);
+      query.set('compareDistrict', districtCode);
+    }
     submit.disabled = true;
     if (download) download.disabled = true;
     results.setAttribute('aria-busy', 'true');
@@ -177,13 +183,14 @@ export function weeklyTrend(ctx, state) {
     state.metric = metric.value;
     const { weeks, comparison } = data;
     const makeSeries = (key) => {
-      const option = items.find((row) => districtKey(row) === key);
+      const option = (data.compareDistricts || data.districts).find((row) => districtKey(row) === key);
       const measure = (week) => key
         ? week?.districts.find((row) => districtKey(row) === key)?.stages[stage.value] : week?.total[stage.value];
       return { label: option ? label(option) : '전체 구역', measures: weeks.map(measure), prior: measure(comparison) };
     };
     const series = [makeSeries(state.district), ...(state.compare ? [makeSeries(state.compare)] : [])];
     const mini = state.district ? series : items.map((option) => makeSeries(districtKey(option)));
+    if (!state.district && state.compare && !items.some(option => districtKey(option) === state.compare)) mini.push(series[1]);
     const scale = ceilingFor(series, metric.value);
     const smallScale = ceilingFor(mini, metric.value);
     const hasPlottableData = series.some((line) => [...line.measures, line.prior]
@@ -234,7 +241,7 @@ export function weeklyTrend(ctx, state) {
 
   region.addEventListener('change', () => void load());
   district.addEventListener('change', () => { state.district = district.value; if (data) render(); });
-  compare.addEventListener('change', () => { state.compare = compare.value; if (data) render(); });
+  compare.addEventListener('change', () => { state.compare = compare.value; void load(); });
   for (const control of [stage, metric]) control.addEventListener('change', () => { if (data) render(); });
   void load();
   return root;

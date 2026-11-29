@@ -71,12 +71,12 @@ public class RegionDataService {
     public record TimeRow(String time, int findings, int streetFindings, int matched, long minutes) {
     }
 
-    public record DistrictHours(String name, List<TimeRow> hours) {
+    public record DistrictHours(String name, List<TimeRow> hours, List<TimeRow> weekdays) {
     }
 
     public record Result(LocalDate from, LocalDate to, LocalDate previousFrom, LocalDate previousTo, String classification2,
             DistrictRow total, List<DistrictRow> items, List<TimeRow> days, List<TimeRow> hours,
-            List<DistrictHours> districtHours, List<String> classifications, List<Map<String, Object>> districts, com.smoa.analytics.PerformanceService.Overview stages) {
+            List<DistrictHours> districtHours, List<TimeRow> weekdays, List<String> classifications, List<Map<String, Object>> districts, com.smoa.analytics.PerformanceService.Overview stages) {
     }
 
     private record Credited(DistrictKey district, String member) {
@@ -97,8 +97,7 @@ public class RegionDataService {
             throw ApiException.badRequest("INVALID_DATE_RANGE", "조회 기간을 확인해 주세요.");
         }
         boolean sparse = !compare || period > 3660;
-        String selectedClassification = request.classification2() == null ? STREET
-                : "all".equals(request.classification2()) ? null : BusinessService.optional(request.classification2(), 60);
+        String selectedClassification = "all".equals(request.classification2()) ? null : BusinessService.optional(request.classification2(), 60);
         LocalDate previousFrom = compare ? from.minusDays(period) : null;
         LocalDate previousTo = compare ? from.minusDays(1) : null;
         var scope = enforcer.effectiveScope(grant);
@@ -136,7 +135,7 @@ public class RegionDataService {
             var district = member.district();
             if (!isSelected.test(district)) continue;
             rosterByName.computeIfAbsent(new Credited(district, normalize(member.name())), unused -> new ArrayList<>()).add(member.id());
-            if (!dimension(selectedClass, member.className(), classes) || !employment(job, member.jobCode(), member.id(), jobs)) continue;
+            if (!dimension(selectedClass, member.className(), classes) || !employment(job, member.jobCode(), jobs)) continue;
             group(tally, district).members.add(member.id());
             total.members.add(member.id());
         }
@@ -149,7 +148,7 @@ public class RegionDataService {
         for (var row : rows.activities()) {
             var district = row.district();
             if (!isSelected.test(district)) continue;
-            if (!dimension(selectedClass, row.className(), classes) || !employment(job, row.jobCode(), row.workerId(), jobs)) continue;
+            if (!dimension(selectedClass, row.className(), classes) || !employment(job, row.jobCode(), jobs)) continue;
             String classification = row.classification();
             String member = resolveMember(row.workerId(), row.workerName(), district, rosterByName);
             LocalDate day = row.date();
@@ -184,7 +183,7 @@ public class RegionDataService {
         for (var row : rows.findings()) {
             var district = row.district();
             if (!isSelected.test(district) || !dimension(selectedClass, row.className(), classes)
-                    || !employment(job, row.jobCode(), row.workerId(), jobs)) continue;
+                    || !employment(job, row.jobCode(), jobs)) continue;
             var day = row.date();
             if (day == null) {
                 continue;
@@ -210,6 +209,8 @@ public class RegionDataService {
                 group.findings++;
                 total.findings++;
                 daily.findings++;
+                group.weekdays.get(day.getDayOfWeek().getValue() - 1).findings++;
+                total.weekdays.get(day.getDayOfWeek().getValue() - 1).findings++;
                 if (time != null) {
                     total.hours.get(time.getHour()).findings++;
                     group.hours.get(time.getHour()).findings++;
@@ -217,6 +218,9 @@ public class RegionDataService {
             }
             if (STREET.equals(classification)) {
                 daily.streetFindings++;
+                int weekday = day.getDayOfWeek().getValue() - 1;
+                group.weekdays.get(weekday).streetFindings++;
+                total.weekdays.get(weekday).streetFindings++;
                 if (time != null) {
                     Time hourly = total.hours.get(time.getHour());
                     Time districtHour = group.hours.get(time.getHour());
@@ -231,6 +235,8 @@ public class RegionDataService {
                         daily.matched++;
                         hourly.matched++;
                         districtHour.matched++;
+                        group.weekdays.get(weekday).matched++;
+                        total.weekdays.get(weekday).matched++;
                     }
                 }
             }
@@ -238,7 +244,9 @@ public class RegionDataService {
         return new Result(from, to, previousFrom, previousTo, selectedClassification,
                 total.row(null, compare), tally.entrySet().stream().map(e -> e.getValue().row(e.getKey(), compare)).toList(),
                 days.values().stream().map(Time::row).toList(), total.hours.stream().map(Time::row).toList(),
-                tally.values().stream().map(t -> new DistrictHours(t.name, t.hours.stream().map(Time::row).toList())).toList(),
+                tally.values().stream().map(t -> new DistrictHours(t.name, t.hours.stream().map(Time::row).toList(),
+                        t.weekdays.stream().map(Time::row).toList())).toList(),
+                total.weekdays.stream().map(Time::row).toList(),
                 List.copyOf(classifications), districts, performance == null ? null : performance.overview(grant,
                         "regionData", request.from(), request.to(), regionCode, districtCode, selectedClass,
                         selectedClassification, job, null, open));
@@ -251,11 +259,9 @@ public class RegionDataService {
         return !empty && (selected.equals(recorded) || codes.getOrDefault(selected, selected).equals(recorded));
     }
 
-    private static boolean employment(String selected, String recorded, String workerId, Map<String, String> codes) {
-        if (selected == null) return true;
-        boolean linked = workerId != null && !workerId.isBlank();
-        if ("__unlinked__".equals(selected)) return !linked;
-        return linked && dimension(selected, recorded, codes);
+    private static boolean employment(String selected, String recorded, Map<String, String> codes) {
+        return selected == null || com.smoa.analytics.ReportFilterOptions.employmentCode(codes, selected)
+                .equals(com.smoa.analytics.ReportFilterOptions.employmentCode(codes, recorded));
     }
 
     private static List<Span> merge(List<Span> spans) {
@@ -314,6 +320,7 @@ public class RegionDataService {
         private final Set<String> street = new HashSet<>();
         private final Set<String> socialing = new HashSet<>();
         private final List<Time> hours = new ArrayList<>(24);
+        private final List<Time> weekdays = List.of("월", "화", "수", "목", "금", "토", "일").stream().map(Time::new).toList();
         private long minutes;
         private int matched;
         private int findings;
@@ -342,6 +349,7 @@ public class RegionDataService {
                     long elapsed = Duration.between(start, end).toMinutes();
                     minutes += elapsed;
                     hours.get(start.getHour()).minutes += elapsed;
+                    weekdays.get(start.getDayOfWeek().getValue() - 1).minutes += elapsed;
                     Time day = days.get(start.toLocalDate());
                     if (day != null) {
                         day.minutes += elapsed;

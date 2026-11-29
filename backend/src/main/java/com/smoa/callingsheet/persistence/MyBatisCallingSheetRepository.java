@@ -32,6 +32,16 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
     }
 
     @Override
+    public Map<Long, WorksheetSecret> worksheetSecrets(List<Long> ids, ScopeSpec scope) {
+        Map<Long, WorksheetSecret> result = new HashMap<>();
+        if (ids.isEmpty()) return result;
+        for (var row : mapper.selectWorksheetSecrets(ids, scope.unassigned(), scope.districtPairs())) {
+            result.put(num(row.get("id")), new WorksheetSecret(str(row, "phoneEnc"), str(row, "applicationId"), str(row, "detailEnc")));
+        }
+        return result;
+    }
+
+    @Override
     public String libraryId() {
         return "SYSTEM";
     }
@@ -84,7 +94,8 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
     @Override
     public Result update(long id, Update update, long expectedVersion, ScopeSpec scope, AuditStamp stamp) {
         if (update.phoneChange() || update.changes().keySet().stream()
-                .anyMatch(field -> field != SheetField.ASSIGNED_USER_ID && field != SheetField.NOTES)) {
+                .anyMatch(field -> field != SheetField.ASSIGNED_USER_ID && field != SheetField.NOTES
+                        && field != SheetField.MANPIK_INFO && field != SheetField.MANPIK_CONFIRMED_AT)) {
             throw unsupported();
         }
         Map<String, Object> values = writeParams(stamp);
@@ -116,7 +127,23 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
 
     @Override
     public SheetRow insert(NewSheet sheet, LongFunction<Secrets> sealer, AuditStamp stamp) {
-        throw unsupported();
+        var values = writeParams(stamp);
+        sheet.values().forEach((field, value) -> values.put(field.key(), value));
+        if (mapper.insertManualSheet(values) != 1 || !(values.get("id") instanceof Number key))
+            throw new IllegalStateException("콜링시트 행을 등록하지 못했습니다.");
+        long id = key.longValue();
+        var secret = sealer.apply(id);
+        if (secret.phone() != null || secret.sourceEnc() != null) {
+            values.put("phoneEnc", secret.phone() == null ? null : secret.phone().envelope());
+            values.put("phoneLast4", secret.phone() == null ? null : secret.phone().last4());
+            values.put("sourceEnc", secret.sourceEnc());
+            if (mapper.attachManualSecrets(values) != 1) throw new IllegalStateException("콜링시트 연락처를 저장하지 못했습니다.");
+        }
+        sheet.rounds().forEach(round -> saveRound(id, round, stamp));
+        String region = (String)values.get("regionCode"), district = (String)values.get("districtCode");
+        ScopeSpec scope = region == null ? new ScopeSpec(true, java.util.Set.of()) :
+                new ScopeSpec(false, java.util.Set.of(new com.smoa.permission.DistrictKey(region, district)));
+        return find(id, scope, false).orElseThrow();
     }
 
     @Override
@@ -150,7 +177,7 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
     }
 
     private static ApiException unsupported() {
-        return ApiException.notConnected("DB 콜링시트에서는 담당·회차 배정과 특이사항을 수정할 수 있습니다.");
+        return ApiException.notConnected("DB 콜링시트에서는 신규 등록, 담당·회차 배정, 만픽 정보·날짜와 특이사항 편집을 지원합니다.");
     }
 
     private static Map<String, Object> writeParams(AuditStamp stamp) {

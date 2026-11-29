@@ -56,6 +56,15 @@ class CallingSheetApiTest extends ApiTestBase {
                 .andExpect(jsonPath("$.byDistrict[0].regionCode").value("R1"));
         restricted.get(ITEMS + "?regionCode=R2&districtCode=D1").andExpect(jsonPath("$.total").value(0));
         restricted.get(ITEMS + "/" + hidden).andExpect(status().isNotFound());
+        var sheetReader = loggedIn(createAccount(createPackage("시트 읽기", perms("callingSheet", ro()), org("R1", "D1"))));
+        sheetReader.get(BASE + "/worksheet").andExpect(status().isOk())
+                .andExpect(jsonPath("$.items.length()").value(1)).andExpect(jsonPath("$.items[0].id").value(visible))
+                .andExpect(jsonPath("$.items[0].phone").value(TEST_PHONE))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Cache-Control", "no-store"));
+        sheetReader.get(BASE + "/worksheet?regionCode=R2&districtCode=D1").andExpect(jsonPath("$.total").value(0));
+        sheetReader.get(ITEMS + "/" + visible).andExpect(jsonPath("$.phone").doesNotExist());
+        sheetReader.post(ITEMS + "/batch", Map.of("items", List.of(Map.of("id", visible,"rowVersion", 1,"notes","수정"))))
+                .andExpect(status().isForbidden());
         restricted.patch(ITEMS + "/" + hidden, Map.of("rowVersion", 1, "notes", "금지"))
                 .andExpect(status().isNotFound());
         restricted.patch(ITEMS + "/" + visible, Map.of("rowVersion", 1, "regionCode", "R2"))

@@ -35,8 +35,9 @@ public class RegionTrendController {
     @GetMapping("/data/weekly-trend")
     public RegionTrendService.Trend trend(@RequestParam(required = false) String anchor,
             @RequestParam(defaultValue = "false") boolean includeCurrent,
-            @RequestParam(required = false) String regionCode, @RequestParam(required = false) String districtCode) {
-        return trends.trend(CurrentAccount.require(), anchor, includeCurrent, regionCode, districtCode);
+            @RequestParam(required = false) String regionCode, @RequestParam(required = false) String districtCode,
+            @RequestParam(required = false) String compareRegion, @RequestParam(required = false) String compareDistrict) {
+        return trends.trend(CurrentAccount.require(), anchor, includeCurrent, regionCode, districtCode, compareRegion, compareDistrict);
     }
 
     @GetMapping("/export/weekly-trend.xlsx")
@@ -45,11 +46,11 @@ public class RegionTrendController {
             @RequestParam String stage, @RequestParam(required = false) String primaryRegion,
             @RequestParam(required = false) String primaryDistrict, @RequestParam(required = false) String compareRegion,
             @RequestParam(required = false) String compareDistrict) throws IOException {
-        var result = trends.trend(CurrentAccount.require(), anchor, includeCurrent, regionCode, null);
+        var result = trends.trend(CurrentAccount.require(), anchor, includeCurrent, regionCode, null, compareRegion, compareDistrict);
         var selectedStage = result.stages().stream().filter(s -> s.key().equals(stage)).findFirst()
                 .orElseThrow(() -> ApiException.badRequest("INVALID_STAGE", "조회할 단계를 선택해 주세요."));
-        var primary = selection(result, regionCode, primaryRegion, primaryDistrict);
-        var comparison = selection(result, regionCode, compareRegion, compareDistrict);
+        var primary = selection(result.districts(), regionCode, primaryRegion, primaryDistrict);
+        var comparison = selection(result.compareDistricts(), null, compareRegion, compareDistrict);
         List<RegionTrendService.DistrictOption> groups = new ArrayList<>();
         groups.add(primary);
         if (comparison != null && !comparison.equals(primary)) groups.add(comparison);
@@ -69,12 +70,12 @@ public class RegionTrendController {
         }
     }
 
-    private static RegionTrendService.DistrictOption selection(RegionTrendService.Trend report, String selectedRegion, String region, String district) {
+    private static RegionTrendService.DistrictOption selection(List<RegionTrendService.DistrictOption> options, String selectedRegion, String region, String district) {
         if (region == null && district == null) return null;
         if (!DistrictKey.valid(region, district) || selectedRegion != null && !selectedRegion.equals(region)) {
             throw ApiException.badRequest("INVALID_DISTRICT", "조회 지역 안의 구역을 선택해 주세요.");
         }
-        return report.districts().stream().filter(d -> region.equals(d.regionCode()) && district.equals(d.districtCode()))
+        return options.stream().filter(d -> region.equals(d.regionCode()) && district.equals(d.districtCode()))
                 .findFirst().orElseThrow(() -> ApiException.forbidden("OUT_OF_SCOPE", "조회할 수 없는 구역입니다."));
     }
 

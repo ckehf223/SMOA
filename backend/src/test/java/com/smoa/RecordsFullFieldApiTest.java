@@ -139,6 +139,29 @@ class RecordsFullFieldApiTest extends ApiTestBase {
     }
 
     @Test
+    void 대상자_편집_폼만_권한과_구역을_검사한_뒤_전체번호를_읽고_연락처와_기본정보를_같이_저장한다() throws Exception {
+        var manager = admin();
+        Map<String,Object> fields = allFields();
+        fields.put("phone","010-0000-1234");
+        var saved = create(manager,fields);
+        String url = "/api/programs/people/items/" + saved.get("id").asText();
+        var contact = manager.get(url + "/edit-phone").andExpect(status().isOk())
+                .andExpect(jsonPath("$.phone").value("010-0000-1234")).andReturn().getResponse();
+        assertThat(contact.getHeader("Cache-Control")).contains("no-store");
+        var viewer = loggedIn(createAccount(createPackage("편집 없는 계정",perms("people",ro()),DataScope.all())));
+        viewer.get(url + "/edit-phone").andExpect(status().isForbidden());
+        var other = loggedIn(createAccount(createPackage("다른 구역",perms("people",full()),org("R2","D1"))));
+        other.get(url + "/edit-phone").andExpect(status().isNotFound());
+        manager.put(url + "/editor",Map.of("rowVersion",1,"name","저장 거절","phone","invalid")).andExpect(status().isBadRequest());
+        manager.get(url).andExpect(status().isOk()).andExpect(jsonPath("$.name").value("가상원본")).andExpect(jsonPath("$.rowVersion").value(1));
+        manager.put(url + "/editor",Map.of("rowVersion",1,"name","정보수정","phone","010-0000-5678"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.name").value("정보수정"))
+                .andExpect(jsonPath("$.phoneLast4").value("5678")).andExpect(jsonPath("$.rowVersion").value(2))
+                .andExpect(jsonPath("$.phone").doesNotExist());
+        manager.get(url + "/edit-phone").andExpect(status().isOk()).andExpect(jsonPath("$.phone").value("010-0000-5678"));
+    }
+
+    @Test
     void 부분_수정은_보낸_필드만_바꾸고_나머지를_보존하며_null_과_빈문자열은_지운다() throws Exception {
         TestClient user = admin();
         JsonNode saved = create(user, allFields());

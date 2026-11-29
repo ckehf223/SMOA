@@ -31,7 +31,8 @@ public final class DailyEvangelismData {
             String dropReason, String employeeName, String className, LocalDate findDate, String type1, String type2) {}
     public record Period(LocalDate from, LocalDate to, Map<Integer, Integer> statusCounts, int activeCount,
             List<Change> changes, String reportText) {}
-    public record WeeklyComparison(int activeDifference, Map<Integer, Integer> statusDifferences) {}
+    public record WeeklyComparison(int activeDifference, Map<Integer, Integer> statusDifferences,
+            List<String> activeToInactive) {}
     public record Summary(LocalDate date, Period day, Period week, Period previousWeek, WeeklyComparison weeklyComparison) {}
 
     record Person(long id, Long employeeId, String name, String employeeName, String className, String stageCode,

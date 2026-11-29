@@ -50,7 +50,7 @@ function layoutPayload(tree) {
   return { groups, placements };
 }
 
-export function menuEditor(ctx, programs, layout, refresh) {
+export function menuEditor(ctx, programs, layout, refresh, addProgram) {
   const positions = new Map(layout.placements.map((entry) => [entry.programId, entry]));
   const tree = menuTree(programs.map((item) => ({ ...item, ...positions.get(item.programId) })), layout.groups);
   const groups = groupChoices(tree);
@@ -61,13 +61,15 @@ export function menuEditor(ctx, programs, layout, refresh) {
   let busy = false;
 
   const addGroup = h('button', { class: 'btn primary small', type: 'button', text: '메뉴 그룹 추가' });
-  const surface = h('div', {}, h('div', { class: 'actions menu-edit-tabs' }, addGroup), status, split);
+  const addRoot = h('button', { class: 'btn small', type: 'button', text: '최상위 프로그램 추가',
+    onclick: event => addProgram('', event.currentTarget) });
+  const surface = h('div', {}, h('div', { class: 'actions menu-edit-tabs' }, addGroup, addRoot), status, split);
 
   async function submit(change) {
     if (busy) return;
     busy = true;
     split.inert = true;
-    addGroup.disabled = true;
+    addGroup.disabled = addRoot.disabled = true;
     status.hidden = true;
     let saved = false;
     try {
@@ -84,7 +86,7 @@ export function menuEditor(ctx, programs, layout, refresh) {
     } finally {
       busy = false;
       split.inert = false;
-      addGroup.disabled = false;
+      addGroup.disabled = addRoot.disabled = false;
     }
   }
 
@@ -141,6 +143,10 @@ export function menuEditor(ctx, programs, layout, refresh) {
         siblings.splice(index, 1);
         return oldParent ? 'group:' + oldParent : null;
       } : null, focus);
+    if (node) {
+      editor.append(h('button', { class: 'btn primary small', type: 'button', text: '이 그룹에 프로그램 추가',
+        onclick: event => addProgram(node.path, event.currentTarget) }));
+    }
   }
 
   function editProgram(node, focus = false) {

@@ -52,7 +52,7 @@ export async function mountStageFlow(ctx, districts) {
     to.min = from.value;
     to.setCustomValidity('');
   };
-  const periods = [['오늘', 'today'], ['전일', 'yesterday'], ['금주', 'week'], ['금월', 'month'], ['전체', 'all']];
+  const periods = [['오늘', 'today'], ['전일', 'yesterday'], ['지난주', 'lastWeek'], ['금주', 'week'], ['금월', 'month'], ['전체', 'all']];
   const shortcuts = h('div', { class: 'report-presets', role: 'group', 'aria-label': '빠른 기간 선택' },
     periods.map(([label, key]) => h('button', { type: 'button', class: 'btn small', text: label, onclick: () => {
       const yesterday = new Date(Date.parse(today + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10);

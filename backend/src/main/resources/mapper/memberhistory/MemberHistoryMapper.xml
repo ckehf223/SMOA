@@ -55,6 +55,8 @@
             SELECT R.ORG_MSTR_CODE AS regionCode, R.ORG_CODE AS districtCode,
                    COALESCE(CONCAT('id:', R.EMPL_ID), CONCAT('name:', NULLIF(TRIM(R.EMPL_NAME), '')), '') AS memberKey,
                    R.EMPL_NAME AS memberName, R.FIND_BAN_CODE AS className,
+                   CASE WHEN R.CA_DATE BETWEEN R.FIND_DATE AND COALESCE(REPLACE(#{f.to}, '-', ''), DATE_FORMAT(UTC_TIMESTAMP() + INTERVAL 9 HOUR, '%Y%m%d')) THEN 1 ELSE 0 END AS findA,
+                   CASE WHEN R.HB_DATE BETWEEN R.FIND_DATE AND COALESCE(REPLACE(#{f.to}, '-', ''), DATE_FORMAT(UTC_TIMESTAMP() + INTERVAL 9 HOUR, '%Y%m%d')) THEN 1 ELSE 0 END AS habB,
                    DATE_FORMAT(STR_TO_DATE(R.FIND_DATE, '%Y%m%d'), '%Y-%m-%d') AS day, R.AGE AS age,
                    WEEKDAY(STR_TO_DATE(R.FIND_DATE, '%Y%m%d')) AS weekday, NULLIF(TRIM(R.FIND_PLACE), '') AS place,
                    CASE WHEN TRIM(R.FIND_TIME) REGEXP '^([01][0-9]|2[0-3])(:?[0-5][0-9])(:?[0-5][0-9])?$'
@@ -73,7 +75,7 @@
                <include refid="com.smoa.module.mapper.AnalyticsMapper.performanceDimensions"/>
         )
         SELECT regionCode, districtCode, memberKey, MAX(memberName) AS memberName, className,
-               day, age, weekday, place, hourOfDay, COUNT(*) AS amount
+               day, age, weekday, place, hourOfDay, COUNT(*) AS amount, SUM(findA) AS findA, SUM(habB) AS habB
           FROM facts WHERE weekday BETWEEN 0 AND 6
          GROUP BY regionCode, districtCode, memberKey, className, day, age, weekday, place, hourOfDay
     </select>

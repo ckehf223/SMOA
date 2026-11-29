@@ -58,12 +58,41 @@ public class BusinessWriteService {
     }
 
     public record MemberInput(String name, String code, String regionCode, String districtCode, String className,
-            String title, String job, String status, String useInd, String version) {
+            String title, String job, String status, String useInd, String version, LocalDate effectiveFrom,
+            LocalDate effectiveTo, LocalDate originalEffectiveFrom) {
+    }
+
+    public record CodeInput(String groupCode, String code, String name, Integer sortOrder, String version) {}
+
+    public Map<String, String> saveCode(String group, String code, CodeInput input, boolean editing) {
+        if (group == null || code == null || !group.matches("[A-Za-z0-9_-]{1,60}")
+                || !code.matches("[A-Za-z0-9_-]{1,60}")) {
+            throw ApiException.badRequest("INVALID_CODE", "그룹과 코드는 영문·숫자·하이픈·밑줄로 입력해 주세요.");
+        }
+        if (input.sortOrder() == null || input.sortOrder() < 0) {
+            throw ApiException.badRequest("INVALID_CODE_ORDER", "표시 순서는 0 이상의 정수로 입력해 주세요.");
+        }
+        var row = new LinkedHashMap<String, Object>();
+        row.put("group", group);
+        row.put("code", code);
+        row.put("name", required(input.name(), 100, "코드명"));
+        row.put("sortOrder", input.sortOrder());
+        row.put("version", input.version());
+        row.put("stamp", AuditStamp.current());
+        try {
+            checkRows(editing ? mapper.updateCode(row) : mapper.insertCode(row));
+        } catch (DuplicateKeyException error) {
+            throw ApiException.conflict("CODE_EXISTS", "이 그룹에 같은 코드가 이미 있습니다.");
+        }
+        return Map.of("groupCode", group, "code", code);
     }
 
     public Map<String, String> saveMember(AccessGrant grant, String id, MemberInput input) {
         var arguments = begin(grant, memberId(id));
         arguments.put("rosterSort", read.hasRosterSort());
+        if (id != null && input.originalEffectiveFrom() != null) {
+            arguments.put("exactMembership", rosterDate(input.originalEffectiveFrom()));
+        }
         var current = id == null ? Map.<String, Object>of()
                 : memberRevision(arguments, input.version());
         String use = Objects.requireNonNullElse(optional(input.useInd(), 1), "Y");
@@ -88,6 +117,9 @@ public class BusinessWriteService {
         arguments.put("className", optional(input.className(), 60));
         arguments.put("title", optional(input.title(), 60));
         arguments.put("job", Objects.requireNonNullElse(optional(input.job(), 20), "0"));
+        if (input.effectiveFrom() != null || input.effectiveTo() != null) {
+            return saveDatedMembership(arguments, current, input);
+        }
         if (text(current, "effectiveFrom").equals(arguments.get("memberAsOf"))) {
             checkRows(mapper.updateMember(arguments));
         } else {
@@ -100,6 +132,48 @@ public class BusinessWriteService {
             checkRows(mapper.insertMember(arguments));
         }
         return Map.of("id", text(arguments, "id"));
+    }
+
+    private static String rosterDate(LocalDate date) {
+        if (date == null || date.getYear() < 1000 || date.getYear() > 9999) {
+            throw ApiException.badRequest("INVALID_MEMBERSHIP_DATE", "사용 시작일과 종료일을 확인해 주세요.");
+        }
+        return date.format(BusinessService.ROSTER_DATE);
+    }
+
+    private Map<String, String> saveDatedMembership(Map<String, Object> row, Map<String, Object> current, MemberInput input) {
+        String start = rosterDate(input.effectiveFrom());
+        String end = rosterDate(input.effectiveTo());
+        if (end.compareTo(start) < 0) {
+            throw ApiException.badRequest("INVALID_MEMBERSHIP_DATE", "사용 종료일은 시작일보다 빠를 수 없습니다.");
+        }
+        row.put("newEffectiveFrom", start);
+        row.put("newEffectiveTo", end);
+        if (!current.isEmpty() && mapper.countMembershipOverlap(row) != 0) {
+            throw ApiException.conflict("MEMBERSHIP_OVERLAP", "같은 구성원의 다른 소속 기간과 겹칩니다.");
+        }
+        boolean moving = !current.isEmpty() && (!Objects.equals(current.get("regionCode"), row.get("newRegion"))
+                || !Objects.equals(current.get("districtCode"), row.get("newDistrict"))
+                || (!Objects.equals(current.get("className"), row.get("className"))
+                    && start.compareTo(text(current, "effectiveFrom")) > 0));
+        if (!current.isEmpty() && !moving) {
+            checkRows(mapper.updateMember(row));
+        } else {
+            if (moving) {
+                if (start.compareTo(text(current, "effectiveFrom")) <= 0) {
+                    throw ApiException.badRequest("MOVE_DATE_REQUIRED", "새 소속 시작일은 기존 소속 시작일보다 늦어야 합니다.");
+                }
+                if (text(current, "effectiveTo").compareTo(start) >= 0) {
+                    row.put("previousDay", dayBefore(start));
+                    checkRows(mapper.archiveMember(row));
+                }
+            }
+            row.put("memberAsOf", start);
+            row.put("memo", current.get("memo"));
+            row.put("rosterSortNo", current.get("rosterSortNo"));
+            checkRows(mapper.insertMember(row));
+        }
+        return Map.of("id", text(row, "id"));
     }
 
     public void archiveMember(AccessGrant grant, String id, String version) {
@@ -141,6 +215,62 @@ public class BusinessWriteService {
 
     public record GoalPeriodInput(String regionCode, String districtCode, String className, LocalDate from, LocalDate to,
             Map<String, JsonNode> targets, String version) {
+    }
+
+    public record GoalBatchInput(String regionCode, String districtCode, String className, boolean allDistricts,
+            boolean allClasses, LocalDate from, LocalDate to, Map<String, JsonNode> targets) {}
+
+    public Map<String, Integer> copyGoalPeriods(AccessGrant grant, GoalBatchInput input) {
+        var targets = goalTargets(input.targets());
+        if (targets.isEmpty()) throw ApiException.badRequest("EMPTY_GOAL_PERIOD", "복사할 단계 목표를 입력해 주세요.");
+        if (!input.allDistricts() && !input.allClasses()) {
+            throw ApiException.badRequest("INVALID_GOAL_SCOPE", "복사할 전체 범위를 선택해 주세요.");
+        }
+        var districts = input.allDistricts()
+                ? read.districts(grant).stream().filter(d -> Boolean.TRUE.equals(d.get("active")))
+                    .map(d -> new DistrictKey(text(d, "regionCode"), text(d, "districtCode"))).toList()
+                : List.of(requiredGoalDistrict(input.regionCode(), input.districtCode()));
+        var classes = input.allClasses() ? read.displayCodes("PS02").keySet().stream()
+                .filter(code -> !code.equals("0B")).toList() : List.of(Objects.toString(input.className(), ""));
+        if (districts.isEmpty() || classes.isEmpty()) {
+            throw ApiException.badRequest("INVALID_GOAL_SCOPE", "복사할 구역 또는 반이 없습니다.");
+        }
+        var arguments = begin(grant, null);
+        int count = 0;
+        for (DistrictKey district : districts) {
+            for (String className : classes) {
+                var item = new LinkedHashMap<>(arguments);
+                goalDestination(grant, item, district.regionCode(), district.districtCode(), className, input.from(), input.to());
+                var matches = mapper.selectMatchingGoalPeriods(item);
+                if (matches.size() > 1) throw duplicateGoalPeriod();
+                var destination = matches.isEmpty() ? null : matches.getFirst();
+                var merged = new LinkedHashMap<String, Long>();
+                if (destination != null) {
+                    for (GoalStage stage : GoalStage.values()) {
+                        Long old = stage.target(destination);
+                        if (old != null) merged.put(stage.name(), old);
+                    }
+                }
+                merged.putAll(targets);
+                item.put("targets", merged);
+                if (destination == null) {
+                    checkRows(mapper.insertGoal(item));
+                } else {
+                    item.put("id", text(destination, "id"));
+                    item.put("version", text(destination, "version"));
+                    checkRows(mapper.updateGoalPeriod(item));
+                }
+                count++;
+            }
+        }
+        return Map.of("updated", count);
+    }
+
+    private static DistrictKey requiredGoalDistrict(String region, String district) {
+        if (!DistrictKey.valid(region, district)) {
+            throw ApiException.badRequest("INVALID_DISTRICT", "복사할 구역을 선택해 주세요.");
+        }
+        return new DistrictKey(region, district);
     }
 
     public Map<String, String> saveGoal(AccessGrant grant, String id, GoalInput input) {

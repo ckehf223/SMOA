@@ -172,7 +172,7 @@ class MyBatisCallingRepository implements CallingRepository {
         var key = DistrictKey.valid(region, district) ? new DistrictKey(region, district) : null;
         String id = value(row, "personId");
         return new Subject(id, value(row, "personName"), id, value(row, "introducer"), key, value(row, "className"),
-                date(row, "foundDate"), false, value(row, "introducerId"), value(row, "reportedDistrict"));
+                date(row, "foundDate"), false, value(row, "introducerId"), value(row, "reportedDistrict"), value(row, "targetAge"));
     }
 
     static CallingRecord row(Map<String, Object> row) {

@@ -27,6 +27,7 @@ export function useReportLayout(element) {
 export function calendarPeriod(kind, weekStart = 0, day = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)) {
   if (kind === 'all') return ['', ''];
   const start = new Date(day + 'T00:00:00Z');
+  if (kind === 'lastWeek') start.setUTCDate(start.getUTCDate() - 7);
   const end = new Date(start);
   if (kind === 'month') {
     start.setUTCDate(1);
@@ -57,7 +58,7 @@ export function reportPeriod(from, to, options = {}) {
   return h('fieldset', { class: 'report-period' }, h('legend', { text: '조회 기간' }),
     h('div', { class: 'report-date-pair' }, field('시작일', from), field('종료일', to)),
     h('div', { class: 'report-presets', 'aria-label': '빠른 기간 선택' },
-      preset('금주', 'week'), preset('금월', 'month'), options.all ? preset('전체', 'all') : null));
+      preset('지난주', 'lastWeek'), preset('금주', 'week'), preset('금월', 'month'), options.all ? preset('전체', 'all') : null));
 }
 
 export function reportCards(values, label) {

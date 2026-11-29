@@ -268,6 +268,11 @@ public class MemoryRecordRepository implements RecordRepository {
         return Optional.ofNullable(phoneEnvelopes.get(personId));
     }
 
+    @Override
+    public synchronized Optional<String> editPhoneEnvelope(String id, DataScope scope) {
+        return findPerson(id,scope).filter(row -> !row.deleted()).flatMap(row -> phoneEnvelopeOf(id));
+    }
+
     /** 가상 업무 자료 초기화(테스트·로컬 전용). */
     public synchronized void clear() {
         persons.clear();

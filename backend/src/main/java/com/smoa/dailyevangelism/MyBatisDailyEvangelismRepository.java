@@ -34,9 +34,12 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
     private final DailyEvangelismMapper mapper;
     private final ReferenceRepository reference;
     private final String compatibilityKey;
+    private final com.smoa.module.mapper.RecordsMapper recordMapper;
 
-    MyBatisDailyEvangelismRepository(DailyEvangelismMapper mapper, LibraryContext library, ReferenceRepository reference) {
+    MyBatisDailyEvangelismRepository(DailyEvangelismMapper mapper, LibraryContext library, ReferenceRepository reference,
+            com.smoa.module.mapper.RecordsMapper recordMapper) {
         this.mapper = mapper;
+        this.recordMapper = recordMapper;
         this.reference = reference;
         this.compatibilityKey = library.id();
     }
@@ -125,11 +128,27 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         values.put("type2", input.type2());
         values.put("toStage", input.stageCode());
         values.put("stamp", stamp);
+        includeIntroducerSnapshot(values);
         mapper.insertTarget(values);
         long id = number(values, "personId");
         values.put("kind", "NEW");
         mapper.insertChange(values);
         return requiredTarget(input.district(), input.date(), id);
+    }
+
+    @Override
+    public Map<String, Object> targetForm(DistrictKey district, long personId) {
+        var data = new HashMap<String,Object>();
+        data.put("regionCode", district.regionCode());
+        data.put("districtCode", district.districtCode());
+        data.put("personId", personId);
+        data.put("shape", recordMapper.selectCanonicalPeopleShape());
+        return mapper.targetForm(data);
+    }
+
+    @Override
+    public void saveTargetForm(Map<String, Object> values) {
+        if (mapper.saveTargetForm(values) != 1) throw DailyEvangelismService.stale();
     }
 
     @Override

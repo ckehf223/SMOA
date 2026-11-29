@@ -77,7 +77,8 @@ class MemberHistoryServiceTest {
 
         try (var book = new XSSFWorkbook(new ByteArrayInputStream(MemberHistoryWorkbook.write(report)))) {
             assertThat(book.getNumberOfSheets()).isEqualTo(3);
-            assertThat(book.getSheet("전일자 개인별").getPhysicalNumberOfRows()).isEqualTo(4);
+            assertThat(book.getSheet("전일자 개인별").getPhysicalNumberOfRows()).isEqualTo(5);
+            assertThat(book.getSheet("전일자 개인별").getRow(4).getCell(1).getStringCellValue()).isEqualTo("구역 소계");
             var district = book.getSheet("구역 합계");
             assertThat(district.getRow(1).getCell(1).getNumericCellValue()).isEqualTo(3);
             assertThat(district.getRow(1).getCell(2).getNumericCellValue()).isEqualTo(1);
@@ -144,6 +145,26 @@ class MemberHistoryServiceTest {
         var only = MemberHistoryService.summarizeFindings("memberData", WEEK, facts, Map.of(), Map.of(), firstDistrict.key());
         assertThat(only.findings()).isEqualTo(2);
         assertThat(only.missingPlaces()).isZero();
+    }
+
+    @Test
+    void scoreCombinesThreeMilestonesByOriginalPlaceHourAndDay() throws Exception {
+        var first = new java.util.HashMap<String, Object>(Map.of("weekday", 0, "place", "가상 장소", "hourOfDay", 10,
+                "amount", 2, "findA", 1, "habB", 1, "memberKey", "id:1", "className", "1B"));
+        var second = new java.util.HashMap<String, Object>(first);
+        second.put("amount", 1); second.put("findA", 1); second.put("habB", 0);
+        var missing = Map.<String, Object>of("weekday", 2, "amount", 1, "memberKey", "id:2", "className", "2B");
+        for (String program : List.of("memberData", "classData")) {
+            var detail = MemberHistoryService.summarizeFindings(program, WEEK, List.of(first, second, missing), Map.of(), Map.of(), null);
+            assertThat(detail.scores()).hasSize(2);
+            var winner = detail.scores().getFirst();
+            assertThat(winner.getScore()).isEqualTo(10);
+            assertThat(winner.weekday()).isEqualTo("월요일");
+            assertThat(detail.scores().getLast().hour()).isNull();
+            try (var book = new XSSFWorkbook(new ByteArrayInputStream(MemberHistoryWorkbook.writeFinding(detail)))) {
+                assertThat(book.getSheet("장소·시간대·요일 창출 점수").getRow(1).getCell(6).getNumericCellValue()).isEqualTo(10);
+            }
+        }
     }
 
     @Test

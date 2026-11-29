@@ -114,6 +114,18 @@ class MapperSqlContractTest {
         return Map.of("regionCode", region, "districtCode", district);
     }
 
+    @Test
+    void 편집_조회는_구역과_원본_접수_조건을_검사하고_보낸_단계일만_수정한다() {
+        String prefix = DailyEvangelismMapper.class.getName() + ".";
+        var shape = map("intakeEnvelope",true,"maskedContact",true,"intakeContact",true);
+        String read = sql(prefix + "targetForm",map("shape",shape,"regionCode","R1","districtCode","D1","personId",12));
+        assertThat(read).contains("p.MP_DATE AS manpikDate","q.APPLICATION_ID","incoming.intakePhone","HAVING COUNT(*) = 1",
+                "T.ORG_MSTR_CODE = ? AND T.ORG_CODE = ?","FOR UPDATE");
+        String write = sql(prefix + "saveTargetForm",map("fields",Map.of("manpikDate","20261128"),"phoneChanged",true));
+        assertThat(write).contains("MP_DATE = NULLIF(?,''),","PHONE_LAST4 = ?","WHERE PERSON_ID = ?")
+                .doesNotContain("CA_DATE =","SC_DATE =");
+    }
+
     // ---- 계약 ----
 
     @Test

@@ -8,6 +8,7 @@ import { installDatePickers } from './date-picker.js';
 import { installTableViewports } from './table-viewport.js';
 import { clear, errorMessage, h, notice, toast } from './ui.js';
 import { icon, programIcon } from './icons.js';
+import { legacyRoute } from './app-route.js';
 
 const navEl = document.getElementById('nav');
 const mainEl = document.getElementById('main');
@@ -20,17 +21,19 @@ const mobileDisplay = document.getElementById('mobile-display');
 const displayControls = document.getElementById('display-controls');
 const topbar = displayControls.parentElement;
 const compact = window.matchMedia('(max-width: 760px)');
+const initialRoute = legacyRoute(location.hash);
+history.replaceState(history.state, '', '/');
 let current = null; // 로그인한 me 응답
 let renderToken = 0;
 let pageRequest;
+let routeState;
 
 document.getElementById('program-find').prepend(icon('search'));
 document.getElementById('logout').append(icon('lock'));
 
 const finder = installProgramFinder({
   navigate(id) {
-    if (programIdFromHash() === id) mainEl.focus();
-    else window.location.hash = '#/' + id;
+    navigate(id);
   },
   closeNavigation() {
     if (sidebar.classList.contains('open')) setMenu(false);
@@ -39,13 +42,13 @@ const finder = installProgramFinder({
 
 window.addEventListener('smoa:unauthorized', () => {
   // 세션 만료: 다시 로그인하도록 안내한다. 진행 중이던 변경 요청은 자동 재시도하지 않는다.
-  window.location.replace('/login.html');
+  window.location.replace('/');
 });
 
 document.getElementById('logout').addEventListener('click', async () => {
   await logout().catch(() => {});
   current = null;
-  window.location.replace('/login.html');
+  window.location.replace('/');
 });
 
 function setMenu(open) {
@@ -110,20 +113,12 @@ document.addEventListener('keydown', (event) => {
 });
 updateMenuLayout();
 
-function stateFromHash() {
-  const match = /^#\/([A-Za-z0-9][A-Za-z0-9_-]{0,63})(?:\?(.*))?$/.exec(window.location.hash);
-  return { programId: match?.[1] || null, query: new URLSearchParams(match?.[2] || '') };
-}
-
-const programIdFromHash = () => stateFromHash().programId;
-
 function renderNav() {
   const scope = current.dataScope;
   const scopeBox = document.getElementById('sidebar-scope');
   scopeBox.hidden = !scope;
   if (scope) document.getElementById('scope-value').replaceChildren(icon('flow'),
     scope.type === 'ALL' ? '전체 구역' : `지정 구역 ${scope.districts.length}개`);
-  document.getElementById('manage-menus').hidden = !current.menus.some((item) => item.programId === 'programs');
   let open;
   if (navEl.childElementCount) {
     open = new Set([...navEl.querySelectorAll('details[open]')].map((section) => section.dataset.menuPath));
@@ -140,8 +135,8 @@ function renderNav() {
       if (node.programId) {
         return h('li', {}, h('a', {
           class: depth ? 'nav-link' : 'nav-link nav-link-root',
-          href: `#/${node.programId}`, 'data-program-id': node.programId,
-          onclick: () => { if (compact.matches && programIdFromHash() === node.programId) closeMenu(); },
+          href: '/', 'data-program-id': node.programId,
+          onclick: (event) => { event.preventDefault(); navigate(node.programId); },
         }, programIcon(node.programId), h('span', { text: node.name })));
       }
       const children = renderItems(node.children, depth + 1);
@@ -190,12 +185,12 @@ function markLocation(item) {
 async function refreshMenus() {
   current = await fetchMe();
   renderNav();
-  const item = current.menus.find((menu) => menu.programId === programIdFromHash());
+  const item = current.menus.find((menu) => menu.programId === routeState?.programId);
   if (item) {
     markActive(item.programId);
     markLocation(item);
   } else {
-    route();
+    route(routeState);
   }
 }
 
@@ -216,6 +211,7 @@ async function openProgram(programId, retry = false) {
   const token = ++renderToken;
   const isCurrent = () => token === renderToken && !request.signal.aborted;
   const tryAgain = () => openProgram(programId, true);
+  const initialQuery = new URLSearchParams(routeState?.query || '');
   const item = current.menus.find((m) => m.programId === programId);
   if (!item) {
     showMessage('error', '이 프로그램을 열 권한이 없거나 사용할 수 없습니다.');
@@ -254,7 +250,7 @@ async function openProgram(programId, retry = false) {
       await module.mount({
         programId, program: item, permissions: current.permissions[programId], container: body, me: current,
         pageActions: body.closest('.program-page')?.querySelector('[data-page-actions]'),
-        initialQuery: stateFromHash().query, api, toast, refreshMenus,
+        initialQuery, navigate, api, toast, refreshMenus,
       });
       if (isCurrent()) finder.remember(programId);
     } catch (error) {
@@ -267,22 +263,63 @@ async function openProgram(programId, retry = false) {
   }
 }
 
-function route() {
+function navigate(programId, query = '', replace = false) {
   if (!current) return;
+  if (!current.menus.some(menu => menu.programId === programId)) {
+    route({ programId });
+    return;
+  }
+  const next = { programId, query: new URLSearchParams(query).toString() };
+  if (!replace && routeState?.programId === next.programId && routeState.query === next.query) {
+    if (sidebar.classList.contains('open')) setMenu(false);
+    mainEl.focus({ preventScroll: true });
+    return;
+  }
+  history[replace ? 'replaceState' : 'pushState']({ smoa: { ...next, accountId: current.accountId } }, '', '/');
+  route(next);
+}
+
+function route(requested) {
+  if (!current) return;
+  window.dispatchEvent(new Event('smoa:navigation'));
+  routeState = requested;
   if (current.noMenu || !current.menus.length) {
     pageRequest?.abort();
     mainEl.removeAttribute('aria-busy');
     showMessage('warn', '사용할 수 있는 프로그램이 없습니다. 관리자에게 권한 패키지 부여를 요청해 주세요.');
     return;
   }
-  const programId = programIdFromHash();
-  if (programId && current.menus.some((m) => m.programId === programId)) {
-    openProgram(programId);
-  } else {
-    const first = navEl.querySelector('.nav-link');
-    if (first) window.location.replace(first.getAttribute('href'));
+  if (!requested?.programId) {
+    const first = current.menus.find(menu => menu.programId === 'dashboard') || current.menus[0];
+    navigate(first.programId, '', true);
+    return;
   }
+  if (!current.menus.some(menu => menu.programId === requested.programId)) {
+    pageRequest?.abort();
+    mainEl.removeAttribute('aria-busy');
+    markActive(null);
+    document.getElementById('crumb-group').hidden = true;
+    document.getElementById('crumb-separator').hidden = true;
+    document.getElementById('crumb').textContent = '접근 제한';
+    document.title = 'SMOA';
+    showMessage('error', '이 프로그램을 열 권한이 없거나 사용할 수 없습니다.');
+    return;
+  }
+  openProgram(requested.programId);
 }
+
+function historyRoute() {
+  const saved = history.state?.smoa;
+  return saved?.accountId === current.accountId ? saved : null;
+}
+
+document.addEventListener('click', event => {
+  if (event.defaultPrevented) return;
+  const programLink = event.target.closest('a[data-smoa-program]');
+  if (!programLink) return;
+  event.preventDefault();
+  navigate(programLink.dataset.smoaProgram, programLink.dataset.smoaQuery);
+});
 
 async function start() {
   try {
@@ -300,8 +337,18 @@ async function start() {
     return;
   }
   renderNav();
-  window.addEventListener('hashchange', route);
-  route();
+  window.addEventListener('popstate', () => {
+    if (!location.hash) route(historyRoute());
+  });
+  window.addEventListener('hashchange', () => {
+    if (!location.hash) return;
+    const target = legacyRoute(location.hash);
+    history.replaceState(null, '', '/');
+    if (target) navigate(target.programId, target.query, true);
+    else route(null);
+  });
+  if (initialRoute) navigate(initialRoute.programId, initialRoute.query, true);
+  else route(historyRoute());
 }
 
 installDatePickers();

@@ -289,6 +289,11 @@ class PersistenceWiringTest {
         }
 
         @Override
+        public java.util.Optional<String> editPhoneEnvelope(String id, DataScope scope) {
+            return inner.editPhoneEnvelope(id,scope);
+        }
+
+        @Override
         public Map<String, List<CodeItem>> codes() {
             return inner.codes();
         }

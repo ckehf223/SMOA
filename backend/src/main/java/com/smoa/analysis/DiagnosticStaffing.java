@@ -17,7 +17,7 @@ import com.smoa.permission.DistrictKey;
 import com.smoa.records.RecordRepository.CodeItem;
 
 final class DiagnosticStaffing {
-    static final List<String> ROLES = List.of("전일자", "반일자", "직장인", "기타", "미입력");
+    static final List<String> ROLES = List.of("전일자", "반일자", "직장인", "미입력");
     record Staffing(String label, long roster, Map<String, Long> roles, long participants,
             Map<String, Long> participantRoles, long minutes, long matched, long findings,
             long completed, long reached, long observing) {}
@@ -108,7 +108,7 @@ final class DiagnosticStaffing {
 
     private static String roleOf(String value) {
         value = value.replace(" ", "");
-        return value.isEmpty() ? "미입력" : ROLES.contains(value) ? value : "기타";
+        return ROLES.contains(value) ? value : "미입력";
     }
 
     private static boolean zeroClass(String label) { return "0".equals(label) || "0반".equals(label); }

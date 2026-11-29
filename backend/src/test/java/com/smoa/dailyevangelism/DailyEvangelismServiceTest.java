@@ -53,13 +53,24 @@ class DailyEvangelismServiceTest {
         save("2026-11-29", new ActivityInput("101", 1), new ActivityInput("102", 2));
         var response = save(DAY, new ActivityInput("101", 4), new ActivityInput("102", 3), new ActivityInput("103", 4));
         assertThat(response.members()).extracting(DailyEvangelismData.Member::status).containsExactly(4, 3, 4);
-        var summary = service.summary(district, DAY, "R1", "D1");
+        var summary = service.summary(administrator, DAY, "R1", "D1");
         assertThat(summary.day().activeCount()).isEqualTo(1);
         assertThat(summary.week().statusCounts()).isEqualTo(Map.of(1, 1, 2, 1, 3, 0, 4, 1));
         assertThat(summary.weeklyComparison().activeDifference()).isEqualTo(1);
+        assertThat(summary.weeklyComparison().activeToInactive()).isEmpty();
+        assertThatThrownBy(() -> service.summary(district, DAY,"R1","D1")).isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_ADMIN_REQUIRED");
+        assertThatThrownBy(() -> service.export(district, DAY,DAY,"R1","D1")).isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_ADMIN_REQUIRED");
         assertThat(save(DAY, new ActivityInput("103", null)).members().getLast().status()).isNull();
         assertThatThrownBy(() -> save(DAY, new ActivityInput("201", 1))).isInstanceOf(ApiException.class);
         assertThatThrownBy(() -> service.summary(district, DAY, "R2", "D1")).isInstanceOf(ApiException.class);
+    }
+
+    @Test
+    void 두_주에_모두_기록된_활동자만_비활동_전환에_포함한다() {
+        save("2026-11-25", new ActivityInput("101",2), new ActivityInput("102",1));
+        save("2026-11-30", new ActivityInput("101",4), new ActivityInput("103",4));
+        assertThat(service.summary(administrator,DAY,"R1","D1").weeklyComparison().activeToInactive())
+                .containsExactly("가상 활동자 1");
     }
 
     @Test
@@ -74,7 +85,7 @@ class DailyEvangelismServiceTest {
         var dropped = service.update(district, target.personId(),
                 new UpdateTargetRequest(DAY, "R1", "D1", null, "연락 두절", updated.revision()));
         assertThat(dropped.status()).isEqualTo("DROPPED");
-        assertThat(service.summary(district, DAY, "R1", "D1").day().changes()).extracting(DailyEvangelismData.Change::action)
+        assertThat(service.summary(administrator, DAY, "R1", "D1").day().changes()).extracting(DailyEvangelismData.Change::action)
                 .containsExactly("NEW", "STAGE", "DROP");
         assertThatThrownBy(() -> service.update(administrator, target.personId(),
                 new UpdateTargetRequest(DAY, "R2", "D1", "콜링", null, dropped.revision())))
@@ -104,7 +115,7 @@ class DailyEvangelismServiceTest {
         save(DAY, new ActivityInput("101", 1));
         service.create(district, new NewTargetRequest(DAY, "R1", "D1", "가상 대상",
                 "101", "찾B", DAY, "개척", "노방"));
-        byte[] first = service.export(district, DAY, DAY, "R1", "D1");
+        byte[] first = service.export(administrator, DAY, DAY, "R1", "D1");
         byte[] reapplied = apply(first, null, DAY, DAY);
         try (var book = new XSSFWorkbook(new ByteArrayInputStream(reapplied))) {
             assertThat(book.getSheet("활동수").getLastRowNum()).isEqualTo(1);
@@ -119,7 +130,7 @@ class DailyEvangelismServiceTest {
         var target = service.create(district, new NewTargetRequest(DAY, "R1", "D1", "가상 상신",
                 "101", "CA", DAY, "GC", "노방"));
         String password = " 가상-파일-비밀번호  ";
-        byte[] base = service.export(district, DAY, DAY, "R1", "D1");
+        byte[] base = service.export(administrator, DAY, DAY, "R1", "D1");
         byte[] encrypted;
         try (var book = new XSSFWorkbook(new ByteArrayInputStream(base))) {
             book.getSheet("교사DB").getRow(0).createCell(30).setCellFormula("1+1");
@@ -158,7 +169,7 @@ class DailyEvangelismServiceTest {
                 "101", "CA", DAY, "GC", "노방"));
         var second = service.create(district, new NewTargetRequest(DAY, "R1", "D1", "가상 수식",
                 "101", "CA", DAY, "GC", "노방"));
-        byte[] base = service.export(district, DAY, DAY, "R1", "D1");
+        byte[] base = service.export(administrator, DAY, DAY, "R1", "D1");
         byte[] existing;
         try (var book = new XSSFWorkbook(new ByteArrayInputStream(base)); var bytes = new ByteArrayOutputStream()) {
             Sheet finding = book.getSheet("찾기DB");
@@ -202,7 +213,7 @@ class DailyEvangelismServiceTest {
     }
 
     private byte[] apply(byte[] input, String password, String from, String to) throws Exception {
-        return service.applyWorkbook(district, from, to, "R1", "D1", new ByteArrayInputStream(input), password);
+        return service.applyWorkbook(administrator, from, to, "R1", "D1", new ByteArrayInputStream(input), password);
     }
 
     private static byte[] fixtureEncryption(XSSFWorkbook book, String password) throws Exception {
@@ -247,7 +258,7 @@ class DailyEvangelismServiceTest {
 
     private static AccessGrant grant(DataScope scope) {
         var user = new Account("actor", "tester", "가상 계정", "pkg", "test-hash", true, 1);
-        return new AccessGrant(user, "pkg", "가상 권한", true, false,
+        return new AccessGrant(user, "pkg", "가상 권한", true, scope.type() == com.smoa.permission.ScopeType.ALL,
                 Map.of(DailyEvangelismRules.PROGRAM, new ActionPermission(true, true, true, true)), Map.of(), scope);
     }
 }

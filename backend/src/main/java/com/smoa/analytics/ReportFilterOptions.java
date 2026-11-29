@@ -68,11 +68,10 @@ public class ReportFilterOptions {
         Set<Member> members = new LinkedHashSet<>();
         if (includeMembers) {
             for (var row : rows) {
-                String id = text(row, "groupKey");
                 members.add(new Member(memberKey(row, "groupKey"), PhoneMasker.maskForDisplay(
                         Objects.toString(row.get("name"), "인도자 미입력")), text(row, "regionCode"),
-                        text(row, "districtCode"), code(classes, text(row, "className")),
-                        !id.startsWith("id:") ? "__unlinked__" : code(jobs, text(row, "employment"))));
+                        text(row, "districtCode"), classCode(classes, text(row, "className")),
+                        employmentCode(jobs, text(row, "employment"))));
             }
         }
         var ranks = includeMembers ? memberOrder(mapper, schema, scope) : Map.<String, Integer>of();
@@ -85,7 +84,8 @@ public class ReportFilterOptions {
         if ("classData".equals(program)) classOptions = classOptions.stream()
                 .filter(option -> visibleClass(option.value(), classes)).toList();
         return new Choices(districts, settings.read(grant).weekStart(), classOptions,
-                options(jobs, rows, "employment"), options(kinds, rows, "classification"), ordered);
+                jobs.entrySet().stream().filter(e -> isEmploymentLabel(e.getValue()))
+                        .map(e -> new Option(e.getKey(), e.getValue())).toList(), options(kinds, rows, "classification"), ordered);
     }
 
     static Map<String, Integer> memberOrder(AnalyticsMapper mapper, Map<String, Object> schema, com.smoa.permission.DataScope scope) {
@@ -108,9 +108,24 @@ public class ReportFilterOptions {
 
     private static List<Option> options(Map<String, String> codes, List<Map<String, Object>> rows, String field) {
         var result = new LinkedHashMap<>(codes);
-        rows.stream().map(row -> code(codes, text(row, field))).filter(value -> !value.isEmpty())
+        rows.stream().map(row -> "className".equals(field) ? classCode(codes, text(row, field)) : code(codes, text(row, field))).filter(value -> !value.isEmpty())
                 .distinct().sorted(Collator.getInstance(Locale.KOREAN)).forEach(value -> result.putIfAbsent(value, value));
         return result.entrySet().stream().map(e -> new Option(e.getKey(), e.getValue())).toList();
+    }
+
+    public static String classCode(Map<String, String> codes, String raw) {
+        String value = Objects.toString(raw, "").strip();
+        if (value.matches("[123]") && codes.containsKey(value + "B")) return value + "B";
+        return code(codes, value);
+    }
+
+    public static boolean isEmploymentLabel(String value) {
+        return value != null && Set.of("전일자", "반일자", "직장인").contains(value);
+    }
+
+    public static String employmentCode(Map<String, String> codes, String raw) {
+        String value = code(codes, Objects.toString(raw, "").strip());
+        return isEmploymentLabel(codes.get(value)) ? value : "__unclassified__";
     }
 
     private static String code(Map<String, String> codes, String value) {

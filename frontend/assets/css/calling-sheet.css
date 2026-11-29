@@ -137,3 +137,7 @@
     font-size: 12px;
   }
 }
+.calling-sheet-dialog { width: min(26rem, calc(100vw - 24px)); margin: auto; padding: 20px; color: var(--text); }
+.calling-sheet-dialog::backdrop { background: rgb(10 25 45 / 55%); }
+.calling-sheet-dialog form { display: grid; gap: 14px; }
+.calling-sheet-grid textarea { width: 100%; resize: vertical; }

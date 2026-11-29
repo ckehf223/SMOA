@@ -58,6 +58,35 @@ class CallingSheetSqlContractTest {
     }
 
     @Test
+    void 전용_시트의_복호화_입력은_화면_행과_허용_구역이_겹칠_때만_조회한다() {
+        var params = new HashMap<String, Object>();
+        params.put("ids", List.of(38L));
+        params.put("scopeUnassigned", false);
+        params.put("districts", List.of(Map.of("regionCode", "R1", "districtCode", "D1")));
+        BoundSql scoped = sql("selectWorksheetSecrets", params);
+        assertThat(normalized(scoped)).contains("S.SHEET_ID IN", "S.PHONE_ENC", "S.APPLICATION_DETAIL_ENC",
+                "AND (1 = 0", "OR (S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?)").doesNotContain("R1", "38");
+        params.put("districts", List.of());
+        assertThat(normalized(sql("selectWorksheetSecrets", params))).contains("AND (1 = 0 )");
+    }
+
+    @Test
+    void 신규_번호를_받아_봉인하고_만픽_수정은_버전과_범위를_확인한다() {
+        var insert = CONFIG.getMappedStatement(NAMESPACE + "insertManualSheet");
+        assertThat(insert.getKeyProperties()).containsExactly("id");
+        assertThat(normalized(insert.getBoundSql(Map.of()))).contains("INSERT INTO CALLING_SHEET", "CONSULT_TOPIC",
+                "ORG_MSTR_CODE, ORG_CODE", "MANPIK_DATE", "SHEET_MEMO").doesNotContain("PHONE_ENC");
+        assertThat(normalized(sql("attachManualSecrets", Map.of()))).contains("PHONE_ENC=?", "PHONE_LAST4=?",
+                "SHEET_ID=?", "APPLICATION_ID IS NULL", "ROW_VERSION=1");
+        var params = Map.<String, Object>of("scopeUnassigned", false, "districts",
+                List.of(Map.of("regionCode", "R1", "districtCode", "D1")), "changed", List.of("manpikInfo", "manpikConfirmedAt"));
+        var update = sql("updateSheet", params);
+        assertThat(normalized(update)).contains("MANPIK_INFO", "MANPIK_DATE", "S.ROW_VERSION = ?",
+                "OR (S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?)").doesNotContain("PHONE_ENC", "SHEET_MEMO");
+        assertThat(parameters(update)).contains("manpikConfirmedAt", "manpikInfo", "expectedVersion");
+    }
+
+    @Test
     void 버전과_범위가_맞는_행만_수정하고_아직_변경하지_않은_연락처를_건드리지_않는다() {
         var params = new HashMap<String, Object>();
         params.put("changed", List.of(SheetField.NOTES).stream().map(SheetField::key).toList());

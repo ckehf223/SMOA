@@ -1,4 +1,5 @@
 import { h } from '../js/ui.js';
+import { programPreferenceRoute } from '../js/app-route.js';
 
 const collator = new Intl.Collator('ko', { numeric: true, sensitivity: 'base' });
 const sorts = new Map();
@@ -17,7 +18,7 @@ export function prepareReportGrid(wrap, title, columns) {
   const head = table.tHead.rows[0], body = table.tBodies[0];
   const header = [...head.cells];
   const labels = columns.map(column => column.label);
-  const key = JSON.stringify([location.hash.split('?')[0], title, labels]);
+  const key = JSON.stringify([programPreferenceRoute(), title, labels]);
   table.dataset.reportColumnsKey = 'smoa.report.columns.' + key;
   table.dataset.originalColumns = header.map(th => th.textContent.trim()).join('|');
   for (const th of header) th.scope = 'col';

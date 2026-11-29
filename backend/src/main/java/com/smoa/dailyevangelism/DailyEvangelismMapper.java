@@ -34,6 +34,10 @@ public interface DailyEvangelismMapper {
 
     int insertTarget(Map<String, Object> row);
 
+    Map<String, Object> targetForm(Map<String, Object> row);
+
+    int saveTargetForm(Map<String, Object> row);
+
     int updateTarget(Map<String, Object> row);
 
     boolean journalAvailable();

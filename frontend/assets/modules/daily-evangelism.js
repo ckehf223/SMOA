@@ -1,5 +1,6 @@
 import { badge, clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
+import { openTargetEditor } from './target-editor.js';
 import { action, anyText, districtKey, districtSelect, editor, input } from './business-ui.js';
 import { reportScopeFromQuery } from './report-view.js';
 
@@ -54,7 +55,8 @@ export async function mount(ctx) {
   let scope = { date: initial.date || seoulDay(), regionCode: initial.districtCode ? initial.regionCode : '',
     districtCode: initial.districtCode };
   let context;
-  let view = VIEWS.some(([key]) => key === initialView) ? initialView : 'activities';
+  const views = VIEWS.filter(([key]) => key !== 'report' || ctx.me?.admin);
+  let view = views.some(([key]) => key === initialView) ? initialView : 'activities';
   let loading = false;
   let saving = false;
   let lastSave = '';
@@ -86,11 +88,11 @@ export async function mount(ctx) {
     if (!sameScope) focusedTarget = '';
     void load({ date: date.value, regionCode, districtCode }, { keepDraft: sameScope });
   } }, field('일보 일자', date), districtField, h('div', { class: 'daily-report-filter-actions' }, today, query));
-  const tabButtons = VIEWS.map(([key, label], index) => h('button', { type: 'button', id: `daily-report-tab-${key}`,
+  const tabButtons = views.map(([key, label], index) => h('button', { type: 'button', id: `daily-report-tab-${key}`,
     class: 'btn', role: 'tab', 'aria-controls': content.id, onclick: () => activateTab(index),
     onkeydown: (event) => {
       const move = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-      const next = move ? (index + move + VIEWS.length) % VIEWS.length : { Home: 0, End: VIEWS.length - 1 }[event.key];
+      const next = move ? (index + move + views.length) % views.length : { Home: 0, End: views.length - 1 }[event.key];
       if (next === undefined) return;
       event.preventDefault();
       activateTab(next, true);
@@ -100,7 +102,7 @@ export async function mount(ctx) {
 
   function activateTab(index, focus = false) {
     if (loading || saving) return;
-    const [key] = VIEWS[index];
+    const [key] = views[index];
     if (view !== key) {
       view = key;
       renderView();
@@ -138,6 +140,11 @@ export async function mount(ctx) {
       scope = { ...next, date: data.date };
       if (!keepDraft) {
         activityDraft.clear();
+        if (canWrite) {
+          for (const member of data.members) {
+            if (member.status == null) activityDraft.set(member.employeeId, '4');
+          }
+        }
         lastSave = '';
         rosterSearch = '';
         rosterFilter = '';
@@ -254,28 +261,18 @@ export async function mount(ctx) {
   }
 
   function editTarget(kind, target) {
-    const creating = kind === 'create';
+    if (kind === 'new' || kind === 'create' || kind === 'edit') {
+      return openTargetEditor(ctx,scope,target?.personId,() => load(scope, {keepDraft:true}));
+    }
     const dropping = kind === 'drop';
-    const stages = context.stages.map(({ code, name }) => [code, name]);
-    const fields = creating ? [
-      field('대상자 이름', input('name', '', { required: true, maxlength: 100 })),
-      field('찾기일', input('findDate', scope.date, { type: 'date', max: scope.date, required: true })),
-      field('인도자', select([['', '인도자 선택'], ...context.members.map(({ employeeId, name, className }) =>
-        [employeeId, [name, className].filter(Boolean).join(' · ')])], '', { name: 'employeeId', required: true })),
-      field('분류1', select([['', '선택 안 함'], ...(context.type1Options || []).map(({ code, name }) => [code, name])], '', { name: 'type1' })),
-      field('분류2', select([['', '선택 안 함'], '노방', '소셜링', '온라인', '세미나', '기타'], '', { name: 'type2' })),
-    ] : [h('p', { class: 'muted', text: [target.name, target.stageName].filter(Boolean).join(' · ') })];
-    fields.push(dropping
+    const alternatives = context.stages.filter(stage => stage.code !== target.stageCode).map(stage => [stage.code, stage.name]);
+    const control = dropping
       ? field('탈락 사유', h('textarea', { name: 'dropReason', required: true, maxlength: 255, rows: 3 }))
-      : field('전도 단계', select([['', '단계 선택'], ...stages.filter(([code]) => creating || code !== target.stageCode)], '',
-        { name: 'stageCode', required: true })));
-
-    editor(ctx, creating ? '대상자 등록' : dropping ? '대상자 탈락' : '전도 단계 변경', fields, async (values) => {
-      if (creating) {
-        return ctx.api.post(API + '/data/targets', { ...scope, ...values });
-      }
-      return ctx.api.put(API + '/data/targets/' + encodeURIComponent(target.personId), { ...scope, ...values, revision: target.revision });
-    }, () => load(scope, { keepDraft: true }));
+      : field('전도 단계', select([['', '단계 선택'], ...alternatives], '', { name: 'stageCode', required: true }));
+    editor(ctx, dropping ? '대상자 탈락' : '전도 단계 변경', [
+      h('p', { class: 'muted', text: [target.name, target.stageName].filter(Boolean).join(' · ') }), control,
+    ], values => ctx.api.put(API + '/data/targets/' + encodeURIComponent(target.personId),
+      { ...scope, ...values, revision: target.revision }), () => load(scope, { keepDraft: true }));
   }
 
   function renderPendingIntake() {
@@ -310,9 +307,10 @@ export async function mount(ctx) {
     }
     const rows = context.targets.filter((target) => !focusedTarget || target.personId === focusedTarget).map((target) => {
       const dropped = target.status === 'DROPPED';
-      const actions = canWrite && !dropped ? h('div', { class: 'actions daily-report-target-actions' },
-        context.stages.some(({ code }) => code !== target.stageCode) ? action('단계 변경', () => editTarget('stage', target), 'small') : null,
-        action('탈락', () => editTarget('drop', target), 'small danger')) : null;
+      const actions = canWrite ? h('div', { class: 'actions daily-report-target-actions' },
+        action('정보 수정', () => editTarget('edit',target), 'small'),
+        !dropped && context.stages.some(({ code }) => code !== target.stageCode) ? action('단계 변경', () => editTarget('stage', target), 'small') : null,
+        dropped ? null : action('탈락', () => editTarget('drop', target), 'small danger')) : null;
       const source = target.source === 'YEOBEAK' ? h('span', { class: 'badge', text: '여백 신청' }) : null;
       const stage = target.stageName ? badge(target.stageName, 'workflow-stage stage-tone-' +
         (Math.max(0, context.stages.findIndex(({ code }) => code === target.stageCode)) % 5)) : null;
@@ -326,9 +324,18 @@ export async function mount(ctx) {
     function filterTargets() {
       const results = rows.filter(([target]) => anyText(target, search.value, ['name', 'introducer', 'stageName', 'dropReason']));
       resultCount.textContent = `${count(results.length)}명`;
-      clear(destination).append(results.length ? h('ul', { class: 'daily-report-list' }, results.map(([, row]) => row))
-        : notice('info', focusedTarget ? '선택한 대상자를 현재 구역에서 찾을 수 없습니다.'
-          : search.value.trim() ? '검색 조건에 맞는 대상자가 없습니다.' : '선택한 구역의 대상자가 없습니다.'));
+      const groups = new Map(context.stages.map(stage => [stage.code, { label: stage.name, rows: [] }]));
+      for (const [target, row] of results) {
+        if (!groups.has(target.stageCode)) groups.set(target.stageCode, { label: target.stageName || '단계 미지정', rows: [] });
+        groups.get(target.stageCode).rows.push(row);
+      }
+      clear(destination);
+      for (const group of groups.values()) {
+        if (group.rows.length) destination.append(h('details', { open: true }, h('summary', { text: group.label + ' · ' + count(group.rows.length) + '명' }),
+          h('ul', { class: 'daily-report-list' }, group.rows)));
+      }
+      if (!results.length) destination.append(notice('info', focusedTarget ? '선택한 대상자를 현재 구역에서 찾을 수 없습니다.'
+        : search.value.trim() ? '검색 조건에 맞는 대상자가 없습니다.' : '선택한 구역의 대상자가 없습니다.'));
     }
     search.addEventListener('input', () => {
       targetSearch = search.value;
@@ -390,7 +397,8 @@ export async function mount(ctx) {
       { label: '이번 주', render: ({ current }) => count(current) },
       { label: '지난주', render: ({ before }) => count(before) },
       { label: '증감', render: ({ delta }) => difference(delta) },
-    ], rows));
+    ], rows), h('p', { text: '지난주 활동 → 이번 주 비활동 ' + count((comparison?.activeToInactive || []).length) + '명'
+      + (comparison?.activeToInactive?.length ? ' · ' + comparison.activeToInactive.join(', ') : '') }));
   }
 
   function renderExport() {
@@ -472,7 +480,7 @@ export async function mount(ctx) {
   function renderView() {
     const id = ++reportRequest;
     tabButtons.forEach((button, index) => {
-      const active = VIEWS[index][0] === view;
+      const active = views[index][0] === view;
       button.setAttribute('aria-selected', String(active));
       button.tabIndex = active ? 0 : -1;
       if (index === 0) button.textContent = activityDraft.size ? `구성원 활동 (${count(activityDraft.size)})` : VIEWS[0][1];

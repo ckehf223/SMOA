@@ -222,6 +222,11 @@ public class MyBatisRecordRepository implements RecordRepository {
     }
 
     @Override
+    public Optional<String> editPhoneEnvelope(String id, DataScope scope) {
+        return Optional.ofNullable(mapper.selectEditPhone(library.id(),id,scopeAll(scope),districts(scope),unassigned(scope)));
+    }
+
+    @Override
     public void attachInitialPhone(String id, PhoneSecret secret) {
         Map<String, Object> row = new HashMap<>();
         row.put("libId", library.id());

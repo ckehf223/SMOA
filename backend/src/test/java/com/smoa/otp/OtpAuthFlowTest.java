@@ -58,13 +58,17 @@ class OtpAuthFlowTest extends ApiTestBase {
                 .andExpect(header().string("X-Robots-Tag", "noindex, nofollow"));
         client().get("/login.html").andExpect(status().isOk());
         client().get("/index.html").andExpect(status().isUnauthorized());
-        client().perform(get("/").accept(MediaType.TEXT_HTML)).andExpect(status().is3xxRedirection())
-                .andExpect(header().string(HttpHeaders.LOCATION, "/login.html"));
+        client().perform(get("/").accept(MediaType.TEXT_HTML)).andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .string(org.hamcrest.Matchers.containsString("login-form")));
 
         Account account = createSuperAdmin();
         TestClient client = client();
         login(client, account, PASSWORD, currentCode(otp.provision(account.id()))).andExpect(status().isOk());
         client.get("/index.html").andExpect(status().isOk());
+        client.get("/").andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .string(org.hamcrest.Matchers.containsString("assets/js/shell.js")));
     }
 
     @Test

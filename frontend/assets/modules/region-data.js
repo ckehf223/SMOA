@@ -83,21 +83,23 @@ function findingSummary(data, district, districtLabel) {
         text: comparing ? '두 기간 모두 조회 조건에 해당하는 찾기 기록이 없습니다.' : '조회 조건에 해당하는 찾기 기록이 없습니다.' })));
 }
 
-function hourlyEfficiency(data, populatedHours) {
-  const groups = [...data.districtHours, { name: data.total.name, hours: data.hours }];
-  const peak = Math.max(0, ...groups.flatMap((group) => group.hours
+function efficiencyTable(data, series, title) {
+  const columns = data[series];
+  const indices = columns.flatMap((row, i) => series === 'weekdays' || row.minutes || row.streetFindings ? [i] : []);
+  const groups = [...data.districtHours, { name: data.total.name, [series]: columns }];
+  const peak = Math.max(0, ...groups.flatMap((group) => group[series]
     .filter((hour) => hour.minutes).map((hour) => (60 * hour.matched) / hour.minutes)));
-  return reportTable('시간대별 노방 효율', [
+  return reportTable(title, [
     column('name', '구역'),
-    ...populatedHours.map((index) => column('hour', data.hours[index].time, (district) => {
-      const hour = district.hours[index];
+    ...indices.map((index) => column('time', columns[index].time, (district) => {
+      const hour = district[series][index];
       const level = hour.minutes && peak ? Math.ceil((60 * hour.matched / hour.minutes) / peak * 4) : 0;
       return h('span', { class: 'report-heat-value', 'data-level': String(level) },
         h('strong', { text: rate(hour.matched, hour.minutes) }),
         hour.minutes ? h('small', { text: hours(hour.minutes) }) :
           hour.streetFindings ? h('small', { text: `찾기 ${reportNumber(hour.streetFindings)}건` }) : null);
     })),
-  ], populatedHours.length ? groups : [], '시간이 기록된 노방 활동이나 찾기 실적이 없습니다.',
+  ], indices.length ? groups : [], '시간이 기록된 노방 활동이나 찾기 실적이 없습니다.',
   '활동시간에 연결된 찾기를 노방 순활동 인시간으로 나눕니다. 진할수록 효율이 높습니다.');
 }
 
@@ -201,7 +203,7 @@ function mountOverview(ctx, overview, trend, trendState, options, routed, export
   let showWeekly = false;
   const initialPeriod = currentWeek(options.weekStart);
 
-  const defaults = { ...initialPeriod, ...routed };
+  const defaults = { ...initialPeriod, classification2: 'all', ...routed };
   if (!defaults.from || !defaults.to) defaults.allPeriod = 'true';
   delete defaults.classification;
   delete defaults.district;
@@ -232,8 +234,6 @@ function mountOverview(ctx, overview, trend, trendState, options, routed, export
     },
     render(data, values) {
       const rows = [...data.items, data.total];
-      const populatedHours = data.hours.map((row, index) => row.minutes || row.streetFindings ? index : -1)
-        .filter((index) => index >= 0);
       const share = (key) => (row) => Number.isFinite(row[key]) ? `${percent(row[key], row.members)} (${row[key]}명)` : '—';
       const scope = districtKey(values);
       if (!trend.firstChild) {
@@ -257,7 +257,7 @@ function mountOverview(ctx, overview, trend, trendState, options, routed, export
       const classification = data.classification2 === '__unclassified__' ? '미입력'
         : !data.classification2 || data.classification2 === 'all' ? '전체' : data.classification2;
       const dimension = (value, choices) => choices.find((item) => item.value === value)?.label
-        ?? ({ __unclassified__: '미입력', __unlinked__: '명부 미연결' })[value] ?? value;
+        ?? ({ __unclassified__: '미입력', __unlinked__: '미입력' })[value] ?? value;
       const filterSummary = [`찾기·단계 분류2 ${classification}`];
       if (values.className) filterSummary.push(`반 ${dimension(values.className, options.classes)}`);
       if (values.employment) filterSummary.push(`직업구분 ${dimension(values.employment, options.employments)}`);
@@ -278,8 +278,8 @@ function mountOverview(ctx, overview, trend, trendState, options, routed, export
           reportTable('기간 내 단계별 실적', [column('district', '구역'),
           ...data.stages.metrics.map(({ key, label }) => column(key, label, (row) => reportNumber(row.values[key])))],
           [...data.stages.rows, { district: '조회 합계', values: data.stages.total }])]],
-        ['시간대·기록', () => [hourlyEfficiency(data, populatedHours),
-          reportTable('시간대별 전체 노방 실적', intervalCols, populatedHours.map((index) => data.hours[index])),
+        ['시간대·기록', () => [efficiencyTable(data, 'hours', '시간대별 노방 효율'),
+          efficiencyTable(data, 'weekdays', '요일별 노방 효율'),
           periodDetail(data.days, showWeekly, (byWeek) => { showWeekly = byWeek; }, options.weekStart)]],
       ];
       const body = h('div');

@@ -1,0 +1,151 @@
+package com.smoa.dailyevangelism;
+
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
+import com.smoa.crypto.ContactCrypto.ContactCryptoException;
+import org.springframework.transaction.annotation.Transactional;
+import com.smoa.access.AccessGrant;
+import com.smoa.audit.AuditStamp;
+import com.smoa.common.ApiException;
+import com.smoa.crypto.ContactVault;
+import com.smoa.dailyevangelism.DailyEvangelismData.NewPerson;
+import com.smoa.permission.DistrictKey;
+import com.smoa.program.ProgramAction;
+
+@Service
+public class TargetEditorService {
+    private final DailyEvangelismService daily;
+    private final DailyEvangelismRepository records;
+    private final ContactVault vault;
+    private static final List<String> MILESTONES = List.of("manpikDate", "findADate", "habBDate", "habADate", "youngTtaDate", "bokshinDate", "cardReceivedDate", "centerRegisteredDate");
+    private static final Map<String,Integer> TEXT = Map.of("gender",20,"age",50,"residence",120,"tool",100,
+            "place",80,"foundTime",5,"teacher",100,"notes",250);
+    TargetEditorService(DailyEvangelismService daily, DailyEvangelismRepository records, ContactVault vault) {
+        this.daily = daily; this.records = records; this.vault = vault;
+    }
+    private static void require(AccessGrant grant, String program) {
+        if (!List.of("people","dailyEvangelism").contains(program) ||
+                !grant.canAll(program, ProgramAction.ACCESS, ProgramAction.READ, ProgramAction.WRITE))
+            throw ApiException.forbidden("TARGET_EDIT_DENIED", "대상자 편집 권한이 필요합니다.");
+    }
+    private DistrictKey district(AccessGrant grant, String region, String district) {
+        var row = DailyEvangelismService.district(daily.districts(grant), region, district);
+        return new DistrictKey(row.regionCode(),row.districtCode());
+    }
+    @Transactional(readOnly = true)
+    public Map<String,Object> options(AccessGrant grant, String program, String date, String region, String district) {
+        require(grant,program);
+        var day = DailyEvangelismRules.date(date,false);
+        return Map.of("districts",daily.districts(grant),"stages",records.codes("JD01"),"type1",records.codes("AT03"),
+                "type2",records.codes("AT02"),"genders",records.codes("PS04"),"members",
+                DailyEvangelismRules.blank(district) ? List.of() : records.roster(district(grant,region,district),day).stream()
+                    .map(row -> Map.of("id", Long.toString(row.id()), "name",row.name(),"className",Objects.toString(row.className(),""))).toList());
+    }
+    private Map<String,Object> form(DistrictKey district, long id) {
+        var row = records.targetForm(district,id);
+        if (row == null) throw ApiException.notFound("구역에서 대상자를 찾을 수 없습니다.");
+        return new HashMap<>(row);
+    }
+    private static String aad(long id) { return "SMOA:v1:PERSON_MSTR:" + id + ":PHONE_ENC"; }
+    @Transactional
+    public Map<String,Object> read(AccessGrant grant, String program, String region, String districtCode, long id) {
+        require(grant,program);
+        var row = form(district(grant,region,districtCode),id);
+        var encrypted = Objects.toString(row.remove("phoneEnc"),"");
+        var migrated = Objects.toString(row.remove("migKey"),"");
+        String legacy = Objects.toString(row.remove("legacyPhone"),"");
+        var accepted = new ArrayList<>(List.of(aad(id)));
+        if (!migrated.isBlank()) accepted.add("SMOA:PERSON_MSTR:MIG:" + migrated);
+        String application = Objects.toString(row.remove("applicationId"),"");
+        String intakePhone = Objects.toString(row.remove("intakePhone"),"");
+        try {
+            if (!encrypted.isBlank()) row.put("phone",vault.openForVerification(encrypted,accepted));
+            else if (!legacy.isBlank()) row.put("phone",legacy);
+            else if (!intakePhone.isBlank() && !application.isBlank())
+                row.put("phone",vault.openText(intakePhone,"SMOA:v1:CALLING_SHEET:application:" + application + ":PHONE_ENC"));
+            else row.put("phone","");
+        } catch (ContactCryptoException invalid) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,"CONTACT_UNAVAILABLE","저장된 연락처를 열 수 없습니다.");
+        }
+        for (String key : MILESTONES) {
+            var milestone = DailyEvangelismRules.storedDate(row.get(key));
+            row.put(key,milestone == null ? "" : milestone.toString());
+        }
+        row.computeIfPresent("employeeId",(k,v)->v.toString());
+        var date = DailyEvangelismRules.storedDate(row.get("findDate"));
+        row.put("findDate",date == null ? "" : date.toString());
+        String time = Objects.toString(row.get("foundTime"), "");
+        if (time.matches("[0-9]{4}")) row.put("foundTime",time.substring(0,2) + ":" + time.substring(2));
+        return row;
+    }
+    @Transactional
+    public String save(AccessGrant grant, String program, Long id, Map<String,String> input) {
+        require(grant,program);
+        var day = DailyEvangelismRules.date(input.get("date"),false);
+        var key = district(grant,input.get("regionCode"),input.get("districtCode"));
+        var before = id == null ? Map.<String,Object>of() : form(key,id);
+        if (id != null && !Objects.equals(before.get("revision"),input.get("revision"))) throw DailyEvangelismService.stale();
+        var name = DailyEvangelismRules.field(input.get("name"),100,"대상자 이름",true);
+        LocalDate found = DailyEvangelismRules.blank(input.get("findDate")) ? null : DailyEvangelismRules.date(input.get("findDate"),false);
+        if (id == null && found == null || found != null && found.isAfter(day)) throw ApiException.badRequest("INVALID_FIND_DATE","찾B 날짜를 확인해 주세요.");
+        var type1 = DailyEvangelismRules.field(input.get("type1"),20,"분류1",false);
+        var type2 = DailyEvangelismRules.field(input.get("type2"),20,"분류2",false);
+        var fields = new HashMap<String,String>();
+        TEXT.forEach((field,limit)->fields.put(field,DailyEvangelismRules.field(input.get(field),limit,field,false)));
+        for (String milestone : MILESTONES) {
+            if (input.containsKey(milestone)) {
+                String value = Objects.toString(input.get(milestone),"").strip();
+                if (!value.isEmpty() || id != null) fields.put(milestone,value.isEmpty() ? "" :
+                        DailyEvangelismRules.databaseDate(DailyEvangelismRules.date(value,false)));
+            }
+        }
+        if (!fields.get("foundTime").isEmpty() && !fields.get("foundTime").matches("([01][0-9]|2[0-3]):[0-5][0-9]"))
+            throw ApiException.badRequest("INVALID_FIND_TIME","찾은 시간을 확인해 주세요.");
+        fields.computeIfPresent("foundTime",(k,v)->v.replace(":",""));
+        String employeeId = Objects.toString(input.get("employeeId"),"");
+        var employee = id == null || !employeeId.equals(Objects.toString(before.get("employeeId"),""))
+                ? daily.introducer(key,day,employeeId) : null;
+        String employeeName = employee == null ? Objects.toString(before.get("employeeName"),"") : employee.name();
+        String className = employee == null ? Objects.toString(before.get("className"),"") : Objects.toString(employee.className(),"");
+        if (className.matches("[123](반)?")) className = className.substring(0,1) + "B";
+        if (input.containsKey("phone") && !DailyEvangelismRules.blank(input.get("phone"))) ContactVault.digitsOf(input.get("phone"));
+        String requestedStage = input.get("stageCode");
+        boolean changeStage = id != null && !DailyEvangelismRules.blank(requestedStage)
+                && !requestedStage.equals(before.get("stageCode"));
+        if (changeStage) requestedStage = DailyEvangelismRules.stage(requestedStage,records.codes("JD01"));
+        var stamp = AuditStamp.current();
+        if (id == null) {
+            String stage = DailyEvangelismRules.stage(input.get("stageCode"),records.codes("JD01"));
+            id = records.createTarget(new NewPerson(key,day,employee,name,stage,found,type1,type2),stamp).id();
+            before = form(key,id);
+        }
+        var row = new HashMap<String,Object>();
+        row.put("personId",id); row.put("revision",before.get("revision")); row.put("name",name);
+        row.put("employeeId",employee == null ? before.get("employeeId") : Long.valueOf(employee.id()));
+        row.put("employeeName",employeeName); row.put("className",className);
+        row.put("regionCode",key.regionCode()); row.put("districtCode",key.districtCode());
+        row.put("findDate",found == null ? null : DailyEvangelismRules.databaseDate(found));
+        row.put("typeChanged",!Objects.equals(type1,Objects.toString(before.get("type1"),"")) || !Objects.equals(type2,Objects.toString(before.get("type2"),"")));
+        row.put("type1",type1); row.put("type2",type2); row.put("fields",fields); row.put("stamp",stamp);
+        row.put("phoneChanged",input.containsKey("phone"));
+        if (input.containsKey("phone")) row.put("phoneLast4","");
+        if (!DailyEvangelismRules.blank(input.get("phone"))) {
+            var phone = vault.seal(input.get("phone"),aad(id));
+            row.put("phoneEnc",phone.envelope()); row.put("phoneLast4",phone.last4());
+        }
+        records.saveTargetForm(row);
+        if (changeStage) {
+            String revision = form(key,id).get("revision").toString();
+            daily.changeTarget(key,day,id,new DailyEvangelismData.UpdateTargetRequest(day.toString(),key.regionCode(),
+                    key.districtCode(),requestedStage,null,revision));
+        }
+        return Long.toString(id);
+    }
+}

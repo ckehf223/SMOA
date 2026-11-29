@@ -38,7 +38,7 @@ function goalTable(title, columns, rows, emptyText) {
   return block;
 }
 
-function goalMatrix(stages, rows, canWrite, open) {
+function goalMatrix(stages, rows, canWrite, open, classMode = false) {
   const columns = [
     column('districtName', '구역 · 반', (row) => h('div', { class: 'activity-member' },
       h('strong', { text: districtName(row) }), row.className ? h('small', { class: 'muted', text: className(row) }) : null)),
@@ -54,14 +54,14 @@ function goalMatrix(stages, rows, canWrite, open) {
     ...(canWrite ? [column('actions', '관리', (row) => h('button', { class: 'btn small', type: 'button', text: '편집',
       'aria-label': [districtName(row), className(row), row.from, row.to, '기간 목표 편집'].filter(Boolean).join(' '), onclick: () => open(row) }))] : []),
   ];
-  const matrix = goalTable('구역·반별 기간 목표', columns, rows, '조회 조건에 등록된 목표가 없습니다.');
+  const matrix = goalTable(classMode ? '반별 기간 목표' : '구역별 기간 목표', columns, rows, '조회 조건에 등록된 목표가 없습니다.');
   matrix.classList.add('goal-matrix');
   const title = matrix.firstElementChild;
   const header = h('header', { class: 'goal-matrix-head' });
   title.before(header);
   header.append(h('div', {}, title, h('p', { class: 'muted', text: '주별·월별·직접 지정한 기간의 목표와 실적을 비교합니다.' })));
   if (canWrite) {
-    const button = action('구역·반 목표 입력', () => open(), 'primary');
+    const button = action(classMode ? '반 목표 입력' : '구역 목표 입력', () => open(null, classMode), 'primary');
     button.prepend(icon('plus'));
     header.append(button);
   }
@@ -82,7 +82,7 @@ async function fetchPeriod(ctx, scope) {
   return matches[0] ?? null;
 }
 
-function goalEditor(ctx, data, filters, refresh, original, weekStart) {
+function goalEditor(ctx, data, filters, refresh, original, weekStart, classMode) {
   const initial = original || filters;
   const opener = document.activeElement;
   const dates = [initial.from || '', initial.to || ''];
@@ -93,7 +93,7 @@ function goalEditor(ctx, data, filters, refresh, original, weekStart) {
     const [periodFrom, periodTo] = calendarPeriod(unit, weekStart, start);
     return start === periodFrom && end === periodTo;
   }) || 'custom';
-  const mode = select([['district', '구역별'], ['class', '반별']], initial.className ? 'class' : 'district',
+  const mode = select([['district', '구역별'], ['class', '반별']], original ? (original.className ? 'class' : 'district') : (classMode ? 'class' : 'district'),
     { name: 'targetMode', disabled: Boolean(original), autofocus: !original });
   const unit = select([['week', '주별'], ['month', '월별'], ['custom', '직접 지정']],
     original?.periodUnit || initialUnit, { name: 'periodUnit', disabled: Boolean(original) });
@@ -102,8 +102,9 @@ function goalEditor(ctx, data, filters, refresh, original, weekStart) {
     ? [...data.districts, original] : data.districts;
   const district = districtSelect(districts, 'scope', scopeKey, '전체 구역');
   const districtLabel = district.options[0];
-  const classSelect = select([['', '반 선택'], ...data.classes.map((code) => [code, data.classOptions?.[code] || code])],
-    initial.className, { name: 'className', disabled: Boolean(original) });
+  const classSelect = select([['', '전체 반'], ...data.classes.filter(code => code !== '0B' || original?.className === code)
+      .map((code) => [code, data.classOptions?.[code] || code])],
+    initial.className || '', { name: 'className', disabled: Boolean(original) });
   const classField = field('반', classSelect);
   const from = input('from', start, { type: 'date', required: true, min: MIN_DATE, max: MAX_DATE, readOnly: Boolean(original) });
   const to = input('to', end, { type: 'date', required: true, min: MIN_DATE, max: MAX_DATE, readOnly: Boolean(original) || unit.value !== 'custom' });
@@ -144,6 +145,8 @@ function goalEditor(ctx, data, filters, refresh, original, weekStart) {
     return { regionCode, districtCode, className: mode.value === 'class' ? classSelect.value : null, from: from.value, to: to.value };
   }
 
+  const copyingToAll = (scope) => !original && (!scope.districtCode || mode.value === 'class' && !scope.className);
+
   function rawTargets() {
     return Object.fromEntries(stageInputs.map(({ code, control }) => [code, control.value]));
   }
@@ -154,8 +157,7 @@ function goalEditor(ctx, data, filters, refresh, original, weekStart) {
 
   function validScope(scope) {
     return Boolean(scope.from >= MIN_DATE && scope.to <= MAX_DATE && scope.to
-      && from.validity.valid && to.validity.valid && scope.from <= scope.to
-      && (mode.value === 'class' ? scope.className : scope.districtCode));
+      && from.validity.valid && to.validity.valid && scope.from <= scope.to);
   }
 
   function clearCopy(message = '') {
@@ -166,9 +168,7 @@ function goalEditor(ctx, data, filters, refresh, original, weekStart) {
 
   function refreshControls() {
     const isClass = mode.value === 'class';
-    districtLabel.textContent = isClass ? '전체 구역' : '구역 선택';
-    district.required = !isClass;
-    classSelect.required = isClass;
+    districtLabel.textContent = '전체 구역';
     classField.hidden = !isClass;
     mode.disabled = Boolean(original) || saving;
     unit.disabled = Boolean(original) || saving;
@@ -179,7 +179,7 @@ function goalEditor(ctx, data, filters, refresh, original, weekStart) {
     cancel.disabled = close.disabled = saving;
     const active = settled && validScope(readScope()) && !saving;
     stageInputs.forEach(({ control }) => { control.disabled = !active || copying; });
-    copy.disabled = !active || copying || Boolean(beforeCopy);
+    copy.disabled = !active || copying || Boolean(beforeCopy) || copyingToAll(readScope());
     undo.disabled = !active || copying;
     submit.disabled = !active || copying;
   }
@@ -220,6 +220,12 @@ function goalEditor(ctx, data, filters, refresh, original, weekStart) {
     refreshControls();
     if (!validScope(scope)) {
       currentStatus.textContent = '구역 또는 반과 유효한 시작일·종료일을 선택해 주세요.';
+      return;
+    }
+    if (copyingToAll(scope)) {
+      settled = true;
+      currentStatus.textContent = '입력한 단계 목표를 선택 범위에 각각 복사합니다. 빈칸은 기존 목표를 유지합니다.';
+      refreshControls();
       return;
     }
     currentStatus.textContent = '선택한 기간의 목표를 조회하고 있습니다.';
@@ -293,13 +299,21 @@ function goalEditor(ctx, data, filters, refresh, original, weekStart) {
         if (!activeRow) throw new Error('한 단계 이상의 목표 건수를 입력해 주세요.');
         if (!confirmAction('이 기간에 등록한 모든 단계 목표를 해제하시겠습니까?')) return;
       }
+      const batch = copyingToAll(scope);
+      if (batch && !confirmAction('권한 내 선택한 구역·반의 이 기간 목표에 입력한 값을 각각 복사합니다. 같은 단계의 기존 값도 바뀝니다. 계속하시겠습니까?')) return;
       saving = true;
       refreshControls();
       form.setAttribute('aria-busy', 'true');
       submit.textContent = '저장 중…';
-      await saveRow(ctx, PERIOD_ENDPOINT, activeRow || {}, { ...scope, targets });
+      if (batch) {
+        const { updated } = await ctx.api.post(PERIOD_ENDPOINT + '/batch', { ...scope, targets,
+          allDistricts: !scope.districtCode, allClasses: mode.value === 'class' && !scope.className });
+        ctx.toast(`${number(updated)}개 기간 목표에 복사했습니다.`, 'ok');
+      } else {
+        await saveRow(ctx, PERIOD_ENDPOINT, activeRow || {}, { ...scope, targets });
+        ctx.toast('저장되었습니다.', 'ok');
+      }
       dialog.close();
-      ctx.toast('저장되었습니다.', 'ok');
       await refresh();
     } catch (failure) {
       if (dialog.open) {
@@ -353,7 +367,7 @@ export async function mount(ctx) {
     fields: (data, values) => [
       ...dateFields(values),
       field('구역', districtSelect(data.districts, 'scope', districtKey(values))),
-      field('반', select([['', '전체 반'], ...data.classes.map((code) => [code, data.classOptions?.[code] || code])],
+      field('반', select([['', '전체 반'], ...data.classes.filter(code => code !== '0B').map((code) => [code, data.classOptions?.[code] || code])],
         values.className, { name: 'className' })),
       field('단계', select([['', '전체 단계'], ...data.stages.map((row) => [row.code, row.name])], values.stage, { name: 'stage' })),
     ],
@@ -361,10 +375,10 @@ export async function mount(ctx) {
       const canWrite = context.permissions?.write && Array.isArray(data.periods);
       const rows = periodRows(data);
       const shown = values.stage ? rows.filter((row) => row.targets[values.stage] != null) : rows;
-      const open = async (row) => {
+      const open = async (row, classMode = false) => {
         const settings = await calendar;
         if (context.container.isConnected && !context.container.querySelector('.goal-period-dialog[open]')) {
-          goalEditor(context, data, values, refresh, row, settings?.weekStart ?? 0);
+          goalEditor(context, data, values, refresh, row, settings?.weekStart ?? 0, classMode);
         }
       };
       const openDetail = (item) => {
@@ -372,7 +386,8 @@ export async function mount(ctx) {
         if (row) open(row);
       };
       return [
-        goalMatrix(data.stages, shown, canWrite, open),
+        goalMatrix(data.stages, shown.filter(row => !row.className), canWrite, open),
+        goalMatrix(data.stages, shown.filter(row => row.className), canWrite, open, true),
         data.items.length ? h('details', { class: 'goal-achievement-details' },
           h('summary', { text: '단계별 실적 상세' }),
           goalTable('기간별 목표와 실적 (' + number(data.items.length) + '건)', [

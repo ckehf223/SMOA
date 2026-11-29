@@ -1,7 +1,7 @@
 import { h } from '../js/ui.js';
 import { reportGrid } from './report-view.js';
 
-const roles = ['전일자', '반일자', '직장인', '기타', '미입력'];
+const roles = ['전일자', '반일자', '직장인', '미입력'];
 const formatter = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 2 });
 const number = n => Number.isFinite(n) ? formatter.format(n) : '—';
 const percent = n => Number.isFinite(n) ? number(100 * n) + '%' : '—';

@@ -1,10 +1,10 @@
 import { clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
-import { reportCards, reportGrid, reportNumber, useReportLayout } from './report-view.js';
+import { programLinkAttrs } from '../js/app-route.js';
+import { reportGrid, useReportLayout } from './report-view.js';
 import { performancePanels, activityPanels, goalPanels } from './dashboard-workbench.js';
 
 const path = '/api/programs/dashboard';
-const dailyPath = '/api/programs/dailyEvangelism';
 const VIEW_STATE = 'smoa.dashboard.applied-period';
 const isoDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value || '')
   && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
@@ -190,17 +190,6 @@ function scoreBoard(totals, keys, comparison) {
   }));
 }
 
-function stageCards(stages, total) {
-  if (!stages.length) return h('p', { class: 'muted', text: '표시할 단계별 대상자가 없습니다.' });
-  return h('div', { class: 'dashboard-stage-cards' }, stages.map(({ stage, total: count }) =>
-    h('article', { class: 'dashboard-stage-card' },
-      h('h3', { class: 'dashboard-stage-title', text: stage }),
-      h('div', { class: 'dashboard-stage-values' }, metricValue(count, '명'),
-        h('small', { text: total > 0 && Number.isFinite(count) ? `${(count / total * 100).toLocaleString('ko-KR', { maximumFractionDigits: 1 })}%` : '—' })),
-      total > 0 && Number.isFinite(count) ? h('progress', { class: 'dashboard-stage-progress', max: total, value: count,
-        'aria-label': stage + ' 전체 대상자 내 비중' }) : null)));
-}
-
 function districtTable(rows, keys) {
   return table([{ label: '구역', key: 'name' }, ...keys.map((key) => ({
     label: metrics[key][0] + ' (' + metrics[key][1] + ')',
@@ -224,33 +213,6 @@ function districtComparison(rows, selectDistrict) {
   return h('div', {}, list(ranked.slice(0, 5)), ranked.length > 5
     ? h('details', { class: 'dashboard-reading-detail' }, h('summary', { text: `나머지 ${ranked.length - 5}개 구역` }), list(ranked.slice(5)))
     : null);
-}
-
-function dailySnapshot(summary, districtName, link) {
-  const { date, day, week, previousWeek, weeklyComparison } = summary;
-  const changeCount = (period, action) => period?.changes?.filter((row) => row.action === action).length;
-  const measures = [
-    ['활동자', (period) => period?.activeCount],
-    ['신규 등록', (period) => changeCount(period, 'NEW')],
-    ['단계 변경', (period) => changeCount(period, 'STAGE')],
-    ['탈락', (period) => changeCount(period, 'DROP')],
-  ];
-  const schedule = ({ from, to }) => `${shortDate(from)}~${shortDate(to)}`;
-  const comparison = measures.map(([label, getCount], index) => {
-    const current = getCount(week);
-    const previous = getCount(previousWeek);
-    const delta = current == null || previous == null ? null : current - previous;
-    return { label, current, previous, delta: index === 0 ? weeklyComparison?.activeDifference ?? delta : delta };
-  });
-  return panel('전도 일보 집계', `${districtName} · ${date}`, h('div', {},
-    reportCards(measures.map(([label, getCount]) => [label, reportNumber(getCount(day))]), '당일 전도 일보 집계'),
-    week && previousWeek ? h('details', { class: 'dashboard-reading-detail' }, h('summary', { text: '전주 비교' }),
-      h('p', { class: 'muted dashboard-week-ranges', text: `이번 주 ${schedule(week)} · 지난주 ${schedule(previousWeek)}` }), table([
-        { label: '항목', key: 'label' },
-        { label: '이번 주', render: (row) => reportNumber(row.current) },
-        { label: '지난주', render: (row) => reportNumber(row.previous) },
-        { label: '증감', render: (row) => deltaText(row.delta) },
-      ], comparison)) : null), 'dashboard-daily-panel', link);
 }
 
 function workbench() {
@@ -308,21 +270,11 @@ export async function mount(ctx) {
     const permission = ctx.me?.permissions?.[programId];
     if (!permission?.access || !permission.read || !ctx.me?.menus?.some((menu) => menu.programId === programId)) return null;
     const search = new URLSearchParams(Object.entries(filters).filter(([, value]) => value));
-    const href = '#/' + programId + (search.size ? '?' + search : '');
-    return h('a', { class: 'dashboard-analysis-link', href, text: label });
+    return h('a', { class: 'dashboard-analysis-link', ...programLinkAttrs(programId, search), text: label });
   };
-  const dailyPermission = ctx.me?.permissions?.dailyEvangelism;
-  const canReadDaily = Boolean(dailyPermission?.access && dailyPermission?.read);
-  const [legacyOptions, settings, dailyOptions] = await Promise.allSettled([
-    ctx.api.get(path + '/options'),
-    ctx.api.get('/api/auth/calendar'),
-    canReadDaily ? ctx.api.get(dailyPath + '/data/context') : null,
-  ]);
-  if (settings.status === 'rejected') throw settings.reason;
-  const weekStart = settings.value.weekStart;
-  const dailyDistricts = dailyOptions.value?.districts || [];
-  const legacyDistricts = legacyOptions.value || [];
-  const districts = new Map([...dailyDistricts, ...legacyDistricts].map((d) => [districtValue(d), d.name]));
+  const [options, settings] = await Promise.all([ctx.api.get(path + '/options'), ctx.api.get('/api/auth/calendar')]);
+  const weekStart = settings.weekStart;
+  const districts = new Map(options.map((d) => [districtValue(d), d.name]));
   let remembered;
   try { remembered = JSON.parse(sessionStorage.getItem(VIEW_STATE)); } catch {}
   const usableDate = isoDate(remembered?.from) && isoDate(remembered?.to) && remembered.from <= remembered.to;
@@ -338,19 +290,20 @@ export async function mount(ctx) {
   const district = select([['', '권한 내 모든 구역'], ...districts], districts.has(remembered?.district) ? remembered.district : '',
     { 'aria-label': '구역' });
   const read = h('button', { type: 'submit', class: 'btn primary', text: '조회' });
+  const prior = h('button', { type: 'button', class: 'btn ghost', text: mode === 'month' ? '지난달' : '지난주',
+    onclick: () => setPeriod(seoulToday(), -1) });
   const today = h('button', { type: 'button', class: 'btn ghost dashboard-current-period',
     text: mode === 'month' ? '이번 달' : '이번 주', onclick: () => setPeriod(seoulToday()) });
   const caption = h('strong', { text: start + ' — ' + end });
   const appliedScope = h('span', { class: 'dashboard-period-scope' });
   const error = h('div');
-  const daily = canReadDaily ? h('div', { 'aria-live': 'polite' }) : null;
   const { root: board, panes } = workbench();
   let requestId = 0;
   let lastCaption = '';
 
   const districtFor = (row) => {
     if (districtValue(row)) return row;
-    const matches = legacyDistricts.filter((option) => option.name === row.name);
+    const matches = options.filter((option) => option.name === row.name);
     return matches.length === 1 ? matches[0] : null;
   };
   const chooseDistrict = (row) => {
@@ -381,10 +334,6 @@ export async function mount(ctx) {
     const reportLink = programLink('districtDailyReport', '구역별 보고', { date: reportDate, regionCode, districtCode,
       period: requestMode === 'custom' ? 'day' : requestMode });
     const trendLink = programLink('regionData', '구역별 8주 추이', { view: 'trend', anchor: offsetDate(reportDate, 1), regionCode, districtCode });
-    const holder = h('details', { class: 'panel dashboard-extra-panel' },
-      h('summary', {}, h('span', { text: '대상자 보유 현황' }),
-        h('small', { text: `전체 ${number(data.totals.people)}명 · 탈락 ${number(data.totals.dropped)}명` })),
-      h('div', { class: 'panel-body' }, stageCards(data.stages, data.totals.people)));
     const trendPanel = panel('일별 찾기 흐름', '날짜별 점을 선택하면 해당 날짜의 구역별 데이터로 이동합니다.', trend,
       'dashboard-trend-panel', trendLink);
     const districtPanel = panel('구역별 찾기 현황', '찾기 건수 순', districtComparison(data.districts, chooseDistrict),
@@ -421,10 +370,9 @@ export async function mount(ctx) {
         performance.append(retry()); activity.append(retry()); goals.append(retry());
       }
     }
-    performance.append(districtPanel, holder);
+    performance.append(districtPanel);
     activity.append(panel('구역별 활동 현황', '활동 건수는 전체 분류, 시간은 노방 기록 구간 합계',
       districtTable(data.districts, ['activities', 'minutes']), '', programLink('memberData', '개인별 분석', { from, to, regionCode, districtCode })));
-    if (daily) performance.append(daily);
 
     return (prior, failure) => {
       if (failure) {
@@ -479,7 +427,6 @@ export async function mount(ctx) {
     if (!lastCaption) {
       for (const pane of panes.values()) clear(pane).append(notice('info', '대시보드 집계를 불러오는 중입니다.'));
     }
-    const snapshot = daily ? loadDaily(id) : null;
     try {
       const [base, details] = await Promise.allSettled([
         ctx.api.get(path + '/data/summary?' + query), ctx.me?.devMemory ? null :
@@ -518,34 +465,6 @@ export async function mount(ctx) {
         board.setAttribute('aria-busy', 'false');
       }
     }
-    await snapshot;
-  }
-
-  async function loadDaily(id) {
-    if (dailyOptions.status === 'rejected') {
-      clear(daily).append(panel('전도 일보 집계', '', notice('error', errorMessage(dailyOptions.reason))));
-      return;
-    }
-    const selected = district.value ? dailyDistricts.find((row) => districtValue(row) === district.value)
-      : dailyDistricts.length === 1 ? dailyDistricts[0] : null;
-    if (!selected) {
-      const message = !dailyDistricts.length ? '조회할 수 있는 구역이 없습니다.'
-        : district.value ? '선택한 구역의 전도 일보를 조회할 수 없습니다.' : '구역을 선택하면 전도 일보 집계를 볼 수 있습니다.';
-      clear(daily).append(panel('전도 일보 집계', '', h('p', { class: 'muted', text: message })));
-      return;
-    }
-    const today = seoulToday();
-    const date = from.value <= today && today <= to.value ? today : to.value;
-    const params = new URLSearchParams({ date, regionCode: selected.regionCode, districtCode: selected.districtCode });
-    clear(daily).append(panel('전도 일보 집계', '', notice('info', '전도 일보 집계를 조회하는 중입니다.')));
-    try {
-      const summary = await ctx.api.get(dailyPath + '/data/summary?' + params);
-      if (id === requestId) clear(daily).append(dailySnapshot(summary, selected.name,
-        programLink('dailyEvangelism', '전도일보 열기', { date: summary.date, regionCode: selected.regionCode,
-          districtCode: selected.districtCode, tab: 'report' })));
-    } catch (failure) {
-      if (id === requestId) clear(daily).append(panel('전도 일보 집계', selected.name, notice('error', errorMessage(failure))));
-    }
   }
 
   function setPeriod(date, shift = 0) {
@@ -559,7 +478,7 @@ export async function mount(ctx) {
     h('button', { type: 'button', class: 'btn icon', 'aria-label': '이전 기간', onclick: () => setPeriod(from.value, -1) }, icon('back')),
     h('label', { class: 'dashboard-anchor' }, anchorLabel, anchor),
     h('button', { type: 'button', class: 'btn icon', 'aria-label': '다음 기간', onclick: () => setPeriod(from.value, 1) }, icon('chevron')),
-    today);
+    prior, today);
   const dateInputs = h('div', { class: 'dashboard-period-navigation dashboard-custom-period', hidden: mode !== 'custom' },
     field('시작일', from), field('종료일', to));
   const modeButtons = modes.map(([key, label]) => h('button', {
@@ -575,6 +494,7 @@ export async function mount(ctx) {
       const label = mode === 'month' ? '조회월' : '주 기준일';
       anchorLabel.textContent = label;
       anchor.setAttribute('aria-label', label);
+      prior.textContent = mode === 'month' ? '지난달' : '지난주';
       today.textContent = mode === 'month' ? '이번 달' : '이번 주';
       if (mode !== 'custom') setPeriod(from.value || seoulToday());
     },

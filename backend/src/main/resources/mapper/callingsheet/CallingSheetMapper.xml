@@ -111,6 +111,25 @@
         <include refid="scope"/>
     </select>
 
+    <select id="selectWorksheetSecrets" resultType="map">
+        SELECT S.SHEET_ID AS id, S.APPLICATION_ID AS applicationId, S.PHONE_ENC AS phoneEnc,
+               CASE WHEN NULLIF(TRIM(S.CONSULT_TOPIC),'') IS NULL THEN S.APPLICATION_DETAIL_ENC END AS detailEnc
+          FROM CALLING_SHEET S WHERE S.SHEET_ID IN
+          <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+          <include refid="scope"/>
+    </select>
+    <insert id="insertManualSheet" useGeneratedKeys="true" keyProperty="id" keyColumn="SHEET_ID">
+        INSERT INTO CALLING_SHEET (PERSON_NAME, CALL_STATUS, FIND_DATE, EMPL_NAME_HAN, ORG_MSTR_CODE, ORG_CODE,
+            SHEET_MEMO, MANPIK_DATE, MANPIK_INFO, CONSULT_TOPIC, OWNER_USER_ID,
+            SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
+        VALUES (#{targetName}, COALESCE(NULLIF(#{callStatus},''),'NEW'), REPLACE(#{foundDate},'-',''), #{introducerName},
+            #{regionCode},#{districtCode},#{notes},REPLACE(LEFT(#{manpikConfirmedAt},10),'-',''),#{manpikInfo},#{consultTopic},#{assignedUserId},
+            #{sysUserId},#{sysIp},#{sysAt},#{sysUserId},#{sysIp},#{sysAt})
+    </insert>
+    <update id="attachManualSecrets">
+        UPDATE CALLING_SHEET SET PHONE_ENC=#{phoneEnc},PHONE_LAST4=#{phoneLast4},SOURCE_ENC=#{sourceEnc}
+         WHERE SHEET_ID=#{id} AND APPLICATION_ID IS NULL AND ROW_VERSION=1
+    </update>
     <select id="selectRounds" resultType="map">
         SELECT R.SHEET_ID AS sheetId, R.CALL_SEQ AS code,
                R.CALL_USER_ID AS callerUserId, R.CALL_USER_NAME AS callerName
@@ -154,6 +173,8 @@
         UPDATE CALLING_SHEET S
         <set>
             <if test="changed.contains('notes')">SHEET_MEMO = #{notes},</if>
+            <if test="changed.contains('manpikInfo')">MANPIK_INFO = #{manpikInfo},</if>
+            <if test="changed.contains('manpikConfirmedAt')">MANPIK_DATE = REPLACE(LEFT(#{manpikConfirmedAt},10),'-',''),</if>
             <if test="changed.contains('assignedUserId')">OWNER_USER_ID = #{assignedUserId},</if>
             <if test="sourceChange">SOURCE_ENC = #{sourceEnc},</if>
             ROW_VERSION = ROW_VERSION + 1, SYS_MUSR_ID = #{sysUserId}, SYS_MUSR_IP = #{sysIp}, SYS_MUSR_DTTM = #{sysAt}

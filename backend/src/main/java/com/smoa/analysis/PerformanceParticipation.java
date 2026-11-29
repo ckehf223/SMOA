@@ -75,7 +75,7 @@ public class PerformanceParticipation {
         var groups = new LinkedHashMap<String, ClassActivity>();
         var employees = new HashMap<Worker, String>();
         for (var row : roster) {
-            if (!dimension(request.className(), row.className(), classes) || !job(request.employment(), row.jobCode(), row.id(), jobs)) continue;
+            if (!dimension(request.className(), row.className(), classes) || !job(request.employment(), row.jobCode(), jobs)) continue;
             Worker worker = worker(row.district(), row.id(), row.name());
             if (!selected(worker, member)) continue;
             String cls = code(row.className(), classes);
@@ -89,7 +89,7 @@ public class PerformanceParticipation {
         var intervals = new ArrayList<Interval>();
         for (var row : data.activities()) {
             if (row.date() == null || !dimension(request.className(), row.className(), classes)
-                    || !job(request.employment(), row.jobCode(), row.workerId(), jobs)) continue;
+                    || !job(request.employment(), row.jobCode(), jobs)) continue;
             var span = FindingAnalysis.clipped(row, filter);
             if (span == null && !filter.includes(row.date())) continue;
             Worker worker = worker(row.district(), row.workerId(), row.workerName());
@@ -122,7 +122,7 @@ public class PerformanceParticipation {
         for (var row : data.findings()) {
             if (row.district() == null || !filter.includes(row.date()) || row.time() == null || !"노방".equals(row.classification())
                     || !dimension(request.classification(), row.classification(), kinds)
-                    || !dimension(request.className(), row.className(), classes) || !job(request.employment(), row.jobCode(), row.workerId(), jobs)) continue;
+                    || !dimension(request.className(), row.className(), classes) || !job(request.employment(), row.jobCode(), jobs)) continue;
             Worker worker = worker(row.district(), row.workerId(), row.workerName());
             String cls = code(row.className(), classes);
             var key = new SegmentGroup(worker, byClass ? cls : worker.key());
@@ -211,9 +211,8 @@ public class PerformanceParticipation {
         return code(selected, codes).equals(code(recorded, codes));
     }
 
-    private static boolean job(String selected, String recorded, String id, Map<String, String> codes) {
-        if (selected == null) return true;
-        boolean linked = id != null && !id.isBlank();
-        return selected.equals("__unlinked__") ? !linked : linked && dimension(selected, recorded, codes);
+    private static boolean job(String selected, String recorded, Map<String, String> codes) {
+        return selected == null || com.smoa.analytics.ReportFilterOptions.employmentCode(codes, selected)
+                .equals(com.smoa.analytics.ReportFilterOptions.employmentCode(codes, recorded));
     }
 }

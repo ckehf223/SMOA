@@ -44,7 +44,7 @@ export async function mount(ctx) {
   let active = 0;
   let includeEmptyHours = false;
   let labels = {};
-  const jobLabel = code => labels[code] || ({ __unclassified__: '미입력', __unlinked__: '명부 미연결' })[code] || code;
+  const jobLabel = code => labels[code] || ({ __unclassified__: '미입력' })[code] || code;
 
   function query() {
     const values = new URLSearchParams();
@@ -74,7 +74,7 @@ export async function mount(ctx) {
       const data = await ctx.api.get(`${BASE}/data/summary?${params}`);
       if (token !== latest || !ctx.container.isConnected) return;
       labels = { ...labels, ...data.jobLabels };
-      const choices = Array.from(new Set([...data.jobCodes, ...(job.value ? [job.value] : [])]));
+      const choices = Array.from(new Set([...data.jobCodes, '__unclassified__', ...(job.value ? [job.value] : [])]));
       const chosen = job.value;
       job.replaceChildren(...select([['', '전체 직업구분'], ...choices.map((code) => [code, jobLabel(code)])], chosen).children);
       job.value = chosen;
@@ -219,7 +219,7 @@ export async function mount(ctx) {
   } }, h('div', { class: 'detail-date-fields' }, field('찾은 날짜 시작', from), field('찾은 날짜 종료', to)),
   h('div', { class: 'detail-select-fields' }, field('구역', district), field('주관자 직업구분', job)),
   h('div', { class: 'detail-presets', role: 'group', 'aria-label': '빠른 기간 선택' },
-    button('금주', () => preset('week')), button('금월', () => preset('month')), button('전체', () => preset('all'))),
+    button('지난주', () => preset('lastWeek')), button('금주', () => preset('week')), button('금월', () => preset('month')), button('전체', () => preset('all'))),
   h('div', { class: 'detail-actions' }, submit, reportExport(ctx, download, '통계 엑셀'))), status, detail, content);
   await load();
 }

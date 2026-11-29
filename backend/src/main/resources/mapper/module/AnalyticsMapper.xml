@@ -57,6 +57,16 @@
         ) i ON i.regionName = TRIM(p.INTRO_ORG_NAME) AND i.districtName = TRIM(p.INTRO_DISTRICT_NAME)
     </sql>
 
+    <sql id="recordedIntroducerClass">
+        CASE WHEN TRIM(p.INTRO_CLASS_NAME) IN ('1', '2', '3', '1반', '2반', '3반')
+             THEN CONCAT(LEFT(TRIM(p.INTRO_CLASS_NAME), 1), 'B') ELSE NULLIF(TRIM(p.INTRO_CLASS_NAME), '') END
+    </sql>
+
+    <sql id="missingEmployment">
+        NOT EXISTS (SELECT 1 FROM CDBASE job WHERE job.PATTERN_ID = 'PS03'
+            AND job.CODE_NAME_HAN IN ('전일자', '반일자', '직장인') AND (job.BASE_CODE = R.JOB_CODE OR job.CODE_NAME_HAN = R.JOB_CODE))
+    </sql>
+
     <sql id="dashboardPeopleSource">
         dashboard_people AS (
             SELECT p.PERSON_ID, p.EMPL_ID, e.JOB_CODE, p.RESIDENCE,
@@ -75,8 +85,8 @@
                    </choose>
                    <choose>
                        <when test="schema.introducerClass">
-                           COALESCE(NULLIF(TRIM(e.BAN_CODE), ''), NULLIF(TRIM(p.INTRO_CLASS_NAME), '')) AS BAN_CODE,
-                           COALESCE(NULLIF(TRIM(p.INTRO_CLASS_NAME), ''), NULLIF(TRIM(e.BAN_CODE), '')) AS FIND_BAN_CODE,
+                           COALESCE(NULLIF(TRIM(e.BAN_CODE), ''), <include refid="com.smoa.module.mapper.AnalyticsMapper.recordedIntroducerClass"/>) AS BAN_CODE,
+                           COALESCE(<include refid="com.smoa.module.mapper.AnalyticsMapper.recordedIntroducerClass"/>, NULLIF(TRIM(e.BAN_CODE), '')) AS FIND_BAN_CODE,
                        </when>
                        <otherwise>e.BAN_CODE AS BAN_CODE, e.BAN_CODE AS FIND_BAN_CODE,</otherwise>
                    </choose>
@@ -234,7 +244,7 @@
 
     <sql id="performanceDimensions">
         <if test="f.employment != null">
-            <choose><when test="f.employment == '__unclassified__'">AND NULLIF(TRIM(R.JOB_CODE), '') IS NULL AND R.EMPL_ID IS NOT NULL</when>
+            <choose><when test="f.employment == '__unclassified__'">AND <include refid="com.smoa.module.mapper.AnalyticsMapper.missingEmployment"/></when>
             <when test="f.employment == '__unlinked__'">AND R.EMPL_ID IS NULL</when>
             <otherwise>AND (R.JOB_CODE = #{f.employment} OR EXISTS (SELECT 1 FROM CDBASE c
                 WHERE c.PATTERN_ID = 'PS03' AND c.BASE_CODE = #{f.employment} AND c.CODE_NAME_HAN = R.JOB_CODE))</otherwise></choose>

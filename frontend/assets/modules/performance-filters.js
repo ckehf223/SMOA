@@ -49,8 +49,9 @@ export function initialScope(query, districts, options) {
       selection.to = day(to) ? to : '';
     }
   }
-  const employment = query.get('employment');
-  if (employment && (['__unclassified__', '__unlinked__'].includes(employment) ||
+  const rawJob = query.get('employment');
+  const employment = ['0', '__unlinked__'].includes(rawJob) ? '__unclassified__' : rawJob;
+  if (employment && (employment === '__unclassified__' ||
       options.employments.some((row) => row.value === employment))) selection.employment = employment;
   const kind = query.get('classification2');
   if (kind === 'all') Object.assign(selection, { classification: '', classification2: 'all' });
@@ -61,7 +62,7 @@ export function initialScope(query, districts, options) {
   const cls = query.get('className');
   if (cls === '__unclassified__') selection.className = cls;
   else if (cls) {
-    const option = options.classes.find((r) => r.value === cls || r.label === cls);
+    const option = options.classes.find((r) => r.value === cls || r.label === cls || (/^[123]$/.test(cls) && r.value === cls + 'B'));
     if (option) selection.className = option.value;
   }
   return selection;
@@ -73,9 +74,9 @@ export function dimensionSelects(options, selected = {}) {
   const road = options.classifications.find((item) => item.label === '노방')?.value || '노방';
   const kinds = [...options.classifications];
   if (!kinds.some((row) => row.value === road)) kinds.push({ value: road, label: '노방' });
-  const classification = select(choices(kinds, '전체 분류'), selected.classification ?? road, { name: 'classification' });
+  const classification = select(choices(kinds, '전체 분류'), selected.classification ?? '', { name: 'classification' });
   const className = select(choices(options.classes, '전체 반'), selected.className, { name: 'className' });
-  const employment = select(choices(options.employments, '전체 직업구분', [['__unlinked__', '명부 미연결']]),
+  const employment = select(choices(options.employments, '전체 직업구분'),
     selected.employment, { name: 'employment' });
   return { classification, className, employment, road };
 }
@@ -132,7 +133,7 @@ export function resetConditions(controls, introducer, load) {
     controls.district.value = '';
     controls.className.value = '';
     controls.employment.value = '';
-    controls.classification.value = controls.road;
+    controls.classification.value = '';
     introducer?.refresh('');
     void load();
   } });

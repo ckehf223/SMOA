@@ -63,7 +63,7 @@
         <if test="criteria.employment != null">
             <choose>
                 <when test="criteria.employment == '__unlinked__'"> AND R.EMPL_ID IS NULL</when>
-                <when test="criteria.employment == '__unclassified__'"> AND R.EMPL_ID IS NOT NULL AND NULLIF(TRIM(R.JOB_CODE), '') IS NULL</when>
+                <when test="criteria.employment == '__unclassified__'"> AND <include refid="com.smoa.module.mapper.AnalyticsMapper.missingEmployment"/></when>
                 <otherwise>
                     AND R.EMPL_ID IS NOT NULL
                     AND (R.JOB_CODE = #{criteria.employment} OR EXISTS (SELECT 1 FROM CDBASE C

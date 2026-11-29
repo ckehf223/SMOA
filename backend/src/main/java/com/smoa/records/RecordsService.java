@@ -243,12 +243,23 @@ public class RecordsService {
     }
 
     public Person updatePerson(AccessGrant grant, String id, Map<String, Object> body) {
+        return updatePerson(grant,id,body,false);
+    }
+
+    public Person updateFromEditor(AccessGrant grant, String id, Map<String,Object> body) {
+        requireEditor(grant);
+        return updatePerson(grant,id,body,true);
+    }
+
+    private Person updatePerson(AccessGrant grant, String id, Map<String, Object> body, boolean editor) {
         requirePeopleWriteStorage();
         // 범위 밖/없음/삭제됨은 입력 검증보다 먼저 404 로 처리한다(존재 여부를 알리지 않는다).
         Person current = getPerson(grant, id);
         requireLive(current);
         Map<String, Object> input = new LinkedHashMap<>(body);
         long version = requireVersion(input.remove("rowVersion"));
+        boolean changePhone = editor && input.containsKey("phone");
+        Object rawPhone = changePhone ? input.remove("phone") : null;
         for (String forbidden : List.of("phone", "stageId", "status", "deleted")) {
             if (input.containsKey(forbidden)) {
                 throw bad("'" + forbidden + "' 는 이 요청으로 바꿀 수 없습니다(연락처·단계·상태·삭제는 전용 기능 사용).");
@@ -279,14 +290,16 @@ public class RecordsService {
             throw versionConflict();
         }
         checkIntroducer(grant, effective);
-        if (effective.isEmpty()) {
-            return current;
-        }
+        if (effective.isEmpty() && !changePhone) return current;
+        PhoneUpdate phone = changePhone ? phoneUpdate(id,rawPhone) : PhoneUpdate.NONE;
         AuditActor actor = AuditActor.of(grant);
         return unitOfWork.execute(() -> {
-            Person saved = write(grant, id, effective, PhoneUpdate.NONE, version);
-            repository.appendHistory(changeEntry(saved, HistoryEntry.UPDATED, null, null, today(), null, actor),
-                    beforeJson(current, effective.keySet()), afterJson(effective));
+            Person saved = write(grant,id,effective,phone,version);
+            if (!effective.isEmpty()) {
+                repository.appendHistory(changeEntry(saved,HistoryEntry.UPDATED,null,null,today(),null,actor),
+                        beforeJson(current,effective.keySet()),afterJson(effective));
+            }
+            if (changePhone) appendPhoneHistory(saved,phone,actor);
             return saved;
         });
     }
@@ -300,26 +313,37 @@ public class RecordsService {
             throw bad("허용되지 않은 필드가 있습니다(phone, rowVersion 만 사용).");
         }
         long version = requireVersion(body.get("rowVersion"));
-        Object raw = body.get("phone");
-        String phone = raw == null || raw.toString().isBlank() ? null : raw.toString();
-        if (current.rowVersion() != version) {
-            throw versionConflict();
-        }
-        PhoneUpdate update;
-        if (phone == null) {
-            update = PhoneUpdate.CLEAR;
-        } else {
-            ContactVault.digitsOf(phone);
-            update = PhoneUpdate.set(vault.seal(phone, ContactVault.newAad(libraryId(), id)));
-        }
+        if (current.rowVersion() != version) throw versionConflict();
+        PhoneUpdate update = phoneUpdate(id,body.get("phone"));
         AuditActor actor = AuditActor.of(grant);
-        String after = phone == null ? "{\"phone\":\"cleared\"}" : "{\"phone\":\"changed\"}";
         return unitOfWork.execute(() -> {
             Person saved = write(grant, id, Map.of(), update, version);
-            repository.appendHistory(changeEntry(saved, HistoryEntry.PHONE_CHANGED, null, null, today(), null, actor),
-                    null, after);
+            appendPhoneHistory(saved,update,actor);
             return saved;
         });
+    }
+
+    private PhoneUpdate phoneUpdate(String id, Object rawPhone) {
+        return rawPhone == null || rawPhone.toString().isBlank() ? PhoneUpdate.CLEAR :
+                PhoneUpdate.set(vault.seal(rawPhone.toString(),ContactVault.newAad(libraryId(),id)));
+    }
+
+    private void appendPhoneHistory(Person saved, PhoneUpdate phone, AuditActor actor) {
+        String after = phone.secret() == null ? "{\"phone\":\"cleared\"}" : "{\"phone\":\"changed\"}";
+        repository.appendHistory(changeEntry(saved,HistoryEntry.PHONE_CHANGED,null,null,today(),null,actor),null,after);
+    }
+
+    private static void requireEditor(AccessGrant grant) {
+        if (!grant.canAll("people",com.smoa.program.ProgramAction.ACCESS,com.smoa.program.ProgramAction.READ,com.smoa.program.ProgramAction.WRITE))
+            throw ApiException.forbidden("TARGET_EDIT_DENIED","대상자 편집 권한이 필요합니다.");
+    }
+
+    public String editPhone(AccessGrant grant, String id) {
+        requireEditor(grant);
+        requirePeopleWriteStorage();
+        requireLive(getPerson(grant,id));
+        return repository.editPhoneEnvelope(id,enforcer.effectiveScope(grant))
+                .map(cipher -> vault.openForVerification(cipher,phoneAadCandidates(id))).orElse("");
     }
 
     public Person changeStage(AccessGrant grant, String id, String stageId, String effectiveDate, String effectiveTime,

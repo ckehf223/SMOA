@@ -2,6 +2,7 @@ import { clear, errorMessage, field, h, notice, select, table } from '../js/ui.j
 import { parse } from '/assets/daily/daily-area-report.js';
 import { icon } from '../js/icons.js';
 import { useReportLayout } from './report-view.js';
+import { programLinkAttrs } from '../js/app-route.js';
 
 const activityLabels = ['적극적 활동자', '전도비 후원자', '소극적 활동자', '비활동자'];
 const compact = (value) => String(value || '').normalize('NFC').replace(/\s/g, '');
@@ -40,7 +41,7 @@ async function templates(ctx) {
   ];
   const dailyAccess = ctx.me?.permissions?.daily;
   const dailyLink = dailyAccess?.read && dailyAccess.access && ctx.me?.menus?.some(menu => menu.programId === 'daily')
-    ? h('a', { class: 'btn primary', href: '#/daily', text: '일보 변환 열기' }) : null;
+    ? h('a', { class: 'btn primary', ...programLinkAttrs('daily'), text: '일보 변환 열기' }) : null;
   ctx.container.append(h('div', { class: 'report-template-panels' }, panels.map(([title, hint, items], index) =>
     h('section', { class: 'panel' }, h('h3', { text: title }), h('p', { class: 'muted', text: hint }),
       h('div', { class: 'actions' }, index === 0 ? dailyLink : null,

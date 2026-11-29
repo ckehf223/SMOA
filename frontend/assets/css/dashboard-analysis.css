@@ -249,3 +249,14 @@
   .dashboard-delta-tiles article { padding: 9px 12px; }
   .dashboard-analysis .dashboard-period-scope { text-align: start; }
 }
+
+@media (max-width: 760px) {
+  .dashboard-root.dashboard-analysis .dashboard-period-navigation:not(.dashboard-custom-period):not([hidden]) { grid-template-columns: 38px minmax(0, 1fr) 38px auto auto; }
+  .dashboard-root.dashboard-analysis .dashboard-period-navigation > .ghost { grid-column: auto; }
+}
+@media (max-width: 440px) {
+  .dashboard-root.dashboard-analysis .dashboard-period-navigation:not(.dashboard-custom-period):not([hidden]) { grid-template-columns: 38px minmax(0, 1fr) minmax(0, 1fr) 38px; }
+  .dashboard-analysis .dashboard-anchor { grid-column: 2 / 4; }
+  .dashboard-root.dashboard-analysis .dashboard-period-navigation > .ghost { grid-row: 2; grid-column: 2; justify-self: stretch; }
+  .dashboard-root.dashboard-analysis .dashboard-period-navigation > .dashboard-current-period { grid-column: 3; }
+}

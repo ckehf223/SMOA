@@ -109,11 +109,12 @@ public class SecurityConfig {
                     }
                 })
                 .authorizeHttpRequests(auth -> {
+                    auth.requestMatchers(HttpMethod.GET, "/").permitAll();
                     auth.requestMatchers(HttpMethod.GET, "/api/auth/csrf", "/api/auth/otp-policy").permitAll();
                     auth.requestMatchers(HttpMethod.POST, LoginThrottleFilter.LOGIN_PATH, "/api/auth/logout").permitAll();
                     auth.requestMatchers(HttpMethod.GET, "/api/auth/me", "/api/auth/calendar").authenticated();
                     if (requireShellSession) {
-                        auth.requestMatchers("/", "/index.html").authenticated();
+                        auth.requestMatchers("/index.html").authenticated();
                         auth.requestMatchers(HttpMethod.GET, "/login.html").permitAll();
                     }
                     auth.requestMatchers("/error").permitAll();
@@ -133,7 +134,7 @@ public class SecurityConfig {
     private static boolean isBrowserEntry(HttpServletRequest request) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
         String accept = request.getHeader("Accept");
-        return HttpMethod.GET.matches(request.getMethod()) && ("/".equals(path) || "/index.html".equals(path))
+        return HttpMethod.GET.matches(request.getMethod()) && "/index.html".equals(path)
                 && accept != null && accept.contains(MediaType.TEXT_HTML_VALUE);
     }
 }

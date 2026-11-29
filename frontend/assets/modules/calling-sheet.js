@@ -14,7 +14,7 @@ const button = (label, action, cls = 'btn') => h('button', { type: 'button', cla
 const input = (type = 'text', attrs = {}) => h('input', { type, ...attrs });
 const named = (value) => value?.trim() || null;
 const pair = (region, district) => [region, district].join(DISTRICT_SEPARATOR);
-const displayPhone = (row) => row.phoneLast4 ? `•••• ${row.phoneLast4}` : (row.hasPhone ? '저장됨' : '');
+const displayPhone = (row) => row.phone || (row.phoneLast4 ? `끝 ${row.phoneLast4} · 원문 확인 불가` : '');
 const displayName = (round) => round?.callerName || round?.callerUserId || '';
 
 function parameters(values) {
@@ -181,13 +181,65 @@ export async function mount(ctx) {
     exportResults.prepend(icon('download'));
     actions.append(exportResults);
   }
-  if (opts.canWrite && !assignmentOnly) {
+  const drafts = new Map();
+  let saving = false;
+  const saveChanges = button('저장', () => persist(), 'btn primary');
+  const discardChanges = button('변경 취소', () => {
+    if (drafts.size && !saving && confirmAction('저장하지 않은 변경을 취소하시겠습니까?')) {
+      drafts.clear();
+      updateActions();
+      void load();
+    }
+  });
+  function updateActions() {
+    saveChanges.disabled = !drafts.size || saving;
+    saveChanges.textContent = saving ? '저장 중…' : drafts.size ? '저장 (' + drafts.size + '건)' : '저장';
+    discardChanges.hidden = !drafts.size;
+  }
+  async function persist() {
+    if (saving || !drafts.size) return;
+    saving = true;
+    listHost.inert = true;
+    updateActions();
+    const items = [...drafts.values()].map(({ id, rowVersion, fields, rounds }) => ({
+      id, rowVersion, ...fields, ...(rounds.size ? { rounds: [...rounds.values()] } : {}),
+    }));
+    try {
+      await ctx.api.post(BASE + '/items/batch', { items });
+      drafts.clear();
+      ctx.toast('콜링시트 변경을 저장했습니다.', 'success');
+      await load();
+    } catch (err) {
+      ctx.toast(errorMessage(err), 'error');
+    } finally {
+      saving = false;
+      listHost.inert = false;
+      updateActions();
+    }
+  }
+  function draftFor(row) {
+    if (saving) return null;
+    if (!drafts.has(row.id)) {
+      if (drafts.size >= 100) {
+        ctx.toast('변경한 100개 행을 먼저 저장하세요.', 'warn');
+        return null;
+      }
+      drafts.set(row.id, { id: row.id, rowVersion: row.rowVersion, fields: {}, rounds: new Map() });
+    }
+    return drafts.get(row.id);
+  }
+  function changed(row, draft) {
+    if (!Object.keys(draft.fields).length && !draft.rounds.size) drafts.delete(row.id);
+    updateActions();
+  }
+  if (opts.canWrite) {
     const register = button('대상자 등록', (event) => {
       editorTrigger = event.currentTarget;
-      showEditor(null);
+      if (assignmentOnly) showNewSheet(); else showEditor(null);
     }, 'btn primary');
     register.prepend(icon('plus'));
-    actions.append(register);
+    actions.append(register, saveChanges, discardChanges);
+    updateActions();
   }
   const listOptions = (id, values) => h('datalist', { id }, values.map((value) => h('option', { value })));
   let editorTrigger = null;
@@ -195,7 +247,8 @@ export async function mount(ctx) {
     viewGroup('기본 보기', mainViews, false), viewGroup('구역', districtViews), viewGroup('회차', roundViews)),
     filters, editorHost, listHost,
     listOptions('calling-sheet-statuses', opts.statuses.map(statusLabel)), listOptions('calling-sheet-results', opts.results),
-    listOptions('calling-sheet-rounds', opts.defaultRounds.map(({ code }) => code)));
+    listOptions('calling-sheet-rounds', opts.defaultRounds.map(({ code }) => code)),
+    listOptions('calling-sheet-names', accounts.map(([,name]) => name)));
 
   async function guarded(operation, host = null) {
     try {
@@ -214,7 +267,7 @@ export async function mount(ctx) {
     listHost.setAttribute('aria-busy', 'true');
     clear(listHost).append(h('div', { role: 'status' }, notice('info', '콜링시트를 조회하고 있습니다.')));
     try {
-      const result = await ctx.api.get(`${BASE}/${chart ? 'stats' : 'items'}?${query}`);
+      const result = await ctx.api.get(`${BASE}/${chart ? 'stats' : 'worksheet'}?${query}`);
       if (token !== request || !root.isConnected) return;
       if (chart) renderStats(result);
       else if (page > 1 && !result.items.length) {
@@ -258,45 +311,84 @@ export async function mount(ctx) {
   ];
   const extra = [
     short('sexCode', '성별', 'number'), short('ageText', '나이', 'number'), short('residence', '거주지', 'text'),
-    short('preferredPlace', '선호 장소', 'text'), short('notes', '특이사항', 'long'),
-    short('consultTopic', '컨설팅 주제', 'long'), short('manpikConfirmedAt', '만픽 확정 날짜', 'date'),
-    short('manpikInfo', '만픽 정보', 'long'),
-    ...opts.defaultRounds.map(({ code, label }) => ({ label: `${label} 콜링자`, render: (r) => displayName(r.rounds.find((round) => round.code === code)) })),
+    short('preferredPlace', '선호 장소', 'text'), editable('notes', '콜링 특이사항', 'long', 2000),
+    { label: '컨설팅 주제', width: 'long', render: r => r.consultTopic || (r.topicUnavailable ? '신청 원문 확인 불가' : '') },
+    editable('manpikConfirmedAt', '만픽 확정 날짜', 'date'), editable('manpikInfo', '만픽 정보', 'long', 1000),
+    ...opts.defaultRounds.map(({ code, label }) => ({ label: `${label} 콜링자`, render: r => roundCell(r, code, label) })),
   ];
+
+  function editable(key, label, width, max) {
+    const date = key === 'manpikConfirmedAt';
+    return { label, width, render: row => {
+      if (!opts.canWrite || row.deleted) return row[key];
+      const original = date ? (row[key] || '').slice(0, 10) : row[key] || '';
+      const currentValue = () => {
+        const fields = drafts.get(row.id)?.fields;
+        if (!fields || !Object.hasOwn(fields, key)) return original;
+        const value = fields[key] || '';
+        return date ? value.slice(0, 10) : value;
+      };
+      const control = date ? input('date') : h('textarea', { rows: 2, maxlength: max });
+      control.setAttribute('aria-label', row.targetName + ' ' + label);
+      control.value = currentValue();
+      control.addEventListener('input', () => {
+        const draft = draftFor(row);
+        if (!draft) {
+          control.value = currentValue();
+          return;
+        }
+        if (control.value === original) delete draft.fields[key];
+        else draft.fields[key] = date && control.value ? control.value + 'T00:00:00' : control.value || null;
+        changed(row, draft);
+      });
+      return control;
+    }};
+  }
+
+  function roundCell(row, code, label) {
+    const original = row.rounds.find(entry => entry.code === code);
+    const draftName = () => {
+      const change = drafts.get(row.id)?.rounds.get(code);
+      return change ? change.callerName || '' : displayName(original);
+    };
+    if (!opts.canWrite || row.deleted) return displayName(original);
+    const edit = button(draftName() || '입력', () => {
+      if (saving) return;
+      const name = input('text', { maxlength: 60, value: draftName(), list: 'calling-sheet-names', autocomplete: 'off' });
+      const dialog = h('dialog', { class: 'panel calling-sheet-dialog', 'aria-label': label + ' 콜링자 입력' });
+      const dismiss = () => dialog.close();
+      const form = h('form', { onsubmit: event => {
+        event.preventDefault();
+        const draft = draftFor(row);
+        if (!draft) return;
+        const next = name.value.trim();
+        if (next === displayName(original)) {
+          draft.rounds.delete(code);
+        } else {
+          const matches = accounts.filter(([, accountName]) => accountName === next);
+          const callerUserId = matches.length === 1 ? matches[0][0] : null;
+          draft.rounds.set(code, next ? { code, callerName: next, callerUserId } : { code, remove: true });
+        }
+        changed(row, draft);
+        edit.textContent = draftName() || '입력';
+        dismiss();
+      } }, h('h3', { text: row.targetName + ' · ' + label }), field('콜링자', name),
+      h('div', { class: 'row' }, h('button', { type: 'submit', class: 'btn primary', text: '적용' }), button('취소', dismiss)));
+      dialog.append(form);
+      root.append(dialog);
+      dialog.addEventListener('close', () => {
+        dialog.remove();
+        edit.focus();
+      }, { once: true });
+      dialog.showModal();
+      name.focus();
+    }, 'btn small');
+    edit.setAttribute('aria-label', row.targetName + ' ' + label + ' 콜링자');
+    return edit;
+  }
 
   function renderList(result, focusTarget) {
     const columns = [...primary, ...(activeView.mode === 'table' ? [] : extra), short('assignedUserName', '콜링 담당')];
-    const picked = new Set();
-    const rowCheckBoxes = [];
-    const selectPage = input('checkbox', { 'aria-label': '현재 페이지 전체 선택' });
-    const batch = assignmentOnly && opts.canWrite ? button('선택 일괄 배정', (event) => {
-      editorTrigger = event.currentTarget;
-      showBatchAssignment(result.items.filter((r) => picked.has(r.id)));
-    }, 'btn small') : null;
-    function updateSelection() {
-      batch.disabled = picked.size === 0;
-      batch.textContent = picked.size ? `${picked.size}건 일괄 배정` : '선택 일괄 배정';
-      selectPage.checked = picked.size === result.items.length;
-      selectPage.indeterminate = picked.size > 0 && picked.size < result.items.length;
-    }
-    if (batch) {
-      batch.disabled = true;
-      selectPage.addEventListener('change', () => {
-        picked.clear();
-        if (selectPage.checked) for (const row of result.items) picked.add(row.id);
-        for (const checkbox of rowCheckBoxes) checkbox.checked = selectPage.checked;
-        updateSelection();
-      });
-      columns.splice(1, 0, { label: '선택', width: 'selection', render: (r) => {
-        const checkbox = input('checkbox', { 'aria-label': `${r.targetName} 선택`, onchange: (event) => {
-          if (event.currentTarget.checked) picked.add(r.id);
-          else picked.delete(r.id);
-          updateSelection();
-        } });
-        rowCheckBoxes.push(checkbox);
-        return h('label', { class: 'calling-sheet-selection' }, checkbox);
-      } });
-    }
     const pageCount = Math.max(1, Math.ceil(result.total / result.size));
     const narrowed = Object.entries(applied).some(([key, value]) => key !== 'sort' && key !== 'dir' && Boolean(value));
     const emptyText = applied.trash ? '휴지통에서 조회 조건에 맞는 항목이 없습니다.'
@@ -317,8 +409,7 @@ export async function mount(ctx) {
       h('div', { class: 'list-summary calling-sheet-list-summary' },
         h('p', { role: 'status', text: `${activeView.label} · ${result.total.toLocaleString('ko-KR')}건${resultRange}` }),
         h('div', { class: 'row calling-sheet-list-actions' },
-          sizeControl,
-          batch && result.items.length ? h('label', { class: 'calling-sheet-page-selection' }, selectPage, '현재 페이지 전체 선택') : null, batch)),
+          sizeControl)),
       result.items.length ? h('p', { class: 'calling-sheet-scroll-hint muted', text: '표를 좌우로 밀면 더 많은 열을 볼 수 있습니다.' }) : null,
       grid, pager,
       narrowed && !result.items.length ? h('div', { class: 'calling-sheet-retry' }, button('조회 조건 초기화', () => activate(mainViews[0]))) : null));
@@ -347,9 +438,10 @@ export async function mount(ctx) {
     try {
       const r = await ctx.api.get(`${BASE}/items/${row.id}${row.deleted ? '?includeDeleted=true' : ''}`);
       if (!pending.isConnected) return;
+      if (row.consultTopic && !r.consultTopic) r.consultTopic = row.consultTopic;
       const details = opts.fields.filter(({ key }) => key !== 'regionCode' && key !== 'districtCode')
         .map(({ key, label }) => [label, key === 'callStatus' ? statusLabel(r[key]) : r[key]]);
-      details.push(['구역', districtName(r)], ['연락처', displayPhone(r)], ['등록일', r.createdAt], ['수정일', r.updatedAt]);
+      details.push(['구역', districtName(r)], ['연락처', displayPhone(row)], ['등록일', r.createdAt], ['수정일', r.updatedAt]);
       const change = async (restore) => {
         if (!confirmAction(restore ? '이 자료를 복구하시겠습니까?' : '이 자료를 휴지통으로 이동하시겠습니까?')) return;
         await guarded(async () => {
@@ -384,7 +476,7 @@ export async function mount(ctx) {
       const enabled = [...form.querySelectorAll('select, input, textarea, button')].filter(control => !control.disabled);
       enabled.forEach(control => { control.disabled = true; });
       submit.textContent = '저장 중…';
-      messages.textContent = '콜링시트 배정을 저장하고 있습니다.';
+      messages.textContent = '콜링시트를 저장하고 있습니다.';
       form.setAttribute('aria-busy', 'true');
       try {
         await save();
@@ -398,11 +490,41 @@ export async function mount(ctx) {
         submit.textContent = '저장';
       }
       if (form.isConnected) closeEditor();
-      ctx.toast('배정을 저장했습니다.', 'success');
+      ctx.toast('콜링시트를 저장했습니다.', 'success');
       await load();
     } }, messages, h('div', { class: 'grid2' }, fields),
     h('div', { class: 'row' }, submit, cancel));
     openEditor(title, form);
+  }
+
+  function showNewSheet() {
+    const name = input('text', { maxlength: 100, required: true });
+    const phone = input('tel', { maxlength: 40, autocomplete: 'off', disabled: !opts.contactKeyAvailable });
+    const district = choice(districts, opts.unassignedAllowed ? '미지정' : '구역 선택');
+    district.required = !opts.unassignedAllowed;
+    const introducer = input('text', { maxlength: 100 });
+    const found = input('date');
+    const topic = input('text', { maxlength: 200 });
+    const confirmed = input('date');
+    const info = h('textarea', { maxlength: 1000, rows: 2 });
+    const notes = h('textarea', { maxlength: 2000, rows: 3 });
+    assignmentForm('콜링시트 신규 등록', [
+      field('대상자명', name), field('구역', district),
+      field('연락처', phone, opts.contactKeyAvailable ? '' : '암호화 키를 사용할 수 없습니다.'),
+      field('인도자', introducer), field('찾기일', found), field('컨설팅 주제', topic),
+      field('만픽 확정 날짜', confirmed), field('만픽 정보', info), field('콜링 특이사항', notes),
+    ], async () => {
+      const [regionCode, districtCode] = district.value.split(DISTRICT_SEPARATOR);
+      const body = {
+        targetName: name.value.trim(), regionCode: regionCode || null, districtCode: districtCode || null,
+        introducerName: introducer.value.trim(), foundDate: found.value || null, consultTopic: topic.value.trim(),
+        manpikConfirmedAt: confirmed.value ? confirmed.value + 'T00:00:00' : null,
+        manpikInfo: info.value, notes: notes.value,
+      };
+      if (phone.value.trim()) body.phone = phone.value.trim();
+      await ctx.api.post(BASE + '/items', body);
+      phone.value = '';
+    });
   }
 
   function showAssignments(row) {
@@ -423,17 +545,6 @@ export async function mount(ctx) {
         account.value ? { code, callerUserId: account.value } : { code, remove: true });
       if (changes.length) patch.rounds = changes;
       await ctx.api.patch(`${BASE}/items/${row.id}`, patch);
-    });
-  }
-
-  function showBatchAssignment(rows) {
-    const slot = select([['owner', '콜링 담당'], ...opts.defaultRounds.map(({ code, label }) => [code, `${label} 콜링자`])], 'owner');
-    const account = select([['!', '담당자 선택'], ['', '미배정'], ...accounts], '!');
-    assignmentForm(`${rows.length}건 일괄 배정`, [field('배정 항목', slot), field('담당자', account)], async () => {
-      if (account.value === '!') throw new Error('담당자를 선택해 주세요.');
-      const update = slot.value === 'owner' ? { assignedUserId: account.value || null }
-        : { rounds: [account.value ? { code: slot.value, callerUserId: account.value } : { code: slot.value, remove: true }] };
-      await ctx.api.post(`${BASE}/items/batch`, { items: rows.map(({ id, rowVersion }) => ({ id, rowVersion, ...update })) });
     });
   }
 

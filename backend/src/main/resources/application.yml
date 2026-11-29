@@ -170,7 +170,7 @@ smoa:
       module: calling
       sort-order: 100
     - program-id: callingStats
-      name: "콜링 데이터 현황"
+      name: "콜링 데이터 분석"
       group: "콜링 / 데이터현황"
       category: BUSINESS
       actions: [read, export]
@@ -226,7 +226,7 @@ smoa:
       module: dailyEvangelism
       sort-order: 135
     - program-id: afterAll
-      name: "전체 사후"
+      name: "사후 분석"
       group: "기록관리 / 사후"
       category: BUSINESS
       actions: [read]

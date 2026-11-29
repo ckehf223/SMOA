@@ -135,6 +135,8 @@
                SUM(TABLE_NAME = 'PERSON_MSTR' AND COLUMN_NAME IN ('PERSON_ID', 'EMPL_ID', 'FIND_DATE', 'STATUS_CODE')) = 4 AS canonical,
                MAX(TABLE_NAME = 'PERSON_MSTR' AND COLUMN_NAME = 'PHONE_LAST4') AS maskedContact,
                MAX(TABLE_NAME = 'PERSON_MSTR' AND COLUMN_NAME = 'SEX_CODE') AS sexCode,
+               MAX(TABLE_NAME = 'PERSON_MSTR' AND COLUMN_NAME = 'PHONE') AS legacyContact,
+               SUM(TABLE_NAME = 'CALLING_SHEET' AND COLUMN_NAME IN ('PERSON_ID', 'PHONE_ENC', 'APPLICATION_ID', 'SYS_RUSR_ID', 'CONSENT_IND')) = 5 AS intakeEnvelope,
                MAX(TABLE_NAME = 'PERSON_MSTR' AND COLUMN_NAME = 'FIND_TOOL') AS findTool,
                MAX(TABLE_NAME = 'PERSON_MSTR' AND COLUMN_NAME = 'INTRO_EMPL_NAME') AS introName,
                MAX(TABLE_NAME = 'PERSON_MSTR' AND COLUMN_NAME = 'INTRO_CLASS_NAME') AS introClass,
@@ -167,7 +169,7 @@
         FROM (
             SELECT p.PERSON_ID AS id, p.NAME AS name, p.AGE AS age,
                    <if test="shape.sexCode">COALESCE(g.CODE_NAME_HAN, p.SEX_CODE) AS gender,</if>
-                   <include refid="canonicalPeopleFindDate"/> AS foundDate,
+                   <include refid="com.smoa.module.mapper.RecordsMapper.canonicalPeopleFindDate"/> AS foundDate,
                    p.FIND_TIME AS foundTime,
                    COALESCE(<if test="shape.sourceType1">NULLIF(TRIM(p.SOURCE_TYPE1), ''),</if>
                             t1.CODE_NAME_HAN, p.TYPE1) AS classification1,
@@ -183,7 +185,7 @@
                      <when test="shape.introName">COALESCE(e.EMPL_NAME_HAN, p.INTRO_EMPL_NAME) AS introducerName,</when>
                      <otherwise>e.EMPL_NAME_HAN AS introducerName,</otherwise>
                    </choose>
-                   COALESCE(br.CODE_NAME_HAN, e.BAN_CODE<if test="shape.introClass">, p.INTRO_CLASS_NAME</if>) AS className,
+                   COALESCE(br.CODE_NAME_HAN, e.BAN_CODE<if test="shape.introClass">, (SELECT MAX(b.CODE_NAME_HAN) FROM CDBASE b WHERE b.PATTERN_ID = 'PS02' AND b.BASE_CODE = <include refid="com.smoa.module.mapper.AnalyticsMapper.recordedIntroducerClass"/>), p.INTRO_CLASS_NAME</if>) AS className,
                    COALESCE(j.CODE_NAME_HAN, NULLIF(e.JOB_CODE, '0')) AS employment,
                    <choose>
                      <when test="shape.introScope">
@@ -202,8 +204,12 @@
                    p.SC_DATE AS cardReceivedDate, p.SD_DATE AS centerRegisteredDate,
                    COALESCE(
                        <if test="shape.maskedContact">CASE WHEN p.PHONE_LAST4 REGEXP '^[0-9]{4}$' THEN p.PHONE_LAST4 END,</if>
+                       <if test="shape.legacyContact">
+                           CASE WHEN p.PHONE REGEXP '^[+0-9 ()-]{7,30}$' AND REGEXP_REPLACE(p.PHONE,'[^0-9]','') REGEXP '^[0-9]{7,15}$'
+                                THEN RIGHT(REGEXP_REPLACE(p.PHONE,'[^0-9]',''),4) END,
+                       </if>
                        <if test="shape.intakeContact">
-                           CASE WHEN p.SYS_RUSR_ID = 'YEOBEAK' THEN (
+                           CASE WHEN p.SYS_RUSR_ID = 'YEOBEAK' <if test="shape.maskedContact">AND p.PHONE_LAST4 IS NULL</if> THEN (
                                SELECT CASE WHEN COUNT(DISTINCT q.PHONE_LAST4) = 1 THEN MAX(q.PHONE_LAST4) END
                                  FROM CALLING_SHEET q
                                 WHERE q.PERSON_ID = p.PERSON_ID AND q.SYS_RUSR_ID = 'YEOBEAK'
@@ -217,7 +223,7 @@
               FROM PERSON_MSTR p
               LEFT JOIN PSMSTR e ON e.EMPL_ID = p.EMPL_ID AND e.EFF_DATE_FROM = (
                   SELECT MAX(r.EFF_DATE_FROM) FROM PSMSTR r WHERE r.EMPL_ID = p.EMPL_ID
-                   AND r.EFF_DATE_FROM &lt;= (<include refid="canonicalPeopleFindDate"/>)
+                   AND r.EFF_DATE_FROM &lt;= (<include refid="com.smoa.module.mapper.RecordsMapper.canonicalPeopleFindDate"/>)
                    AND r.EFF_DATE_TO &gt;= p.FIND_DATE
               )
               LEFT JOIN ORGDTL d ON d.ORG_MSTR_CODE = e.ORG_MSTR_CODE AND d.ORG_CODE = e.ORG_CODE
@@ -350,6 +356,11 @@
           FROM TGMSTR T
          WHERE T.LIB_ID = #{libId}
            AND T.TGT_ID = #{id}
+           AND (<include refid="scopeCond"><property name="a" value="T"/></include>)
+    </select>
+
+    <select id="selectEditPhone" resultType="string">
+        SELECT T.PHONE_ENC FROM TGMSTR T WHERE T.LIB_ID = #{libId} AND T.TGT_ID = #{id} AND T.DEL_IND = 'N'
            AND (<include refid="scopeCond"><property name="a" value="T"/></include>)
     </select>
 
@@ -512,6 +523,34 @@
                COUNT(*) - COUNT(A.DURATION_MINUTES) AS missingTimeCount
           FROM dashboard_activity A <include refid="activitySegmentFilter"/>
     </select>
+
+    <select id="lockTimeSegment" resultType="map">
+        SELECT CAST(ACTIVE_ID AS CHAR) AS id, SOURCE_REPORT_ID IS NOT NULL AS linkedReport,
+               DATE_FORMAT(SYS_MUSR_DTTM,'%Y%m%d%H%i%s%f') AS revision,
+               MEMO AS memo, CAST(EMPL_ID AS CHAR) AS workerId, EMPL_NAME_HAN AS worker,
+               ACTIVE_TYPE AS classification2, ACTIVE_KIND_NAME AS type, SESSION_KEY AS sessionKey,
+               BAN_CODE AS className
+          FROM ACTIVE_MSTR WHERE ACTIVE_ID = #{id} FOR UPDATE
+    </select>
+    <insert id="insertTimeSegment" useGeneratedKeys="true" keyProperty="id" keyColumn="ACTIVE_ID">
+        INSERT INTO ACTIVE_MSTR (ACTIVE_TYPE, BASE_DATE, PLACE, START_TIME, END_TIME, EMPL_ID, EMPL_NAME_HAN,
+            ORG_MSTR_CODE, ORG_CODE, BAN_CODE, ACTIVE_KIND_NAME, MANAGER_IND, MEMO, SESSION_KEY,
+            SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM)
+        VALUES (#{classification2},#{date},#{place},#{startTime},#{endTime},#{workerId},#{worker},
+            #{regionCode},#{districtCode},#{className},#{type},'N',#{memo},#{sessionKey},
+            #{stamp.userId},#{stamp.ip},#{stamp.utcNow},#{stamp.userId},#{stamp.ip},#{stamp.utcNow})
+    </insert>
+    <update id="updateTimeSegment">
+        UPDATE ACTIVE_MSTR SET PLACE = #{place}, START_TIME = #{startTime}, END_TIME = #{endTime}, MEMO = #{memo},
+            <if test="!linkedReport">
+                BASE_DATE = #{date}, ACTIVE_TYPE = #{classification2}, ACTIVE_KIND_NAME = #{type}, EMPL_ID = #{workerId},
+                EMPL_NAME_HAN = #{worker}, BAN_CODE = #{className}, ORG_MSTR_CODE = #{regionCode}, ORG_CODE = #{districtCode},
+                SESSION_KEY = #{sessionKey},
+            </if>
+            SYS_MUSR_ID = #{stamp.userId}, SYS_MUSR_IP = #{stamp.ip},
+            SYS_MUSR_DTTM = GREATEST(#{stamp.utcNow},DATE_ADD(COALESCE(SYS_MUSR_DTTM,'2000-01-01'),INTERVAL 1 SECOND))
+         WHERE ACTIVE_ID = #{id} AND DATE_FORMAT(SYS_MUSR_DTTM,'%Y%m%d%H%i%s%f') = #{revision}
+    </update>
 
     <sql id="activityFilter">
          WHERE A.LIB_ID = #{libId}

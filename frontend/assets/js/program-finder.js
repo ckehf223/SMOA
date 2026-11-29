@@ -109,7 +109,10 @@ export function installProgramFinder({ navigate, closeNavigation }) {
   close.addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => {
     input.setAttribute('aria-expanded', 'false');
-    if (!navigating) trigger.focus({ preventScroll: true });
+    if (!navigating) {
+      const control = trigger.closest('[inert]') ? document.getElementById('nav-toggle') : trigger;
+      control.focus({ preventScroll: true });
+    }
   });
   input.addEventListener('input', render);
   input.addEventListener('keydown', (event) => {

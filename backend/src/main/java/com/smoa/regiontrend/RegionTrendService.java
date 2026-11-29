@@ -47,7 +47,7 @@ public class RegionTrendService {
     public record Week(LocalDate from, LocalDate to, LocalDate end, boolean partial,
             Map<String, Measure> total, List<DistrictMeasures> districts) {}
     public record Trend(LocalDate anchor, int weekStart, List<Stage> stages, List<DistrictOption> districts,
-            List<Week> weeks, Week comparison) {}
+            List<DistrictOption> compareDistricts, List<Week> weeks, Week comparison) {}
 
     record Slot(int index, LocalDate from, LocalDate to, LocalDate end, boolean partial) {}
     record Plan(List<Slot> weeks, Slot comparison) {}
@@ -77,6 +77,16 @@ public class RegionTrendService {
     }
 
     Trend load(AccessGrant grant, String rawAnchor, boolean includeCurrent, String rawRegion, String rawDistrict, LocalDate today) {
+        return load(grant, rawAnchor, includeCurrent, rawRegion, rawDistrict, today, null, null);
+    }
+
+    public Trend trend(AccessGrant grant, String anchor, boolean current, String region, String district,
+            String compareRegion, String compareDistrict) {
+        return load(grant, anchor, current, region, district, LocalDate.now(SEOUL), compareRegion, compareDistrict);
+    }
+
+    private Trend load(AccessGrant grant, String rawAnchor, boolean includeCurrent, String rawRegion, String rawDistrict,
+            LocalDate today, String compareRegion, String compareDistrict) {
         LocalDate anchor = anchor(rawAnchor, today);
         String region = code(rawRegion);
         String district = code(rawDistrict);
@@ -86,13 +96,19 @@ public class RegionTrendService {
 
         var visible = scope.effectiveScope(grant);
         Map<String, String> regionNames = new HashMap<>();
-        for (Region option : reference.regions()) {
+        var regions = reference.regions();
+        for (Region option : regions) {
             regionNames.put(option.regionCode(), option.name());
         }
-        var options = reference.districts().stream().filter(option -> visible.allows(option.key()))
+        var available = reference.districts().stream().filter(option -> option.active())
                 .map(option -> new DistrictOption(option.key().regionCode(), option.key().districtCode(), option.name(),
                         regionNames.getOrDefault(option.key().regionCode(), option.key().regionCode())))
                 .toList();
+        var options = available.stream().filter(option -> visible.allows(option.key())).toList();
+        var activeRegions = regions.stream().filter(Region::active).map(Region::regionCode)
+                .collect(java.util.stream.Collectors.toSet());
+        var compareOptions = options.isEmpty() ? List.<DistrictOption>of() : available.stream()
+                .filter(option -> activeRegions.contains(option.regionCode())).toList();
         var selected = options.stream().filter(option -> region == null || option.regionCode().equals(region))
                 .filter(option -> district == null || option.districtCode().equals(district)).map(DistrictOption::key).toList();
         if (region != null && selected.isEmpty()) {
@@ -103,10 +119,18 @@ public class RegionTrendService {
         Plan plan = plan(anchor, today, weekStart, includeCurrent);
         List<Slot> windows = new ArrayList<>(plan.weeks());
         if (plan.comparison() != null) windows.add(plan.comparison());
-        Sources sources = selected.isEmpty() ? new Sources(Map.of(), Map.of(), Map.of()) : readSources(anchor, windows, selected);
-        var weeks = plan.weeks().stream().map(slot -> summarize(slot, selected, sources)).toList();
-        Week comparison = plan.comparison() == null ? null : summarize(plan.comparison(), selected, sources);
-        return new Trend(anchor, weekStart, STAGES, options, weeks, comparison);
+        var series = new ArrayList<>(selected);
+        if (compareRegion != null || compareDistrict != null) {
+            if (!DistrictKey.valid(compareRegion, compareDistrict)) throw ApiException.badRequest("INVALID_DISTRICT", "비교할 지역과 구역을 함께 선택해 주세요.");
+            var pair = new DistrictKey(compareRegion, compareDistrict);
+            if (compareOptions.stream().noneMatch(option -> option.key().equals(pair)))
+                throw ApiException.forbidden("OUT_OF_SCOPE", "비교할 수 없는 구역입니다.");
+            if (!series.contains(pair)) series.add(pair);
+        }
+        Sources sources = series.isEmpty() ? new Sources(Map.of(), Map.of(), Map.of()) : readSources(anchor, windows, series);
+        var weeks = plan.weeks().stream().map(slot -> summarize(slot, selected, series, sources)).toList();
+        Week comparison = plan.comparison() == null ? null : summarize(plan.comparison(), selected, series, sources);
+        return new Trend(anchor, weekStart, STAGES, options, compareOptions, weeks, comparison);
     }
 
     static Plan plan(LocalDate anchor, LocalDate today, int weekStart, boolean includeCurrent) {
@@ -151,8 +175,8 @@ public class RegionTrendService {
         return new Sources(arrivals, stock, snapshots);
     }
 
-    private Week summarize(Slot slot, List<DistrictKey> districts, Sources sources) {
-        List<DistrictMeasures> rows = districts.stream().map(district -> new DistrictMeasures(
+    private Week summarize(Slot slot, List<DistrictKey> districts, List<DistrictKey> series, Sources sources) {
+        List<DistrictMeasures> rows = series.stream().map(district -> new DistrictMeasures(
                 district.regionCode(), district.districtCode(), measures(slot, List.of(district), sources))).toList();
         return new Week(slot.from(), slot.to(), slot.end(), slot.partial(), measures(slot, districts, sources), rows);
     }

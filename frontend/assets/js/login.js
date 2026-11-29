@@ -7,6 +7,7 @@ const submit = document.getElementById('login-submit');
 submit.prepend(icon('lock'));
 const otp = document.getElementById('otp');
 const otpField = document.getElementById('login-otp-field');
+history.replaceState(null, '', '/');
 let otpPolicyReady = false;
 
 function showError(message) {
@@ -34,7 +35,7 @@ form.addEventListener('submit', async (event) => {
     const me = await login(form.username.value.trim(), form.password.value, code);
     if (me.devMemory) document.getElementById('login-dev').hidden = false;
     // 이동 위치는 항상 공통 셸(같은 출처)이다. 외부 주소·임의 경로는 받지 않는다.
-    window.location.replace('/index.html');
+    window.location.replace('/');
   } catch (error) {
     if (error.status === 429) showError('로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.');
     else if (error.code === 'OTP_NOT_ENROLLED') showError('OTP 등록 키 발급을 관리자에게 요청하세요.');

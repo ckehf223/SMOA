@@ -89,10 +89,10 @@ function fullTimeTable(data) {
     h('tr', {}, previous.map(([label]) => h('th', { scope: 'col', text: label })),
       stages.flatMap(({ label }) => ['신규', '보유'].map((kind) => h('th', { scope: 'col', 'aria-label': `${label} ${kind}`, text: kind }))))),
     groups.length ? groups.map((group) => h('tbody', {},
-      h('tr', { class: 'member-history-subtotal' }, h('th', { scope: 'rowgroup', colspan: 3,
-        text: `${group.label} 소계 · ${reportNumber(group.totals.members)}명` }), cells(group.totals)),
       group.rows.map((row) => h('tr', {}, h('td', { text: group.label }), h('th', { scope: 'row', text: row.name }),
-        h('td', { text: row.className || '—' }), cells(row)))))
+        h('td', { text: row.className || '—' }), cells(row))),
+      h('tr', { class: 'member-history-subtotal' }, h('th', { scope: 'rowgroup', colspan: 3,
+        text: `${group.label} 소계 · ${reportNumber(group.totals.members)}명` }), cells(group.totals))))
       : h('tbody', {}, h('tr', {}, h('td', { colspan: columns, text: '조회 조건에 맞는 전일자 구성원이 없습니다.' }))),
     groups.length ? h('tfoot', {}, h('tr', { class: 'member-history-subtotal' },
       h('th', { scope: 'row', colspan: 3, text: '조회 합계' }), cells(totals))) : null);
@@ -126,12 +126,14 @@ export async function mountFindingDetail(ctx, container) {
     try { await ctx.api.download(base + '/export/finding-detail.xlsx?' + lastQuery, 'SMOA-찾기상세.xlsx'); }
     catch (error) { ctx.toast(errorMessage(error), 'error'); }
   } });
-  const form = h('form', { class: 'panel performance-filters', 'aria-label': '찾기 상세 조회 조건',
+  const dates = reportPeriod(from, to, { weekStart: choices.weekStart, all: true });
+  const form = h('form', { class: 'panel performance-filters performance-overview-filters finding-detail-filters', 'aria-label': '찾기 상세 조회 조건',
     onsubmit: (event) => { event.preventDefault(); void load(); } },
-  reportPeriod(from, to, { weekStart: choices.weekStart, all: true }), h('div', { class: 'performance-scope-filters' },
+  dates, h('div', { class: 'finding-detail-lookup' }, submit), h('div', { class: 'performance-scope-filters' },
     field('구역', district), field('반', className), field('직업구분', employment), field('분류2', classification),
     introducer ? field('인도자', introducer.member) : null),
-  h('div', { class: 'report-filter-actions' }, submit, resetConditions(controls, introducer, load), reportExport(ctx, download, '찾기 상세 엑셀')));
+  h('div', { class: 'report-filter-actions' }, dates.querySelector('.report-presets'),
+    resetConditions(controls, introducer, load), reportExport(ctx, download, '찾기 상세 엑셀')));
   for (const control of Object.values(controls)) control.addEventListener?.('change', () => {
     if (form.checkValidity()) void load();
   });
@@ -162,6 +164,12 @@ function findingBreakdown(data) {
   return h('div', {}, h('div', { class: 'performance-result-scope' }, h('strong', { text: dateRange(data.period) })),
     reportCards([['찾기 합계', `${reportNumber(data.findings)}건`], ['장소 미입력', `${reportNumber(data.missingPlaces)}건`],
       ['시간 미입력', `${reportNumber(data.missingTimes)}건`]], '찾기 입력 현황'),
+    reportTable('장소·시간대·요일별 창출 점수', [
+      { key: 'place', label: '찾은 장소' }, { label: '시간대', render: row => hourText(row.hour) },
+      { key: 'weekday', label: '요일' }, { key: 'findings', label: '찾B' }, { key: 'findA', label: '찾A' },
+      { key: 'habB', label: '합B' }, { label: '점수', render: row => reportNumber(row.score) + '점' },
+    ], data.scores || [], '조회 조건에 해당하는 찾기 기록이 없습니다.',
+    '기간 동안 찾은 대상자의 첫 찾기 장소·시간대·요일에 찾B 1점, 조회 종료일까지 도달한 찾A 2점과 합B 3점을 더합니다.'),
     h('section', { class: 'panel member-history-panel', 'aria-label': '요일별 찾기' },
       h('header', { class: 'performance-insight-head' }, h('div', {}, h('h2', { text: '요일별 찾기' }),
         h('p', { text: '요일을 펼치면 장소별 1시간 단위 기록을 볼 수 있습니다.' }))),
@@ -189,9 +197,11 @@ function breakdownCharts(data) {
     bars('장소별 찾기', data.places), bars('전체 시간대별 찾기', data.hours.map((row) => ({ ...row, label: hourText(row.hour) }))),
     bars('대상자 나이별 찾기', data.ages),
     h('section', { class: 'panel performance-insight' }, h('h3', { text: '장소별 찾기 시간대' }),
-      data.places.map((row) => h('details', { class: 'member-history-weekday' },
+      data.places.length ? data.places.map((row) => h('details', { class: 'member-history-place' },
         h('summary', {}, h('strong', { text: row.label }), h('span', { text: reportNumber(row.findings) + '건' })),
-        h('ul', {}, row.hours.map((hour) => h('li', { text: hourText(hour.hour) + ' · ' + reportNumber(hour.findings) + '건' })))))));
+        h('dl', {}, row.hours.map((item) => h('div', {}, h('dt', { text: hourText(item.hour) }),
+          h('dd', { text: reportNumber(item.findings) + '건' }))))))
+        : h('p', { class: 'muted', text: '조회된 장소가 없습니다.' })));
   if (!data.classTrends.length) return grid;
   const counts = data.classTrends.map((row) => {
     const top = Math.max(0, ...row.hours.map((h) => h.findings));

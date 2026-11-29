@@ -28,7 +28,6 @@ import com.smoa.permission.DistrictKey;
 final class FindingAnalysis {
     private static final Pattern MARKER = Pattern.compile("(?:^|[\\s()\\[\\]{}·,;:：/])주관자(?=$|[\\s()\\[\\]{}·,;:：/])");
     private static final Pattern EXCLUDED = Pattern.compile("비주관자|주관자\\s*(?:아님|없음|아니)");
-    static final String UNLINKED = "__unlinked__";
     static final String UNCLASSIFIED = "__unclassified__";
 
     record Day(LocalDate date, long total, long missingTime) {}
@@ -98,12 +97,13 @@ final class FindingAnalysis {
         Map<String, String> memberJobs = new HashMap<>();
         members.forEach(m -> { if (m.jobCode() != null) memberJobs.put(m.id(), m.jobCode()); });
         var jobs = codes.getOrDefault("PS03", codes.getOrDefault("EMPLOYMENT", List.of())).stream()
-                .filter(CodeItem::active).toList();
+                .filter(CodeItem::active).filter(item -> com.smoa.analytics.ReportFilterOptions.isEmploymentLabel(item.label())).toList();
         var jobLabels = new VenueActivityAnalysis.Labels(jobs, false);
         Map<String, String> aliases = new HashMap<>();
         jobs.forEach(job -> aliases.put(job.value(), job.value()));
         jobs.forEach(job -> aliases.putIfAbsent(job.label(), job.value()));
-        String selectedJob = jobFilter == null ? null : aliases.getOrDefault(jobFilter, jobFilter);
+        for (String label : List.of("전일자", "반일자", "직장인")) aliases.putIfAbsent(label, label);
+        String selectedJob = jobFilter == null ? null : aliases.getOrDefault(jobFilter, UNCLASSIFIED);
         var places = new VenueActivityAnalysis.Labels(codes.getOrDefault("ACTIVITY_PLACE", List.of()), false);
         var scores = FindingVenueScores.summarize(filter, source, members, selectedJob, aliases, places);
         Map<Identity, Accumulator> leaders = new LinkedHashMap<>();
@@ -174,7 +174,7 @@ final class FindingAnalysis {
                 .sorted(Comparator.comparing(jobLabels::label, jobLabels.comparator())).toList();
         Map<String, String> display = new LinkedHashMap<>();
         jobCodes.forEach(code -> display.put(code, switch (code) {
-            case UNLINKED -> "명부 미연결"; case UNCLASSIFIED -> "미입력"; default -> jobLabels.label(code);
+            case UNCLASSIFIED -> "미입력"; default -> jobLabels.label(code);
         }));
         return new Summary(filter, total, linked, selected, new Gap(missingTime, missingDistrict, noSession, ambiguous),
                 days.entrySet().stream().map(e -> new Day(e.getKey(), e.getValue()[0], e.getValue()[1])).toList(),
@@ -183,8 +183,8 @@ final class FindingAnalysis {
 
     static String job(Activity a, Map<String, String> memberJobs, Map<String, String> aliases) {
         String stored = clean(a.jobCode());
-        if (stored == null) stored = clean(a.workerId()) == null ? UNLINKED : memberJobs.getOrDefault(a.workerId(), UNCLASSIFIED);
-        return aliases.getOrDefault(stored, stored);
+        if (stored == null && a.workerId() != null) stored = memberJobs.get(a.workerId());
+        return stored == null ? UNCLASSIFIED : aliases.getOrDefault(stored, UNCLASSIFIED);
     }
 
     private static List<Hour> activityHours(Filter filter, Rows rows, long[] total, long[] linked) {

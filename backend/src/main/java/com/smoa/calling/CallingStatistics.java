@@ -27,11 +27,12 @@ final class CallingStatistics {
     record Lag(int count, int missing, Double average, Double median, Long p80, List<Threshold> within) {
     }
 
-    record Connected(String caller, String introducer) {
+    record Connected(String caller, String introducer, String personName) {
     }
 
     record Summary(Total totals, int missingTime, List<Group> byHour, List<Group> byCaller, List<Group> byRound,
-            List<Group> byCallerHour, List<Group> byCallerRound, Lag lag, List<Connected> connected, String report) {
+            List<Group> byCallerHour, List<Group> byCallerRound, Lag lag, List<Connected> connected, String report,
+            CallingPatterns patterns) {
     }
 
     private record GroupKey(String caller, Integer hour, Round round) {
@@ -68,7 +69,8 @@ final class CallingStatistics {
             total.add(success);
             targets.add(CallingAttempts.targetKey(row));
             String caller = callers.getOrDefault(CallingRules.callerKey(row.caller()), row.caller());
-            if (success && includeConnected) connected.add(new Connected(caller, CallingRules.mask(row.subject().introducer())));
+            if (success && includeConnected) connected.add(new Connected(caller, CallingRules.mask(row.subject().introducer()),
+                    CallingRules.mask(row.subject().name())));
             count(byRound, null, null, row.round(), success);
             count(byCaller, caller, null, null, success);
             count(byCallerRound, caller, null, row.round(), success);
@@ -89,7 +91,8 @@ final class CallingStatistics {
         Total totals = new Total(total.total, total.successes, rate(total.successes, total.total), targets.size(), byCaller.size());
         var roundGroups = groups(byRound);
         return new Summary(totals, missingTime, groups(byHour), groups(byCaller), roundGroups,
-                groups(byCallerHour), groups(byCallerRound), lag(firstSuccess), connected, report(range, roundGroups, totals));
+                groups(byCallerHour), groups(byCallerRound), lag(firstSuccess), connected, report(range, roundGroups, totals),
+                includeConnected ? null : CallingPatterns.from(rows));
     }
 
     private static void count(Map<GroupKey, Counts> groups, String caller, Integer hour, Round round, boolean success) {

@@ -131,7 +131,10 @@ public class DailyEvangelismService {
         require(grant, ProgramAction.WRITE);
         LocalDate day = DailyEvangelismRules.date(input.date(), false);
         DistrictKey district = key(district(districts(grant), input.regionCode(), input.districtCode()));
-        long id = DailyEvangelismRules.id(personId);
+        return changeTarget(district,day,DailyEvangelismRules.id(personId),input);
+    }
+
+    Target changeTarget(DistrictKey district, LocalDate day, long id, UpdateTargetRequest input) {
         boolean stageChange = !DailyEvangelismRules.blank(input.stageCode());
         boolean drop = !DailyEvangelismRules.blank(input.dropReason());
         if (stageChange == drop) {
@@ -156,6 +159,7 @@ public class DailyEvangelismService {
 
     @Transactional(readOnly = true)
     public Summary summary(AccessGrant grant, String rawDate, String region, String district) {
+        requireReportAdmin(grant);
         require(grant, ProgramAction.READ);
         LocalDate day = DailyEvangelismRules.date(rawDate, true);
         DistrictOption selected = district(districts(grant), region, district);
@@ -173,8 +177,12 @@ public class DailyEvangelismService {
         var previousWeek = period(selected, previousStart, previousEnd, activity, changes, statusLabels);
         Map<Integer, Integer> differences = statusCounts();
         differences.replaceAll((status, count) -> currentWeek.statusCounts().get(status) - previousWeek.statusCounts().get(status));
+        var prior = strongest(previousStart, previousEnd, activity);
+        var transitions = strongest(weekStart, weekEnd, activity).values().stream()
+                .filter(row -> row.status() == 4 && prior.containsKey(row.employeeId()) && prior.get(row.employeeId()).status() < 4)
+                .map(row -> safe(row.name())).sorted().toList();
         return new Summary(day, currentDay, currentWeek, previousWeek,
-                new WeeklyComparison(currentWeek.activeCount() - previousWeek.activeCount(), differences));
+                new WeeklyComparison(currentWeek.activeCount() - previousWeek.activeCount(), differences, transitions));
     }
 
     @Transactional(readOnly = true)
@@ -193,6 +201,7 @@ public class DailyEvangelismService {
     private record ExportRows(DistrictOption district, List<RecordedActivity> activity, List<Change> changes) {}
 
     private ExportRows exportRows(AccessGrant grant, String rawFrom, String rawTo, String region, String district) {
+        requireReportAdmin(grant);
         require(grant, ProgramAction.EXPORT);
         LocalDate from = DailyEvangelismRules.date(rawFrom, false);
         LocalDate to = DailyEvangelismRules.date(rawTo, false);
@@ -243,13 +252,13 @@ public class DailyEvangelismService {
         return List.copyOf(options.values());
     }
 
-    private Employee introducer(DistrictKey district, LocalDate day, String id) {
+    Employee introducer(DistrictKey district, LocalDate day, String id) {
         long employeeId = DailyEvangelismRules.id(id);
         return records.roster(district, day).stream().filter(member -> member.id() == employeeId).findFirst()
                 .orElseThrow(() -> ApiException.badRequest("INVALID_INTRODUCER", "선택한 날짜와 구역의 인도자를 확인해 주세요."));
     }
 
-    private List<DistrictOption> districts(AccessGrant grant) {
+    List<DistrictOption> districts(AccessGrant grant) {
         var visible = scope.visibility(grant);
         Map<String, String> regions = new HashMap<>();
         reference.regions().forEach(region -> regions.put(region.regionCode(), region.name()));
@@ -258,7 +267,7 @@ public class DailyEvangelismService {
                         regions.getOrDefault(row.key().regionCode(), ""))).toList();
     }
 
-    private static DistrictOption district(List<DistrictOption> options, String region, String district) {
+    static DistrictOption district(List<DistrictOption> options, String region, String district) {
         if (!DistrictKey.valid(region, district)) throw ApiException.badRequest("INVALID_DISTRICT", "구역을 선택해 주세요.");
         return options.stream().filter(row -> row.regionCode().equals(region) && row.districtCode().equals(district))
                 .findFirst().orElseThrow(() -> ApiException.forbidden("OUT_OF_SCOPE", "접근할 수 없는 구역입니다."));
@@ -288,11 +297,20 @@ public class DailyEvangelismService {
         return ApiException.conflict("TARGET_CHANGED", "대상자 기록이 변경되었습니다. 새로 조회해 주세요.");
     }
 
-    private static Period period(DistrictOption district, LocalDate from, LocalDate to, List<RecordedActivity> activity,
-            List<Change> changes, List<ActivityOption> statusLabels) {
+    private static void requireReportAdmin(AccessGrant grant) {
+        if (!grant.superAdmin()) throw ApiException.forbidden("REPORT_ADMIN_REQUIRED", "관리자만 일보·주간 보고를 조회할 수 있습니다.");
+    }
+
+    private static Map<Long, RecordedActivity> strongest(LocalDate from, LocalDate to, List<RecordedActivity> activity) {
         Map<Long, RecordedActivity> strongest = new LinkedHashMap<>();
         activity.stream().filter(row -> inPeriod(row.date(), from, to)).forEach(row -> strongest.merge(
                 row.employeeId(), row, (before, after) -> before.status() <= after.status() ? before : after));
+        return strongest;
+    }
+
+    private static Period period(DistrictOption district, LocalDate from, LocalDate to, List<RecordedActivity> activity,
+            List<Change> changes, List<ActivityOption> statusLabels) {
+        var strongest = strongest(from, to, activity);
         var counts = statusCounts();
         strongest.values().forEach(row -> counts.computeIfPresent(row.status(), (status, count) -> count + 1));
         var periodChanges = changes.stream().filter(row -> inPeriod(row.date(), from, to)).toList();

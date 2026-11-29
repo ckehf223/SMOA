@@ -226,10 +226,7 @@ public class DashboardWorkbench {
 
     private static Group classGroup(Map<String, Group> groups, Map<String, String> labels, Map<String, Object> person, Stage stage) {
         Object raw = person.get(stage == Stage.CB ? "findingClass" : "className");
-        String code = raw == null ? "" : raw.toString().trim();
-        if (!labels.containsKey(code)) {
-            for (var entry : labels.entrySet()) if (entry.getValue().equals(code)) { code = entry.getKey(); break; }
-        }
+        String code = ReportFilterOptions.classCode(labels, java.util.Objects.toString(raw, ""));
         return groups.computeIfAbsent(code, ignored -> new Group());
     }
 
@@ -246,7 +243,7 @@ public class DashboardWorkbench {
     private static Activity activity(DashboardRegionalActivity regional, DashboardActivityMetrics.Totals participation,
             Period prior, Map<String, Integer> found, Map<String, String> channels, Map<String, String> jobs) {
         var employment = new LinkedHashMap<String, Long>();
-        regional.activeRoster().forEach(member -> employment.merge(label(jobs, member.jobCode()), 1L, Long::sum));
+        regional.activeRoster().forEach(member -> employment.merge(jobs.getOrDefault(ReportFilterOptions.employmentCode(jobs, member.jobCode()), "미입력"), 1L, Long::sum));
         var workers = participation.workersByChannel();
         var names = new java.util.LinkedHashSet<>(channels.values());
         names.addAll(found.keySet());

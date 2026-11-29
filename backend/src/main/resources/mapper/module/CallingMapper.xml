@@ -26,8 +26,9 @@
     </sql>
 
     <select id="selectCallingRecords" resultType="map" fetchSize="200">
-        SELECT <include refid="recordColumns"/>
+        SELECT <include refid="recordColumns"/>, p.AGE AS targetAge
         FROM CALLING c
+        LEFT JOIN PERSON_MSTR p ON p.PERSON_ID = c.PERSON_ID
         WHERE <include refid="scope"><property name="a" value="c"/></include>
         <if test="from != null">AND c.BASE_DATE &gt;= #{from}</if>
         <if test="to != null">AND c.BASE_DATE &lt;= #{to}</if>

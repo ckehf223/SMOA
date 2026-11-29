@@ -260,6 +260,29 @@ class BusinessServiceTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    void 기간_목표_전체_복사는_권한_구역에_입력한_단계만_반영한다() {
+        var other = new DistrictKey("R2", "D1");
+        when(reference.activeDistricts()).thenReturn(Set.of(DISTRICT, other));
+        when(reference.isActive(DISTRICT)).thenReturn(true);
+        when(reference.districts()).thenReturn(List.of(new com.smoa.reference.District(DISTRICT, "허용", true),
+                new com.smoa.reference.District(other, "권한 밖", true)));
+        when(reference.displayCodes("PS02")).thenReturn(Map.of("0B", "0반", "1B", "1반", "2B", "2반"));
+        when(mapper.selectMatchingGoalPeriods(anyMap())).thenReturn(List.of(Map.of("id", "7", "version", "current", "MP", 8L)));
+        when(mapper.updateGoalPeriod(anyMap())).thenReturn(1);
+        var write = new BusinessWriteService(mapper, service, mock(RecordsMapper.class), mock(RecordRepository.class),
+                library, new ScopeEnforcer(reference));
+        var input = new BusinessWriteService.GoalBatchInput(null, null, null, true, true,
+                LocalDate.of(2026, 11, 2), LocalDate.of(2026, 11, 8), Map.of("CB", IntNode.valueOf(5)));
+        assertThat(write.copyGoalPeriods(grant(), input)).containsEntry("updated", 2);
+        ArgumentCaptor<Map<String, Object>> updated = ArgumentCaptor.forClass(Map.class);
+        verify(mapper, times(2)).updateGoalPeriod(updated.capture());
+        assertThat(updated.getAllValues()).allSatisfy(row -> assertThat(row).containsEntry("newRegion", "R1")
+                .containsEntry("targets", Map.of("MP", 8L, "CB", 5L)));
+        assertThat(updated.getAllValues()).extracting(row -> row.get("className")).containsExactlyInAnyOrder("1B", "2B");
+    }
+
+    @Test
     void 단계_목표에_정수가_아닌_값이_하나라도_있으면_쓰기_전에_거부한다() {
         var write = new BusinessWriteService(mapper, service, mock(RecordsMapper.class), mock(RecordRepository.class),
                 library, new ScopeEnforcer(reference));

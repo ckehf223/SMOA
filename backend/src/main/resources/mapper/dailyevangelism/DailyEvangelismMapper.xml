@@ -19,7 +19,7 @@
         b.SORT_NO IS NULL, b.SORT_NO, r.BAN_CODE, r.EMPL_NAME_HAN, r.EMPL_ID
     </sql>
     <select id="roster" resultType="map">
-        SELECT r.EMPL_ID AS employeeId, r.EMPL_NAME_HAN AS name, COALESCE(b.CODE_NAME_HAN, r.BAN_CODE) AS className
+        SELECT r.EMPL_ID AS employeeId, r.EMPL_NAME_HAN AS name, r.BAN_CODE AS classCode, COALESCE(b.CODE_NAME_HAN, r.BAN_CODE) AS className
           FROM PSMSTR r
           LEFT JOIN CDBASE b ON b.PATTERN_ID = 'PS02' AND b.BASE_CODE = r.BAN_CODE
          WHERE r.ORG_MSTR_CODE = #{regionCode} AND r.ORG_CODE = #{districtCode}
@@ -218,18 +218,71 @@
         <include refid="milestoneBinding"/>
         INSERT INTO PERSON_MSTR (
             EMPL_ID, NAME, FIND_DATE, TYPE1, TYPE2, STATUS_CODE,
+            <if test="introducerCodes">INTRO_ORG_MSTR_CODE, INTRO_ORG_CODE,</if>
             <if test="hasMilestone">
                 <include refid="milestoneColumn"/>,
             </if>
             <include refid="auditColumns"/>
         ) VALUES (
             #{employeeId}, #{name}, #{findDate}, #{type1}, #{type2}, #{toStage},
+            <if test="introducerCodes">#{regionCode}, #{districtCode},</if>
             <if test="hasMilestone">
                 #{date},
             </if>
             <include refid="auditValues"/>
         )
     </insert>
+
+    <select id="targetForm" resultType="map">
+        SELECT p.NAME AS name, p.EMPL_ID AS employeeId, p.STATUS_CODE AS stageCode, NULLIF(p.FAIL_DATE,'') AS failDate,
+               p.INTRO_EMPL_NAME AS employeeName, p.INTRO_CLASS_NAME AS className,
+               NULLIF(p.FIND_DATE,'') AS findDate, p.FIND_TIME AS foundTime, p.TYPE1 AS type1, p.TYPE2 AS type2,
+               p.SEX_CODE AS gender, p.AGE AS age, p.RESIDENCE AS residence, p.FIND_TOOL AS tool,
+               p.FIND_PLACE AS place, p.TEACHER_NAME AS teacher, p.REMARK AS notes,
+               p.MP_DATE AS manpikDate, p.CA_DATE AS findADate, p.HB_DATE AS habBDate, p.HA_DATE AS habADate, p.YD_DATE AS youngTtaDate, p.BS_DATE AS bokshinDate, p.SC_DATE AS cardReceivedDate, p.SD_DATE AS centerRegisteredDate,
+               <if test="shape.intakeEnvelope">incoming.applicationId, incoming.intakePhone,</if>
+               p.PHONE_ENC AS phoneEnc, p.MIG_SOURCE_KEY AS migKey, p.PHONE AS legacyPhone,
+               CONCAT(COALESCE(DATE_FORMAT(p.SYS_MUSR_DTTM,'%Y%m%d%H%i%s'),''), ':', COALESCE(p.STATUS_CODE,''),
+                      ':', COALESCE(p.FAIL_DATE,'')) AS revision
+          FROM PERSON_MSTR p
+          <if test="shape.intakeEnvelope">
+              LEFT JOIN (
+                  SELECT PERSON_ID, MAX(APPLICATION_ID) AS applicationId, MAX(PHONE_ENC) AS intakePhone
+                    FROM CALLING_SHEET WHERE PERSON_ID = #{personId} AND SYS_RUSR_ID = 'YEOBEAK'
+                      AND APPLICATION_ID IS NOT NULL AND CONSENT_IND = 'Y' AND PHONE_ENC IS NOT NULL
+                   GROUP BY PERSON_ID HAVING COUNT(*) = 1
+              ) incoming ON incoming.PERSON_ID = p.PERSON_ID AND p.SYS_RUSR_ID = 'YEOBEAK'
+                     AND p.PHONE_LAST4 IS NULL AND p.PHONE_ENC IS NULL AND NULLIF(p.PHONE,'') IS NULL
+          </if>
+         WHERE p.PERSON_ID = #{personId}
+           AND EXISTS (SELECT 1 <include refid="com.smoa.module.mapper.RecordsMapper.canonicalPeopleSource"/>
+                       WHERE T.id = p.PERSON_ID AND T.ORG_MSTR_CODE = #{regionCode} AND T.ORG_CODE = #{districtCode})
+         FOR UPDATE
+    </select>
+
+    <update id="saveTargetForm">
+        UPDATE PERSON_MSTR SET NAME = #{name}, EMPL_ID = #{employeeId}, INTRO_EMPL_NAME = #{employeeName},
+               INTRO_CLASS_NAME = #{className}, INTRO_ORG_MSTR_CODE = #{regionCode}, INTRO_ORG_CODE = #{districtCode},
+               FIND_DATE = #{findDate}, TYPE1 = #{type1}, TYPE2 = #{type2},
+               <if test="typeChanged">SOURCE_TYPE1 = NULL, SOURCE_TYPE2 = NULL,</if>
+               AGE = NULLIF(#{fields.age},''), SEX_CODE = NULLIF(#{fields.gender},''),
+               FIND_TIME = NULLIF(#{fields.foundTime},''), FIND_TOOL = NULLIF(#{fields.tool},''),
+               FIND_PLACE = NULLIF(#{fields.place},''), RESIDENCE = NULLIF(#{fields.residence},''),
+               TEACHER_NAME = NULLIF(#{fields.teacher},''), REMARK = NULLIF(#{fields.notes},''),
+               <if test="fields.containsKey('manpikDate')">MP_DATE = NULLIF(#{fields.manpikDate},''),</if>
+               <if test="fields.containsKey('findADate')">CA_DATE = NULLIF(#{fields.findADate},''),</if>
+               <if test="fields.containsKey('habBDate')">HB_DATE = NULLIF(#{fields.habBDate},''),</if>
+               <if test="fields.containsKey('habADate')">HA_DATE = NULLIF(#{fields.habADate},''),</if>
+               <if test="fields.containsKey('youngTtaDate')">YD_DATE = NULLIF(#{fields.youngTtaDate},''),</if>
+               <if test="fields.containsKey('bokshinDate')">BS_DATE = NULLIF(#{fields.bokshinDate},''),</if>
+               <if test="fields.containsKey('cardReceivedDate')">SC_DATE = NULLIF(#{fields.cardReceivedDate},''),</if>
+               <if test="fields.containsKey('centerRegisteredDate')">SD_DATE = NULLIF(#{fields.centerRegisteredDate},''),</if>
+               <if test="phoneChanged">PHONE = NULL, PHONE_ENC = #{phoneEnc}, PHONE_LAST4 = #{phoneLast4},</if>
+               SYS_MUSR_ID = #{stamp.userId}, SYS_MUSR_IP = #{stamp.ip},
+               SYS_MUSR_DTTM = GREATEST(#{stamp.utcNow}, DATE_ADD(COALESCE(SYS_MUSR_DTTM, '2000-01-01'), INTERVAL 1 SECOND))
+         WHERE PERSON_ID = #{personId} AND CONCAT(COALESCE(DATE_FORMAT(SYS_MUSR_DTTM,'%Y%m%d%H%i%s'),''),
+                  ':', COALESCE(STATUS_CODE,''), ':', COALESCE(FAIL_DATE,'')) = #{revision}
+    </update>
 
     <update id="updateTarget">
         <include refid="milestoneBinding"/>

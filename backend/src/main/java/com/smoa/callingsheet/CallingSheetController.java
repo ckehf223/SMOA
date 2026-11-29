@@ -32,7 +32,7 @@ import com.smoa.security.CurrentAccount;
  * 콜링시트 API({@code /api/programs/callingSheet/**}). 접근 권한(access/read/write/export)은 보안 필터가 URL·메서드로 먼저 검사하고
  * (GET=read, POST/PUT/PATCH/DELETE=write, /export/**=export), 서비스가 한 번 더 확인한다. 구역 범위는 서비스·SQL 이 서버 계정 기준으로만 적용한다.
  * 본문은 Map 으로 받아 "필드가 없다 / null 이다 / 값이 있다"를 구분한다(부분 수정). 허용 목록 밖 필드는 400 이다.
- * 응답에는 연락처 원문·암호문이 없고 끝 네 자리와 보유 여부만 있다. 경로의 programId 는 상수이므로 ModuleController 의
+ * 전용 시트 목록에서 범위 안 행의 연락처를 표시한다. 일반 조회·수정·내보내기는 끝 네 자리만 표시한다. 경로의 programId 는 상수이므로 ModuleController 의
  * {@code /{programId}/data/**} 미연결 응답과 충돌하지 않는다.
  */
 @RestController
@@ -68,6 +68,11 @@ public class CallingSheetController {
         body.put("sort", page.sort());
         body.put("dir", page.desc() ? "desc" : "asc");
         return body;
+    }
+
+    @GetMapping("/worksheet")
+    public ResponseEntity<Map<String, Object>> worksheet(@RequestParam Map<String, String> params) {
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(service.worksheet(grant(), params));
     }
 
     /** 같은 필터 전체 집합의 정확한 집계(차트용). 페이지 크기·번호는 무시한다. */

@@ -133,7 +133,7 @@ async function mountPrograms(ctx) {
     const [programs, layout, modules] = await Promise.all([
       ctx.api.get('/api/admin/programs'),
       ctx.api.get('/api/admin/menu-layout'),
-      view === 'programs' ? ctx.api.get('/api/admin/modules') : null,
+      ctx.api.get('/api/admin/modules'),
     ]);
     if (id !== renderId) return;
     clear(root);
@@ -156,7 +156,7 @@ async function mountPrograms(ctx) {
     root.append(h('div', { class: 'actions menu-edit-tabs', role: 'group', 'aria-label': '관리 화면 선택' },
       tab('layout', '메뉴 배치'), tab('programs', '프로그램 정보')));
     if (view === 'layout') {
-      root.append(menuEditor({ ...ctx, menuSelection }, programs, layout, render));
+      root.append(menuEditor({ ...ctx, menuSelection }, programs, layout, render, (group, trigger) => showForm(null, trigger, group)));
       return;
     }
     const placement = new Map(layout.placements.map((item) => [item.programId, item]));
@@ -178,7 +178,7 @@ async function mountPrograms(ctx) {
           'aria-label': p.name + ' 수정', onclick: (event) => showForm(p, event.currentTarget) }) },
       ] }));
 
-    function showForm(program, trigger) {
+    function showForm(program, trigger, group = '') {
       const editing = Boolean(program);
       const id = h('input', { type: 'text', maxlength: 64, value: program?.programId || '', disabled: editing });
       const name = h('input', { type: 'text', maxlength: 50, value: program?.name || '' });
@@ -190,6 +190,7 @@ async function mountPrograms(ctx) {
       }));
       managementDialog(ctx, trigger, { title: editing ? `프로그램 수정 · ${program.name}` : '프로그램 등록',
         controls: [
+          !editing && view === 'layout' ? h('p', { class: 'muted', text: '추가 위치 · ' + (group || '최상위') }) : null,
           h('div', { class: 'grid2' }, field('프로그램 ID', id), field('이름', name),
             field('페이지 경로', page), field('모듈', moduleSel)),
           h('div', { class: 'check-list' },
@@ -200,9 +201,9 @@ async function mountPrograms(ctx) {
           const actions = actionBoxes.filter((b) => b.checked).map((b) => b.value);
           const body = { name: name.value, pagePath: page.value, moduleId: moduleSel.value, actions, active: active.checked };
           if (editing) await ctx.api.patch(`/api/admin/programs/${encodeURIComponent(program.programId)}`, body);
-          else await ctx.api.post('/api/admin/programs', { programId: id.value.trim(), category: 'BUSINESS', ...body });
+          else await ctx.api.post('/api/admin/programs', { programId: id.value.trim(), group, category: 'BUSINESS', ...body });
         }, success: '프로그램을 저장했습니다.', done: async () => {
-          await render();
+          await render(view === 'layout' && !editing ? 'program:' + id.value.trim() : menuSelection);
           root.querySelector('input[type="search"]')?.focus({ preventScroll: true });
           await ctx.refreshMenus?.();
         },
@@ -343,12 +344,12 @@ function showOtpKey(root, username, secret, trigger) {
     key.textContent = '';
     dialog.remove();
     window.removeEventListener('pagehide', removeKey);
-    window.removeEventListener('hashchange', removeKey);
+    window.removeEventListener('smoa:navigation', removeKey);
     if (trigger?.isConnected) trigger.focus();
   };
   dialog.addEventListener('close', removeKey, { once: true });
   window.addEventListener('pagehide', removeKey, { once: true });
-  window.addEventListener('hashchange', removeKey, { once: true });
+  window.addEventListener('smoa:navigation', removeKey, { once: true });
   root.append(dialog);
   dialog.showModal();
 }

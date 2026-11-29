@@ -288,7 +288,8 @@ class CallingService {
         LocalDate date = found != null && !Boolean.TRUE.equals(person.values().get(PersonField.DATE_UNKNOWN))
                 ? LocalDate.parse(found) : null;
         return new Subject(person.id(), person.name(), person.code(), introducer, person.districtKey(),
-                person.str(PersonField.CLASS_NAME), date, person.deleted());
+                person.str(PersonField.CLASS_NAME), date, person.deleted(), null, null,
+                person.values().get(PersonField.AGE) == null ? null : person.values().get(PersonField.AGE).toString());
     }
 
     private CallingRecord find(DataScope scope, String id) {

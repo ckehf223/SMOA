@@ -187,6 +187,15 @@
 
 .performance-breakdown-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
 .performance-breakdown-grid .performance-insight { min-width: 0; }
+.member-history-place { border-block-end: 1px solid var(--line); }
+.member-history-place summary { display: flex; align-items: center; gap: 8px; min-block-size: 42px; padding-inline: 6px; cursor: pointer; }
+.member-history-place summary::before { content: '▸'; color: var(--muted); }
+.member-history-place[open] summary::before { content: '▾'; }
+.member-history-place summary span { margin-inline-start: auto; }
+.member-history-place dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(6rem, 1fr)); gap: 6px; margin: 0 0 9px; }
+.member-history-place dl > div { padding: 6px 8px; background: var(--design-table-row); border-radius: 5px; }
+.member-history-place dt { color: var(--muted); font-size: 12px; }
+.member-history-place dd { margin: 2px 0 0; font-weight: 650; }
 .performance-breakdown-grid .performance-bars { max-height: 24rem; overflow: auto; }
 .performance-breakdown-grid .performance-bars li { grid-template-columns: minmax(4.5rem, 1.2fr) minmax(4rem, 2fr) auto; }
 
@@ -202,4 +211,14 @@
   .performance-overview-filters .performance-scope-filters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .performance-overview-filters .performance-scope-filters:has(> :nth-child(5)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .performance-overview-filters .report-period { align-self: end; }
+}
+
+.performance-analysis .finding-detail-filters { grid-template-columns: minmax(0, 1fr) auto; align-items: end; }
+.finding-detail-filters .finding-detail-lookup { grid-column: 2; grid-row: 1; }
+.finding-detail-lookup .btn { min-height: 42px; }
+.finding-detail-filters .performance-scope-filters { grid-column: 1 / -1; }
+@media (min-width: 1121px) {
+  .performance-analysis .finding-detail-filters { grid-template-columns: minmax(230px, 1.5fr) minmax(0, 4fr) auto; }
+  .finding-detail-filters .performance-scope-filters { grid-column: 2; grid-row: 1; }
+  .finding-detail-filters .finding-detail-lookup { grid-column: 3; }
 }
