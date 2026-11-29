@@ -51,7 +51,7 @@ tasks.named('processResources') {
         into 'static/assets/design'
     }
     from("${projectDir}/../server/legacy") {
-        include 'clock.cjs', 'daily-area-report.cjs'
+        include 'clock.cjs', 'daily-area-report.cjs', 'daily-activity-roster.cjs'
         rename(/(.*)\.cjs/, '$1.js')
         into 'static/assets/daily'
         filteringCharset = 'UTF-8'
@@ -59,6 +59,43 @@ tasks.named('processResources') {
             line.replace('const M = require("./model.cjs");', 'import * as M from "./model.js";')
                 .replace('const { parseClock } = require("./clock.cjs");', 'import { parseClock } from "./clock.js";')
                 .replace('module.exports =', 'export')
+        }
+    }
+    from("${projectDir}/../server/legacy") {
+        include 'activity-notices.cjs'
+        rename 'activity-notices.cjs','activity-notices.js'
+        into 'static/assets/daily'
+        filteringCharset='UTF-8'
+        filter { line ->
+            switch(line.trim()) {
+                case 'const M = require("./model.cjs"),': return 'import * as M from "./model.js";'
+                case 'O = require("./organization.cjs"),': return 'import { organization as O, codes as K } from "./notice-roster.js";'
+                case 'K = require("./codes.cjs"),': return ''
+                case 'Clock = require("./clock.cjs");': return 'import * as Clock from "./clock.js";'
+                case 'module.exports = { HEADERS, preview, workbook, archive };': return 'export { HEADERS, preview };'
+                default: return line.replace('M.hash([date, session.label, session.start, session.end, session.place]).slice(0, 32)',
+                        'JSON.stringify([date, session.label, session.start, session.end, session.place])')
+            }
+        }
+    }
+    from("${projectDir}/../server/legacy") {
+        include 'daily-area-workbook.cjs'
+        rename 'daily-area-workbook.cjs','daily-area-collect.js'
+        into 'static/assets/daily'
+        filteringCharset='UTF-8'
+        filter { line ->
+            switch(line.trim()) {
+                case 'const Excel = require("exceljs");': return ''
+                case 'const O = require("./organization.cjs");': return 'import { tree as O, phoneKey } from "./notice-roster.js";'
+                case 'const M = require("./model.cjs");': return 'import * as M from "./model.js";'
+                case 'const { phoneKey } = require("./person-phone.cjs");': return ''
+                case 'const { activityReportName, isExcludedActivityMember } = require("./daily-activity-roster.cjs");':
+                    return 'import {activityReportName, isExcludedActivityMember} from "./daily-activity-roster.js";'
+                case 'module.exports = {': return 'export {'
+                case 'collect, workbook, parseActivityOrder, orderActivityRows,': return 'collect, parseActivityOrder, orderActivityRows,'
+                case 'activityHeaders, findingHeaders, updateHeaders, updateIdentity, updateContactIdentity, format,': return 'activityHeaders, findingHeaders, updateHeaders,'
+                default: return line
+            }
         }
     }
 }

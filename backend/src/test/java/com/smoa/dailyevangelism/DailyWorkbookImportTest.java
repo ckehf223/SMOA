@@ -1,0 +1,106 @@
+package com.smoa.dailyevangelism;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import com.smoa.access.AccessGrant;
+import com.smoa.common.ApiException;
+import com.smoa.config.LibraryContext;
+import com.smoa.imports.DailyImportMapper;
+import com.smoa.imports.DailySheets;
+import com.smoa.module.mapper.RecordsMapper;
+import com.smoa.organization.RegionalActivityStore;
+import com.smoa.permission.ActionPermission;
+import com.smoa.permission.DataScope;
+import com.smoa.permission.DistrictKey;
+import com.smoa.records.ActivityTimeService;
+import com.smoa.reference.ReferenceRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class DailyWorkbookImportTest {
+    final LocalDate day=LocalDate.of(2026,11,29);
+    final DistrictKey district=new DistrictKey("R","D");
+    final ActionPermission permission=new ActionPermission(true,true,true,true);
+    final AccessGrant grant=new AccessGrant(null,"","",true,false,
+            Map.of("regionalActivity",permission,"activities",permission,"people",permission),Map.of(),DataScope.all());
+    final DailyEvangelismService daily=mock(DailyEvangelismService.class);
+    final DailyEvangelismRepository repo=mock(DailyEvangelismRepository.class);
+    final DailyImportMapper mapper=mock(DailyImportMapper.class);
+    final TargetEditorService editor=mock(TargetEditorService.class);
+    final ActivityTimeService times=mock(ActivityTimeService.class);
+    final RegionalActivityStore rules=mock(RegionalActivityStore.class);
+    final DailyWorkbookImport importer=new DailyWorkbookImport(daily,repo,mapper,editor,times,
+            mock(RecordsMapper.class),mock(LibraryContext.class),mock(ReferenceRepository.class),rules);
+
+    @BeforeEach void setup() {
+        when(daily.districts(grant)).thenReturn(List.of(new DailyEvangelismData.DistrictOption("R","D","1구역","3지역"),
+                new DailyEvangelismData.DistrictOption("R","E","2구역","3지역")));
+        when(rules.readRules()).thenReturn(new RegionalActivityStore.Rules(Map.of(),Map.of()));
+        when(mapper.roster(anyMap())).thenReturn(List.of(member("7","D"),member("8","E")));
+        when(repo.codes("JD01")).thenReturn(DailyEvangelismRules.STAGES);
+    }
+    private Map<String,Object> member(String id,String district) {
+        return Map.of("id",id,"name","가상활동자","region","R","district",district,"className","1반","status","AT2");
+    }
+    private DailySheets.Entry row(String sheet,int line,Map<String,String> fields) {
+        return new DailySheets.Entry(sheet,line,"3지역","1구역",fields);
+    }
+    @Test void statusUsesCanonicalCodeAndRejectsAChangedOrConfirmedPreview() {
+        var data=new DailySheets.Data(day,List.of(row("활동자",2,Map.of("이름","가상활동자","활동여부","1"))));
+        var preview=importer.preview(grant,data,"R");
+        assertThat(preview.changes()).isOne();
+        importer.apply(grant,data,"R",preview.version());
+        verify(mapper).saveStatus(argThat(m->"AT1".equals(m.get("status")) && "7".equals(m.get("id"))));
+        verify(daily).requireEditable(district,day);
+        when(repo.readConfirmation(district,day)).thenReturn(true);
+        assertThat(importer.preview(grant,data,"R").errors()).isOne();
+        assertThatThrownBy(()->importer.apply(grant,data,"R",preview.version())).isInstanceOf(ApiException.class);
+        verify(mapper,times(1)).saveStatus(anyMap());
+    }
+    @Test void qualifiedActivitySelectsTheCorrectDistrictAndRejectsAnotherDefault() {
+        Map<String,String> fields=Map.of("활동자","가상활동자 · 3지역 / 2구역 / 1반","날짜",day.toString(),"활동장소","가상장소","활동메모","주관자");
+        var valid=new DailySheets.Data(day,List.of(new DailySheets.Entry("활동기록",2,"","",fields)));
+        var preview=importer.preview(grant,valid,"R");
+        assertThat(preview.errors()).isZero();
+        importer.apply(grant,valid,"R",preview.version());
+        verify(times).create(eq(grant),argThat(m->"8".equals(m.get("workerId")) && "E".equals(m.get("districtCode")) && m.get("startTime").isEmpty()));
+        assertThat(importer.preview(grant,new DailySheets.Data(day,List.of(row("활동기록",2,fields))),"R").errors()).isOne();
+        var ambiguous=new DailySheets.Data(day,List.of(new DailySheets.Entry("활동기록",2,"","",Map.of("활동자","가상활동자","활동장소","가상장소"))));
+        assertThat(importer.preview(grant,ambiguous,"R").errors()).isOne();
+    }
+    @Test void newFindingCanAdvanceAndDropInSameWorkbookUsingLatestRevision() {
+        var data=new DailySheets.Data(day,List.of(row("찾기",2,Map.of("대상자","가상대상","인도자","가상활동자","찾B",day.toString(),"단계","찾B")),
+                row("업데이트",2,Map.of("대상자","가상대상","인도자","가상활동자","만픽",day.toString(),"단계","만픽")),
+                row("업데이트",3,Map.of("대상자","가상대상","인도자","가상활동자","탈락",day.toString(),"단계","만픽","탈락사유","종료"))));
+        when(editor.save(eq(grant),eq("people"),isNull(),anyMap())).thenReturn("41");
+        var initial=new DailyEvangelismData.Person(41,7L,"가상대상","가상활동자","1B","CB",day,null,null,"MANUAL","rev0","","");
+        when(repo.lockTarget(district,day,41)).thenReturn(initial);
+        when(daily.changeTarget(eq(district),eq(day),eq(41L),any())).thenAnswer(call->{
+            DailyEvangelismData.UpdateTargetRequest req=call.getArgument(3);
+            return new DailyEvangelismData.Target("41","가상대상","MP","만픽","","","MANUAL",day,
+                    req.dropReason()==null?"rev1":"rev2","가상활동자","");
+        });
+        var preview=importer.preview(grant,data,"R");
+        assertThat(preview.errors()).isZero();
+        assertThat(preview.changes()).isEqualTo(3);
+        importer.apply(grant,data,"R",preview.version());
+        verify(daily).changeTarget(eq(district),eq(day),eq(41L),argThat(r->"MP".equals(r.stageCode()) && "rev0".equals(r.revision())));
+        verify(daily).changeTarget(eq(district),eq(day),eq(41L),argThat(r->"종료".equals(r.dropReason()) && "rev1".equals(r.revision())));
+    }
+    @Test void conflictingFindingDateOrContactNeverFallsBackToName() {
+        var existing=new DailyEvangelismData.Person(41,7L,"가상대상","가상활동자","1B","CB",day.minusDays(5),null,null,"MANUAL","rev","","");
+        when(repo.targets(district,day)).thenReturn(List.of(existing));
+        var mismatch=row("업데이트",2,Map.of("대상자","가상대상","인도자","가상활동자","단계","찾B","탈락",day.toString(),"찾B",day.minusDays(3).toString()));
+        assertThat(importer.preview(grant,new DailySheets.Data(day,List.of(mismatch)),"R").errors()).isOne();
+        when(editor.read(grant,"people","R","D",41)).thenReturn(Map.of("phone","010-0000-1111"));
+        var wrongPhone=row("업데이트",2,Map.of("대상자","가상대상","인도자","가상활동자","단계","찾B","탈락",day.toString(),"연락처","010-0000-2222"));
+        assertThat(importer.preview(grant,new DailySheets.Data(day,List.of(wrongPhone)),"R").errors()).isOne();
+        verify(daily,never()).changeTarget(any(),any(),anyLong(),any());
+    }
+}

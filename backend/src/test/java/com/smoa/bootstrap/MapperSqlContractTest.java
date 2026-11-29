@@ -67,7 +67,7 @@ class MapperSqlContractTest {
             "mapper/analysis/AnalysisMapper.xml", "mapper/settings/SystemSettingsMapper.xml",
             "mapper/afterreport/AfterReportMapper.xml", "mapper/afterreport/AfterReportIngressMapper.xml",
             "mapper/intake/YeobeakIntakeMapper.xml", "mapper/intake/YeobeakApplicationMapper.xml",
-            "mapper/dailyevangelism/DailyEvangelismMapper.xml", "mapper/districtreport/DistrictDailyReportMapper.xml",
+            "mapper/dailyevangelism/DailyEvangelismMapper.xml", "mapper/imports/DailyImportMapper.xml", "mapper/districtreport/DistrictDailyReportMapper.xml",
             "mapper/analytics/StageFlowMapper.xml", "mapper/module/StageStrengthMapper.xml",
             "mapper/memberhistory/MemberHistoryMapper.xml", "mapper/regiontrend/RegionTrendMapper.xml"};
 
@@ -121,6 +121,11 @@ class MapperSqlContractTest {
         String read = sql(prefix + "targetForm",map("shape",shape,"regionCode","R1","districtCode","D1","personId",12));
         assertThat(read).contains("p.MP_DATE AS manpikDate","q.APPLICATION_ID","incoming.intakePhone","HAVING COUNT(*) = 1",
                 "T.ORG_MSTR_CODE = ? AND T.ORG_CODE = ?","FOR UPDATE");
+        assertThat(sql(prefix+"targetForm",map("shape",shape,"lockTarget",false))).doesNotContain("FOR UPDATE");
+        assertThat(sql(prefix+"confirmedDay",Map.of("readOnly",true))).doesNotContain("FOR UPDATE");
+        assertThat(sql(prefix+"confirmedDay",Map.of())).contains("FOR UPDATE");
+        assertThat(sql("com.smoa.imports.DailyImportMapper.roster",map("districts",List.of("D1"),"direct",true)))
+                .contains("desktop-org-migration","r.ORG_CODE IS NULL").doesNotContain("FOR UPDATE");
         String write = sql(prefix + "saveTargetForm",map("fields",Map.of("manpikDate","20261128"),"phoneChanged",true));
         assertThat(write).contains("MP_DATE = NULLIF(?,''),","PHONE_LAST4 = ?","WHERE PERSON_ID = ?")
                 .doesNotContain("CA_DATE =","SC_DATE =");

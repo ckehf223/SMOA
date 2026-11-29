@@ -27,3 +27,8 @@ export function time(value, required = false) {
   assert(typeof value === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(value), '시간을 확인해 주세요.');
   return value;
 }
+
+export function minutes(start, end) {
+  const total = value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+  return (total(end) - total(start) + 1440) % 1440;
+}

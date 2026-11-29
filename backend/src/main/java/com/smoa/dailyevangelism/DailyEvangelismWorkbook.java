@@ -67,6 +67,12 @@ final class DailyEvangelismWorkbook {
 
     static byte[] apply(InputStream input, String password, DistrictOption district, List<RecordedActivity> activity,
             List<Change> changes) throws IOException {
+        return apply(input,password,List.of(new Input(district,activity,changes,Map.of())));
+    }
+
+    record Input(DistrictOption district,List<RecordedActivity> activity,List<Change> changes,Map<Change,Map<String,String>> details) {}
+
+    static byte[] apply(InputStream input,String password,List<Input> groups) throws IOException {
         InputStream buffered = FileMagic.prepareToCheckMagic(input);
         FileMagic format;
         try {
@@ -74,23 +80,25 @@ final class DailyEvangelismWorkbook {
         } catch (IOException ex) {
             throw invalidWorkbook();
         }
-        if (format == FileMagic.OLE2) return applyEncrypted(buffered, password, district, activity, changes);
+        if (format == FileMagic.OLE2) return applyEncrypted(buffered,password,groups);
         if (format != FileMagic.OOXML) throw invalidWorkbook();
         try (var book = workbook(buffered)) {
-            applyRows(book, district, activity, changes, false);
+            applyGroups(book,groups);
             return bytes(book);
         }
     }
 
-    private static byte[] applyEncrypted(InputStream input, String password, DistrictOption district,
-            List<RecordedActivity> activity, List<Change> changes) {
+    private static void applyGroups(XSSFWorkbook book,List<Input> groups) {
+        for(var group:groups) applyRows(book,group.district(),group.activity(),group.changes(),false,group.details());
+    }
+    private static byte[] applyEncrypted(InputStream input,String password,List<Input> groups) {
         try (var encrypted = new POIFSFileSystem(input)) {
             if (!encrypted.getRoot().hasEntry("EncryptedPackage")) throw invalidWorkbook();
             if (password == null || password.isEmpty()) {
                 throw ApiException.badRequest("WORKBOOK_PASSWORD_REQUIRED", "누적 엑셀 파일의 열기 비밀번호를 입력해 주세요.");
             }
             try (InputStream decrypted = unlocked(encrypted, password); var book = workbook(decrypted)) {
-                applyRows(book, district, activity, changes, false);
+                applyGroups(book,groups);
                 return encrypt(book, password);
             }
         } catch (EncryptedDocumentException | IllegalArgumentException | IOException ex) {
@@ -143,6 +151,10 @@ final class DailyEvangelismWorkbook {
 
     private static void applyRows(XSSFWorkbook book, DistrictOption district, List<RecordedActivity> activity,
             List<Change> changes, boolean newWorkbook) {
+        applyRows(book,district,activity,changes,newWorkbook,Map.of());
+    }
+    private static void applyRows(XSSFWorkbook book,DistrictOption district,List<RecordedActivity> activity,
+            List<Change> changes,boolean newWorkbook,Map<Change,Map<String,String>> details) {
         var dateStyles = new LinkedHashMap<Short, CellStyle>();
         Table attendance = new Table(book.getSheet("활동수"), List.of("구역", "이름", "활동여부"), dateStyles);
         Table finding = new Table(book.getSheet("찾기DB"), List.of("구역", "대상자", "인도자", "현재단계", "찾B"), dateStyles);
@@ -152,7 +164,8 @@ final class DailyEvangelismWorkbook {
             throw ApiException.badRequest("WORKBOOK_DATE_REQUIRED", "활동수에 날짜 열이 없으면 하루씩 반영해 주세요.");
         }
         for (RecordedActivity entry : activity) {
-            List<Row> matches = attendance.matches(district, Long.toString(entry.employeeId()), entry.name(), null,
+            String memberId=entry.employeeId()>0 ? Long.toString(entry.employeeId()) : "";
+            List<Row> matches = attendance.matches(district, memberId, entry.name(), null,
                     entry.className(), entry.date());
             if (matches.size() > 1) {
                 warnings.add("활동수에서 동일한 이름의 행을 여러 개 찾았습니다. " + entry.date() + " " + safe(entry.name()));
@@ -165,7 +178,7 @@ final class DailyEvangelismWorkbook {
             attendance.put(row, "이름", safe(entry.name()));
             attendance.put(row, "활동여부", entry.status());
             attendance.put(row, "일자", entry.date());
-            attendance.put(row, "구성원ID", Long.toString(entry.employeeId()));
+            attendance.put(row, "구성원ID", memberId);
         }
         for (Change change : changes) {
             String next = DailyEvangelismRules.displayStage(change.toStage());
@@ -174,6 +187,11 @@ final class DailyEvangelismWorkbook {
             String stage = isDrop ? current : next;
             if (FINDING_STAGES.contains(normalized(current)) && !isDrop && TEACHER_STAGES.contains(normalized(next))) {
                 promote(finding, teacher, district, change, current, next, warnings, newWorkbook);
+                if(details.containsKey(change)) {
+                    var matched=targetMatches(teacher,district,change);
+                    if(matched.size()==1 && change.date().equals(teacher.readDate(matched.getFirst(),next,change.date())))
+                        addDetails(teacher,matched.getFirst(),details.get(change));
+                }
                 continue;
             }
             if (!FINDING_STAGES.contains(normalized(stage)) && !TEACHER_STAGES.contains(normalized(stage))) {
@@ -197,9 +215,15 @@ final class DailyEvangelismWorkbook {
                 }
                 continue;
             }
+            if(details.containsKey(change) && row!=null && (selected.hasClosure(row) || !selected.canRecordStage(row,next,change.date())
+                    || selected.hasLaterMilestone(row,change.date()))) {
+                warn(warnings,change,"기존 탈락·단계 날짜 또는 수식이 있어 유지했습니다.");
+                continue;
+            }
             if (row == null) row = selected.addRow();
             describe(selected, row, district, change);
             recordStage(selected, row, change, next);
+            if(details.containsKey(change)) addDetails(selected,row,details.get(change));
         }
         if (!warnings.isEmpty()) {
             Sheet sheet = book.getSheet("SMOA 반영 확인");
@@ -213,6 +237,13 @@ final class DailyEvangelismWorkbook {
                 if (recorded.add(message)) append(sheet.createRow(sheet.getLastRowNum() + 1), message);
             }
         }
+    }
+
+    private static void addDetails(Table table,Row row,Map<String,String> fields) {
+        for(String field:List.of("도구","성별","나이","거주지","찾기장소","찾기시간","상담사"))
+            if(!fields.getOrDefault(field,"").isBlank()) table.putIfBlank(row,field,safe(fields.get(field)));
+        String phone=fields.getOrDefault("연락처","");
+        if(!phone.isBlank()) table.putIfBlank(row,"연락처",safe(phone));
     }
 
     private static void promote(Table finding, Table teacher, DistrictOption district, Change change, String current,
@@ -365,8 +396,8 @@ final class DailyEvangelismWorkbook {
                 if (!region.isBlank() && !normalized(region).equals(normalized(district.regionName()))) continue;
                 if (day != null && has("일자") && !day.equals(readDate(row, "일자", day))) continue;
                 String idCell = text(row, day == null ? "대상자ID" : "구성원ID");
-                if (id.equals(idCell)) exact.add(row);
-                if (!idCell.isBlank()) continue;
+                if (!id.isBlank() && id.equals(idCell)) exact.add(row);
+                if (!id.isBlank() && !idCell.isBlank()) continue;
                 String nameCell = text(row, day == null ? "대상자" : "이름");
                 if (!normalized(name).equals(normalized(nameCell))) continue;
                 if (day == null && (DailyEvangelismRules.blank(introducer)
@@ -493,6 +524,13 @@ final class DailyEvangelismWorkbook {
             case "활동상태" -> "활동여부";
             case "날짜", "보고일", "활동일자", "활동일" -> "일자";
             case "대상자명" -> "대상자";
+            case "교사","상담사/교사","상담사·교사","상담사/교사명" -> "상담사";
+            case "전도도구" -> "도구";
+            case "연령" -> "나이";
+            case "거주지역" -> "거주지";
+            case "찾은장소" -> "찾기장소";
+            case "찾은시간" -> "찾기시간";
+            case "전화번호","휴대폰번호","핸드폰번호" -> "연락처";
             case "인도자명" -> "인도자";
             case "단계" -> "현재단계";
             case "찾b일", "찾b날짜", "찾은날짜", "찾기일" -> "찾b";

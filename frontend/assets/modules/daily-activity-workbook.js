@@ -1,0 +1,172 @@
+import { HEADERS, preview } from '/assets/daily/activity-notices.js';
+import { clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
+import { action } from './business-ui.js';
+import { review } from './daily-workbook-ui.js';
+
+const base = '/api/programs/daily';
+const today = () => new Date(Date.now() + 32400000).toISOString().slice(0, 10);
+const districtKey = value => String(value ?? '').normalize('NFC').replace(/\s/g, '').replace(/^(\d+)구역$/, '$1');
+const safeText = value => String(value ?? '').replace(/(?<!\d)(?:\+82[- ]?10|01[016789])[- ]?\d{3,4}[- ]?\d{4}(?!\d)/gu,
+  phone => '끝 네 자리 ' + phone.replace(/\D/g, '').slice(-4));
+const message = err => notice('error', safeText(errorMessage(err)));
+
+function rowDistrict(row, members, districts) {
+  const member = members.get(row._key);
+  if (member) return member.districtName;
+  // Unmatched notice rows use the native [name, reported district] identity.
+  let reported;
+  try { [, reported] = JSON.parse(row._key); } catch {}
+  return districts.find(d => districtKey(d.districtName) === districtKey(reported))?.districtName || '';
+}
+
+async function convert(text, date, kind, roster, districts) {
+  const members = new Map(roster.map(m => [String(m.id), m]));
+  const workspace = { members: [...members].map(([code, m]) => ({ code, name: m.name, unitId: m.districtName })) };
+  const result = preview(workspace, text, { date, activityKind: kind });
+  const permitted = new Set(districts.map(d => districtKey(d.districtName)));
+  for (const match of text.matchAll(/^\s*(\d+구역)\s*[/／]\s*(.+)$/gmu)) {
+    if (districtKey(match[1]) !== '0' && !/^이름(?:[/／]|$)/u.test(match[2]) && !permitted.has(districtKey(match[1]))) {
+      result.errors.push(match[1] + '은 선택한 지역의 조회 가능한 구역에 없습니다.');
+    }
+  }
+  const keys = new Map();
+  // The browser adapter leaves the native hash input intact. Digest once per distinct session.
+  for (const row of result.activityRows) if (row.회차ID) keys.set(row.회차ID, '');
+  await Promise.all([...keys.keys()].map(async raw => {
+    const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(raw.slice(3))));
+    keys.set(raw, 'AP-' + [...bytes.slice(0, 16)].map(n => n.toString(16).padStart(2, '0')).join(''));
+  }));
+  const rows = result.activityRows.map((row, index) => {
+    const district = rowDistrict(row, members, districts);
+    if (!district || !permitted.has(districtKey(district))) result.errors.push((index + 2) + '행 활동자의 구역을 확인하세요.');
+    const values = Object.fromEntries(HEADERS.map(label => [label, row[label] || '']));
+    values.회차ID = keys.get(row.회차ID) || '';
+    return { sheet: '활동기록', line: index + 2, district, region: districts[0].regionName, values };
+  });
+  return { ...result, errors: [...new Set(result.errors)], data: { date, rows } };
+}
+
+function analysis(result) {
+  const records = result.activityRows;
+  const clock = value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
+  let total = 0, known = 0;
+  const display = records.map(row => {
+    const complete = Boolean(row.시작시간 && row.종료시간);
+    const minutes = complete ? (clock(row.종료시간) - clock(row.시작시간) + 1440) % 1440 : null;
+    if (complete) { total += minutes; known++; }
+    return { ...row, minutes };
+  });
+  return h('section', { class: 'panel', 'aria-label': '활동 기록 양식 미리보기' },
+    h('h3', { text: '활동 기록 양식 미리보기' }),
+    h('p', { text: `활동 기록 ${records.length}건 · 타임 ${result.counts['타임']}개 · 주관 기록 ${result.counts['주관 기록']}건 · 시간 미입력 ${records.length - known}건` }),
+    h('p', { class: 'muted', text: `시작·종료가 모두 있는 ${known}개 구간의 활동시간 합계 ${total.toLocaleString('ko-KR')}분` }),
+    table([{ key: '_타임', label: '타임' }, ...HEADERS.map(label => ({ label, render: row => safeText(row[label]) || '—' })),
+      { label: '구간(분)', render: row => row.minutes ?? '미기록' }], display));
+}
+
+export function mountActivityWorkbooks(ctx, container, districts) {
+  const areas = [...new Map(districts.map(d => [d.regionCode, d.regionName])).entries()];
+  if (!areas.length) return;
+  const canSave = ctx.permissions.write && ctx.me?.permissions?.activities?.write;
+  const region = select(areas, areas[0][0]);
+  const date = h('input', { type: 'date', value: today(), required: true });
+  const kind = h('input', { value: '적극적 활동', maxlength: 60, list: 'daily-activity-kinds', required: true });
+  const raw = h('textarea', { rows: 7, maxlength: 1000000, required: true, spellcheck: 'false',
+    placeholder: '1타임 활동 (12:30-16:00)/예시장소\n- 주관자: 예시활동자\n1구역/예시활동자(13:40-)' });
+  const resultHost = h('div'), reviewHost = h('div'), status = h('div', { 'aria-live': 'polite' });
+  const submit = h('button', { type: 'submit', class: 'btn primary', text: '변환 확인' });
+  const save = action('자료 반영 미리보기', () => run('preview'));
+  const download = action('활동 기록 엑셀 저장', () => run('download'));
+  const form = h('form', { class: 'daily-conversion-form', 'aria-label': '활동 기록 변환',
+    onsubmit: event => { event.preventDefault(); void run('convert'); } },
+    h('div', { class: 'filters' }, field('보고일', date), field('지역', region), field('활동 종류', kind)),
+    h('datalist', { id: 'daily-activity-kinds' }, ['적극적 활동', '소극적 활동', '대화', '콜링', '만남'].map(value => h('option', { value }))),
+    field('활동 공지 원문', raw), h('div', { class: 'actions' }, submit, ctx.permissions.export ? download : null, canSave ? save : null));
+  let revision = 0, checked = null;
+  function invalidate() {
+    revision++;
+    checked = null;
+    submit.disabled = false; save.disabled = true; download.disabled = true;
+    clear(resultHost); clear(reviewHost); clear(status);
+  }
+  for (const name of ['input', 'change']) form.addEventListener(name, invalidate);
+  invalidate();
+  container.append(h('section', { class: 'panel daily-conversion-panel' },
+    h('header', {}, h('h3', { text: '활동 기록 변환' })), form), status, resultHost, reviewHost);
+  async function run(mode) {
+    const serial = ++revision;
+    clear(status); clear(reviewHost);
+    submit.disabled = true; save.disabled = true; download.disabled = true;
+    try {
+      if (mode === 'convert') {
+        checked = null;
+        clear(resultHost);
+        const day = date.value, regionCode = region.value, source = raw.value, activityKind = kind.value.trim();
+        if (!activityKind) throw Error('활동 종류를 입력하세요.');
+        const roster = await ctx.api.get(base + '/workbook/roster?' + new URLSearchParams({ date: day, region: regionCode }));
+        if (serial !== revision) return;
+        const output = await convert(source, day, activityKind, roster, districts.filter(d => d.regionCode === regionCode));
+        if (serial !== revision) return;
+        if (output.activityRows.length) resultHost.append(analysis(output));
+        for (const [messages, tone] of [[output.errors, 'error'], [output.warnings, 'warn']]) {
+          if (messages.length) status.append(notice(tone, messages.slice(0, 20).map(safeText).join(' · ') +
+            (messages.length > 20 ? ` 외 ${messages.length - 20}건` : '')));
+        }
+        if (!output.errors.length) checked = { region: regionCode, time: true, data: output.data };
+      } else if (checked && mode === 'download') {
+        await ctx.api.download(base + '/export/clean.xlsx', '활동기록-' + checked.data.date + '.xlsx', checked);
+      } else if (checked && mode === 'preview') {
+        const response = await ctx.api.post(base + '/workbook/preview-text', checked);
+        if (serial === revision) review(ctx, reviewHost, response);
+      }
+    } catch (error) {
+      if (serial === revision) status.append(message(error));
+    } finally {
+      if (serial === revision) {
+        submit.disabled = false;
+        save.disabled = !checked; download.disabled = !checked;
+      }
+    }
+  }
+  if (canSave) container.append(fileImport(ctx, areas, districts));
+}
+
+function fileImport(ctx, areas, districts) {
+  const file = h('input', { type: 'file', accept: '.xlsx', required: true });
+  const date = h('input', { type: 'date', value: today(), required: true });
+  const region = select(areas, areas[0][0]), district = select([]);
+  const status = h('div', { 'aria-live': 'polite' }), staged = h('div');
+  const submit = h('button', { type: 'submit', class: 'btn', text: '활동 엑셀 미리보기' });
+  function districtsForRegion() {
+    district.replaceChildren(...select([['', '활동자 명부에서 확인'], ...districts.filter(d => d.regionCode === region.value)
+      .map(d => [d.districtName, d.districtName])]).children);
+    district.value = '';
+  }
+  districtsForRegion();
+  region.addEventListener('change', districtsForRegion);
+  file.addEventListener('change', () => {
+    const day = file.files[0]?.name.match(/\d{4}-\d{2}-\d{2}/)?.[0];
+    if (day) date.value = day;
+  });
+  let revision = 0;
+  const form = h('form', { 'aria-label': '활동 기록 엑셀 가져오기', onsubmit: async event => {
+    event.preventDefault();
+    const serial = ++revision;
+    clear(staged); clear(status);
+    const selected = file.files[0];
+    if (!selected || selected.size > 15 * 1024 * 1024) { status.append(notice('error', '15MB 이하의 활동 기록 엑셀을 선택하세요.')); return; }
+    const body = new FormData();
+    body.append('file', selected); body.append('date', date.value); body.append('region', region.value);
+    body.append('district', district.value); body.append('sheets', '활동기록');
+    submit.disabled = true;
+    try {
+      const response = await ctx.api.post(base + '/workbook/preview', body);
+      if (serial === revision) review(ctx, staged, response);
+    } catch (error) { if (serial === revision) status.append(message(error)); }
+    finally { if (serial === revision) submit.disabled = false; }
+  } }, h('div', { class: 'filters' }, field('활동 기록 엑셀', file), field('보고일', date), field('지역', region), field('기본 구역', district)), submit);
+  for (const name of ['input', 'change']) form.addEventListener(name, () => {
+    revision++; submit.disabled = false; clear(staged); clear(status);
+  });
+  return h('section', { class: 'panel' }, h('h3', { text: '활동 기록 엑셀 가져오기' }), form, status, staged);
+}

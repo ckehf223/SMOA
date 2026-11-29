@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smoa.imports.DailyImportMapper">
+    <select id="roster" resultType="map">
+        SELECT r.EMPL_ID id,r.EMPL_NAME_HAN name,r.ORG_MSTR_CODE region,r.ORG_CODE district,
+               COALESCE(c.CODE_NAME_HAN,r.BAN_CODE) className,a.ACTIVE_LOG_TYPE status
+          FROM PSMSTR r
+          LEFT JOIN CDBASE c ON c.PATTERN_ID='PS02' AND c.BASE_CODE=r.BAN_CODE
+          LEFT JOIN LOCAL_ACTIVE_LOG a ON a.EMPL_ID=r.EMPL_ID AND a.BASE_DATE=#{from}
+         WHERE r.ORG_MSTR_CODE=#{region}
+           AND <include refid="com.smoa.dailyevangelism.DailyEvangelismMapper.effectiveEmployee"/>
+           AND (<if test="direct">r.ORG_CODE IS NULL OR </if>1=0
+               <foreach collection="districts" item="code">OR r.ORG_CODE=#{code}</foreach>)
+         ORDER BY <if test="rosterSort">r.ROSTER_SORT_NO IS NULL,r.ROSTER_SORT_NO,</if>r.EMPL_NAME_HAN,r.EMPL_ID
+    </select>
+    <select id="times" resultType="map">
+        SELECT ACTIVE_ID id,EMPL_ID worker,START_TIME startTime,END_TIME endTime,PLACE place,
+               ACTIVE_KIND_NAME kind,MEMO memo,SESSION_KEY sessionKey
+          FROM ACTIVE_MSTR WHERE BASE_DATE=#{day} AND ORG_MSTR_CODE=#{region} AND ORG_CODE=#{district}
+    </select>
+    <insert id="saveStatus">
+        INSERT INTO LOCAL_ACTIVE_LOG (BASE_DATE,EMPL_ID,ACTIVE_LOG_TYPE,SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
+        VALUES (#{day},#{id},#{status},#{stamp.userId},#{stamp.ip},#{stamp.utcNow},#{stamp.userId},#{stamp.ip},#{stamp.utcNow})
+        ON DUPLICATE KEY UPDATE ACTIVE_LOG_TYPE=VALUES(ACTIVE_LOG_TYPE),SYS_MUSR_ID=VALUES(SYS_MUSR_ID),
+                SYS_MUSR_IP=VALUES(SYS_MUSR_IP),SYS_MUSR_DTTM=VALUES(SYS_MUSR_DTTM)
+    </insert>
+</mapper>

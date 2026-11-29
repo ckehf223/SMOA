@@ -96,6 +96,13 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
     }
 
     @Override
+    public boolean readConfirmation(DistrictKey scope, LocalDate day) {
+        var query=snapshotQuery(scope,day,day);
+        query.put("readOnly",true);
+        return mapper.confirmedDay(query)!=null;
+    }
+
+    @Override
     public Map<LocalDate,DailyEvangelismData.Snapshot> snapshots(DistrictKey scope, LocalDate from, LocalDate to) {
         Map<LocalDate,DailyEvangelismData.Snapshot> days = new HashMap<>();
         for (var row : mapper.snapshots(snapshotQuery(scope,from,to))) {

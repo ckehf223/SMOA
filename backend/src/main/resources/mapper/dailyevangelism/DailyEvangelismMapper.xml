@@ -150,7 +150,8 @@
         SELECT ORG_CODE FROM ORGDTL WHERE ORG_MSTR_CODE=#{regionCode} AND ORG_CODE=#{districtCode} FOR UPDATE
     </select>
     <select id="confirmedDay" resultType="string">
-        SELECT CONFIG_CODE FROM SYSCFG WHERE LIB_ID=#{storageKey} AND CONFIG_CODE=#{fromKey} FOR UPDATE
+        SELECT CONFIG_CODE FROM SYSCFG WHERE LIB_ID=#{storageKey} AND CONFIG_CODE=#{fromKey}
+        <if test="readOnly == null or !readOnly">FOR UPDATE</if>
     </select>
     <select id="snapshots" resultType="map">
         SELECT RIGHT(CONFIG_CODE,8) AS day,CONFIG_VALUE AS snapshot FROM SYSCFG
