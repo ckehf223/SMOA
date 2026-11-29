@@ -93,12 +93,9 @@
 
 /* Column widths belong to the colgroup. Feature-specific cell widths must not
    move a data value away from the center of its own header. */
-.shell-body .table-scroll-viewport:has(> .smoa-grid) {
-  inline-size: fit-content;
-  max-inline-size: 100%;
-}
 .table-scroll-viewport > table.smoa-grid {
   table-layout: fixed;
+  inline-size: 100%;
   min-inline-size: 0 !important;
   max-inline-size: none !important;
   border-spacing: 0;

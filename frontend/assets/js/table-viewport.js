@@ -133,7 +133,6 @@ function buildControls(table, viewport, title, key) {
       const focus = pager?.contains(document.activeElement);
       const replacement = tablePagination({ page: page + 1, pages: pageCount, controls: viewport.id,
         label: title + ' 페이지 이동', onPage: (target) => { page = target - 1; draw(true); } });
-      if (pager) replacement.style.inlineSize = pager.style.inlineSize;
       pager?.replaceWith(replacement);
       pager = replacement;
       if (focus) pager.querySelector('[aria-current="page"]')?.focus({ preventScroll: true });
@@ -199,7 +198,6 @@ export function installTableViewports(root = document.body) {
     }
     if (!tables.has(table)) tables.set(table, buildControls(table, viewport, title, grid.key));
     tables.get(table).update();
-    grid.fitControls();
   }
 
   function collect(node, found, selector = TABLES) {

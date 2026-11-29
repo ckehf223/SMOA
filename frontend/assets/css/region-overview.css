@@ -202,6 +202,7 @@
 }
 
 .region-summary-empty { align-self: center; }
+.region-summary-results { min-inline-size: 0; }
 
 .region-summary-panel .table-wrap {
   max-inline-size: 100%;
@@ -239,8 +240,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  flex-wrap: wrap;
-  gap: 2px 6px;
+  gap: 6px;
 }
 
 .region-change-cell strong {
@@ -250,7 +250,7 @@
 .region-change-track {
   position: relative;
   flex: 0 1 55px;
-  max-inline-size: 100%;
+  min-inline-size: 0;
   block-size: 14px;
 }
 

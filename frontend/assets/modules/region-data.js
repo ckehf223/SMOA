@@ -79,7 +79,7 @@ function findingSummary(data, district, districtLabel) {
           ? h('span', { class: 'region-summary-baseline' }, `직전 ${reportNumber(data.total.previous)}건`, h('br'),
             `${data.previousFrom} ~ ${data.previousTo}`)
           : h('span', { class: 'region-summary-baseline', text: '시작일과 종료일을 선택하면 직전 기간과 비교합니다.' })),
-      rows.length ? reportGrid(title, columns, rows) : h('p', { class: 'region-summary-empty',
+      rows.length ? h('div', { class: 'region-summary-results' }, reportGrid(title, columns, rows)) : h('p', { class: 'region-summary-empty',
         text: comparing ? '두 기간 모두 조회 조건에 해당하는 찾기 기록이 없습니다.' : '조회 조건에 해당하는 찾기 기록이 없습니다.' })));
 }
 

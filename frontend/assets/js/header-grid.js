@@ -11,42 +11,58 @@ export function attachHeaderGrid(table, key) {
   let saved;
   try { saved = JSON.parse(localStorage.getItem(storageKey)); } catch {}
   const widths = new Map(), defaults = [], headings = new Map();
+  let renderedWidths = [];
   for (const [index, value] of Object.entries(saved?.widths || {})) {
     if (Number.isInteger(value) && model.cols[Number(index)]) widths.set(Number(index), clamp(value));
   }
   if (Array.isArray(saved?.order)) model.apply(saved.order);
   table.classList.add('smoa-grid');
   let active, suppressClick = false, observing = true;
-  const observer = new ResizeObserver(measure);
+  const viewport = table.parentElement;
+  const collapsedBorder = getComputedStyle(table).borderCollapse === 'collapse' ? 1 : 0;
+  const observer = new ResizeObserver(entries => {
+    if (entries.some(entry => entry.target !== viewport)) measure();
+    else layout();
+  });
 
-  function save() {
+  function save(resized) {
+    // If every column is set, store the space redistributed during the drag too.
+    if (resized && widths.size === model.cols.length) {
+      renderedWidths.forEach((width, i) => widths.set(i, width));
+    }
     try {
       localStorage.setItem(storageKey, JSON.stringify({ order: model.order, widths: Object.fromEntries(widths) }));
     } catch {}
   }
 
-  function fitControls() {
-    const viewport = table.parentElement;
-    if (!viewport || !table.style.width) return;
-    const width = 'min(100%, max(17rem, ' + table.style.width + '))';
-    const controls = viewport.previousElementSibling, pager = viewport.nextElementSibling;
-    if (controls?.matches('.table-view-controls')) controls.style.inlineSize = width;
-    if (pager?.matches('.table-view-pagination')) pager.style.inlineSize = width;
-  }
-
-  function layout() {
-    let total = 0;
+  function layout(resized = active?.resized ?? []) {
+    renderedWidths = model.cols.map((_, i) => widths.get(i) ?? defaults[i] ?? MIN_DEFAULT_WIDTH);
+    const preferred = renderedWidths.reduce((sum, width) => sum + width, 0);
+    const style = getComputedStyle(viewport);
+    const available = Math.floor(viewport.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
+    // Collapsed tables add their outer border to the sum of the col widths.
+    let spare = Math.max(0, available - preferred - collapsedBorder);
+    if (spare) {
+      const automatic = model.order.filter(i => !widths.has(i));
+      const other = model.order.filter(i => !resized.includes(i));
+      const flexible = automatic.length ? automatic : other.length ? other : model.order;
+      let weight = flexible.reduce((sum, i) => sum + renderedWidths[i], 0);
+      for (const i of flexible) {
+        const extra = Math.round(spare * renderedWidths[i] / weight);
+        weight -= renderedWidths[i];
+        renderedWidths[i] += extra;
+        spare -= extra;
+      }
+    }
     model.cols.forEach((col, i) => {
-      const width = widths.get(i) ?? defaults[i] ?? MIN_WIDTH;
-      const css = width + 'px';
+      const css = renderedWidths[i] + 'px';
       if (col.style.width !== css) col.style.width = css;
-      total += width;
     });
-    if (total && table.style.width !== total + 'px') table.style.width = total + 'px';
-    fitControls();
+    const tableWidth = preferred > available ? preferred + 'px' : '100%';
+    if (table.style.width !== tableWidth) table.style.width = tableWidth;
     for (const [cell, { handle }] of headings) {
       const ids = model.headers.get(cell);
-      if (ids) handle.setAttribute('aria-valuenow', String(ids.reduce((sum, i) => sum + (widths.get(i) ?? defaults[i] ?? MIN_WIDTH), 0)));
+      if (ids) handle.setAttribute('aria-valuenow', String(ids.reduce((sum, i) => sum + renderedWidths[i], 0)));
     }
   }
 
@@ -102,16 +118,20 @@ export function attachHeaderGrid(table, key) {
       added = true;
     }
     if (added || !observing) measure();
-    if (!observing) { for (const { heading } of headings.values()) observer.observe(heading); observing = true; }
+    if (!observing) {
+      observer.observe(viewport);
+      for (const { heading } of headings.values()) observer.observe(heading);
+      observing = true;
+    }
   }
 
   // Preserve the proportions of multi-column headers when resizing a whole group.
   function resize(ids, original, delta) {
     const total = original.reduce((a, b) => a + b, 0);
     ids.forEach((id, j) => widths.set(id, clamp(original[j] + delta * original[j] / total)));
-    layout();
+    layout(ids);
   }
-  const sizes = ids => ids.map(i => widths.get(i) ?? defaults[i] ?? MIN_WIDTH);
+  const sizes = ids => ids.map(i => renderedWidths[i]);
 
   table.addEventListener('keydown', event => {
     const cell = event.target.closest('th');
@@ -121,12 +141,15 @@ export function attachHeaderGrid(table, key) {
       if (event.target.matches('.grid-resizer')) {
         const ids = model.headers.get(cell);
         resize(ids, sizes(ids), direction * (event.shiftKey ? 24 : 8));
+        save(true);
       } else if (event.altKey) {
         const focused = document.activeElement;
-        if (model.step(cell, direction)) focused.focus({ preventScroll: true });
+        if (model.step(cell, direction)) {
+          focused.focus({ preventScroll: true });
+          save();
+        }
       } else return;
       event.preventDefault();
-      save();
     } else if (event.key === 'Home' && event.target.matches('.grid-resizer')) {
       model.headers.get(cell).forEach(id => widths.delete(id));
       layout(); save(); event.preventDefault();
@@ -150,14 +173,13 @@ export function attachHeaderGrid(table, key) {
     const resizing = event.target.closest('.grid-resizer');
     if (!resizing && event.target.closest('input, select, a, button:not(.report-column-sort)')) return;
     const ids = model.headers.get(cell);
-    const viewport = table.parentElement;
     const startX = event.clientX, startScroll = viewport.scrollLeft;
     const original = sizes(ids);
     const prior = ids.map(id => widths.get(id));
     const controller = new AbortController();
     const options = { signal: controller.signal };
     let dragging = false, target, side, frame = 0, x = startX, y = event.clientY;
-    active = { cancel: () => finish(true) };
+    active = { cancel: () => finish(true), resized: resizing ? ids : [] };
     suppressClick = false;
 
     function mark(next, edge) {
@@ -201,10 +223,10 @@ export function attachHeaderGrid(table, key) {
       if (dragging) {
         if (cancelled && resizing) {
           ids.forEach((id, i) => prior[i] === undefined ? widths.delete(id) : widths.set(id, prior[i]));
-          layout();
+          layout([]);
         } else if (!cancelled) {
           if (!resizing && target) model.move(cell, target, side);
-          save();
+          save(Boolean(resizing));
         }
         suppressClick = true;
         setTimeout(() => { suppressClick = false; }, 0);
@@ -225,6 +247,7 @@ export function attachHeaderGrid(table, key) {
     observer.disconnect();
     observing = false;
   }
+  observer.observe(viewport);
   refresh();
-  return { refresh, suspend, fitControls };
+  return { refresh, suspend };
 }
