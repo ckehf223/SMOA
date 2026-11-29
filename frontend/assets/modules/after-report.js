@@ -2,6 +2,7 @@ import { action, districtKey, input, queryValues } from './business-ui.js';
 import { mobileRecordList } from './mobile-record-list.js';
 import { readTablePageSize, tablePageSizeSelect } from '../js/table-viewport.js';
 import { clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
+import { icon } from '../js/icons.js';
 
 const LABELS = { ORGANIZER: '주관자', PARTICIPANT: '활동자' };
 const SCORES = [['1', '1 아니다'], ['2', '2 때때로'], ['3', '3 그렇다']];
@@ -139,6 +140,7 @@ export async function mount(ctx) {
         selectView(views[next][0], true);
       },
     });
+    button.prepend(icon({ records: 'file', daily: 'activity', monthly: 'target', checklist: 'check' }[view]));
     tabButtons.set(view, button);
     tabs.append(button);
   });
@@ -156,11 +158,15 @@ export async function mount(ctx) {
     apply();
   } },
   field('활동 시작일', from), field('활동 종료일', to), field('구역', scope),
-  h('button', { type: 'submit', class: 'btn primary', text: '조회' }),
-  action('초기화', () => { filters.reset(); apply(); }),
-  canWrite ? action('보고 등록', (event) => {
-    showEditor(ctx, options, districtChoices, scope.value, organizer, event.currentTarget, () => load(1));
-  }) : null);
+  h('button', { type: 'submit', class: 'btn primary' }, icon('search'), '조회'),
+  action('초기화', () => { filters.reset(); apply(); }));
+  if (canWrite) {
+    const add = action('보고 등록', (event) => {
+      showEditor(ctx, options, districtChoices, scope.value, organizer, event.currentTarget, () => load(1));
+    }, 'primary');
+    add.prepend(icon('plus'));
+    (ctx.pageActions || filters).append(add);
+  }
   clear(root).append(filters, ...[tabs, status, ...results.values()].filter(Boolean));
 
   async function load(page) {

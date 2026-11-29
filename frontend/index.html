@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow, noarchive">
   <title>SMOA</title>
-  <link rel="icon" href="/assets/design/smoa-mark.png">
+  <link rel="icon" href="/assets/smoa.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/design/theme.css">
   <link rel="stylesheet" href="/assets/css/app.css">
   <link rel="stylesheet" href="/assets/design/navigation.css">
@@ -15,16 +15,22 @@
   <link rel="stylesheet" href="/assets/css/program-finder.css">
   <link rel="stylesheet" href="/assets/css/date-picker.css">
   <link rel="stylesheet" href="/assets/css/table-viewport.css">
+  <link rel="stylesheet" href="/assets/css/record-workspace.css">
   <script src="/assets/design/theme.js"></script>
 </head>
 <body class="shell-body">
   <div class="shell">
     <aside id="sidebar" class="sidebar">
       <div class="brand">
-        <img src="/assets/design/smoa-mark.png" class="brand-mark" alt="" width="36" height="36">
-        <div><strong class="brand-name">SMOA</strong><div class="brand-sub">업무 화면</div></div>
+        <img src="/assets/smoa.svg" class="brand-mark" alt="" width="36" height="36">
+        <div><strong class="brand-name">SMOA</strong><div class="brand-sub" lang="en">ACTIVITY WORKSPACE</div></div>
         <button id="nav-close" class="btn small nav-close" type="button" aria-label="메뉴 닫기">닫기</button>
       </div>
+      <div class="sidebar-scope" id="sidebar-scope" hidden>
+        <span class="sidebar-caption">조회 범위</span>
+        <div class="scope-value" id="scope-value"></div>
+      </div>
+      <div class="menu-heading"><span class="sidebar-caption">메뉴</span><a href="#/programs" id="manage-menus" hidden>메뉴 관리</a></div>
       <nav id="nav" class="sidenav" aria-label="업무 메뉴"></nav>
       <div class="sidebar-bottom">
         <details id="mobile-display" class="mobile-display" hidden>
@@ -33,8 +39,8 @@
         <div class="operator">
           <span class="avatar" id="avatar" aria-hidden="true"></span>
           <div class="operator-text"><strong id="who"></strong><small id="permission-package"></small></div>
+          <button id="logout" class="btn small" type="button" title="로그아웃" aria-label="로그아웃"></button>
         </div>
-        <button id="logout" class="btn small" type="button">로그아웃</button>
       </div>
     </aside>
     <div id="nav-backdrop" class="nav-backdrop" aria-hidden="true" hidden></div>
@@ -46,7 +52,7 @@
         </div>
         <span id="dev-badge" class="badge warn" hidden>가상 자료 모드</span>
         <button id="program-find" class="btn small program-find" type="button" aria-haspopup="dialog" aria-keyshortcuts="Control+K Meta+K" disabled>
-          <span class="program-find-icon" aria-hidden="true"></span><span class="program-find-label">메뉴 검색</span>
+          <span class="program-find-label">메뉴 검색</span>
           <kbd aria-hidden="true">Ctrl K</kbd>
         </button>
         <div id="display-controls" class="top-status" data-display-controls></div>

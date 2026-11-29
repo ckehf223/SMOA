@@ -5,14 +5,14 @@
 }
 
 .region-weekly-trend {
-  --trend-first: var(--design-action, var(--primary));
-  --trend-second: #8b5319;
+  --trend-first: var(--design-region-ink, var(--primary));
+  --trend-second: #7452a4;
   --trend-card-bar: color-mix(in srgb, var(--trend-first) 55%, var(--panel));
   container-type: inline-size;
   min-width: 0;
 }
 
-[data-theme="dark"] .region-weekly-trend { --trend-second: #efbc74; }
+[data-theme="dark"] .region-weekly-trend { --trend-second: #c6a9f4; }
 
 .region-weekly-trend .region-trend-filters {
   display: grid;

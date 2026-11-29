@@ -7,6 +7,7 @@ import { installProgramFinder } from './program-finder.js';
 import { installDatePickers } from './date-picker.js';
 import { installTableViewports } from './table-viewport.js';
 import { clear, errorMessage, h, notice, toast } from './ui.js';
+import { icon, programIcon } from './icons.js';
 
 const navEl = document.getElementById('nav');
 const mainEl = document.getElementById('main');
@@ -22,6 +23,9 @@ const compact = window.matchMedia('(max-width: 760px)');
 let current = null; // 로그인한 me 응답
 let renderToken = 0;
 let pageRequest;
+
+document.getElementById('program-find').prepend(icon('search'));
+document.getElementById('logout').append(icon('lock'));
 
 const finder = installProgramFinder({
   navigate(id) {
@@ -114,8 +118,21 @@ function stateFromHash() {
 const programIdFromHash = () => stateFromHash().programId;
 
 function renderNav() {
-  const open = new Set([...navEl.querySelectorAll('details[open]')].map((section) => section.dataset.menuPath));
-  const previousScroll = navEl.scrollTop;
+  const scope = current.dataScope;
+  const scopeBox = document.getElementById('sidebar-scope');
+  scopeBox.hidden = !scope;
+  if (scope) document.getElementById('scope-value').replaceChildren(icon('flow'),
+    scope.type === 'ALL' ? '전체 구역' : `지정 구역 ${scope.districts.length}개`);
+  document.getElementById('manage-menus').hidden = !current.menus.some((item) => item.programId === 'programs');
+  let open;
+  if (navEl.childElementCount) {
+    open = new Set([...navEl.querySelectorAll('details[open]')].map((section) => section.dataset.menuPath));
+  } else {
+    try { open = new Set(JSON.parse(localStorage.getItem('smoa:open-menus:' + current.accountId) || '[]')); }
+    catch { open = new Set(); }
+  }
+  const scrollBox = compact.matches ? navEl : sidebar;
+  const previousScroll = scrollBox.scrollTop;
   const focusedId = navEl.contains(document.activeElement) ? document.activeElement.dataset.programId : null;
   clear(navEl);
   function renderItems(nodes, depth = 0) {
@@ -123,25 +140,31 @@ function renderNav() {
       if (node.programId) {
         return h('li', {}, h('a', {
           class: depth ? 'nav-link' : 'nav-link nav-link-root',
-          href: `#/${node.programId}`, 'data-program-id': node.programId, text: node.name,
+          href: `#/${node.programId}`, 'data-program-id': node.programId,
           onclick: () => { if (compact.matches && programIdFromHash() === node.programId) closeMenu(); },
-        }));
+        }, programIcon(node.programId), h('span', { text: node.name })));
       }
       const children = renderItems(node.children, depth + 1);
       if (!children.length) return [];
       return h('li', {}, h('details', {
         class: depth ? 'nav-group nav-subgroup' : 'nav-group',
         'data-menu-path': node.path, open: open.has(node.path),
-      }, h('summary', {}, h('span', { class: 'nav-arrow', 'aria-hidden': 'true' }), node.name),
+      }, h('summary', {}, h('span', { class: 'nav-chevron', 'aria-hidden': 'true' }, icon('chevron')), node.name),
       h('ul', { class: 'nav-children' }, children)));
     });
   }
   const tree = h('ul', { class: 'nav-tree' }, renderItems(menuTree(current.menus, current.menuGroups)));
   navEl.append(tree);
   if (focusedId) [...navEl.querySelectorAll('.nav-link')].find((link) => link.dataset.programId === focusedId)?.focus({ preventScroll: true });
-  navEl.scrollTop = previousScroll;
+  scrollBox.scrollTop = previousScroll;
   finder.setMenus(current.menus, current.accountId);
 }
+
+navEl.addEventListener('toggle', (event) => {
+  if (!current || !event.target.matches('details[data-menu-path]')) return;
+  const open = [...navEl.querySelectorAll('details[open]')].map((section) => section.dataset.menuPath);
+  try { localStorage.setItem('smoa:open-menus:' + current.accountId, JSON.stringify(open)); } catch {}
+}, true);
 
 function markActive(programId) {
   for (const link of navEl.querySelectorAll('.nav-link')) {
@@ -157,9 +180,9 @@ function markActive(programId) {
 function markLocation(item) {
   const path = menuPath(item.group);
   const group = document.getElementById('crumb-group');
-  group.textContent = path.join(' / ');
-  group.hidden = !path.length;
-  document.getElementById('crumb-separator').hidden = !path.length;
+  group.textContent = path.join(' / ') || 'WORKSPACE';
+  group.hidden = false;
+  document.getElementById('crumb-separator').hidden = false;
   document.getElementById('crumb').textContent = item.name;
   document.title = `${item.name} · SMOA`;
 }
@@ -230,6 +253,7 @@ async function openProgram(programId, retry = false) {
       if (!isCurrent()) return;
       await module.mount({
         programId, program: item, permissions: current.permissions[programId], container: body, me: current,
+        pageActions: body.closest('.program-page')?.querySelector('[data-page-actions]'),
         initialQuery: stateFromHash().query, api, toast, refreshMenus,
       });
       if (isCurrent()) finder.remember(programId);

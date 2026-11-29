@@ -1,4 +1,5 @@
 import { h, table } from '../js/ui.js';
+import { icon } from '../js/icons.js';
 
 const tracked = [['CB', '찾B'], ['CA', '찾A'], ['HB', '합B']];
 const coverageGroups = [['active', '활동 기록'], ['inactive', '비활동만 기록'], ['missing', '기록 없음']];
@@ -26,9 +27,9 @@ function track(value, max, className, label) {
     'aria-label': label, 'aria-hidden': label ? null : 'true' });
 }
 
-function measure(label, amount, detail, tone, comparison) {
+function measure(label, amount, detail, tone, comparison, glyph) {
   return h('article', { class: 'dashboard-wb-measure', 'data-tone': tone },
-    h('h3', { text: label }), h('strong', { text: amount }), h('p', { text: detail }), comparison);
+    h('h3', { text: label }, glyph ? icon(glyph) : null), h('strong', { text: amount }), h('p', { text: detail }), comparison);
 }
 
 function comparisonDetails(comparison, previous, current, unit) {
@@ -158,11 +159,11 @@ function participationCards(activity) {
   const workersFor = (name) => channels.find(row => row.name === name)?.workers ?? 0;
   const streetWorkers = activity.streetWorkers ?? workersFor('노방');
   const cards = [
-    measure('지역 활동자율', percent(ratio(current.active, roster)), '활동 ' + count(current.active) + '명 / 명부 ' + count(roster) + '명', 'regional'),
-    measure('노방 활동자율', percent(ratio(streetWorkers, members)), '참여 ' + count(streetWorkers) + '명 / 명부 ' + count(members) + '명', 'street'),
-    measure('소셜링 활동자율', percent(ratio(workersFor('소셜링'), members)), '참여 ' + count(workersFor('소셜링')) + '명 / 명부 ' + count(members) + '명', 'social'),
+    measure('지역 활동자율', percent(ratio(current.active, roster)), '활동 ' + count(current.active) + '명 / 명부 ' + count(roster) + '명', 'regional', null, 'people'),
+    measure('노방 활동자율', percent(ratio(streetWorkers, members)), '참여 ' + count(streetWorkers) + '명 / 명부 ' + count(members) + '명', 'street', null, 'activity'),
+    measure('소셜링 활동자율', percent(ratio(workersFor('소셜링'), members)), '참여 ' + count(workersFor('소셜링')) + '명 / 명부 ' + count(members) + '명', 'social', null, 'activity'),
     ...['전일자', '반일자'].map((name, index) => measure(name + ' 비율', percent(ratio(employments[name] ?? 0, members)),
-      count(employments[name]) + '명 / 명부 ' + count(members) + '명', index ? 'part-time' : 'full-time')),
+      count(employments[name]) + '명 / 명부 ' + count(members) + '명', index ? 'part-time' : 'full-time', null, 'people')),
   ];
   const totals = [
     Number.isFinite(activity.streetSocialWorkers) ? ['노방·소셜링 합산 참여율', percent(ratio(activity.streetSocialWorkers, members)),

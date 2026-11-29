@@ -1,4 +1,5 @@
-import { clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
+import { badge, clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
+import { icon } from '../js/icons.js';
 import { action, anyText, districtKey, districtSelect, editor, input } from './business-ui.js';
 import { reportScopeFromQuery } from './report-view.js';
 
@@ -74,7 +75,7 @@ export async function mount(ctx) {
   districtField.classList.add('daily-district-field');
   const status = h('div', { role: 'status' });
   const content = h('div', { id: 'daily-report-content', class: 'daily-report-view', role: 'tabpanel' });
-  const query = h('button', { type: 'submit', class: 'btn primary', text: '조회' });
+  const query = h('button', { type: 'submit', class: 'btn primary' }, icon('search'), '조회');
   const today = action('오늘', () => { date.value = seoulDay(); }, 'ghost');
   const filter = h('form', { class: 'panel daily-report-scope', 'aria-label': '일보 조회 조건', onsubmit: (event) => {
     event.preventDefault();
@@ -86,14 +87,14 @@ export async function mount(ctx) {
     void load({ date: date.value, regionCode, districtCode }, { keepDraft: sameScope });
   } }, field('일보 일자', date), districtField, h('div', { class: 'daily-report-filter-actions' }, today, query));
   const tabButtons = VIEWS.map(([key, label], index) => h('button', { type: 'button', id: `daily-report-tab-${key}`,
-    class: 'btn', role: 'tab', 'aria-controls': content.id, text: label, onclick: () => activateTab(index),
+    class: 'btn', role: 'tab', 'aria-controls': content.id, onclick: () => activateTab(index),
     onkeydown: (event) => {
       const move = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
       const next = move ? (index + move + VIEWS.length) % VIEWS.length : { Home: 0, End: VIEWS.length - 1 }[event.key];
       if (next === undefined) return;
       event.preventDefault();
       activateTab(next, true);
-    } }));
+    } }, icon({ activities: 'activity', targets: 'people', report: 'file' }[key]), label));
   const tabs = h('div', { class: 'daily-report-tabs', role: 'tablist', 'aria-label': '전도 일보 보기' }, tabButtons);
   clear(ctx.container).append(filter, status, tabs, content);
 
@@ -303,14 +304,18 @@ export async function mount(ctx) {
     const destination = h('div');
     const resultCount = h('p', { class: 'muted', role: 'status' });
     const addTarget = canWrite ? action('대상자 등록', () => editTarget('create'), 'primary') : null;
-    if (addTarget) addTarget.disabled = !context.stages.length || !context.members.length;
+    if (addTarget) {
+      addTarget.prepend(icon('plus'));
+      addTarget.disabled = !context.stages.length || !context.members.length;
+    }
     const rows = context.targets.filter((target) => !focusedTarget || target.personId === focusedTarget).map((target) => {
       const dropped = target.status === 'DROPPED';
       const actions = canWrite && !dropped ? h('div', { class: 'actions daily-report-target-actions' },
         context.stages.some(({ code }) => code !== target.stageCode) ? action('단계 변경', () => editTarget('stage', target), 'small') : null,
         action('탈락', () => editTarget('drop', target), 'small danger')) : null;
       const source = target.source === 'YEOBEAK' ? h('span', { class: 'badge', text: '여백 신청' }) : null;
-      const stage = target.stageName ? h('span', { class: 'muted', text: target.stageName }) : null;
+      const stage = target.stageName ? badge(target.stageName, 'workflow-stage stage-tone-' +
+        (Math.max(0, context.stages.findIndex(({ code }) => code === target.stageCode)) % 5)) : null;
       const drop = dropped ? h('span', { class: 'badge error', text: '탈락' }) : null;
       return [target, h('li', {}, h('div', {}, h('strong', { text: target.name }), source, stage, drop,
         target.introducer ? h('span', { class: 'muted', text: `인도자 ${target.introducer}` }) : null,
@@ -403,7 +408,7 @@ export async function mount(ctx) {
     const exportStatus = h('div', { role: 'status' });
     const fileField = field('기존 누적 엑셀 (선택)', workbook);
     fileField.classList.add('daily-report-template');
-    const button = h('button', { type: 'submit', class: 'btn primary', text: '엑셀 다운로드' });
+      const button = h('button', { type: 'submit', class: 'btn primary' }, icon('download'), '엑셀 다운로드');
     const form = h('form', { class: 'daily-report-export', onsubmit: async (event) => {
       event.preventDefault();
       if (button.disabled) return;

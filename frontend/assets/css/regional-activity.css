@@ -1,26 +1,5 @@
-[data-program-id="regionalActivity"] > .regional-hero {
-  margin-block-end: 24px;
-  padding: clamp(21px, 3.1vw, 36px) clamp(21px, 3.4vw, 42px);
-  border-radius: 12px;
-  background: linear-gradient(110deg, var(--design-hero-start, #142945), var(--design-hero-end, #214674));
-  color: var(--design-hero-ink, var(--text));
-}
-
-.regional-hero .page-title {
-  margin: 0;
-  font-size: clamp(26px, 3vw, 38px);
-  line-height: 1.2;
-}
-
-.regional-hero p {
-  margin: 8px 0 0;
-  color: var(--design-hero-label, var(--muted));
-  font-size: clamp(.92rem, 1.4vw, 1.05rem);
-  line-height: 1.5;
-}
-
 .regional-page, .regional-result {
-  --regional-space: clamp(13px, 2.25vw, 25px);
+  --regional-space: clamp(13px, 2vw, 20px);
   min-width: 0;
 }
 
@@ -145,14 +124,14 @@
 
 .regional-panel-head h3 {
   margin: 0;
-  font-size: clamp(1.08rem, 1.5vw, 1.26rem);
+  font-size: 16px;
 }
 
 .regional-panel-head p {
   margin: 5px 0 0;
   color: var(--muted);
   line-height: 1.55;
-  font-size: .9rem;
+  font-size: 12px;
 }
 
 .regional-metrics {
@@ -172,14 +151,15 @@
 
 .regional-metric h4 {
   margin: 0;
-  font-size: .9rem;
+  color: var(--muted);
+  font-size: 12px;
   font-weight: 650;
 }
 
 .regional-metric > strong {
   display: block;
   margin: 8px 0;
-  font-size: clamp(23px, 2.4vw, 32px);
+  font-size: 26px;
   line-height: 1.2;
 }
 
@@ -257,7 +237,7 @@
 
 .regional-grid .data th,
 .regional-grid .data td {
-  padding: 12px 15px;
+  padding: var(--display-row-padding, 12px) 15px;
 }
 
 .regional-grid .data tbody tr > * {

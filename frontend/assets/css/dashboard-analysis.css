@@ -165,17 +165,6 @@
   .dashboard-wb-panel .panel-head { flex-wrap: wrap; }
 }
 
-.dashboard-hero {
-  margin-block-end: var(--workspace-gap, 20px);
-  padding: clamp(18px, 2vw, 24px) clamp(18px, 2.4vw, 28px);
-  border-radius: 11px;
-  background: linear-gradient(106deg, var(--design-score-surface, #172946),
-    color-mix(in srgb, var(--design-action, #225a96) 49%, var(--design-score-surface, #172946)));
-  color: #f8fbff;
-}
-.dashboard-hero h2 { margin: 0; font-size: clamp(24px, 2.1vw, 32px); line-height: 1.2; letter-spacing: -.03em; }
-.dashboard-hero p { margin: 7px 0 0; color: #e1ebf8; font-size: 13px; }
-
 .dashboard-analysis .dashboard-period-bar { align-items: center; }
 .dashboard-analysis .dashboard-current-period {
   min-height: 38px;
@@ -197,7 +186,7 @@
   gap: 7px;
   white-space: nowrap;
 }
-.dashboard-tab-icon { flex: 0 0 auto; width: 17px; height: 17px; }
+.dashboard-reading-tabs button > svg { flex: 0 0 auto; width: 16px; height: 16px; }
 
 .dashboard-analysis .dashboard-delta-tiles {
   display: grid;
@@ -255,7 +244,7 @@
 }
 @media (max-width: 460px) {
   .dashboard-reading-tabs button[data-workbench-tab] { gap: 4px; padding-inline: 5px; }
-  .dashboard-tab-icon { width: 14px; height: 14px; }
+  .dashboard-reading-tabs button > svg { width: 14px; height: 14px; }
   .dashboard-analysis .dashboard-delta-tiles { grid-template-columns: 1fr; gap: 6px; }
   .dashboard-delta-tiles article { padding: 9px 12px; }
   .dashboard-analysis .dashboard-period-scope { text-align: start; }

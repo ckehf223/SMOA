@@ -7,27 +7,6 @@
   min-block-size: 38px;
 }
 
-.program-find-icon {
-  position: relative;
-  flex: none;
-  width: 13px;
-  height: 13px;
-  margin-inline-end: 3px;
-  border: 1.6px solid currentColor;
-  border-radius: 50%;
-}
-
-.program-find-icon::after {
-  position: absolute;
-  inset-block-end: -2px;
-  inset-inline-end: -4px;
-  width: 6px;
-  height: 1.6px;
-  background: currentColor;
-  transform: rotate(45deg);
-  content: "";
-}
-
 .program-find kbd {
   padding: 3px 5px;
   border: 1px solid var(--line);
@@ -75,6 +54,7 @@
 
 .program-finder-choice {
   display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
   width: 100%;
   min-height: 44px;
   justify-items: start;
@@ -90,6 +70,8 @@
   cursor: pointer;
 }
 
+.program-finder-choice .ico { grid-column: 1; grid-row: 1 / span 2; align-self: center; color: var(--primary); }
+.program-finder-choice strong, .program-finder-choice span { grid-column: 2; }
 .program-finder-choice span { color: var(--muted); font-size: .78rem; }
 .program-finder-choice:is([aria-selected="true"], :hover) { background: var(--design-table-row, var(--bg)); border-color: var(--line); }
 .program-finder-choice[aria-selected="true"] { box-shadow: inset 2px 0 var(--primary); }

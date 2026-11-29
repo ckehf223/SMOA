@@ -1,4 +1,5 @@
 import { clear, field, h, table } from '../js/ui.js';
+import { icon } from '../js/icons.js';
 import { column, districtKey, districtSelect, input, mountData } from './business-ui.js';
 import { reportGrid, reportNumber, reportPeriod, reportTable, useReportLayout } from './report-view.js';
 import { cohortTable, currentWeek, dimensionSelects, initialScope, periodLabel } from './performance-filters.js';
@@ -12,23 +13,6 @@ const change = (count) => Number.isFinite(count) ? (count > 0 ? '+' : '') + repo
 const direction = (count) => count > 0 ? 'up' : count < 0 ? 'down' : 'even';
 const districtName = (row) => [row.regionName || row.regionCode, row.districtName || row.districtCode].join(' / ');
 const districtOrder = new Intl.Collator('ko', { numeric: true });
-const metricPaths = {
-  people: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M20 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75',
-  activity: 'M3 12h4l3-8 4 16 3-8h4',
-  clock: 'M12 8v4l3 2 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',
-};
-
-function metricIcon(name) {
-  const namespace = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(namespace, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS(namespace, 'path');
-  path.setAttribute('d', metricPaths[name]);
-  svg.append(path);
-  return svg;
-}
-
 function periodCards(total) {
   const rosterNote = (workers) => `명부 ${reportNumber(total.members)}명 중 ${reportNumber(workers)}명`;
   const efficiency = total.minutes > 0 ? rate(total.matched, total.minutes) + '건' : '—';
@@ -39,8 +23,8 @@ function periodCards(total) {
     ['노방 1인·1시간당 찾기', efficiency, `순활동 ${hours(total.minutes)} · 연결 ${reportNumber(total.matched)}건`, 'clock'],
   ];
   return h('section', { class: 'region-kpis', 'aria-label': '조회 범위 핵심 지표' },
-    metrics.map(([title, value, detail, icon]) => h('article', { class: 'region-kpi' },
-      h('div', { class: 'region-kpi-heading' }, h('h3', { text: title }), metricIcon(icon)),
+    metrics.map(([title, value, detail, glyph]) => h('article', { class: 'region-kpi' },
+      h('div', { class: 'region-kpi-heading' }, h('h3', { text: title }), icon(glyph)),
       h('strong', { text: value }), h('small', { text: detail }))));
 }
 
@@ -181,30 +165,38 @@ export async function mount(ctx) {
   } : {};
   const overview = h('div');
   const trend = h('div', { hidden: true });
+  const exportHost = ctx.pageActions && h('div', { class: 'actions' });
+  if (exportHost) ctx.pageActions.append(exportHost);
   let overviewStarted = false;
   const overviewTab = h('button', { type: 'button', class: 'btn', text: '구역별 실적', 'aria-pressed': 'true',
     onclick: () => showAnalysis(false) });
   const trendTab = h('button', { type: 'button', class: 'btn', text: '구역별 8주 추이', 'aria-pressed': 'false',
     onclick: () => showAnalysis(true) });
-  ctx.container.append(h('div', { class: 'detail-switch region-analysis-views', role: 'group', 'aria-label': '구역별 데이터 보기' },
-    overviewTab, trendTab), overview, trend);
+  const trendNav = h('div', { class: 'detail-switch region-analysis-views', role: 'group', 'aria-label': '구역별 데이터 보기' }, overviewTab, trendTab);
+  ctx.container.append(trendNav, overview, trend);
 
   function showAnalysis(weekly) {
     overview.hidden = weekly;
     trend.hidden = !weekly;
+    trendNav.hidden = !weekly;
+    if (exportHost) exportHost.hidden = weekly;
     overviewTab.setAttribute('aria-pressed', String(!weekly));
     trendTab.setAttribute('aria-pressed', String(weekly));
     if (weekly && !trend.firstChild) trend.append(weeklyTrend(ctx, trendState));
     if (!weekly && !overviewStarted) {
       overviewStarted = true;
-      return mountOverview(ctx, overview, trend, trendState, options, routed);
+      return mountOverview(ctx, overview, trend, trendState, options, routed, exportHost, () => {
+        showAnalysis(true);
+        trendTab.focus();
+      });
     }
+    if (!weekly) overview.querySelector('.region-summary-tabs [aria-pressed="true"]')?.focus();
   }
 
   await showAnalysis(openTrend);
 }
 
-function mountOverview(ctx, overview, trend, trendState, options, routed) {
+function mountOverview(ctx, overview, trend, trendState, options, routed, exportHost, openTrend) {
   let active = 0;
   let showWeekly = false;
   const initialPeriod = currentWeek(options.weekStart);
@@ -217,6 +209,8 @@ function mountOverview(ctx, overview, trend, trendState, options, routed) {
     defaults,
     path: '/data/overview',
     xlsx: 'region-data.xlsx',
+    exportHost,
+    exportLabel: '데이터 엑셀',
     fields(data, values) {
       const { className, employment, classification } = dimensionSelects(options, {
         ...values, classification: values.classification2 === 'all' ? '' : values.classification2,
@@ -226,12 +220,14 @@ function mountOverview(ctx, overview, trend, trendState, options, routed) {
       const from = input('from', values.from ?? data.from ?? '', { type: 'date' });
       const to = input('to', values.to ?? data.to ?? '', { type: 'date' });
       const period = reportPeriod(from, to, { weekStart: options.weekStart, all: true });
+      const presets = period.querySelector('.report-presets');
+      presets.dataset.filterActions = '';
       period.append(input('allPeriod', String(!from.value || !to.value), { type: 'hidden' }));
       queueMicrotask(() => from.form?.addEventListener('formdata', (event) => {
         event.formData.set('allPeriod', String(!from.value || !to.value));
       }));
       return [period, field('구역', districtSelect(data.districts, 'scope', districtKey(values))),
-        field('반', className), field('직업구분', employment), field('분류2', classification),
+        field('반', className), field('직업구분', employment), field('분류2', classification), presets,
       ];
     },
     render(data, values) {
@@ -296,11 +292,12 @@ function mountOverview(ctx, overview, trend, trendState, options, routed) {
       }
       show(active);
       return [
-        h('div', { class: 'detail-switch region-summary-tabs', role: 'group', 'aria-label': '구역별 분석 보기' }, buttons),
         h('div', { class: 'region-summary-scope' },
           h('strong', { text: `${periodLabel(data)} · ${available.get(scope) || '전체 구역'}` }),
           h('span', { text: filterSummary.join(' · ') })),
         periodCards(data.total),
+        h('div', { class: 'detail-switch region-summary-tabs', role: 'group', 'aria-label': '구역별 분석 보기' }, buttons,
+          h('button', { class: 'btn', type: 'button', text: '구역별 8주 추이', onclick: openTrend })),
         body,
       ];
     },

@@ -65,8 +65,12 @@ export function periodReview(periods) {
       if (current === prior) status = '같은 값';
     }
     const diff = delta == null ? '—' : (delta > 0 ? '+' : '') + number(m.unit ? delta : delta * 100) + (m.unit || '%p');
-    return h('article', {}, h('h4', { text: m.label }), h('strong', { text: m.display(current) + (current == null ? '' : m.unit) }),
-      h('p', { text: m.sample(periods[0]) }), h('div', { text: '직전 ' + m.display(prior) + ' · 증감 ' + diff }),
-      h('small', { text: status + (incomplete ? ' · ' + (m.unit ? '기간별 3회차와 활동 연결 기록을 확인하세요.' : '기간별 관찰 완료 10명과 관찰 중 인원을 확인하세요.') : '') }));
+    return h('article', { class: 'diagnostic-review-card' },
+      h('header', {}, h('h4', { text: m.label }), h('span', { class: 'diagnostic-review-status', text: status })),
+      h('strong', { text: m.display(current) + (current == null ? '' : m.unit) }),
+      h('p', { text: m.sample(periods[0]) }), h('dl', {},
+        h('div', {}, h('dt', { text: '직전 기간' }), h('dd', { text: m.display(prior) + (prior == null ? '' : m.unit) })),
+        h('div', {}, h('dt', { text: '증감' }), h('dd', { text: diff }))),
+      incomplete ? h('small', { text: m.unit ? '기간별 3회차와 활동 연결 기록을 확인하세요.' : '기간별 관찰 완료 10명과 관찰 중 인원을 확인하세요.' }) : null);
   })));
 }

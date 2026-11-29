@@ -1,4 +1,13 @@
-.stage-flow-form { display: grid; gap: 1rem; }
+.stage-flow-form { display: grid; gap: 12px; container: stage-filters / inline-size; }
+.stage-flow-primary { display: grid; grid-template-columns: minmax(135px, 1.4fr) minmax(118px, .8fr) minmax(255px, 1.4fr) minmax(95px, .6fr) auto; align-items: end; gap: 10px; }
+.stage-flow-primary :is(select, input) { inline-size: 100%; min-inline-size: 0; }
+.stage-flow-primary .report-date-pair { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px; }
+.stage-flow-primary .report-date-pair .field-label { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
+.stage-flow-primary .report-period { gap: 0; }
+.stage-flow-primary .report-date-pair input { min-inline-size: 0; }
+.stage-flow-form .record-period-bar { margin: 0; }
+.stage-flow-form .report-presets { gap: 6px; }
+.stage-flow-more > summary svg { vertical-align: middle; margin-inline-end: 4px; }
 .stage-flow-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); gap: .75rem 1rem; }
 .stage-flow-fields .field, .stage-flow .field { min-width: 0; margin: 0; }
 .stage-flow-more { border-block: 1px solid var(--line); padding: .65rem 0; }
@@ -6,8 +15,24 @@
 .stage-flow-more[open] > summary { margin-bottom: .8rem; }
 .stage-flow-more p { margin: .75rem 0 0; }
 .stage-flow th:not(:first-child), .stage-flow td:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.stage-flow .stage-result { overflow: hidden; padding: 0; margin: 0; }
+.stage-result > header { padding: 16px 20px 12px; }
+.stage-result > header h3 { margin: 0; }
+.stage-result > header p { margin: 4px 0 0; font-size: 12px; }
+.stage-result > p { margin: 0; padding: 9px 20px; font-size: 12px; }
+.stage-result .report-wide-grid > .report-column-settings { margin-inline: 20px; }
+@container stage-filters (max-width: 800px) {
+  .stage-flow-primary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .stage-flow-primary .report-period { grid-column: span 2; }
+  .stage-flow-primary > :first-child { grid-column: span 2; }
+}
+@container stage-filters (max-width: 500px) {
+  .stage-flow-primary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stage-flow-primary > :first-child { grid-column: auto; }
+}
 @media (max-width: 560px) {
   .stage-flow-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .65rem; }
   .stage-flow .field input, .stage-flow .field select { width: 100%; }
   .stage-flow .report-date-pair { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .stage-flow .report-date-pair > [aria-hidden="true"] { display: none; }
 }

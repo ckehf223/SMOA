@@ -141,6 +141,7 @@
 .yeobeak-applications .ya-empty > * {
   margin: 0;
 }
+.yeobeak-applications .ya-empty .ico { width: 32px; height: 32px; color: var(--muted); }
 
 .yeobeak-applications .ya-empty p {
   color: var(--muted);

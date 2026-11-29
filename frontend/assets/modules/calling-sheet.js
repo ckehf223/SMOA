@@ -1,4 +1,5 @@
 import { clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
+import { icon } from '../js/icons.js';
 import { readTablePageSize, tablePageSizeSelect } from '../js/table-viewport.js';
 
 const BASE = '/api/programs/callingSheet';
@@ -172,14 +173,22 @@ export async function mount(ctx) {
     onsubmit: (event) => { event.preventDefault(); apply(); } },
     h('div', { class: 'calling-sheet-basic-fields' }, basicFields.map(([label, key]) => field(label, controls[key]))),
     filterDetails,
-    h('div', { class: 'row calling-sheet-filter-actions' }, h('button', { type: 'submit', class: 'btn primary', text: '조회' }),
+    h('div', { class: 'row calling-sheet-filter-actions' }, h('button', { type: 'submit', class: 'btn primary' }, icon('search'), '조회'),
       button('초기화', () => activate(mainViews[0])),
-      opts.canWrite && !assignmentOnly ? h('label', { class: 'calling-sheet-trash' }, controls.trash, ' 휴지통만 조회') : null,
-      exportResults,
-      opts.canWrite && !assignmentOnly ? button('대상자 등록', (event) => {
-        editorTrigger = event.currentTarget;
-        showEditor(null);
-      }, 'btn primary') : null));
+      opts.canWrite && !assignmentOnly ? h('label', { class: 'calling-sheet-trash' }, controls.trash, ' 휴지통만 조회') : null));
+  const actions = ctx.pageActions || filters.querySelector('.calling-sheet-filter-actions');
+  if (exportResults) {
+    exportResults.prepend(icon('download'));
+    actions.append(exportResults);
+  }
+  if (opts.canWrite && !assignmentOnly) {
+    const register = button('대상자 등록', (event) => {
+      editorTrigger = event.currentTarget;
+      showEditor(null);
+    }, 'btn primary');
+    register.prepend(icon('plus'));
+    actions.append(register);
+  }
   const listOptions = (id, values) => h('datalist', { id }, values.map((value) => h('option', { value })));
   let editorTrigger = null;
   clear(root).append(h('nav', { class: 'panel calling-sheet-views', 'aria-label': '콜링시트 보기' },

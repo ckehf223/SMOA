@@ -1,11 +1,18 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
+import { icon } from '../js/icons.js';
 
 const WEEK_START_SETTINGS = '/api/programs/settings/data/week-start';
 const WEEKDAYS = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
 
 export async function mount(ctx) {
-  const panel = h('section', { class: 'panel' });
-  clear(ctx.container).append(panel);
+  const panel = h('section', { class: 'panel settings-panel' });
+  const preferences = h('div', { class: 'top-status', 'data-display-controls': 'settings-display' });
+  const display = h('section', { class: 'panel settings-display' },
+    h('h3', {}, icon('settings'), '내 화면 설정'), preferences);
+  clear(ctx.container).append(display, panel);
+  document.dispatchEvent(new Event('smoa:display-controls-ready'));
+  const menu = ctx.me?.menus?.find((item) => item.programId === 'programs');
+  if (menu) ctx.container.append(h('a', { href: '#/programs', class: 'btn settings-menu' }, icon('flow'), menu.name));
   panel.append(notice('info', '주 시작 요일을 조회하는 중입니다.'));
 
   function render(settings) {
@@ -13,6 +20,7 @@ export async function mount(ctx) {
     const weekdays = select(WEEKDAYS.map((label, value) => [value, label]), settings.weekStart,
       { name: 'weekStart', disabled: !canWrite });
     const save = h('button', { type: 'submit', class: 'btn primary', text: '설정 저장' });
+    save.prepend(icon('check'));
     const status = h('div', { role: 'status' });
     const form = h('form', { onsubmit: async (event) => {
       event.preventDefault();
@@ -35,7 +43,7 @@ export async function mount(ctx) {
     } },
     field('주 시작 요일', weekdays, '대시보드와 콜링의 주별 조회에 적용합니다.'),
     canWrite ? h('div', { class: 'actions' }, save) : null, status);
-    clear(panel).append(form);
+    clear(panel).append(h('h3', { text: '기간 집계 설정' }), form);
   }
 
   async function load() {

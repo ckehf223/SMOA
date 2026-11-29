@@ -1,5 +1,6 @@
 import { badge, confirmAction, errorMessage, field, h, select } from '../js/ui.js';
 import { action, column, dateFields, districtKey, districtSelect, editorActions, input, mountData, saveRow, section } from './business-ui.js';
+import { icon } from '../js/icons.js';
 import { calendarPeriod } from './report-view.js';
 
 const PERIODS = { week: '주간', month: '월간', custom: '직접 지정' };
@@ -55,11 +56,14 @@ function goalMatrix(stages, rows, canWrite, open) {
   ];
   const matrix = goalTable('구역·반별 기간 목표', columns, rows, '조회 조건에 등록된 목표가 없습니다.');
   matrix.classList.add('goal-matrix');
+  const title = matrix.firstElementChild;
+  const header = h('header', { class: 'goal-matrix-head' });
+  title.before(header);
+  header.append(h('div', {}, title, h('p', { class: 'muted', text: '주별·월별·직접 지정한 기간의 목표와 실적을 비교합니다.' })));
   if (canWrite) {
-    const title = matrix.firstElementChild;
-    const header = h('header', { class: 'goal-matrix-head' });
-    title.before(header);
-    header.append(title, action('구역·반 목표 입력', () => open(), 'primary'));
+    const button = action('구역·반 목표 입력', () => open(), 'primary');
+    button.prepend(icon('plus'));
+    header.append(button);
   }
   return matrix;
 }
@@ -345,7 +349,7 @@ export async function mount(ctx) {
   ctx.container.classList.add('activity-goal-view', 'goals-view');
   const calendar = ctx.permissions?.write ? ctx.api.get('/api/auth/calendar').catch(() => null) : Promise.resolve(null);
   return mountData(ctx, {
-    xlsx: 'goals.xlsx',
+    xlsx: 'goals.xlsx', exportHost: ctx.pageActions,
     fields: (data, values) => [
       ...dateFields(values),
       field('구역', districtSelect(data.districts, 'scope', districtKey(values))),

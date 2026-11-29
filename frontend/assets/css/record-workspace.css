@@ -1,0 +1,93 @@
+/* SMOA 4.0.41의 단계 표식, 숫자 카드, 조회/기록 패널. */
+.workflow-stage.badge { padding: 4px 8px; border-radius: 5px; white-space: nowrap; font-size: 11px; }
+.stage-tone-0 { background: #eaf4ee; color: #34664a; }
+.stage-tone-1 { background: #ebf0fa; color: #49648e; }
+.stage-tone-2 { background: #f6f0e4; color: #796031; }
+.stage-tone-3 { background: #f1ecf8; color: #71558f; }
+.stage-tone-4 { background: #e2f3ee; color: #1b705a; }
+[data-theme="dark"] .workflow-stage { background: #252f39; color: #d9e3eb; }
+
+.record-period-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-block-start: 12px; }
+.record-period-bar .btn { min-height: 30px; }
+.record-period-bar [aria-pressed="true"] { border-color: var(--design-region-ink); color: var(--design-region-ink); background: var(--design-region-tint); }
+.record-filter-more summary .ico { vertical-align: middle; margin-inline-end: 4px; }
+.record-filter-more summary, .stage-flow-more > summary { color: var(--green); }
+@media (min-width: 1180px) {
+  :is(.record-filters, .stage-flow-form):has(> details:not([open])) {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 12px 10px;
+  }
+  :is(.record-filters, .stage-flow-form) > details:not([open]) { margin: 0; padding: 0; border: 0; }
+  :is(.record-filters, .stage-flow-form) > details:not([open]) > summary {
+    display: inline-flex; align-items: center; min-height: 40px; padding: 6px 10px;
+    border: 1px solid var(--line); border-radius: var(--radius); background: var(--design-control);
+    font-size: 13px; white-space: nowrap; list-style: none;
+  }
+  :is(.record-filters, .stage-flow-form) > .record-period-bar { grid-column: 1 / -1; margin-top: 0; }
+}
+.record-list-head { align-items: start; }
+.record-list-count { color: var(--muted); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.record-list-head p { margin: 5px 0 0; font-size: 12px; }
+.record-activity-metrics { margin-block-start: var(--display-section-gap); }
+
+:is(.record-activity-metrics, .calling-metrics, .socialing-page .report-cards, .district-report-kpis) > * {
+  --work-metric-ink: #238574;
+  --work-metric-tint: #e9f5ef;
+}
+:is(.record-activity-metrics, .calling-metrics, .socialing-page .report-cards, .district-report-kpis) > :nth-child(4n + 2) {
+  --work-metric-ink: #447fba;
+  --work-metric-tint: #edf3fb;
+}
+:is(.record-activity-metrics, .calling-metrics, .socialing-page .report-cards, .district-report-kpis) > :nth-child(4n + 3) {
+  --work-metric-ink: #ab7c2b;
+  --work-metric-tint: #faf1df;
+}
+:is(.calling-metrics, .socialing-page .report-cards) > :nth-child(4n + 4) { --work-metric-ink: #8561b3; --work-metric-tint: #f2edf9; }
+[data-theme="dark"] :is(.record-activity-metrics, .calling-metrics, .socialing-page .report-cards, .district-report-kpis) > :nth-child(4n + 1) { --work-metric-ink: #8cd1bd; --work-metric-tint: #243d34; }
+[data-theme="dark"] :is(.record-activity-metrics, .calling-metrics, .socialing-page .report-cards, .district-report-kpis) > :nth-child(4n + 2) { --work-metric-ink: #a0c9f4; --work-metric-tint: #28384b; }
+[data-theme="dark"] :is(.record-activity-metrics, .calling-metrics, .socialing-page .report-cards, .district-report-kpis) > :nth-child(4n + 3) { --work-metric-ink: #ecc67d; --work-metric-tint: #443b2a; }
+[data-theme="dark"] :is(.calling-metrics, .socialing-page .report-cards) > :nth-child(4n + 4) { --work-metric-ink: #c7afea; --work-metric-tint: #393047; }
+.record-activity-metrics .record-metric-card,
+.calling-stats .calling-metric,
+.socialing-page .report-cards .report-card,
+.district-report-overview .district-report-kpis > div { background: var(--panel); border-block-start: 3px solid var(--work-metric-ink); }
+.record-activity-metrics .record-metric-card strong,
+.calling-stats .calling-metric-value,
+.socialing-page .report-cards .report-card > strong,
+.district-report-overview .district-report-kpis dd { color: var(--work-metric-ink); }
+.record-metric-card h3 { display: flex; align-items: center; justify-content: space-between; gap: 5px; color: var(--muted); }
+.record-metric-card h3 .ico { flex: none; width: 24px; height: 24px; padding: 3px; border-radius: 6px; background: var(--work-metric-tint); color: var(--work-metric-ink); }
+.calling-empty { display: grid; justify-items: center; align-content: center; gap: 10px; padding: 25px 14px; min-height: 108px; color: var(--muted); text-align: center; }
+.calling-empty .ico { width: 32px; height: 32px; }
+.calling-empty p { margin: 0; font-size: 12px; }
+
+.daily-conversion-panel.panel { padding: 0; }
+.daily-conversion-panel header, .daily-conversion-preview header { padding: 18px 20px 12px; }
+.daily-conversion-panel header h3, .daily-conversion-preview header h3 { margin: 0; }
+.daily-conversion-panel header p { margin: 5px 0 0; font-size: 12px; }
+.daily-conversion-form { display: grid; gap: 14px; padding: 0 20px 20px; }
+.daily-conversion-form .field { margin: 0; }
+.daily-conversion-form input[type="number"] { width: min(15rem, 100%); }
+.daily-conversion-form textarea { resize: vertical; line-height: 1.6; }
+.daily-conversion-preview.panel { padding: 0 20px 16px; }
+.daily-conversion-preview header { padding-inline: 0; }
+.daily-conversion-preview details + details { margin-block-start: 12px; }
+.daily-conversion-preview summary { cursor: pointer; font-weight: 650; margin-bottom: 6px; }
+
+.socialing-page .business-results { background: none; border: 0; padding: 0; box-shadow: none; }
+.socialing-page .business-results > .report-block { overflow: hidden; padding: 0; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.socialing-page .report-block > h3,
+.socialing-page .report-block > summary,
+.socialing-page .report-block > .list-summary,
+.socialing-page .report-block > div > .list-summary { margin: 0; padding: 14px 18px; }
+.socialing-page .report-block > h3:has(+ p) { padding-bottom: 4px; }
+.socialing-page .report-block > p { margin: 0; padding: 0 18px 12px; font-size: 12px; }
+.socialing-page .report-block > .list-summary :is(h3, p) { margin: 0; }
+.socialing-page .report-block > .list-summary p { margin-top: 4px; font-size: 12px; }
+.socialing-page .report-block .table-wrap { border: 0; border-radius: 0; }
+.socialing-page .report-block > summary { cursor: pointer; font-weight: 650; }
+.socialing-page .business-feedback h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; }
+.socialing-page .business-feedback h3 .ico { color: var(--green); }
+.socialing-page .business-feedback .notice { margin-bottom: 10px; }
+.goal-matrix-head p { margin: 4px 0 0; font-size: 12px; }
+
+@media (pointer: coarse) { .record-period-bar .btn { min-height: 44px; } }

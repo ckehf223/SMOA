@@ -1,8 +1,10 @@
 import { api, login } from './api.js';
+import { icon } from './icons.js';
 
 const form = document.getElementById('login-form');
 const errorBox = document.getElementById('login-error');
 const submit = document.getElementById('login-submit');
+submit.prepend(icon('lock'));
 const otp = document.getElementById('otp');
 const otpField = document.getElementById('login-otp-field');
 let otpPolicyReady = false;

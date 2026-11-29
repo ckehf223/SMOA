@@ -12,7 +12,22 @@
   background: transparent;
 }
 
-.region-analysis .region-summary-tabs { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.region-analysis .region-summary-tabs { display: flex; flex-wrap: wrap; max-width: none; }
+.region-analysis .region-summary-tabs > .btn { flex: 0 1 auto; padding-inline: 13px; }
+.region-analysis .business-filters form.dashboard-reading-filters > .field { max-inline-size: none; min-width: 0; }
+.region-analysis .business-filters form .report-period { min-width: 0; inline-size: auto; }
+@container region-overview (min-width: 760px) {
+  .region-analysis .business-filters form.dashboard-reading-filters {
+    display: grid;
+    grid-template-columns: minmax(250px, 1.65fr) minmax(110px, 1fr) minmax(78px, .65fr) minmax(90px, .8fr) minmax(88px, .72fr);
+    gap: 12px;
+  }
+  .region-analysis .business-filters .report-presets { grid-column: 1 / -1; align-items: center; }
+  .region-analysis .business-filters .report-presets > .primary { margin-inline-start: auto; }
+}
+@container region-overview (max-width: 759px) {
+  .region-analysis .business-filters .report-presets { grid-column: 1 / -1; }
+}
 
 .region-summary-scope {
   display: flex;

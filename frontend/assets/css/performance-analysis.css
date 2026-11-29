@@ -40,7 +40,7 @@
   background: var(--panel);
   border-color: var(--line);
 }
-.performance-analysis .report-card > strong { color: var(--green, var(--primary)); }
+.performance-analysis .report-card > strong { color: var(--metric-accent); }
 .performance-analysis .performance-insight { margin-top: 14px; min-width: 0; padding: 15px; }
 .performance-analysis .performance-insight-head {
   display: flex;
@@ -110,6 +110,43 @@
 
 .performance-history-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .performance-history-tabs .btn { min-height: 42px; }
+.performance-leader-cards, .class-participation-cards {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+}
+.performance-leader-cards > article, .class-participation-cards > article {
+  min-width: 0;
+  padding: 13px clamp(10px, 1.3vw, 16px);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--design-table-row, var(--panel));
+}
+.performance-leader-cards h3, .class-participation-cards h3 { margin: 0; font-size: 14px; }
+.performance-leader-cards p { margin: 6px 0; font-size: 12px; color: var(--muted); }
+.performance-leader-cards p > strong, .class-card-rate > strong { margin-inline-end: 3px; font-size: 22px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.performance-leader-cards small { margin-inline-start: 5px; }
+.performance-leader-cards .report-group-link { display: block; padding: 3px 0; font-size: 12px; overflow-wrap: anywhere; }
+.class-card-rate { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; margin: 8px 0; }
+.class-participation-cards small, .class-participation-cards dt { color: var(--muted); font-size: 12px; }
+.class-participation-cards dl { display: grid; gap: 5px; margin: 0; padding-top: 9px; border-top: 1px solid var(--line); }
+.class-participation-cards dl > div { display: flex; justify-content: space-between; gap: 8px; }
+.class-participation-cards dd { margin: 0; font-size: 12px; font-weight: 650; font-variant-numeric: tabular-nums; }
+.performance-analysis .performance-overview-filters .report-filter-actions { grid-column: 1 / -1; justify-content: flex-start; align-items: center; }
+.performance-analysis .report-date-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.performance-analysis .report-date-pair > .field, .performance-analysis .report-date-pair input { min-inline-size: 0; inline-size: 100%; }
+.performance-analysis .performance-results > .report-block { min-width: 0; padding: clamp(14px, 1.65vw, 22px); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
+.performance-analysis .performance-results > .report-block > p { color: var(--muted); font-size: 12px; line-height: 1.6; }
+.performance-overview-filters .report-filter-actions > .primary { margin-inline-start: auto; }
+[data-program-id="stagePerformance"] .performance-history-tabs {
+  gap: 5px;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--design-table-row, var(--panel));
+}
+[data-program-id="stagePerformance"] .performance-history-tabs .btn { min-height: 36px; padding: 6px 16px; border-color: transparent; background: transparent; color: var(--muted); }
+[data-program-id="stagePerformance"] .performance-history-tabs [aria-selected="true"] { border-color: var(--line); background: var(--panel); color: var(--design-region-ink); font-weight: 700; }
 .performance-analysis .performance-history-filters { grid-template-columns: minmax(0, 1fr) auto; }
 .member-history-panel { margin-block: 14px; padding: 14px; min-width: 0; }
 .member-history-panel .table-scroll { max-width: 100%; overflow: auto; }
@@ -158,4 +195,11 @@
 @media (max-width: 720px) {
   .performance-analysis .report-filter-actions > .btn { flex: 1 1 auto; }
   .performance-analysis .performance-result-scope .field { margin-inline-start: 0; }
+}
+
+@media (min-width: 1121px) {
+  .performance-analysis .performance-overview-filters { grid-template-columns: minmax(260px, 1.65fr) minmax(0, 4fr); gap: 12px; }
+  .performance-overview-filters .performance-scope-filters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .performance-overview-filters .performance-scope-filters:has(> :nth-child(5)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .performance-overview-filters .report-period { align-self: end; }
 }

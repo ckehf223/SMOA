@@ -1,4 +1,5 @@
 import { clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
+import { icon } from '../js/icons.js';
 
 export const column = (key, label, render) => ({ key, label, render });
 export const input = (name, value = '', attrs = {}) => h('input', { name, value, ...attrs });
@@ -38,6 +39,7 @@ export async function mountData(ctx, view) {
   const controls = h('section', { class: 'panel business-filters', hidden: true });
   const result = h('section', { class: 'panel business-results', hidden: true });
   const status = h('div', { class: 'business-status' });
+  let exportButton;
   clear(page).append(controls, status, result);
 
   async function load() {
@@ -48,6 +50,7 @@ export async function mountData(ctx, view) {
     const controlName = refocus ? focused.name : '';
     const fields = [...controls.querySelectorAll('button, input, select, textarea')].filter((element) => !element.disabled);
     fields.forEach((element) => { element.disabled = true; });
+    if (exportButton) exportButton.disabled = true;
     result.setAttribute('aria-busy', 'true');
     status.replaceChildren(notice('info', '자료를 조회하는 중입니다.'));
     const params = new URLSearchParams();
@@ -67,14 +70,14 @@ export async function mountData(ctx, view) {
       success = true;
       clear(status);
     } catch (error) {
-      status.replaceChildren(h('section', { class: 'panel business-feedback' }, notice('error', errorMessage(error)),
+      status.replaceChildren(h('section', { class: 'panel business-feedback' },
+        view.errorTitle ? h('h3', {}, icon('file'), view.errorTitle) : null, notice('error', errorMessage(error)),
         hasResult ? h('p', { class: 'muted', text: '아래에는 이전 조회 결과가 표시됩니다.' }) : null,
         action('다시 조회', load, 'small')));
     } finally {
       busy = false;
       result.removeAttribute('aria-busy');
       fields.forEach((element) => { element.disabled = false; });
-      const exportButton = controls.querySelector('[data-business-export]');
       if (exportButton) exportButton.disabled = !success;
       if (refocus && page.isConnected && document.activeElement === document.body) {
         const replacement = [...controls.querySelectorAll('input, select, textarea')].find((element) => controlName && element.name === controlName);
@@ -101,17 +104,21 @@ export async function mountData(ctx, view) {
       values = { ...view.defaults };
       void load();
     }, 'ghost');
-    form.append(reset);
+    const footer = form.querySelector('[data-filter-actions]');
+    if (footer) footer.append(reset, submit);
+    else form.append(reset);
     if (ctx.permissions?.export && view.xlsx) {
-      const download = action('엑셀 내보내기', async () => {
+      exportButton?.remove();
+      exportButton = action(view.exportLabel || '엑셀 내보내기', async () => {
         try {
           await ctx.api.download(base + '/export' + lastQuery, view.xlsx);
         } catch (error) {
           status.replaceChildren(notice('error', errorMessage(error)));
         }
       });
-      download.dataset.businessExport = '';
-      form.append(download);
+      exportButton.prepend(icon('download'));
+      exportButton.dataset.businessExport = '';
+      (view.exportHost || footer || form).append(exportButton);
     }
     clear(controls).append(form);
   }

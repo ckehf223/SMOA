@@ -3,6 +3,7 @@ import { ApiError, refreshCsrf } from '../js/api.js';
 import { readTablePageSize, tablePageSizeSelect } from '../js/table-viewport.js';
 import { mobileRecordList } from './mobile-record-list.js';
 import { calendarPeriod } from './report-view.js';
+import { icon } from '../js/icons.js';
 
 const manage = '/api/programs/callingManage';
 const integer = new Intl.NumberFormat('ko-KR');
@@ -15,28 +16,6 @@ const empty = (label) => [['', label]];
 const button = (label, onclick, style = '', attrs = {}) =>
   h('button', { type: 'button', class: ('btn ' + style).trim(), text: label, onclick, ...attrs });
 
-const iconPaths = {
-  activity: 'M3 12h4l3-8 4 16 3-8h4',
-  target: 'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',
-  flow: 'M4 5h5v5H4z M15 14h5v5h-5z M9 7h8v7 M14 11l3 3 3-3',
-  clock: 'M12 8v4l3 2 M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',
-  download: 'M12 3v12 M7 10l5 5 5-5 M4 16v5h16v-5',
-  upload: 'M12 16V4 M7 9l5-5 5 5 M4 16v5h16v-5',
-  plus: 'M12 5v14 M5 12h14',
-};
-
-function icon(name) {
-  const namespace = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(namespace, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('class', 'calling-icon');
-  svg.setAttribute('aria-hidden', 'true');
-  const path = document.createElementNS(namespace, 'path');
-  path.setAttribute('d', iconPaths[name]);
-  svg.append(path);
-  return svg;
-}
-
 function actionButton(label, glyph, onclick, style = '') {
   const action = button(label, onclick, ('calling-icon-button ' + style).trim());
   action.prepend(icon(glyph));
@@ -44,6 +23,8 @@ function actionButton(label, glyph, onclick, style = '') {
 }
 
 function callingTable(columns, rows, label, { rowHeader = 0, emptyText } = {}) {
+  if (!rows.length) return h('div', { class: 'calling-empty', role: 'status', 'aria-label': label },
+    icon('file'), h('p', { text: emptyText || '조회 조건에 맞는 콜링 기록이 없습니다.' }));
   const wrap = table(columns, rows, emptyText);
   wrap.tabIndex = 0;
   wrap.setAttribute('role', 'region');
@@ -53,7 +34,6 @@ function callingTable(columns, rows, label, { rowHeader = 0, emptyText } = {}) {
     heading.scope = 'col';
     if (columns[i].numeric) heading.classList.add('calling-numeric');
   });
-  if (!rows.length) return wrap;
   for (const row of wrap.querySelectorAll('tbody tr')) {
     Array.from(row.cells).forEach((cell, i) => {
       if (columns[i].numeric) cell.classList.add('calling-numeric');
@@ -220,7 +200,8 @@ function reportPanel(ctx, summary, usedQuery) {
     ], connected.slice(offset, offset + pairPageSize), '연결된 콜링자와 인도자',
     { emptyText: '조회 조건에 맞는 연결 기록이 없습니다.' });
     grid.dataset.tablePaging = 'external';
-    clear(pairBox).append(grid, pageFoot(offset, pairPageSize, connected.length, pairs));
+    clear(pairBox).append(grid);
+    if (connected.length) pairBox.append(pageFoot(offset, pairPageSize, connected.length, pairs));
   }
   pairs(0);
   return h('section', { class: 'panel calling-panel', 'aria-labelledby': 'calling-report-title' },
@@ -239,7 +220,7 @@ function reportPanel(ctx, summary, usedQuery) {
     h('div', { class: 'calling-report-grid' },
       h('section', {}, h('h3', { text: '차수별 연결 결과' }), callingTable(roundColumns(0), summary.byRound, '차수별 연결 결과')),
       h('section', {}, h('div', { class: 'calling-report-head' }, h('h3', { text: '연결된 콜링자·인도자' }),
-        pairPageControl), pairBox)));
+        connected.length ? pairPageControl : null), pairBox)));
 }
 
 function formMaker(ctx, options, host, record, afterSave) {
@@ -406,8 +387,9 @@ function recordTable(ctx, rows, options, formHost, reload) {
         ctx.toast('콜링 기록을 삭제했습니다.', 'ok');
         await reload();
       }), 'small danger')) });
-  return mobileRecordList(callingTable(columns, rows, '콜링 기록', { rowHeader: 2,
-    emptyText: '조회 조건에 맞는 콜링 기록이 없습니다.' }), 2);
+  const grid = callingTable(columns, rows, '콜링 기록', { rowHeader: 2,
+    emptyText: '조회 조건에 맞는 콜링 기록이 없습니다.' });
+  return rows.length ? mobileRecordList(grid, 2) : grid;
 }
 
 async function uploadPreview(file, migration) {
@@ -652,6 +634,7 @@ export async function mount(ctx) {
       .map(([mode, title]) => actionButton(title, 'upload', () => importEditor(ctx, mode, formHost, refresh))) : []),
     exportResults,
     !stats && ctx.permissions.write ? actionButton('콜링 기록 추가', 'plus', () => formMaker(ctx, options, formHost, null, refresh), 'primary') : null);
-  ctx.container.append(h('div', { class: 'calling-module' }, actions, filters.form, formHost, results));
+  if (ctx.pageActions) ctx.pageActions.replaceChildren(...actions.children);
+  ctx.container.append(h('div', { class: 'calling-module' }, ctx.pageActions ? null : actions, filters.form, formHost, results));
   await load();
 }

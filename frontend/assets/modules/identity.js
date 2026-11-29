@@ -2,6 +2,7 @@
 // 모든 값은 /api/admin/** 로 저장되며(서버가 총관리자 시스템 패키지인지 다시 검사한다) 가상 응답으로 성공을 흉내내지 않는다.
 import { badge, clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { menuEditor } from './menu-editor.js';
+import { icon } from '../js/icons.js';
 import { mountPackages } from './permission-packages.js';
 
 const ACTION_LABEL = { access: '접근', read: '조회', write: '저장', export: '내보내기' };
@@ -42,6 +43,7 @@ export async function mount(ctx) {
 }
 
 function managementList({ rows, fields, columns, state, entity, add, groupOptions }) {
+  add.prepend(icon('plus'));
   const searchLabel = entity + ' 검색';
   const search = h('input', { type: 'search', value: state.search, 'aria-label': searchLabel,
     placeholder: entity === '계정' ? '로그인 ID, 표시명, 패키지' : '이름, ID, 메뉴 경로' });
@@ -148,7 +150,7 @@ async function mountPrograms(ctx) {
     if (id !== renderId) return;
     clear(root);
     const tab = (key, label) => h('button', {
-      class: view === key ? 'btn primary small' : 'btn small', type: 'button', text: label,
+      class: view === key ? 'btn primary small' : 'btn small', type: 'button',
       'aria-pressed': String(view === key),
       onclick: async () => {
         if (view === key) return;
@@ -162,7 +164,7 @@ async function mountPrograms(ctx) {
           ctx.toast(errorMessage(error), 'error');
         }
       },
-    });
+    }, icon(key === 'layout' ? 'flow' : 'file'), label);
     root.append(h('div', { class: 'actions menu-edit-tabs', role: 'group', 'aria-label': '관리 화면 선택' },
       tab('layout', '메뉴 배치'), tab('programs', '프로그램 정보')));
     if (view === 'layout') {

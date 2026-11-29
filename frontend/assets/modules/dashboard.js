@@ -1,4 +1,5 @@
 import { clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
+import { icon } from '../js/icons.js';
 import { reportCards, reportGrid, reportNumber, useReportLayout } from './report-view.js';
 import { performancePanels, activityPanels, goalPanels } from './dashboard-workbench.js';
 
@@ -252,20 +253,10 @@ function dailySnapshot(summary, districtName, link) {
       ], comparison)) : null), 'dashboard-daily-panel', link);
 }
 
-function tabIcon(key) {
-  const marks = {
-    performance: () => [3, 12].flatMap((x) => [3, 12].map((y) => svg('rect', { x, y, width: 5, height: 5, rx: 1 }))),
-    activity: () => [svg('path', { d: 'M2 10h4l3-6 3 12 3-6h3' })],
-    goals: () => [svg('circle', { cx: 10, cy: 10, r: 7 }), svg('circle', { cx: 10, cy: 10, r: 3 })],
-  };
-  return svg('svg', { viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor', 'stroke-width': 1.5,
-    'stroke-linejoin': 'round', 'stroke-linecap': 'round', 'aria-hidden': 'true', class: 'dashboard-tab-icon' }, ...marks[key]());
-}
-
 function workbench() {
   const buttons = new Map();
   const panes = new Map();
-  const tabLabels = [['performance', '성과 개요'], ['activity', '활동분석'], ['goals', '목표']];
+  const tabLabels = [['performance', '성과 개요', 'grid'], ['activity', '활동분석', 'activity'], ['goals', '목표', 'target']];
   const tabs = h('div', { class: 'workbench-tabs dashboard-reading-tabs', role: 'tablist', 'aria-label': '대시보드 분석 항목' });
   const root = h('div', { class: 'dashboard-page dashboard-workbench dashboard-reading-workbench' }, tabs);
   let active = tabLabels[0][0];
@@ -280,7 +271,7 @@ function workbench() {
     if (focus) buttons.get(key).focus();
   }
 
-  tabLabels.forEach(([key, title], index) => {
+  tabLabels.forEach(([key, title, glyph], index) => {
     const id = 'reading-tab-' + key;
     const panelId = 'reading-panel-' + key;
     const pane = h('div', {
@@ -298,7 +289,7 @@ function workbench() {
           selectTab(next, true);
         }
       },
-    }, tabIcon(key), h('span', { text: title }));
+    }, icon(glyph), h('span', { text: title }));
     buttons.set(key, button);
     panes.set(key, pane);
     tabs.append(button);
@@ -565,9 +556,9 @@ export async function mount(ctx) {
   }
 
   const periodNav = h('div', { class: 'dashboard-period-navigation', hidden: mode === 'custom' },
-    h('button', { type: 'button', class: 'btn icon', 'aria-label': '이전 기간', text: '‹', onclick: () => setPeriod(from.value, -1) }),
+    h('button', { type: 'button', class: 'btn icon', 'aria-label': '이전 기간', onclick: () => setPeriod(from.value, -1) }, icon('back')),
     h('label', { class: 'dashboard-anchor' }, anchorLabel, anchor),
-    h('button', { type: 'button', class: 'btn icon', 'aria-label': '다음 기간', text: '›', onclick: () => setPeriod(from.value, 1) }),
+    h('button', { type: 'button', class: 'btn icon', 'aria-label': '다음 기간', onclick: () => setPeriod(from.value, 1) }, icon('chevron')),
     today);
   const dateInputs = h('div', { class: 'dashboard-period-navigation dashboard-custom-period', hidden: mode !== 'custom' },
     field('시작일', from), field('종료일', to));

@@ -277,6 +277,31 @@
 }
 
 .dashboard-wb-measure p:empty { display: none; }
+.dashboard-wb-rates .dashboard-wb-measure {
+  --measure-tone: var(--design-rate-ink, var(--d-accent));
+  border-block-start-width: 2px;
+  padding: 12px;
+}
+.dashboard-wb-rates .dashboard-wb-measure[data-tone="regional"] {
+  --measure-tone: var(--design-region-ink, var(--d-accent));
+  background: var(--design-region-tint, var(--d-soft));
+}
+.dashboard-wb-rates .dashboard-wb-measure h3 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  min-height: 2.1em;
+  font-size: 12px;
+  font-weight: 650;
+  word-break: keep-all;
+}
+.dashboard-wb-rates .dashboard-wb-measure svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--measure-tone);
+}
 .dashboard-wb-comparison { color: var(--d-muted); }
 
 .dashboard-wb-activity-totals {

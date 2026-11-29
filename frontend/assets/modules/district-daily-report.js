@@ -1,6 +1,7 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { action, input } from './business-ui.js';
 import { reportNumber, reportScopeFromQuery } from './report-view.js';
+import { icon } from '../js/icons.js';
 
 const API = '/api/programs/districtDailyReport/data/report';
 const target = ['target', '목표'];
@@ -164,7 +165,7 @@ export async function mount(ctx) {
   const date = input('date', scope.date || seoulDay(), { type: 'date', required: true });
   const region = select([['', '권한 내 모든 지역']], '', { name: 'regionCode' });
   const district = select([['', '전체 구역']], '', { name: 'districtCode', disabled: true });
-  const submit = h('button', { type: 'submit', class: 'btn primary', text: '조회' });
+  const submit = h('button', { type: 'submit', class: 'btn primary' }, icon('search'), '조회');
   const today = action('오늘', () => {
     date.value = seoulDay();
     void load();

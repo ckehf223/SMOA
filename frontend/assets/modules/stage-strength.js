@@ -1,4 +1,5 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
+import { icon } from '../js/icons.js';
 import { readTablePageSize, tablePageSizeSelect } from '../js/table-viewport.js';
 import { calendarPeriod, reportCards, reportNumber, reportPeriod, reportTable, useReportLayout } from './report-view.js';
 
@@ -47,7 +48,7 @@ function strengthLabel(stage) {
   return stage ? `${stage.label} · ${count(stage.count)} · ${deviation(stage.deviation)}` : '—';
 }
 
-function renderResults(host, data, stageIndex, visibleKey, rankCount, openBasis) {
+function renderResults(host, data, stageIndex, visibleKey, rankCount, openBasis, rankingControls) {
   const shown = visibleKey === '' ? data.rows : data.rows.filter((row) => groupKey(row, data.grouping) === visibleKey);
   const stage = data.total.stages[stageIndex];
   const groups = [...shown, data.total];
@@ -63,17 +64,18 @@ function renderResults(host, data, stageIndex, visibleKey, rankCount, openBasis)
         row === data.total ? null : h('small', { class: 'stage-strength-deviation', text: deviation(cell.deviation), title: '조직 평균 건수 대비 차이' }));
     } }))];
   clear(host).append(
-    reportCards([[stage.label + ' 신규 실적', count(stage.count)], ['권한 범위 고유 활동자', workers(data.total.workers)],
-      ['활동자 100명당', decimalCount(stage.per100)]], '단계별 조회 요약'),
+    reportTable('기간별 단계향상률 취합', columns, groups, '조회 조건에 해당하는 자료가 없습니다.',
+      '구역별·반별 신규 건수와 직전 단계 대비 비율을 비교합니다. 건수를 선택하면 산정 내역이 열립니다.'),
+    h('p', { class: 'muted stage-strength-basis-note', text: '같은 기간의 단계 실적 비율은 100%를 넘을 수 있습니다. 분모가 0건인 항목은 —로 표시합니다.' }),
+    rankingControls,
+    reportCards([[stage.label + ' 신규 실적', count(stage.count), null, 'flow'], ['권한 범위 고유 활동자', workers(data.total.workers), null, 'people'],
+      ['활동자 100명당', decimalCount(stage.per100), null, 'activity']], '단계별 조회 요약'),
     benchmarkPanel(data.rows, data, stageIndex, rankCount),
     reportTable(`${groupLabel}별 강점과 보완 단계`, [
       { key: 'label', label: groupLabel },
       { label: '평균 대비 가장 높은 단계', render: ({ strong }) => strengthLabel(strong) },
       { label: '평균 대비 가장 낮은 단계', render: ({ weak }) => strengthLabel(weak) },
     ], shown.map(extrema), '비교할 조직 자료가 없습니다.'),
-    reportTable('기간별 단계 실적과 향상률', columns, groups, '조회 조건에 해당하는 자료가 없습니다.',
-      '건수를 선택하면 해당 실적의 산정 내역이 열립니다.'),
-    h('p', { class: 'muted stage-strength-basis-note', text: '같은 기간의 단계 실적 비율은 100%를 넘을 수 있습니다. 분모가 0건인 항목은 —로 표시합니다.' }),
     reportTable(`${stage.label} 활동자 100명당 실적`, [
       { key: 'label', label: groupLabel },
       { label: '신규 건수', render: (row) => count(row.stages[stageIndex].count) },
@@ -161,13 +163,14 @@ export async function mountStageStrength(ctx, container) {
   const queryPanel = h('div', { class: 'stage-strength-result' });
   const status = h('p', { class: 'muted', role: 'status' });
   const search = h('button', { type: 'submit', class: 'btn primary', text: '조회' });
-  const download = h('button', { type: 'button', class: 'btn', text: '엑셀 내보내기', disabled: true, onclick: async () => {
+  const download = h('button', { type: 'button', class: 'btn', disabled: true, onclick: async () => {
     const query = new URLSearchParams(applied);
     if (selectedGroup) query.set('displayGroup', selectedGroup);
     try { await ctx.api.download(`${base}/export/strength.xlsx?${query}`, 'stage-strength.xlsx'); }
     catch (error) { ctx.toast(errorMessage(error), 'error'); }
-  } });
+  } }, icon('download'), '조회 엑셀');
   const range = reportPeriod(from, to, calendar);
+  const displayGroup = h('div', { class: 'stage-strength-scope' });
   const shortcuts = h('div', { class: 'stage-strength-quick-periods', role: 'group', 'aria-label': '완료된 월로 조회' },
     h('span', { text: '완료된 월' }), [1, 3, 6].map((months) => h('button', {
       type: 'button', class: 'btn small', text: `${months}개월`, 'aria-pressed': 'false',
@@ -180,7 +183,7 @@ export async function mountStageStrength(ctx, container) {
     })));
   range.append(shortcuts);
   const filters = h('form', { class: 'panel stage-strength-controls', 'aria-label': '단계 강약 조회 조건',
-    onsubmit: (event) => { event.preventDefault(); void load(); } }, range, field('비교 단위', grouping),
+    onsubmit: (event) => { event.preventDefault(); void load(); } }, range, field('비교 단위', grouping), displayGroup,
     h('div', { class: 'report-filter-actions' }, search, ctx.permissions.export ? download : null));
   let applied = '';
   let selectedStage = 'findings';
@@ -206,19 +209,23 @@ export async function mountStageStrength(ctx, container) {
       const label = data.grouping === 'class' ? '반' : '구역';
       if (!data.rows.some((row) => groupKey(row, data.grouping) === selectedGroup)) selectedGroup = '';
       const visible = select([['', `전체 ${label}`], ...data.rows.map((item) => [groupKey(item, data.grouping), item.label])], selectedGroup, { 'aria-label': `표시 ${label}` });
+      displayGroup.replaceChildren(field(`표시 ${label}`, visible));
       const rank = select(['2', '3', '5'].map((value) => [value, `상위·하위 각 ${value}개`]), ranks);
+      const rankingControls = h('div', { class: 'stage-strength-display-controls' },
+        field('비교할 단계', compare), field('강점·보완 표시 수', rank));
       const results = h('div', { class: 'stage-strength-result' });
       const render = () => {
         selectedStage = compare.value;
         selectedGroup = visible.value;
         ranks = rank.value;
         const stageIndex = Math.max(0, data.total.stages.findIndex((item) => item.key === selectedStage));
+        const focus = rankingControls.contains(document.activeElement) ? document.activeElement : null;
         renderResults(results, data, stageIndex, visible.value, Number(rank.value),
-          (summary, row, cell, trigger) => showBasis(ctx, root, base, summary, row, cell, trigger));
+          (summary, row, cell, trigger) => showBasis(ctx, root, base, summary, row, cell, trigger), rankingControls);
+        focus?.focus({ preventScroll: true });
       };
       for (const control of [compare, visible, rank]) control.addEventListener('change', render);
-      clear(queryPanel).append(h('div', { class: 'stage-strength-display-controls' },
-        field('비교할 단계', compare), field(`표시 ${label}`, visible), field('강점·보완 표시 수', rank)), results);
+      clear(queryPanel).append(results);
       render();
       applied = query.toString();
       [...shortcuts.querySelectorAll('button')].forEach((button, index) => {

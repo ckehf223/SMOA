@@ -1,6 +1,7 @@
 import { badge, field, h, select, table } from '../js/ui.js';
 import { action, anyText, column, districtKey, districtSelect, editor, editorActions, input, mountData, saveRow, section } from './business-ui.js';
 import { mobileRecordList } from './mobile-record-list.js';
+import { icon } from '../js/icons.js';
 
 const active = (row) => row.useInd === 'Y' || row.active === true;
 const useName = (row) => badge(active(row) ? '사용' : '미사용', active(row) ? 'ok' : '');
@@ -8,6 +9,36 @@ const keyword = (value, placeholder) => field('검색', input('q', value, { type
 const membersFormat = new Intl.NumberFormat('ko-KR');
 const codeMap = (data, group) => new Map((data.memberCodes || []).filter((row) => row.groupCode === group)
   .map((row) => [row.code, row.name]));
+
+function directoryChoice(ctx, fieldName, value, selected, glyph, label, detail) {
+  const button = h('button', { type: 'button', class: 'directory-choice', 'aria-pressed': String(selected) },
+    icon(glyph), h('span', {}, h('strong', { text: label }), detail ? h('small', { text: detail }) : null));
+  button.addEventListener('click', () => {
+    const control = ctx.container.querySelector('.business-filters form')?.elements.namedItem(fieldName);
+    if (!control || control.disabled) return;
+    control.value = value;
+    control.focus({ preventScroll: true });
+    control.form.requestSubmit();
+  });
+  return button;
+}
+
+function organizationTree(ctx, data, values) {
+  const selected = districtKey(values);
+  const tree = h('nav', { class: 'directory-tree panel', 'aria-label': '조직 구조' },
+    h('h3', { text: '조직 구조' }),
+    directoryChoice(ctx, 'scope', '', !selected, 'grid', '전체 조직'));
+  for (const region of data.regions) {
+    const districts = data.districts.filter((row) => row.regionCode === region.regionCode);
+    tree.append(h('details', { open: true },
+      h('summary', {}, icon('chevron'), h('span', {}, h('strong', { text: region.name }),
+        h('small', { text: `${region.regionCode} · ${region.active ? '사용' : '미사용'} · ${districts.length}개 구역` }))),
+      h('div', { class: 'directory-branches' }, districts.map((row) =>
+        directoryChoice(ctx, 'scope', districtKey(row), selected === districtKey(row), 'flow',
+          row.districtName, `${row.districtCode} · ${active(row) ? '사용' : '미사용'}`)))));
+  }
+  return tree;
+}
 
 function codeField(name, label, options, value = '') {
   if (!options.size) return field(label, input(name, value, { maxlength: 60 }));
@@ -19,7 +50,7 @@ function codeField(name, label, options, value = '') {
 function organization(ctx) {
   const endpoint = '/api/programs/organization/data/members';
   return mountData(ctx, {
-    xlsx: 'organization.xlsx',
+    xlsx: 'organization.xlsx', exportHost: ctx.pageActions,
     fields: (data, values) => [
       field('구역', districtSelect(data.districts, 'scope', districtKey(values))),
       keyword(values.q, '이름, 구역, 반'),
@@ -55,18 +86,21 @@ function organization(ctx) {
           ? editorActions(context, endpoint, row, open, refresh, '사용 해제')
           : action('편집', () => open(row), 'small'))] : []),
       ], members, '조건에 맞는 구성원이 없습니다.'), 0);
-      return [
-        h('section', { class: 'organization-roster' },
+      const selected = data.districts.find((row) => districtKey(row) === districtKey(values));
+      const register = canWrite ? action('구성원 등록', () => open(), 'primary') : null;
+      register?.prepend(icon('plus'));
+      const memberPanel = h('section', { class: 'panel organization-roster' },
           h('header', { class: 'organization-roster-head' },
             h('div', {}, h('h3', { text: '구성원 명부' }),
               h('p', { class: 'muted', text: `조회 ${membersFormat.format(members.length)}명 · 사용 ${membersFormat.format(activeCount)}명 · 미사용 ${membersFormat.format(members.length - activeCount)}명` })),
-            canWrite ? action('구성원 등록', () => open(), 'primary') : null),
-          roster),
-        h('div', { class: 'grid2' },
-          section('지역', [column('regionCode', '지역 코드'), column('name', '지역명'), column('active', '사용 여부', useName)], data.regions),
-          section('구역', [column('districtCode', '구역 코드'), column('regionName', '지역'), column('districtName', '구역명'),
-            column('active', '사용 여부', useName)], data.districts)),
-      ];
+            register), roster);
+      return [h('div', { class: 'directory-layout' }, organizationTree(ctx, data, values),
+        h('div', { class: 'directory-detail' },
+          h('section', { class: 'panel directory-summary' }, icon('people'), h('div', {},
+            h('h3', { text: selected?.districtName || '전체 구성원' }),
+            h('p', { class: 'muted', text: selected ? `${selected.regionName} / ${selected.districtName}`
+              : `${data.regions.length}개 지역 · ${data.districts.length}개 구역` }))),
+          memberPanel))];
     },
   });
 }
@@ -82,13 +116,17 @@ function codes(ctx) {
       const groupNames = new Map(data.groups.map(({ code, name }) => [code, name]));
       const items = data.items.filter((row) => (!values.group || row.groupCode === values.group)
         && anyText({ ...row, groupName: groupNames.get(row.groupCode) }, values.q, ['name', 'code', 'groupCode', 'groupName']));
-      return [
-        section(`공통코드 (${items.length}건)`, [
+      const groups = h('nav', { class: 'panel directory-tree', 'aria-label': '코드 그룹' },
+        h('h3', { text: '코드 그룹' }),
+        directoryChoice(ctx, 'group', '', !values.group, 'grid', '전체 그룹'),
+        data.groups.map((row) => directoryChoice(ctx, 'group', row.code, values.group === row.code, 'file',
+          row.name, `${row.code} · ${active(row) ? '사용' : '미사용'}`)));
+      const details = section(`${groupNames.get(values.group) || '공통코드'} (${items.length}건)`, [
           column('groupCode', '그룹', (row) => groupNames.get(row.groupCode) || row.groupCode),
           column('code', '코드'), column('name', '코드명'), column('sortOrder', '표시 순서'),
-        ], items),
-        section('코드 그룹', [column('code', '그룹 코드'), column('name', '그룹명'), column('useInd', '사용 여부', useName)], data.groups),
-      ];
+        ], items);
+      details.classList.add('panel', 'directory-detail');
+      return [h('div', { class: 'directory-layout' }, groups, details)];
     },
   });
 }

@@ -2,6 +2,7 @@ import { confirmAction, errorMessage, field, h, notice, select, table } from '..
 import { action, column, districtKey, input, saveRow } from './business-ui.js';
 import { calendarPeriod } from './report-view.js';
 import { prepareReportGrid } from './report-grid.js';
+import { icon } from '../js/icons.js';
 
 const BASE = '/api/programs/regionalActivity';
 const MODES = [['month', '월별'], ['day', '일자별'], ['range', '기간 조회']];
@@ -51,6 +52,8 @@ function recordCell(data, row) {
 function pageButton(label, key, onClick, style = '') {
   const button = action(label, onClick, style);
   if (key) button.dataset.regionalControl = key;
+  const glyph = { 'previous-month': 'back', 'next-month': 'chevron', import: 'upload', export: 'download' }[key];
+  if (glyph) button.prepend(icon(glyph));
   return button;
 }
 
@@ -649,8 +652,8 @@ export async function mount(ctx) {
       else month.value = view.month;
     });
     const monthFields = pickerField('조회월', month, [
-      pageButton('‹', 'previous-month', () => setMonth(shiftMonth(view.month, -1), 'previous-month'), 'regional-month-step'),
-      month, pageButton('›', 'next-month', () => setMonth(shiftMonth(view.month, 1), 'next-month'), 'regional-month-step'),
+      pageButton('', 'previous-month', () => setMonth(shiftMonth(view.month, -1), 'previous-month'), 'regional-month-step'),
+      month, pageButton('', 'next-month', () => setMonth(shiftMonth(view.month, 1), 'next-month'), 'regional-month-step'),
     ]);
     monthFields.querySelector('[data-regional-control="previous-month"]').setAttribute('aria-label', '이전 달');
     monthFields.querySelector('[data-regional-control="next-month"]').setAttribute('aria-label', '다음 달');

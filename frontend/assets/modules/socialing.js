@@ -70,7 +70,8 @@ function analysis(data) {
     column('conversionRate', '전환율', rate),
   ];
   return [summary(data),
-    reportTable('모임별 유입과 전환', [column('label', '모임'), ...counts], groups, '모임별로 집계할 기록이 없습니다.'),
+    reportTable('모임별 유입과 전환', [column('label', '모임'), ...counts], groups, '모임별로 집계할 기록이 없습니다.',
+      '조회 기간의 신규 유입과 대상자 전환을 모임별로 비교합니다.'),
     reportTable('월별 유입과 전환', [column('label', '월'), ...counts], months, '조회 기간에 집계할 접수가 없습니다.')];
 }
 
@@ -83,7 +84,8 @@ function intakes(data) {
     pageSize = size;
     render(0);
   });
-  host.append(h('header', { class: 'list-summary' }, h('h3', { text: '소셜링 명단' }), sizeControl), content);
+  host.append(h('header', { class: 'list-summary' }, h('div', {}, h('h3', { text: '소셜링 명단' }),
+    h('p', { class: 'muted', text: '모임별 외부유입과 대상자 전환 여부를 확인하세요.' })), sizeControl), content);
   const headings = [
     column('name', '이름'), column('programName', '모임', programName),
     column('date', '유입일', (row) => row.date || '—'),
@@ -117,7 +119,7 @@ function intakes(data) {
   const catalog = h('details', { class: 'report-block' }, h('summary', { text: '모임 목록' }),
     table([column('name', '모임'), column('useInd', '사용 여부', (row) => row.useInd === 'Y' ? badge('사용', 'ok') : badge('미사용'))],
       data.programs, '등록된 모임이 없습니다.'));
-  return [summary(data), host, catalog];
+  return [host, summary(data), catalog];
 }
 
 export async function mount(ctx) {
@@ -125,9 +127,11 @@ export async function mount(ctx) {
   const dates = currentDates();
   const calendar = await ctx.api.get('/api/auth/calendar');
   useReportLayout(ctx.container);
+  ctx.container.classList.add('socialing-page');
   return mountData(ctx, {
+    errorTitle: stats ? '모임별 유입과 전환' : '소셜링 명단',
     defaults: stats ? { from: dates.month, to: dates.to } : {},
-    xlsx: stats ? 'socialing-stats.xlsx' : 'socialing.xlsx',
+    xlsx: stats ? 'socialing-stats.xlsx' : 'socialing.xlsx', exportHost: ctx.pageActions,
     fields: (data, values) => [
       socialPeriod(values, calendar.weekStart),
       field('모임', select([['', '전체 모임'], ...data.programs.map((row) => [row.id, row.name])],

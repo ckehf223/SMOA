@@ -1,4 +1,5 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
+import { icon } from '../js/icons.js';
 import { reportCards, reportGrid, reportNumber, useReportLayout } from './report-view.js';
 import { diagnosticActivity } from './diagnostic-activity.js';
 import { demographicsView, periodReview, staffingView } from './diagnostic-groups.js';
@@ -124,9 +125,9 @@ export async function mount(ctx) {
     tabList.append(...tabs);
     const selected = districts.find((row) => row.regionCode === params.get('regionCode') && row.districtCode === params.get('districtCode'));
     const [current, prior] = data.periods;
-    clear(content).append(h('div', { class: 'detail-scope' }, h('strong', { text: current ? dateRange(current.period) : '선택 기간' }),
+    clear(content).append(h('div', { class: 'detail-scope diagnostic-period-caption' }, h('strong', { text: current ? dateRange(current.period) : '선택 기간' }),
       h('span', { text: `${selected?.name || '전체 구역'} · ${params.get('kind') === 'month' ? '월별' : '주별'}` })),
-    ...(current ? [summaryCards(current, prior)] : []), tabList, tabBody);
+    tabList, tabBody, ...(current ? [summaryCards(current, prior)] : []));
     show(active);
   }
 
@@ -141,7 +142,10 @@ export async function mount(ctx) {
     void load();
   }
   const currentPeriod = button('이번 주', () => shift(0));
-  const nextPeriod = button('다음 기간', () => shift(1));
+  const shiftButton = (glyph, name, direction) => h('button', {
+    class: 'btn diagnostic-shift', type: 'button', 'aria-label': name, onclick: () => shift(direction),
+  }, icon(glyph));
+  const nextPeriod = shiftButton('chevron', '다음 기간', 1);
   const unitButtons = Array.from(kind.options, option => button(option.text, () => {
     if (kind.value === option.value) return;
     kind.value = option.value;
@@ -167,7 +171,7 @@ export async function mount(ctx) {
     event.preventDefault(); void load();
   } }, h('div', { class: 'diagnostic-period-group' },
     h('div', { class: 'diagnostic-period-unit', role: 'group', 'aria-label': '기간 단위' }, unitButtons),
-    anchorField, h('div', { class: 'detail-presets' }, button('이전 기간', () => shift(-1)), currentPeriod, nextPeriod)),
+    h('div', { class: 'diagnostic-anchor-row' }, shiftButton('back', '이전 기간', -1), anchorField, nextPeriod, currentPeriod)),
     h('div', { class: 'diagnostic-period-scope' }, field('구역', district), h('div', { class: 'detail-actions' }, submit, download))), status, content);
   await load();
 }

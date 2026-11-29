@@ -6,6 +6,8 @@ import { mountNotConnected } from '../js/placeholder.js';
 import { readTablePageSize, tablePageSizeSelect } from '../js/table-viewport.js';
 import { badge, clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { mobileRecordList } from './mobile-record-list.js';
+import { icon } from '../js/icons.js';
+import { calendarPeriod } from './report-view.js';
 
 const STATUS_LABEL = { active: '진행', dropped: '탈락' };
 const HISTORY_LABEL = {
@@ -174,33 +176,57 @@ function recordTable(columns, rows, name, empty, primaryColumn, onOpen) {
   return mobileRecordList(wrapper, primaryColumn);
 }
 
-function addPageToolbar(root, actions) {
-  const toolbar = h('div', { class: 'record-toolbar actions' }, actions);
-  const title = root.previousElementSibling;
-  if (!title?.matches('.page-title')) {
-    root.append(toolbar);
-    return;
-  }
-  const header = h('header', { class: 'record-page-head' });
-  title.before(header);
-  header.append(title, toolbar);
+function addPageToolbar(ctx, actions) {
+  const buttons = actions.filter(Boolean);
+  if (ctx.pageActions) ctx.pageActions.replaceChildren(...buttons);
+  else if (buttons.length) ctx.container.append(h('div', { class: 'record-toolbar actions' }, buttons));
 }
 
-function pageList(ctx, host, query, unit, render, title) {
+function dateShortcuts(ctx, from, to) {
+  const controls = new Map();
+  let selected = from.value || to.value ? '' : 'all';
+  let revision = 0;
+  const mark = (value) => {
+    selected = value;
+    for (const [key, control] of controls) control.setAttribute('aria-pressed', String(key === selected));
+  };
+  const change = () => { revision++; mark(''); };
+  from.addEventListener('input', change);
+  to.addEventListener('input', change);
+  const presets = [['today', '오늘'], ['yesterday', '전일'], ['week', '금주'], ['month', '금월'], ['all', '전체']];
+  for (const [key, label] of presets) {
+    controls.set(key, action(label, run(ctx, async () => {
+      const request = ++revision;
+      const day = today();
+      const yesterday = new Date(Date.parse(day + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10);
+      const weekStart = key === 'week' ? (await ctx.api.get('/api/auth/calendar')).weekStart : 0;
+      if (request !== revision || !from.isConnected) return;
+      [from.value, to.value] = key === 'today' ? [day, day] : key === 'yesterday' ? [yesterday, yesterday] : calendarPeriod(key, weekStart, day);
+      for (const input of [from, to]) input.dispatchEvent(new Event('input', { bubbles: true }));
+      mark(key);
+      from.form.requestSubmit();
+    }), 'small', { 'aria-pressed': String(key === selected) }));
+  }
+  const bar = h('div', { class: 'record-period-bar', role: 'group', 'aria-label': '빠른 기간 선택' }, [...controls.values()],
+    h('button', { type: 'reset', class: 'btn small ghost', text: '조건 초기화', onclick: () => { revision++; mark('all'); } }));
+  return bar;
+}
+
+function pageList(ctx, host, query, unit, render, title, help) {
   const sizeKey = `${ctx.programId}:${title || '목록'}`;
   let limit = readTablePageSize(sizeKey, 50);
   let offset = 0;
   let requestId = 0;
   const status = h('div', { class: 'record-list-status' });
   const content = h('div');
-  const countBadge = h('span', { class: 'badge' });
+  const countBadge = h('span', { class: 'record-list-count' });
   const pageSize = tablePageSizeSelect(sizeKey, limit, (value) => {
     limit = value;
     void load(0);
   });
   const toolbar = h('header', { class: 'record-list-head' },
-    title ? h('h3', { text: title }) : null,
-    h('div', { class: 'actions' }, title ? countBadge : null, pageSize));
+    title ? h('div', {}, h('h3', {}, title, ' ', countBadge), help ? h('p', { class: 'muted', text: help }) : null) : null,
+    pageSize);
   const panel = h('section', { class: 'panel record-list', tabindex: -1, hidden: true }, toolbar, content);
   host.replaceChildren(status, panel);
 
@@ -412,6 +438,8 @@ async function mountPeople(ctx) {
   const districtOptions = districtsAsOptions(options.districts);
   const districtLabel = labelDistrict(districtOptions);
   const stageLabel = Object.fromEntries((options.stageItems || []).map((s) => [s.value, s.label]));
+  const stageTones = new Map(options.stages.filter((id) => id !== 'NEW').map((id, index) => [id, index % 5]));
+  const stageTag = (id) => badge(stageLabel[id] || id, stageTones.has(id) ? 'workflow-stage stage-tone-' + stageTones.get(id) : 'workflow-stage');
   const filters = { q: '', stageId: '', status: '', district: '', phoneLast4: '', foundFrom: '', foundTo: '', includeDeleted: false };
   const editor = recordDialog('people');
   const listHost = h('div');
@@ -439,7 +467,7 @@ async function mountPeople(ctx) {
         p.introducerName ? h('small', { class: 'muted', text: '인도자 ' + p.introducerName }) : null) },
       ...(!canonical ? [{ label: '식별번호', key: 'code' }] : []),
       { label: '구역', render: districtLabel }, { label: '반', key: 'className' },
-      { label: '단계', render: (p) => p.stageId ? badge(stageLabel[p.stageId] || p.stageId, 'record-stage') : '—' },
+      { label: '단계', render: (p) => p.stageId ? stageTag(p.stageId) : '—' },
       ...(!canonical ? [{ label: '담당자', key: 'worker' }] : []),
       { label: '찾은 날짜', render: (p) => [p.dateUnknown ? '미기록' : p.foundDate, p.foundTime].filter(Boolean).join(' ') },
       { label: '분류1', key: 'classification1' }, { label: '분류2', key: 'classification2' },
@@ -447,7 +475,8 @@ async function mountPeople(ctx) {
         p.deleted ? badge('삭제됨', 'warn') : null) },
       { label: '연락처', render: (p) => (p.hasPhone ? `***-${p.phoneLast4}` : '') },
       ...(canWrite ? [{ label: '관리', render: rowActions }] : []),
-    ], people, '대상자 목록', '조건에 맞는 대상자가 없습니다.', 0, (p) => canWrite && !p.deleted ? showForm(p) : showDetail(p)), '대상자 목록');
+    ], people, '대상자 목록', '조건에 맞는 대상자가 없습니다.', 0, (p) => canWrite && !p.deleted ? showForm(p) : showDetail(p)),
+    '대상자 목록', canWrite ? '이름을 누르면 상세정보를 보고, 행을 더블클릭하면 수정할 수 있습니다.' : '이름을 누르면 대상자의 상세정보와 단계 기록을 볼 수 있습니다.');
   const load = pages.load;
 
   function rowActions(p) {
@@ -483,7 +512,7 @@ async function mountPeople(ctx) {
       h('span', { class: 'record-detail-avatar', 'aria-hidden': 'true', text: [...name][0] }),
       h('div', {}, h('h3', { text: name }), h('p', { class: 'muted', text: [districtLabel(p), p.className].filter(Boolean).join(' · ') })),
       h('div', { class: 'record-detail-badges' },
-        p.stageId ? badge(stageLabel[p.stageId] || p.stageId, 'record-stage') : null,
+        p.stageId ? stageTag(p.stageId) : null,
         badge(STATUS_LABEL[p.status] || p.status, p.status === 'active' ? 'ok' : 'error'),
         p.deleted ? badge('삭제됨', 'warn') : null));
     const sections = PERSON_SECTIONS.map(({ title, fields }) => {
@@ -635,7 +664,7 @@ async function mountPeople(ctx) {
     run(ctx, pages.reset)();
   };
   const detailed = h('details', { class: 'record-filter-more' },
-    h('summary', { text: '상세 조건' }),
+    h('summary', {}, icon('filter'), '상세 조건'),
     h('div', { class: 'record-filter-grid' },
       field('구역', district), field('진행 상태', status), field('연락처 끝 4자리', last4),
       !canonical ? h('label', { class: 'record-filter-checkbox' }, deleted, '삭제 포함') : null));
@@ -650,15 +679,14 @@ async function mountPeople(ctx) {
     field('통합 검색', q), field('현재 단계', stage),
     h('div', { class: 'record-date-range', role: 'group', 'aria-label': '찾은 날짜 범위' },
       field('찾은 날짜(부터)', from), h('span', { 'aria-hidden': 'true', text: '—' }), field('찾은 날짜(까지)', to)),
-    h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit', text: '조회' }),
-      h('button', { class: 'btn ghost', type: 'reset', text: '초기화' }))), detailed);
-  addPageToolbar(root, [
+    h('button', { class: 'btn primary', type: 'submit' }, icon('search'), '조회')), detailed, dateShortcuts(ctx, from, to));
+  addPageToolbar(ctx, [
     ctx.permissions.export ? h('button', {
-      class: 'btn', type: 'button', text: '엑셀 내보내기',
+      class: 'btn', type: 'button',
       onclick: run(ctx, () => ctx.api.download(`${base(ctx)}/export/items.xlsx?${query()}`, 'people.xlsx')),
-    }) : null,
-    canWrite ? action('대상자 등록', () => showForm(null), 'primary') : null,
-    canOpenDaily ? h('a', { class: 'btn primary', href: '#/dailyEvangelism?tab=targets', text: '전도일보에서 대상자 관리' }) : null,
+    }, icon('download'), '엑셀 내보내기') : null,
+    canWrite ? h('button', { class: 'btn primary', type: 'button', onclick: () => showForm(null) }, icon('plus'), '대상자 등록') : null,
+    canOpenDaily ? h('a', { class: 'btn primary', href: '#/dailyEvangelism?tab=targets' }, icon('people'), '전도일보에서 대상자 관리') : null,
   ]);
   root.append(filterForm, listHost, editor.dialog);
   if (!districtOptions.length) root.prepend(notice('warn', '배정된 구역이 없어 표시할 자료가 없습니다. 관리자에게 구역 배정을 요청해 주세요.'));
@@ -728,15 +756,15 @@ async function mountActivities(ctx) {
           class: 'btn small danger', type: 'button', text: '삭제',
           onclick: () => confirmAction('이 활동 기록을 삭제할까요?') && run(ctx, () => ctx.api.del(`${base(ctx)}/items/${a.id}?rowVersion=${a.rowVersion}`), '삭제했습니다.', load)(),
         })) }] : []),
-    ], activities, '활동 목록', '조건에 맞는 활동 기록이 없습니다.', 1, showDetail), '활동 목록');
+    ], activities, '활동 목록', '조건에 맞는 활동 기록이 없습니다.', 1, showDetail), '활동 목록', '활동자 이름을 누르거나 행을 더블클릭하면 상세정보를 볼 수 있습니다.');
   let summaryRequest = 0;
   async function load(reset = false) {
     const id = ++summaryRequest;
     const [summary] = await Promise.all([ctx.api.get(`${base(ctx)}/summary?${query()}`), reset ? pages.reset() : pages.load()]);
     if (id !== summaryRequest) return;
     clear(summaryHost).append(h('div', { class: 'record-activity-metrics' },
-      [['대상자 활동', summary.personActivities], ['독립 활동', summary.standaloneActivities]].map(([label, metric]) =>
-        h('article', { class: 'panel record-metric-card' }, h('h3', { text: label }),
+      [['대상자 활동', summary.personActivities, 'people'], ['독립 활동', summary.standaloneActivities, 'activity']].map(([label, metric, glyph]) =>
+        h('article', { class: 'panel record-metric-card' }, h('h3', {}, label, icon(glyph)),
           h('strong', { text: metric.count.toLocaleString('ko-KR') }, h('small', { text: '건' })),
           h('p', { class: 'muted', text: '활동 시간 ' + metric.minutes.toLocaleString('ko-KR') + '분' })))));
   }
@@ -810,7 +838,7 @@ async function mountActivities(ctx) {
     Object.assign(filters, { personId: personFilter.value, standalone: kind.value, district: districtFilter.value, from: from.value, to: to.value });
     run(ctx, () => load(true))();
   };
-  addPageToolbar(root, [canWrite ? action('활동 등록', () => showForm(null), 'primary') : null]);
+  addPageToolbar(ctx, [canWrite ? h('button', { class: 'btn primary', type: 'button', onclick: () => showForm(null) }, icon('plus'), '활동 등록') : null]);
   root.append(h('form', { class: 'panel record-filters', 'aria-label': '활동 조회 조건',
     onsubmit: (event) => { event.preventDefault(); apply(); },
     onreset: () => setTimeout(apply, 0),
@@ -818,10 +846,9 @@ async function mountActivities(ctx) {
     field('대상자', personFilter), field('구분', kind), field('구역', districtFilter),
     h('div', { class: 'record-date-range', role: 'group', 'aria-label': '활동 날짜 범위' },
       field('시작일', from), h('span', { 'aria-hidden': 'true', text: '—' }), field('종료일', to)),
-    h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit', text: '조회' }),
-      h('button', { class: 'btn ghost', type: 'reset', text: '초기화' })))));
+    h('button', { class: 'btn primary', type: 'submit' }, icon('search'), '조회')), dateShortcuts(ctx, from, to)));
   if (canWrite && people === null) root.append(notice('warn', '대상자 목록을 읽을 권한이 없어 대상자 활동을 연결할 수 없습니다(독립 활동은 등록할 수 있습니다).'));
-  root.append(summaryHost, listHost, editor.dialog);
+  root.append(listHost, summaryHost, editor.dialog);
   await load();
 }
 
@@ -854,8 +881,8 @@ async function mountActivityTimes(ctx, options) {
   let summaryId = 0;
   const query = () => new URLSearchParams(filters);
   const canOpen = ctx.me?.permissions?.afterAll?.read && ctx.me?.menus?.some((menu) => menu.programId === 'afterAll');
-  const reportLink = () => h('a', { href: '#/afterAll', class: 'btn small', text: '사후 기록 열기' });
-  const pages = pageList(ctx, list, query, '시간 구간', (rows) => recordTable([
+  const reportLink = () => h('a', { href: '#/afterAll', class: 'btn small' }, icon('file'), '사후 기록 열기');
+  const pages = pageList(ctx, list, query, '건', (rows) => recordTable([
     { label: '활동일', key: 'date' },
     { label: '활동자 · 조직', render: (row) => h('div', { class: 'record-person' },
       action(row.worker || '활동자 미기록', () => showDetail(row), 'record-person-link'),
@@ -865,7 +892,7 @@ async function mountActivityTimes(ctx, options) {
     { label: '활동 시각', render: intervalLabel },
     { label: '기록 시간', render: (row) => formatMinutes(row.minutes) },
     { label: '활동 종류', render: (row) => row.type ? badge(row.type, 'record-stage') : '—' },
-  ], rows, '일별 활동시간', '조건에 맞는 활동 시간 기록이 없습니다.', 1, showDetail), '활동 시간 목록');
+  ], rows, '일별 활동시간', '조건에 맞는 활동 시간 기록이 없습니다.', 1, showDetail), '활동 시간 목록', '활동자 이름을 누르거나 행을 더블클릭하면 기록한 시간과 장소를 볼 수 있습니다.');
 
   function showDetail(row) {
     editor.show(h('section', { class: 'record-form' },
@@ -887,17 +914,17 @@ async function mountActivityTimes(ctx, options) {
       if (id !== summaryId) return;
       const metric = result.timeSegments;
       summary.replaceChildren(
-        metricCard('기록 시간 합계', formatMinutes(metric.minutes), '입력된 시간 구간의 합계'),
-        metricCard('활동 시간 기록', number.format(metric.count) + '건', '시간 구간 수'),
-        metricCard('시각 확인 필요', number.format(metric.missingTimeCount) + '건', '시간을 계산할 수 없는 구간'));
+        metricCard('기록 시간 합계', formatMinutes(metric.minutes), '입력된 시간 구간의 합계', 'clock'),
+        metricCard('활동 시간 기록', number.format(metric.count) + '건', '시간 구간 수', 'activity'),
+        metricCard('시각 확인 필요', number.format(metric.missingTimeCount) + '건', '시간을 계산할 수 없는 구간', 'search'));
       clear(summaryStatus);
     } catch (error) {
       if (id === summaryId) summaryStatus.replaceChildren(recordFeedback(ctx, error, loadSummary, summary.hasChildNodes()));
     }
   }
 
-  function metricCard(label, value, description) {
-    return h('article', { class: 'panel record-metric-card' }, h('h3', { text: label }),
+  function metricCard(label, value, description, glyph) {
+    return h('article', { class: 'panel record-metric-card' }, h('h3', {}, label, icon(glyph)),
       h('strong', { text: value }), h('p', { class: 'muted', text: description }));
   }
 
@@ -931,15 +958,15 @@ async function mountActivityTimes(ctx, options) {
     return Promise.all([loadSummary(), pages.reset()]);
   }
 
-  addPageToolbar(root, [canOpen ? reportLink() : null]);
+  addPageToolbar(ctx, [canOpen ? reportLink() : null]);
   root.append(h('form', { class: 'panel record-filters', 'aria-label': '활동 시간 조회 조건',
     onsubmit: (event) => { event.preventDefault(); apply(); },
   }, h('div', { class: 'record-filter-primary' }, field('구역', district),
     h('div', { class: 'record-date-range', role: 'group', 'aria-label': '활동 날짜 범위' },
       field('시작일', from), h('span', { 'aria-hidden': 'true', text: '—' }), field('종료일', to)),
-    h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit', text: '조회' }))),
+    h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, icon('search'), '조회'))),
     h('div', { class: 'actions record-time-presets' }, presets.map((preset) => preset[2])), rangeError),
-    summaryStatus, summary, list, editor.dialog);
+    list, summaryStatus, summary, editor.dialog);
   await apply();
 }
 

@@ -1,5 +1,5 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
-import { reportCards, reportNumber, reportPeriod, reportTable, useReportLayout } from './report-view.js';
+import { reportCards, reportExport, reportNumber, reportPeriod, reportTable, useReportLayout } from './report-view.js';
 import { cohortTable, currentWeek, dimensionSelects, initialScope, introducerSelect, periodLabel, reportQuery, reportSelection, resetConditions } from './performance-filters.js';
 import { mountFindingDetail, mountFullTime } from './member-history.js';
 
@@ -84,17 +84,22 @@ function rankingOverview(data, group) {
 }
 
 function classParticipation(detail) {
-  return h('div', {},
-    reportTable('반별 활동 기록 참여', [
+  const cardGrid = h('div', { class: 'class-participation-cards' }, detail.engagement.map(row =>
+    h('article', {}, h('h3', { text: row.className }), h('div', { class: 'class-card-rate' },
+      h('small', { text: '전체 활동자율' }), h('strong', { text: percent(ratio(row.active, row.roster)) })),
+    h('dl', {}, [['현재 명부', row.roster], ['전체 활동자', row.active], ['적극적 활동자', row.proactive],
+      ['노방 참여', row.street], ['소셜링 참여', row.social]].map(([label, value]) =>
+      h('div', {}, h('dt', { text: label }), h('dd', { text: reportNumber(value) + '명' })))))));
+  return h('div', { class: 'class-participation' },
+    h('section', { class: 'performance-insight panel' }, h('header', { class: 'performance-insight-head' },
+      h('div', {}, h('h2', { text: '반별 활동 기록 참여' }),
+      h('p', { text: '현재 명부에서 기간 내 지역활동기록 상태 1~3을 기록한 구성원을 한 번씩 셉니다.' }))),
+    detail.engagement.length ? cardGrid : h('p', { class: 'muted', text: '해당하는 반 명부가 없습니다.' })),
+    h('details', { class: 'performance-ratio-details' }, h('summary', { text: '반별 활동 기록 표로 보기' }), reportTable('반별 활동 기록 참여', [
       { key: 'className', label: '반' }, { key: 'roster', label: '현재 명부' }, { key: 'active', label: '전체 활동자' },
       { key: 'proactive', label: '적극적 활동자' }, { key: 'street', label: '노방 참여' }, { key: 'social', label: '소셜링 참여' },
       { label: '전체 활동자율', render: (row) => percent(ratio(row.active, row.roster)) },
-    ], detail.engagement, '해당하는 반 명부가 없습니다.', '현재 명부에서 기간 내 지역활동기록 상태 1~3을 기록한 구성원을 한 번씩 셉니다.'),
-    reportTable('반별 목표 달성', [
-      { key: 'className', label: '반' }, { key: 'stage', label: '단계' }, { key: 'actual', label: '실적' },
-      { key: 'target', label: '목표' }, { label: '달성률', render: (row) => percent(ratio(row.actual, row.target)) },
-    ], detail.goals, '선택한 기간과 구역에 등록된 반별 목표가 없습니다.',
-    '기간이 일치하는 목표와 같은 반의 전체 분류·직업 실적을 비교합니다.'));
+    ], detail.engagement, '해당하는 반 명부가 없습니다.')));
 }
 
 function leaders(data, selectMember) {
@@ -102,12 +107,15 @@ function leaders(data, selectMember) {
   const cards = stages.map((m) => {
     const top = Math.max(0, ...data.rows.map((r) => r.values[m.key]));
     const tied = top ? data.rows.filter((r) => r.values[m.key] === top) : [];
-    return h('article', { class: 'report-card' }, h('h3', { text: m.label }),
-      h('strong', { text: top ? reportNumber(top) + '건' : '실적 없음' }),
+    return h('article', {}, h('h3', { text: m.label }),
+      top ? h('p', {}, h('strong', { text: reportNumber(top) }), '건', tied.length > 1 ? h('small', { text: '공동 1위' }) : null)
+        : h('p', { class: 'muted', text: '실적 없음' }),
       tied.map((row) => h('button', { class: 'report-group-link', type: 'button',
         text: row.group + ' · ' + row.district, onclick: () => selectMember(row.selection) })));
   });
-  return h('section', { class: 'report-block' }, h('h3', { text: '단계별 최다 창출자' }), h('div', { class: 'report-cards' }, cards));
+  return h('section', { class: 'panel performance-insight' }, h('header', { class: 'performance-insight-head' },
+    h('div', {}, h('h2', { text: '단계별 최다 창출자' }), h('p', { text: '조회 조건에 해당하는 인도자의 단계별 신규 건수입니다.' }))),
+    h('div', { class: 'performance-leader-cards' }, cards));
 }
 
 function renderOverview(results, data, group, districtName, classification, className, chooseMember, sort = 'configured') {
@@ -129,11 +137,11 @@ function renderOverview(results, data, group, districtName, classification, clas
     (b.values.minutes ? b.values.matched / b.values.minutes : -1) - (a.values.minutes ? a.values.matched / a.values.minutes : -1));
   const visible = sorted.length ? [...sorted, total] : [];
   const cards = group ? [
-    ['찾B', countText(data.total.findings)],
-    ['만픽', countText(data.total.manpik)],
-    ['활동 건수', countText(data.total.activities)],
-    ['노방 활동 시간', duration(data.total.minutes)],
-  ] : data.metrics.slice(0, 4).map(({ key, label }) => [label, countText(data.total[key])]);
+    ['찾B', countText(data.total.findings), null, 'target'],
+    ['만픽', countText(data.total.manpik), null, 'flow'],
+    ['활동 건수', countText(data.total.activities), null, 'activity'],
+    ['노방 활동 시간', duration(data.total.minutes), null, 'clock'],
+  ] : data.metrics.slice(0, 4).map(({ key, label }) => [label, countText(data.total[key]), null, 'flow']);
   const stageColumns = data.metrics.filter((metric) => !['activities', 'minutes', 'matched'].includes(metric.key))
     .map((metric) => ({ label: metric.label, render: (row) => reportNumber(row.values[metric.key]) }));
   const activityColumns = [
@@ -142,19 +150,21 @@ function renderOverview(results, data, group, districtName, classification, clas
     { label: '본인 활동 중 찾기', render: (row) => reportNumber(row.values.matched) },
     { label: '시간당 찾기', render: (row) => row.values.minutes ? (row.values.matched * 60 / row.values.minutes).toFixed(2) + '건' : '—' },
   ];
+  const stages = reportTable(group ? '기간 내 단계별 실적' : '기간별 단계 실적과 비율', [...columns, ...(group ? stageColumns : counts)], visible,
+    '선택 조건에 해당하는 실적이 없습니다.', group
+      ? '찾은 날짜와 저장된 단계 날짜를 기준으로 집계합니다. 반별 조회는 권한 내 조회 구역의 같은 반을 합산합니다.'
+      : '각 칸에 신규 건수, 직전 단계 대비 비율, 조회 범위 전체 비율과의 차이를 표시합니다.');
+  const participation = group && reportTable(group === '반' ? '반별 참여 데이터' : '개인별 참여와 실적',
+    [...columns, ...activityColumns], visible, '선택 조건에 해당하는 활동이 없습니다.',
+    '활동 건수는 선택한 분류의 기록입니다. 노방 순활동시간은 한 사람의 겹치는 구간을 합산하며, 시간당 찾기는 본인 활동 중 찾기를 순활동시간으로 나눈 값입니다.');
   clear(results).append(
     h('div', { class: 'performance-result-scope' },
       h('strong', { text: periodLabel(data.period) }),
       h('span', { text: [districtName, '분류2 ' + (classification || '전체'), className ? '반 ' + className : null].filter(Boolean).join(' · ') })),
+    ...(group ? group === '반' ? [stages, participation, cohortTable(data, group)] : [participation, stages, cohortTable(data, group)] : [stages]),
     reportCards(cards, '기간 실적 요약'),
     data.rows.length ? group ? rankingOverview(data, group) : stageOverview(data)
-      : notice('info', '선택 조건에 해당하는 실적이나 활동 기록이 없습니다.'),
-    ...(group ? [cohortTable(data, group), reportTable('참여 데이터', [...columns, ...activityColumns], visible,
-      '선택 조건에 해당하는 활동이 없습니다.', '활동 건수는 선택한 분류의 기록입니다. 노방 순활동시간은 한 사람의 겹치는 구간을 합산하며, 시간당 찾기는 본인 활동 중 찾기를 순활동시간으로 나눈 값입니다.')] : []),
-    reportTable(group ? '기간 내 단계별 실적' : '기간별 단계 실적과 비율', [...columns, ...(group ? stageColumns : counts)], visible,
-      '선택 조건에 해당하는 실적이 없습니다.', group
-        ? '찾은 날짜와 저장된 단계 날짜를 기준으로 집계합니다. 반별 조회는 권한 내 조회 구역의 같은 반을 합산합니다.'
-        : '각 칸에 신규 건수, 직전 단계 대비 비율, 조회 범위 전체 비율과의 차이를 표시합니다.'));
+      : notice('info', '선택 조건에 해당하는 실적이나 활동 기록이 없습니다.'));
   if (!group && data.rows.length) results.append(h('details', { class: 'performance-ratio-details' },
     h('summary', { text: '비율 산출 건수 보기' }), reportTable('전체 단계별 실적 비율', [
     { key: 'prior', label: '직전 단계' }, { key: 'stage', label: '비교 단계' },
@@ -194,16 +204,18 @@ export async function mount(ctx) {
 async function mountTabs(ctx, tabs) {
   const namespace = ctx.programId + '-performance';
   const tablist = h('div', { class: 'performance-history-tabs', role: 'tablist', 'aria-label': '조회 화면' });
+  const headerExports = ctx.pageActions && ctx.programId !== 'stagePerformance' && ctx.permissions?.export;
   let active = 0;
   const items = tabs.map(({ id, label, open }, index) => {
     const tabId = namespace + '-' + id;
-    return { open, started: false, mountVersion: 0,
+    return { open, started: false, mountVersion: 0, actionSlot: headerExports ? h('div', { class: 'actions' }) : null,
       button: h('button', { type: 'button', class: 'btn', role: 'tab', id: tabId, text: label,
         'aria-controls': tabId + '-panel', onclick: () => { void activate(index); } }),
       panel: h('section', { role: 'tabpanel', id: tabId + '-panel', 'aria-labelledby': tabId }),
     };
   });
   tablist.append(...items.map((tab) => tab.button));
+  if (headerExports) ctx.pageActions.append(...items.map(tab => tab.actionSlot));
   tablist.addEventListener('keydown', (event) => {
     const next = { ArrowLeft: (active + items.length - 1) % items.length, ArrowRight: (active + 1) % items.length,
       Home: 0, End: items.length - 1 }[event.key];
@@ -217,11 +229,12 @@ async function mountTabs(ctx, tabs) {
 
   async function activate(index) {
     active = index;
-    items.forEach(({ button, panel }, i) => {
+    items.forEach(({ button, panel, actionSlot }, i) => {
       button.classList.toggle('primary', i === index);
       button.setAttribute('aria-selected', String(i === index));
       button.tabIndex = i === index ? 0 : -1;
       panel.hidden = i !== index;
+      if (actionSlot) actionSlot.hidden = i !== index;
     });
     const tab = items[index];
     const scoped = index < 2 && ['memberData', 'classData'].includes(ctx.programId);
@@ -232,7 +245,7 @@ async function mountTabs(ctx, tabs) {
     const mountVersion = ++tab.mountVersion;
     clear(tab.panel);
     try {
-      await tab.open({ ...ctx, container: tab.panel, shareSelection(values) {
+      await tab.open({ ...ctx, container: tab.panel, pageActions: tab.actionSlot, shareSelection(values) {
         if (tab.mountVersion !== mountVersion) return;
         Object.assign(ctx.performanceSelection, values);
         tab.selection = JSON.stringify(ctx.performanceSelection);
@@ -279,12 +292,14 @@ async function mountOverview(ctx) {
   let query = '';
   let pending = false;
   let sortMode = 'configured';
-  const form = h('form', { class: 'panel performance-filters', 'aria-label': '성과 분석 조회 조건',
+  const period = reportPeriod(from, to, { weekStart: choices.weekStart, all: true });
+  const form = h('form', { class: 'panel performance-filters performance-overview-filters', 'aria-label': '성과 분석 조회 조건',
     onsubmit: (event) => { event.preventDefault(); void load(); } },
-    reportPeriod(from, to, { weekStart: choices.weekStart, all: true }), h('div', { class: 'performance-scope-filters' },
+    period, h('div', { class: 'performance-scope-filters' },
       field('구역', district), field('반', className), field('직업구분', employment), field('분류2', classification),
       introducer ? field('인도자', introducer.member) : null),
-    h('div', { class: 'report-filter-actions' }, submit, resetConditions(controls, introducer, load), ctx.permissions.export ? download : null));
+    h('div', { class: 'report-filter-actions' }, period.querySelector('.report-presets'), resetConditions(controls, introducer, load),
+      submit, reportExport(ctx, download, '데이터 엑셀')));
   for (const control of Object.values(controls)) control.addEventListener?.('change', () => {
     if (form.checkValidity()) void load();
   });
@@ -320,7 +335,8 @@ async function mountOverview(ctx) {
       } : null;
       function render() {
         renderOverview(results, data, group, districtName, kind, classLabel, choose, sortMode);
-        if (introducer && !filters.has('member')) results.append(leaders(data, choose));
+        const scopeHeading = results.querySelector('.performance-result-scope');
+        if (introducer && !filters.has('member')) scopeHeading.after(leaders(data, choose));
         if (group) {
           const order = select([['configured', '등록 순서'], ['findings', '찾기순'], ['efficiency', '시간당 찾기순'],
             ['name', group === '반' ? '반 이름순' : '이름순']], sortMode);
@@ -328,7 +344,14 @@ async function mountOverview(ctx) {
           order.name = 'row-order';
           results.querySelector('.performance-result-scope')?.append(field('표 정렬', order));
           const detail = data.participation;
-          if (group === '반') results.append(classParticipation(detail));
+          if (group === '반') {
+            scopeHeading.after(classParticipation(detail));
+            results.querySelector(':scope > .report-block').after(reportTable('반별 목표 달성', [
+              { key: 'className', label: '반' }, { key: 'stage', label: '단계' }, { key: 'actual', label: '실적' },
+              { key: 'target', label: '목표' }, { label: '달성률', render: (row) => percent(ratio(row.actual, row.target)) },
+            ], detail.goals, '선택한 기간과 구역에 등록된 반별 목표가 없습니다.',
+            '기간이 일치하는 목표와 같은 반의 전체 분류·직업 실적을 비교합니다.'));
+          }
           const intervals = detail.intervals;
           results.append(h('details', { class: 'performance-ratio-details' },
             h('summary', { text: '활동 구간 원기록 · ' + reportNumber(detail.intervalCount) + '구간' }),

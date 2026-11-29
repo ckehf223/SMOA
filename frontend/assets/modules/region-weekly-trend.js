@@ -1,4 +1,5 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
+import { icon } from '../js/icons.js';
 import { districtKey } from './business-ui.js';
 import { reportGrid } from './report-view.js';
 import { districtTrendCard } from './region-trend-chart.js';
@@ -94,7 +95,7 @@ export function weeklyTrend(ctx, state) {
   const metric = select(METRICS, state.metric || 'count', { 'aria-label': '지표' });
   const submit = h('button', { type: 'submit', class: 'btn primary', text: '조회' });
   const program = ctx.programId === 'stagePerformance' ? 'stagePerformance' : 'regionData';
-  const download = ctx.permissions.export ? h('button', { type: 'button', class: 'btn', disabled: true, text: '조회 엑셀', onclick: async () => {
+  const download = ctx.permissions.export ? h('button', { type: 'button', class: 'btn', disabled: true, onclick: async () => {
     const query = new URLSearchParams({ anchor: data.anchor, includeCurrent: String(state.includeCurrent), stage: stage.value });
     if (state.region) query.set('regionCode', state.region);
     for (const [prefix, item] of [['primary', state.district], ['compare', state.compare]]) if (item) {
@@ -104,7 +105,7 @@ export function weeklyTrend(ctx, state) {
     }
     try { await ctx.api.download('/api/programs/' + program + '/export/weekly-trend.xlsx?' + query, '구역별 8주 추이.xlsx'); }
     catch (error) { ctx.toast(errorMessage(error), 'error'); }
-  } }) : null;
+  } }, icon('download'), '조회 엑셀') : null;
   const status = h('div');
   const results = h('div', { class: 'region-trend-results' });
   const filters = h('form', { class: 'panel region-trend-filters', 'aria-label': '8주 추이 조회 조건',

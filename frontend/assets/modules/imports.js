@@ -1,5 +1,7 @@
 import { clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { parse } from '/assets/daily/daily-area-report.js';
+import { icon } from '../js/icons.js';
+import { useReportLayout } from './report-view.js';
 
 const activityLabels = ['적극적 활동자', '전도비 후원자', '소극적 활동자', '비활동자'];
 const compact = (value) => String(value || '').normalize('NFC').replace(/\s/g, '');
@@ -18,11 +20,10 @@ export async function mount(ctx) {
 }
 
 async function templates(ctx) {
+  useReportLayout(ctx.container);
   const entries = await ctx.api.get('/api/programs/reports/templates');
-  const list = h('ul');
   const status = h('div', { role: 'status' });
-  entries.forEach(({ id, name }) => list.append(h('li', {}, name, ' ',
-    ctx.permissions.export ? h('button', { type: 'button', class: 'btn small', text: '엑셀 양식 받기',
+  const download = ({ id, name }) => h('button', { type: 'button', class: 'btn',
       onclick: async () => {
         try {
           await ctx.api.download(`/api/programs/reports/export/${id}.xlsx`, `${name}.xlsx`);
@@ -30,18 +31,32 @@ async function templates(ctx) {
           clear(status).append(notice('error', errorMessage(error)));
         }
       },
-    }) : null)));
-  ctx.container.append(h('section', { class: 'panel' }, h('h3', { text: '엑셀 양식' }), list, status));
+    }, icon('download'), name);
+  const panels = [
+    ['활동·찾기 일보 변환', '구역 일보를 붙여넣고 활동자와 찾기·업데이트 내역을 확인합니다.',
+      entries.filter(item => item.id === 'daily-input')],
+    ['데이터별 개별 엑셀 입력', '대상자와 활동 기록을 입력할 양식을 선택하세요.',
+      entries.filter(item => item.id !== 'daily-input')],
+  ];
+  const dailyAccess = ctx.me?.permissions?.daily;
+  const dailyLink = dailyAccess?.read && dailyAccess.access && ctx.me?.menus?.some(menu => menu.programId === 'daily')
+    ? h('a', { class: 'btn primary', href: '#/daily', text: '일보 변환 열기' }) : null;
+  ctx.container.append(h('div', { class: 'report-template-panels' }, panels.map(([title, hint, items], index) =>
+    h('section', { class: 'panel' }, h('h3', { text: title }), h('p', { class: 'muted', text: hint }),
+      h('div', { class: 'actions' }, index === 0 ? dailyLink : null,
+        items.map(entry => ctx.permissions.export ? download(entry) : h('span', { text: entry.name })))))),
+    status);
 }
 
 async function daily(ctx) {
   const districts = await ctx.api.get('/api/programs/daily/options');
   const year = h('input', { type: 'number', min: 1900, max: 9999,
     value: new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 4), required: true });
-  const text = h('textarea', { maxlength: 200000, rows: 8, required: true, placeholder: '구역명과 보고일이 포함된 일보를 붙여넣으세요.' });
+  const text = h('textarea', { maxlength: 200000, rows: 12, required: true, spellcheck: 'false',
+    placeholder: '<1구역 일일보고>부터 마지막 구역까지 이어서 붙여넣으세요.' });
   const result = h('div');
   const state = h('div', { role: 'status' });
-  const form = h('form', { class: 'panel', onsubmit: (event) => {
+  const form = h('form', { class: 'daily-conversion-form', onsubmit: (event) => {
     event.preventDefault();
     clear(result);
     clear(state);
@@ -50,9 +65,11 @@ async function daily(ctx) {
     } catch (error) {
       state.append(notice('error', mask(errorMessage(error))));
     }
-  } }, field('기준 연도', year), field('구역 일보', text),
-  h('button', { type: 'submit', class: 'btn primary', text: '변환 미리보기' }));
-  ctx.container.append(form, state, result);
+  } }, field('보고 연도', year), field('일보 원문', text),
+  h('div', { class: 'actions' }, h('button', { type: 'submit', class: 'btn primary' }, icon('file'), '변환 미리보기')));
+  ctx.container.append(h('section', { class: 'panel daily-conversion-panel' },
+    h('header', {}, h('h3', { text: '구역 일보 통합 변환' }),
+      h('p', { class: 'muted', text: '활동자와 대상자 기록을 확인하고 엑셀로 저장합니다.' })), form), state, result);
 
   function render({ reports, warnings }) {
     const selections = [];
@@ -62,7 +79,7 @@ async function daily(ctx) {
       h('summary', { text: '확인할 항목 ' + warnings.length + '건' }),
       h('ul', {}, warnings.slice(0, 100).map((line) => h('li', { text: mask(line) })))));
     if (ctx.permissions.export && districts.length) {
-      const download = h('button', { type: 'button', class: 'btn primary', text: '변환 결과 엑셀 받기',
+      const download = h('button', { type: 'button', class: 'btn primary',
         onclick: async () => {
           download.disabled = true;
           clear(state);
@@ -88,7 +105,7 @@ async function daily(ctx) {
             download.disabled = false;
           }
         },
-      });
+      }, icon('download'), '변환 결과 엑셀 받기');
       buttons.append(download);
       result.append(h('div', { class: 'panel' }, buttons));
     }
@@ -106,8 +123,8 @@ async function daily(ctx) {
         { label: '대상자', render: (item) => mask(item.name) }, { label: '인도자', render: (item) => mask(item.introducer) },
         { label: '상담사', render: (item) => mask(item.teacher) }, { label: '탈락사유', render: (item) => mask(item.reason) },
       ], report.changes.slice(0, 200));
-      result.append(h('section', { class: 'panel' },
-        h('h3', { text: [mask(report.district), report.date].join(' · ') }),
+      result.append(h('section', { class: 'panel daily-conversion-preview' },
+        h('header', {}, h('h3', { text: [mask(report.district), report.date].join(' · ') })),
         ctx.permissions.export ? field('엑셀에 표시할 구역', district) : null,
         h('details', { open: true }, h('summary', { text: '활동자 ' + report.activities.length + '명' }), activity),
         h('details', { open: true }, h('summary', { text: '대상자 ' + report.changes.length + '건' }), people),

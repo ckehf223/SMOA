@@ -1,5 +1,6 @@
 import { menuPath } from './menu-layout.js';
 import { h } from './ui.js';
+import { programIcon } from './icons.js';
 
 const recentLimit = 5;
 const normalize = (value) => value.normalize('NFKC').toLocaleLowerCase('ko-KR').replace(/[\s/·._-]+/gu, '');
@@ -80,7 +81,7 @@ export function installProgramFinder({ navigate, closeNavigation }) {
           const option = h('button', {
             type: 'button', id: 'program-finder-option-' + options.length, role: 'option', tabindex: -1,
             'aria-selected': 'false', class: 'program-finder-choice', onclick: () => choose(item.programId),
-          }, h('strong', { text: item.name }),
+          }, programIcon(item.programId), h('strong', { text: item.name }),
           item.group ? h('span', { text: menuPath(item.group).join(' / ') }) : null);
           options.push(option);
           return option;

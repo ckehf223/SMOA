@@ -1,5 +1,5 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
-import { reportCards, reportNumber, reportPeriod, reportTable } from './report-view.js';
+import { reportCards, reportExport, reportNumber, reportPeriod, reportTable } from './report-view.js';
 
 import { currentWeek, dimensionSelects, introducerSelect, periodLabel, reportQuery, reportSelection, resetConditions } from './performance-filters.js';
 
@@ -50,7 +50,7 @@ export async function mountFullTime(ctx, container) {
   const form = h('form', { class: 'panel performance-filters performance-history-filters', 'aria-label': '전일자 전도현황 조회 조건',
     onsubmit: (event) => { event.preventDefault(); void load(); } },
   h('div', { class: 'performance-scope-filters' }, field('기준일', anchor), field('구역', district), field('이름', search)),
-  h('div', { class: 'report-filter-actions' }, submit, ctx.permissions.export ? download : null));
+  h('div', { class: 'report-filter-actions' }, submit, reportExport(ctx, download, '현황 엑셀')));
   download.addEventListener('click', async () => {
     try {
       await ctx.api.download(base + '/export/full-time.xlsx?' + loadedFilters, `SMOA-전일자-전도현황-${loadedAnchor}.xlsx`);
@@ -131,7 +131,7 @@ export async function mountFindingDetail(ctx, container) {
   reportPeriod(from, to, { weekStart: choices.weekStart, all: true }), h('div', { class: 'performance-scope-filters' },
     field('구역', district), field('반', className), field('직업구분', employment), field('분류2', classification),
     introducer ? field('인도자', introducer.member) : null),
-  h('div', { class: 'report-filter-actions' }, submit, resetConditions(controls, introducer, load), ctx.permissions.export ? download : null));
+  h('div', { class: 'report-filter-actions' }, submit, resetConditions(controls, introducer, load), reportExport(ctx, download, '찾기 상세 엑셀')));
   for (const control of Object.values(controls)) control.addEventListener?.('change', () => {
     if (form.checkValidity()) void load();
   });

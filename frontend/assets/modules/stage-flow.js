@@ -1,4 +1,5 @@
-import { clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
+import { badge, clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
+import { icon } from '../js/icons.js';
 import { calendarPeriod, reportGrid, useReportLayout } from './report-view.js';
 import { dimensionSelects, introducerSelect, reportQuery } from './performance-filters.js';
 
@@ -33,18 +34,19 @@ export async function mountStageFlow(ctx, districts) {
   const after = select([['', '전체 도착 단계'], ...stageOptions], '', { name: 'toStage' });
   const status = h('div');
   const output = h('div', { class: 'stack' });
-  const search = h('button', { type: 'submit', class: 'btn primary', text: '조회' });
+  const search = h('button', { type: 'submit', class: 'btn primary' }, icon('search'), '조회');
   let lastQuery = null;
   let requestId = 0;
   const download = ctx.permissions.export ? h('button', {
-    type: 'button', class: 'btn', text: '현황 엑셀', disabled: true, onclick: async () => {
+    type: 'button', class: 'btn', disabled: true, onclick: async () => {
       try {
         await ctx.api.download(path + '/export/period.xlsx?' + lastQuery, '단계 이동 분석.xlsx');
       } catch (error) {
         ctx.toast(errorMessage(error), 'error');
       }
     },
-  }) : null;
+  }, icon('download'), '현황 엑셀') : null;
+  if (ctx.pageActions && download) ctx.pageActions.replaceChildren(download);
   const updateLimits = () => {
     from.max = to.value || today;
     to.min = from.value;
@@ -60,18 +62,19 @@ export async function mountStageFlow(ctx, districts) {
       updateLimits();
       form.requestSubmit();
     } })));
-  const more = h('details', { class: 'stage-flow-more' }, h('summary', { text: '상세 조건' }),
-    h('div', { class: 'stage-flow-fields' }, field('인도자', introducer.member), field('반', className),
+  const more = h('details', { class: 'stage-flow-more' }, h('summary', {}, icon('filter'), '상세 조건'),
+    h('div', { class: 'stage-flow-fields' }, field('구역', district), field('인도자', introducer.member), field('반', className),
       field('직업 구분', employment), field('현재 단계', stage), field('진행 상태', state), field('찾기 장소', place),
       field('이동 전 단계', before), field('이동 후 단계', after)),
     h('p', { class: 'muted', text: '이동 전·후 단계는 일보에서 기록한 단계 변경 이력으로 조회합니다.' }));
   const form = h('form', { class: 'panel stage-flow-form', 'aria-label': '단계 이동 분석 조회 조건', onsubmit: (event) => {
     event.preventDefault();
     void load();
-  } }, h('div', { class: 'stage-flow-fields' }, field('통합 검색', term), field('기간 기준', basis),
-    field('구역', district), field('분류2', classification)), h('fieldset', { class: 'report-period' },
-    h('legend', { text: '조회 기간' }), h('div', { class: 'report-date-pair' }, field('시작일', from), field('종료일', to)), shortcuts),
-    more, h('div', { class: 'actions' }, search, h('button', { type: 'button', class: 'btn ghost', text: '조건 초기화', onclick: () => {
+  } }, h('div', { class: 'stage-flow-primary' }, field('통합 검색', term), field('기간 기준', basis),
+    h('fieldset', { class: 'report-period' }, h('legend', { text: '조회 기간' }),
+      h('div', { class: 'report-date-pair' }, field('시작일', from), h('span', { 'aria-hidden': 'true', text: '—' }), field('종료일', to))),
+    field('분류2', classification), search), more,
+    h('div', { class: 'record-period-bar' }, shortcuts, h('button', { type: 'button', class: 'btn small ghost', text: '조건 초기화', onclick: () => {
       for (const el of [term, district, className, employment, classification, stage, state, place, before, after]) el.value = '';
       basis.value = 'stage';
       from.value = today.slice(0, 8) + '01';
@@ -79,7 +82,7 @@ export async function mountStageFlow(ctx, districts) {
       introducer.refresh('');
       updateLimits();
       form.requestSubmit();
-    } }), download));
+    } }), ctx.pageActions ? null : download));
   root.append(form, status, output);
   ctx.container.append(root);
   from.addEventListener('input', updateLimits);
@@ -127,8 +130,9 @@ export async function mountStageFlow(ctx, districts) {
   }
 
   function render(report) {
+    const inventoryTones = new Map(report.inventory.map((row, index) => [row.stage, index % 5]));
     const inventory = reportGrid('기간별 단계 현황', [
-      { label: '단계', key: 'stage' },
+      { label: '단계', render: (row) => badge(row.stage, 'workflow-stage stage-tone-' + inventoryTones.get(row.stage)) },
       { label: '기간 목표', render: (row) => value(row.target) },
       { label: '신규 진입', render: (row) => value(row.entered) },
       { label: '달성률', render: (row) => rate(row.achievement) },
@@ -139,17 +143,17 @@ export async function mountStageFlow(ctx, districts) {
       { label: '출발 → 도착 단계', render: (row) => row.from + ' → ' + row.to },
       { label: '출발 인원', render: (row) => value(row.started) },
       { label: '향상 인원', render: (row) => value(row.reached) },
-      { label: '향상률', render: (row) => rate(row.rate) },
+      { label: '향상률', render: (row) => h('strong', { text: rate(row.rate) }) },
     ], report.progression);
     clear(output).append(
-      h('section', { class: 'panel stack', 'aria-label': '기간별 단계 현황' },
-        h('div', {}, h('h3', { text: '기간별 단계 현황' }),
+      h('section', { class: 'panel stage-result', 'aria-label': '기간별 단계 현황' },
+        h('header', {}, h('h3', { text: '기간별 단계 현황' }),
           h('p', { class: 'muted', text: (report.from || '전체 시작') + ' ~ ' + report.to })),
         inventory,
         h('p', { class: 'muted', text: '기간 말 보유는 종료일의 마지막 확인 단계입니다. 유지 보유는 시작일 전에 그 단계에 도달했고 종료일까지 실제 탈락이 기록되지 않은 인원입니다.' }),
         report.undated ? h('p', { class: 'muted', text: '단계 일자를 확인할 수 없는 대상자 ' + value(report.undated) + '명은 보유 계산에서 제외했습니다.' }) : null),
-      h('section', { class: 'panel stack', 'aria-label': '단계별 향상률' },
-        h('div', {}, h('h3', { text: '단계별 향상률' }),
+      h('section', { class: 'panel stage-result', 'aria-label': '단계별 향상률' },
+        h('header', {}, h('h3', { text: '단계별 향상률' }),
           h('p', { class: 'muted', text: '선택 기간에 출발 단계에 도달한 인원 중 ' + report.observedThrough + '까지 다음 단계에 도달한 비율입니다.' })),
         progress));
   }

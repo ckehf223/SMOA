@@ -23,13 +23,32 @@
   border-radius: var(--radius);
   background: var(--panel);
 }
-.report-card:nth-child(4n+2) { --metric-accent: #34537a; }
+.report-card:nth-child(4n+1) { --metric-accent: var(--design-region-ink, var(--primary)); --metric-tint: var(--design-region-tint); }
+.report-card:nth-child(4n+2) { --metric-accent: var(--design-rate-ink, var(--primary)); --metric-tint: var(--design-rate-tint); }
 .report-card:nth-child(4n+3) { --metric-accent: #996410; }
 .report-card:nth-child(4n+4) { --metric-accent: #7751a1; }
-[data-theme="dark"] .report-card:nth-child(4n+2) { --metric-accent: #aac8ec; }
 [data-theme="dark"] .report-card:nth-child(4n+3) { --metric-accent: #ebc378; }
 [data-theme="dark"] .report-card:nth-child(4n+4) { --metric-accent: #c5a8ed; }
-.report-card > h3 { margin: 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere; }
+.report-card > h3 { margin: 0; font-size: 13px; color: var(--muted); overflow-wrap: anywhere; }
+.report-card > h3:has(svg) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 650;
+}
+.report-card > h3 > svg {
+  flex: none;
+  box-sizing: border-box;
+  width: 24px;
+  height: 24px;
+  padding: 3px;
+  border-radius: 6px;
+  background: var(--metric-tint, color-mix(in srgb, var(--metric-accent) 12%, var(--panel)));
+  color: var(--metric-accent);
+}
 .report-card > strong { color: var(--metric-accent); font-size: clamp(24px, 3vw, 34px); font-variant-numeric: tabular-nums; line-height: 1.2; overflow-wrap: anywhere; }
 .report-card > small { color: var(--muted); }
 .report-block { margin-block: 16px; }
@@ -37,6 +56,11 @@
 .report-block > p { margin: 0 0 8px; }
 .report-block .table-wrap { border: 1px solid var(--line); border-radius: var(--radius); }
 .report-scroll-hint { display: none; }
+.report-template-panels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr)); gap: 16px; }
+.report-template-panels > .panel { margin: 0; padding: clamp(16px, 2vw, 24px); }
+.report-template-panels h3 { margin: 0; font-size: 17px; }
+.report-template-panels p { margin: 6px 0 16px; font-size: 13px; }
+.report-template-panels .actions { justify-content: flex-start; flex-wrap: wrap; }
 .report-block .data :is(th, td) { font-variant-numeric: tabular-nums; }
 .report-block .data tr > :first-child:not([colspan]) { min-width: 8rem; position: sticky; inset-inline-start: 0; z-index: 1; }
 .report-block .data tbody tr > :first-child { background: var(--panel); }

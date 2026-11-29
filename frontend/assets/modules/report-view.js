@@ -1,4 +1,5 @@
 import { field, h, table } from '../js/ui.js';
+import { icon } from '../js/icons.js';
 import { prepareReportGrid } from './report-grid.js';
 
 export const reportNumber = (value) => value == null || (typeof value === 'number' && !Number.isFinite(value))
@@ -61,9 +62,17 @@ export function reportPeriod(from, to, options = {}) {
 
 export function reportCards(values, label) {
   return h('section', { class: 'report-cards', 'aria-label': label },
-    values.map(([title, value, detail]) => h('article', { class: 'report-card' },
-      h('h3', { text: title }), h('strong', { text: value }),
+    values.map(([title, value, detail, glyph]) => h('article', { class: 'report-card' },
+      h('h3', { text: title }, glyph ? icon(glyph) : null), h('strong', { text: value }),
       detail ? h('small', { text: detail }) : null)));
+}
+
+export function reportExport(ctx, button, label) {
+  if (!ctx.permissions?.export) return null;
+  button.replaceChildren(icon('download'), label);
+  if (!ctx.pageActions) return button;
+  ctx.pageActions.replaceChildren(button);
+  return null;
 }
 
 export function reportTable(title, columns, rows, empty, description) {

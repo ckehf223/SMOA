@@ -1,4 +1,5 @@
 import { badge, clear, confirmAction, errorMessage, field, h, table } from '../js/ui.js';
+import { icon } from '../js/icons.js';
 
 const PACKAGE_URL = '/api/admin/packages';
 const ACTIONS = { access: '접근', write: '저장', export: '내보내기' };
@@ -30,8 +31,8 @@ export async function mountPackages(ctx) {
   const resultCount = h('p', { class: 'muted identity-search-count', role: 'status' });
   const editor = h('section', { class: 'panel package-editor', 'aria-labelledby': 'package-editor-title' });
   const addPackage = h('button', {
-    class: 'btn primary small', type: 'button', text: '패키지 추가', onclick: () => selectPackage(null),
-  });
+    class: 'btn primary small', type: 'button', onclick: () => selectPackage(null),
+  }, icon('plus'), '패키지 추가');
   ctx.container.append(h('div', { class: 'package-layout' },
     h('aside', { class: 'panel package-list', 'aria-labelledby': 'package-list-title' },
       h('div', { class: 'package-section-header' }, h('h3', { id: 'package-list-title', text: '패키지 목록' }), addPackage),

@@ -1,5 +1,5 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
-import { calendarPeriod, reportCards, reportGrid, useReportLayout } from './report-view.js';
+import { calendarPeriod, reportCards, reportExport, reportGrid, useReportLayout } from './report-view.js';
 import { findingChart } from './finding-chart.js';
 
 const BASE = '/api/programs/findingStats';
@@ -119,9 +119,10 @@ export async function mount(ctx) {
     const unlinked = Number.isFinite(data.total) && Number.isFinite(data.linked) ? data.total - data.linked : null;
     const jobFiltered = Boolean(params.get('job'));
     const totals = [
-      ['기간 내 노방 찾기', count(data.total)], ['주관 구간 연결', count(data.linked), `전체 찾기 대비 ${percent(data.linked, data.total)}`],
-      ['주관 구간 미연결', count(unlinked), `전체 찾기 대비 ${percent(unlinked, data.total)}`],
-      [jobFiltered ? '선택 직업의 연결' : '주관자', jobFiltered ? count(data.selectedLinked) : `${number(data.leaders.length)}명`],
+      ['기간 내 노방 찾기', count(data.total), null, 'target'],
+      ['주관 구간 연결', count(data.linked), `전체 찾기 대비 ${percent(data.linked, data.total)}`, 'flow'],
+      [jobFiltered ? '선택 직업의 연결' : '주관자', jobFiltered ? count(data.selectedLinked) : `${number(data.leaders.length)}명`, null, 'people'],
+      ['주관 구간 미연결', count(unlinked), `전체 찾기 대비 ${percent(unlinked, data.total)}`, 'activity'],
     ];
     const reasons = [
       ['시각 미입력', data.gaps.missingTime], ['구역 미입력', data.gaps.missingDistrict],
@@ -130,9 +131,12 @@ export async function mount(ctx) {
     const max = Math.max(1, ...data.hours.map((row) => row.total));
     const leaderButton = (leader) => h('button', { type: 'button', class: 'report-group-link', text: leader.name,
       onclick: (event) => showLeader(leader, event.currentTarget) });
+    const ranking = panel('기간 내 주관 횟수 상위', top.length ? h('ol', { class: 'detail-leader-rank' },
+      top.map(([count, leaders], index) => h('li', {},
+        h('h4', {}, `${index + 1}위`, h('span', { text: `${number(count)}회` })),
+        h('ul', {}, leaders.map(leader => h('li', {}, leaderButton(leader)))))))
+      : h('p', { class: 'muted', text: '선택 조건에 시간이 입력된 주관 기록이 없습니다.' }));
     const leadersView = () => [
-      top.length ? panel('주관 구간 수 상위', h('ol', { class: 'detail-leader-rank' }, top.map(([count, leaders]) =>
-        h('li', {}, h('strong', { text: `${number(count)}회` }), h('div', {}, leaders.map(leaderButton)))))) : null,
       panel('주관자별 찾기', h('div', {},
         h('p', { class: 'muted', text: '시간당 찾기는 연결 건수를 중복을 합친 순주관시간으로 나눕니다.' }),
         reportGrid('주관자별 찾기', [
@@ -195,7 +199,7 @@ export async function mount(ctx) {
     const scope = districts.find((row) => row.regionCode === params.get('regionCode') && row.districtCode === params.get('districtCode'));
     clear(content).append(h('div', { class: 'detail-scope' },
       h('strong', { text: period }), h('span', { text: `${scope?.name || '전체 구역'} · ${jobFiltered ? jobLabel(params.get('job')) : '전체 직업구분'}` })),
-    reportCards(totals, '노방 찾기와 주관 구간 요약'),
+    ranking, reportCards(totals, '노방 찾기와 주관 구간 요약'),
     h('div', { class: 'detail-switch', role: 'group', 'aria-label': '찾기 통계 보기' }, tabs), body);
   }
 
@@ -216,6 +220,6 @@ export async function mount(ctx) {
   h('div', { class: 'detail-select-fields' }, field('구역', district), field('주관자 직업구분', job)),
   h('div', { class: 'detail-presets', role: 'group', 'aria-label': '빠른 기간 선택' },
     button('금주', () => preset('week')), button('금월', () => preset('month')), button('전체', () => preset('all'))),
-  h('div', { class: 'detail-actions' }, submit, download)), status, detail, content);
+  h('div', { class: 'detail-actions' }, submit, reportExport(ctx, download, '통계 엑셀'))), status, detail, content);
   await load();
 }

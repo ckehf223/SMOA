@@ -50,7 +50,7 @@
     for (const box of document.querySelectorAll('[data-display-controls]')) {
       if (box.childElementCount) continue;
       for (const [name, p] of Object.entries(PREFERENCES)) {
-        const id = `display-${name}`;
+        const id = `${box.dataset.displayControls || 'display'}-${name}`;
         const select = el('select', { id, 'data-display-preference': name, 'aria-label': p.name },
           ...p.choices.map(([v, text]) => el('option', { value: v }, text)));
         box.append(el('label', { class: 'display-preference', for: id }, el('span', {}, p.label), select));
@@ -66,6 +66,7 @@
   setTheme(read(THEME_KEY), false);
 
   document.addEventListener('DOMContentLoaded', renderControls);
+  document.addEventListener('smoa:display-controls-ready', renderControls);
   document.addEventListener('change', (e) => {
     const name = e.target?.dataset?.displayPreference;
     if (name && Object.hasOwn(PREFERENCES, name)) setPreference(name, e.target.value, true);

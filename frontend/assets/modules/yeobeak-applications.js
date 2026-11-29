@@ -1,5 +1,6 @@
 import { readTablePageSize, tablePageSizeSelect } from '../js/table-viewport.js';
 import { badge, clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
+import { icon } from '../js/icons.js';
 import { mobileRecordList } from './mobile-record-list.js';
 
 const BASE = '/api/programs/yeobeakApplications';
@@ -74,7 +75,7 @@ export async function mount(ctx) {
     placeholder: '이름, 접수번호, 전화 끝 4자리', 'aria-label': '신청서 검색' });
   const assigned = select(ASSIGNMENTS, 'all', { 'aria-label': '배정 상태' });
   const place = select([['', '전체'], ...PLACES], '', { 'aria-label': '선호 장소' });
-  const submit = h('button', { class: 'btn primary', type: 'submit', text: '조회' });
+  const submit = h('button', { class: 'btn primary', type: 'submit' }, icon('search'), '조회');
   const status = h('div', { class: 'ya-status' });
   const heading = h('h3', { id: 'yeobeak-list-title', tabindex: -1, text: '접수 목록' });
   const resultCount = h('p', { role: 'status' });
@@ -166,6 +167,7 @@ export async function mount(ctx) {
 
     if (!items.length) {
       clear(results).append(h('div', { class: 'ya-empty' },
+        icon('file'),
         h('strong', { text: filtered ? '조회 조건에 맞는 신청서가 없습니다.' : '접수된 신청서가 없습니다.' }),
         filtered ? h('p', { text: '접수 날짜, 검색어 또는 분류를 바꿔 다시 조회해 주세요.' }) : null));
       return;
