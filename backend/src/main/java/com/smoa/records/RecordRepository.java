@@ -151,6 +151,9 @@ public interface RecordRepository {
      * 이력 한 줄을 남긴다. kind=STAGE → TGSTGLOG, STATUS → TGSTATLOG, CHANGE → CHGLOG(해시 체인).
      * beforeJson/afterJson 은 CHANGE 에만 쓰이며 연락처·비밀번호를 담지 않는다.
      */
+    /** Correct the effective day of the most recent drop, preserving its author and time. */
+    boolean correctDropoutDate(String personId, String date);
+
     void appendHistory(HistoryEntry entry, String beforeJson, String afterJson);
 
     /**

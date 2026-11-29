@@ -400,7 +400,10 @@ function buildControls(ctx, options, person) {
       controls[spec.key] = { spec, input, original: current };
       items.push(field(spec.label + (spec.required ? ' *' : ''), input, spec.hint));
     }
-    nodes.push(h('details', { class: 'panel', open: section.title === '기본 정보' || section.title === '찾은 정보' }, h('summary', { text: section.title }), h('div', { class: 'grid2' }, items)));
+    const grid = h('div', { class: 'grid2' }, items);
+    nodes.push(section.title === '일정·단계 날짜'
+      ? h('fieldset', { class: 'target-editor-milestones' }, h('legend', { text: '단계별 최초 도달일' }), grid)
+      : h('details', { class: 'panel', open: section.title === '기본 정보' || section.title === '찾은 정보' }, h('summary', { text: section.title }), grid));
   }
   return { controls, nodes };
 }
@@ -561,16 +564,33 @@ async function mountPeople(ctx) {
     } catch (error) { ctx.toast(errorMessage(error), 'error'); return; }
     if (!root.isConnected) return;
     const phone = h('input', { type: 'tel', autocomplete: 'off', value: originalPhone, maxlength: 30, placeholder: '010-0000-0000' });
+    const wasDropped = person?.status === 'dropped';
+    const lifecycle = select([['active', '아니오 · 진행'], ['dropped', '예 · 탈락']], wasDropped ? 'dropped' : 'active');
+    const dropoutDate = h('input', { type: 'date', max: today(), value: person?.dropoutDate || '' });
+    const returnDate = h('input', { type: 'date', max: today(), value: today() });
+    const dropField = field('탈락일자', dropoutDate);
+    const returnField = field('복귀일', returnDate);
+    function syncLifecycle() {
+      const dropped = lifecycle.value === 'dropped';
+      dropField.hidden = !dropped;
+      returnField.hidden = dropped || !wasDropped;
+    }
+    lifecycle.addEventListener('change', syncLifecycle);
+    syncLifecycle();
     editor.show(h('section', { class: 'record-form' }, h('h3', { class: 'record-form-title', text: editing ? '대상자 수정' : '대상자 등록' }),
       h('div', { class: 'grid2' }, field('구역(지역+구역) *', district), field('단계 *', stage, editing ? '단계는 [단계 이동]으로 바꿉니다.' : ''),
         phone ? field('연락처', phone, '저장 후에는 끝 네 자리만 표시됩니다.') : null),
       nodes,
+      h('div', { class: 'grid2' }, field('탈락 여부', lifecycle), dropField, returnField),
       h('div', { class: 'record-dialog-actions actions' }, h('button', {
         class: 'btn primary', type: 'button', text: '저장',
         onclick: run(ctx, async () => {
           const values = {};
           for (const [key, control] of Object.entries(controls)) values[key] = readControl(control);
           if (!values.name) throw new Error('이름: 필수 항목입니다.');
+          const nextDropDate = lifecycle.value === 'dropped' ? dropoutDate.value : '';
+          if (lifecycle.value === 'dropped' && !nextDropDate && (!wasDropped || person.dropoutDate)) throw new Error('탈락일자를 입력해 주세요.');
+          if (!returnField.hidden && !returnDate.value) throw new Error('복귀일을 입력해 주세요.');
           const [regionCode, districtCode] = district.value.split('|');
           if (editing) {
             // 바뀐 필드만 보낸다(안 보낸 필드는 서버에서 그대로 유지된다). rowVersion 으로 동시 수정 충돌을 막는다.
@@ -580,6 +600,8 @@ async function mountPeople(ctx) {
             }
             if (district.value && district.value !== previousDistrict) { patch.regionCode = regionCode; patch.districtCode = districtCode; }
             if (originalPhone !== phone.value.trim()) patch.phone = phone.value.trim();
+            if (nextDropDate !== (person.dropoutDate || '') || !returnField.hidden) patch.dropoutDate = nextDropDate;
+            if (!returnField.hidden) patch.returnDate = returnDate.value;
             if (Object.keys(patch).length === 1) { ctx.toast('바뀐 내용이 없습니다.', 'info'); return false; }
             await ctx.api.put(`${base(ctx)}/items/${person.id}/editor`, patch);
           } else {
@@ -589,6 +611,7 @@ async function mountPeople(ctx) {
               if (key === 'dateUnknown' && value) body[key] = true;
             }
             if (phone && phone.value.trim()) body.phone = phone.value.trim();
+            if (nextDropDate) body.dropoutDate = nextDropDate;
             await ctx.api.post(`${base(ctx)}/items`, body);
             if (phone) phone.value = '';
           }

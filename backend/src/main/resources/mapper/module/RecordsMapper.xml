@@ -52,7 +52,11 @@
         T.JOB_CODE AS employment,
         T.STAGE_CODE AS stageId,
         T.STATUS_CODE AS status,
-        NULL AS dropoutDate,
+        CASE WHEN T.STATUS_CODE = 'dropped' THEN (
+            SELECT DATE_FORMAT(S.APPLY_DTTM,'%Y-%m-%d') FROM TGSTATLOG S
+             WHERE S.LIB_ID = T.LIB_ID AND S.TGT_ID = T.TGT_ID AND S.TO_STATUS = 'dropped'
+             ORDER BY S.SEQ_NO DESC LIMIT 1
+        ) END AS dropoutDate,
         T.APPOINTMENT_TEXT AS appointment,
         T.NOTES AS notes,
         T.CUSTOM_JSON AS custom,
@@ -843,6 +847,13 @@
          WHERE T.TGT_ID = #{personId}
            AND T.LIB_ID = #{libId}
     </insert>
+
+    <update id="correctDropoutDate">
+        UPDATE TGSTATLOG SET APPLY_DTTM = TIMESTAMP(#{date},COALESCE(TIME(APPLY_DTTM),'00:00:00')),
+               SYS_MUSR_ID = #{stamp.userId}, SYS_MUSR_IP = #{stamp.ip}, SYS_MUSR_DTTM = #{stamp.utcNow}
+         WHERE LIB_ID = #{libId} AND TGT_ID = #{personId} AND TO_STATUS = 'dropped'
+         ORDER BY SEQ_NO DESC LIMIT 1
+    </update>
 
     <insert id="insertStatusLog">
         INSERT INTO TGSTATLOG

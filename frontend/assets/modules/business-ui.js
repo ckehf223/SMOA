@@ -137,37 +137,47 @@ export function dateFields(values) {
   ];
 }
 
-export function editor(ctx, heading, fields, save, refresh) {
+export function editor(ctx, heading, fields, save, refresh, { framed = false } = {}) {
   const status = h('p', { class: 'notice error', role: 'alert', hidden: true, tabindex: -1 });
-  const submit = h('button', { type: 'submit', class: 'btn primary', text: '저장' });
+  const submitLabel = h('span', { text: '저장' });
+  const submit = h('button', { type: 'submit', class: 'btn primary' }, framed && icon('check'), submitLabel);
   const cancel = action('취소', () => dialog.close());
+  const close = framed ? h('button', { class: 'btn business-editor-close', type: 'button', 'aria-label': '닫기',
+    onclick: () => dialog.close() }, icon('close')) : null;
+  const label = h('h3', { id: 'business-editor-title', text: heading });
+  const body = h('div', { class: 'grid2 business-editor-fields' }, fields);
   const form = h('form', { onsubmit: async (event) => {
     event.preventDefault();
     if (submit.disabled) return;
     submit.disabled = true;
     cancel.disabled = true;
+    if (close) close.disabled = true;
     form.setAttribute('aria-busy', 'true');
-    submit.textContent = '저장 중…';
+    submitLabel.textContent = '저장 중…';
     status.hidden = true;
     try {
       await save(queryValues(form));
-      dialog.close();
-      ctx.toast('저장되었습니다.', 'ok');
-      await refresh();
     } catch (error) {
       status.textContent = errorMessage(error);
       status.hidden = false;
       submit.disabled = false;
       cancel.disabled = false;
-      submit.textContent = '저장';
+      if (close) close.disabled = false;
+      submitLabel.textContent = '저장';
       form.removeAttribute('aria-busy');
       status.focus();
+      return;
     }
+    dialog.close();
+    ctx.toast('저장되었습니다.', 'ok');
+    try { await refresh(); } catch (error) { ctx.toast(errorMessage(error), 'error'); }
   } },
-  h('div', { class: 'grid2 business-editor-fields' }, fields), status, h('div', { class: 'actions business-editor-actions' }, cancel, submit));
-  const dialog = h('dialog', { class: 'panel business-editor', 'aria-labelledby': 'business-editor-title',
+  framed ? h('div', { class: 'business-editor-scroll' }, body, status) : [body, status],
+  h('div', { class: 'actions business-editor-actions' }, cancel, submit));
+  const dialog = h('dialog', { class: framed ? 'panel business-editor business-editor-framed' : 'panel business-editor',
+    'aria-labelledby': 'business-editor-title',
     onclose: () => dialog.remove(), oncancel: (event) => { if (submit.disabled) event.preventDefault(); } },
-  h('h3', { id: 'business-editor-title', text: heading }), form);
+  framed ? h('header', { class: 'business-editor-head' }, label, close) : label, form);
   ctx.container.append(dialog);
   dialog.showModal();
   dialog.querySelector('input:not([type="hidden"]), select, textarea')?.focus();

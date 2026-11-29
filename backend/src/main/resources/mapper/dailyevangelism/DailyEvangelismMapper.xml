@@ -234,7 +234,7 @@
     </insert>
 
     <select id="targetForm" resultType="map">
-        SELECT p.NAME AS name, p.EMPL_ID AS employeeId, p.STATUS_CODE AS stageCode, NULLIF(p.FAIL_DATE,'') AS failDate,
+        SELECT p.NAME AS name, p.EMPL_ID AS employeeId, p.STATUS_CODE AS stageCode, NULLIF(p.FAIL_DATE,'') AS failDate, p.FAIL_RSN AS dropReason,
                p.INTRO_EMPL_NAME AS employeeName, p.INTRO_CLASS_NAME AS className,
                NULLIF(p.FIND_DATE,'') AS findDate, p.FIND_TIME AS foundTime, p.TYPE1 AS type1, p.TYPE2 AS type2,
                p.SEX_CODE AS gender, p.AGE AS age, p.RESIDENCE AS residence, p.FIND_TOOL AS tool,
@@ -284,6 +284,31 @@
                   ':', COALESCE(STATUS_CODE,''), ':', COALESCE(FAIL_DATE,'')) = #{revision}
     </update>
 
+    <select id="latestReturnDate" resultType="string">
+        SELECT BASE_DATE FROM DAILY_EVANGELISM_TARGET_LOG
+         WHERE PERSON_ID = #{personId} AND EVENT_KIND = 'STAGE' AND TO_STAGE IS NULL
+         ORDER BY LOG_ID DESC LIMIT 1
+    </select>
+
+    <select id="currentDropLog" resultType="long">
+        SELECT LOG_ID FROM DAILY_EVANGELISM_TARGET_LOG
+         WHERE PERSON_ID = #{personId} AND EVENT_KIND = 'DROP' AND BASE_DATE = #{priorDropDate}
+         ORDER BY LOG_ID DESC LIMIT 1 FOR UPDATE
+    </select>
+
+    <update id="correctDropLog">
+        UPDATE DAILY_EVANGELISM_TARGET_LOG SET BASE_DATE = #{dropDate}, FAIL_RSN = NULLIF(#{dropReason},''),
+               SYS_MUSR_ID = #{stamp.userId}, SYS_MUSR_IP = #{stamp.ip}, SYS_MUSR_DTTM = #{stamp.utcNow}
+         WHERE PERSON_ID = #{personId} AND LOG_ID = #{logId} AND EVENT_KIND = 'DROP'
+    </update>
+
+    <update id="saveDropout">
+        UPDATE PERSON_MSTR SET FAIL_DATE = #{dropDate}, FAIL_RSN = NULLIF(#{dropReason},''),
+               SYS_MUSR_ID = #{stamp.userId}, SYS_MUSR_IP = #{stamp.ip},
+               SYS_MUSR_DTTM = GREATEST(#{stamp.utcNow},DATE_ADD(COALESCE(SYS_MUSR_DTTM,'2000-01-01'),INTERVAL 1 SECOND))
+         WHERE PERSON_ID = #{personId}
+    </update>
+
     <update id="updateTarget">
         <include refid="milestoneBinding"/>
         UPDATE PERSON_MSTR
@@ -317,10 +342,16 @@
         SELECT BASE_DATE AS date, PERSON_ID AS personId, PERSON_NAME AS name, EVENT_KIND AS action,
                FROM_STAGE AS fromStage, TO_STAGE AS toStage, FAIL_RSN AS dropReason, EMPL_NAME_HAN AS employeeName,
                BAN_CODE AS className, FIND_DATE AS findDate, TYPE1 AS type1, TYPE2 AS type2
-          FROM DAILY_EVANGELISM_TARGET_LOG
-         WHERE ORG_MSTR_CODE = #{regionCode} AND ORG_CODE = #{districtCode}
-           AND BASE_DATE BETWEEN #{from} AND #{to}
-         ORDER BY BASE_DATE, LOG_ID
+          FROM DAILY_EVANGELISM_TARGET_LOG l
+         WHERE l.ORG_MSTR_CODE = #{regionCode} AND l.ORG_CODE = #{districtCode}
+           AND l.BASE_DATE BETWEEN #{from} AND #{to}
+           AND (l.EVENT_KIND &lt;&gt; 'STAGE' OR l.TO_STAGE IS NOT NULL)
+           AND (l.EVENT_KIND &lt;&gt; 'DROP' OR NOT EXISTS (
+               SELECT 1 FROM DAILY_EVANGELISM_TARGET_LOG newer
+                WHERE newer.PERSON_ID = l.PERSON_ID AND newer.BASE_DATE = l.BASE_DATE
+                  AND newer.EVENT_KIND = 'DROP' AND newer.LOG_ID &gt; l.LOG_ID
+           ))
+         ORDER BY l.BASE_DATE, l.LOG_ID
     </select>
 
     <select id="listHistoricalChanges" resultType="map">

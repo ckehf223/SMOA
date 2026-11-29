@@ -38,6 +38,12 @@ public interface DailyEvangelismMapper {
 
     int saveTargetForm(Map<String, Object> row);
 
+    int saveDropout(Map<String,Object> row);
+    String latestReturnDate(@org.apache.ibatis.annotations.Param("personId") long personId);
+
+    Long currentDropLog(Map<String,Object> row);
+    int correctDropLog(Map<String,Object> row);
+
     int updateTarget(Map<String, Object> row);
 
     boolean journalAvailable();

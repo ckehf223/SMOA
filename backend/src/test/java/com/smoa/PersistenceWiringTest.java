@@ -358,6 +358,11 @@ class PersistenceWiringTest {
         }
 
         @Override
+        public boolean correctDropoutDate(String personId,String date) {
+            return inner.correctDropoutDate(personId,date);
+        }
+
+        @Override
         public void appendHistory(HistoryEntry entry, String beforeJson, String afterJson) {
             calls.add(tx("appendHistory:" + entry.kind()));
             if (entry.kind().equals(failOnHistoryKind)) {

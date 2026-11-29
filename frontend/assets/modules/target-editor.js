@@ -1,7 +1,68 @@
-import { errorMessage, field, h, select } from '../js/ui.js';
+import { icon } from '../js/icons.js';
+import { clear, errorMessage, field, h, select } from '../js/ui.js';
 import { editor, input } from './business-ui.js';
 
-const milestones = [['manpikDate','만픽'], ['findADate','찾A'], ['habBDate','합B'], ['habADate','합A'], ['youngTtaDate','영따'], ['bokshinDate','복신'], ['cardReceivedDate','신카접수'], ['centerRegisteredDate','센터등록']];
+const milestones = [
+  ['manpikDate', '만픽일'], ['findADate', '찾A일'], ['habBDate', '합B일'], ['habADate', '합A(육따)일'],
+  ['youngTtaDate', '영따일'], ['bokshinDate', '복신일'], ['cardReceivedDate', '신카접수일'], ['centerRegisteredDate', '센터등록일'],
+];
+
+function memberPicker(ctx, members, person, required) {
+  const initial = String(person.employeeId || '');
+  const selected = input('employeeId', initial, { type: 'hidden' });
+  const caption = h('span');
+  const button = h('button', { class: 'btn target-editor-member-button', type: 'button', 'aria-haspopup': 'dialog', onclick: open },
+    caption, icon('search'));
+  let choices = [];
+
+  function choose(id) {
+    selected.value = id;
+    caption.textContent = choices.find(row => row.id === id)?.name || '미입력';
+    button.setAttribute('aria-label', '인도자 선택 · ' + caption.textContent);
+  }
+
+  function setMembers(rows, value = '') {
+    choices = rows.map(row => ({ ...row, id: String(row.id ?? row.code) }));
+    if (value && !choices.some(row => row.id === value)) {
+      choices.unshift({ id: value, name: person.employeeName || value, className: person.className });
+    }
+    choose(value);
+  }
+
+  function open() {
+    const search = h('input', { type: 'search', 'aria-label': '인도자 검색', placeholder: '이름 또는 반을 입력하세요', autocomplete: 'off' });
+    const results = h('div', { class: 'target-editor-member-results' });
+    const options = required || initial ? choices : [{ id: '', name: '미입력' }, ...choices];
+    const dialog = h('dialog', {
+      class: 'panel target-editor-member-dialog', 'aria-labelledby': 'target-editor-member-title',
+      onclose: () => { dialog.remove(); if (button.isConnected) button.focus({ preventScroll: true }); },
+    }, h('header', { class: 'business-editor-head' },
+      h('h3', { id: 'target-editor-member-title', text: '인도자 선택' }),
+      h('button', { class: 'btn business-editor-close', type: 'button', 'aria-label': '닫기', onclick: () => dialog.close() }, icon('close'))),
+    search, results);
+
+    function render() {
+      const query = search.value.trim().toLocaleLowerCase('ko-KR');
+      const found = options.filter(row => [row.name, row.className].filter(Boolean).join(' ').toLocaleLowerCase('ko-KR').includes(query));
+      clear(results).append(...(found.length ? found.map(row => h('button', {
+        class: 'btn target-editor-member-choice', type: 'button', 'aria-pressed': String(row.id === selected.value),
+        onclick: () => { choose(row.id); dialog.close(); },
+      }, h('strong', { text: row.name }), row.className && h('small', { class: 'muted', text: row.className })))
+        : [h('p', { class: 'muted', role: 'status', text: '선택할 인도자가 없습니다.' })]));
+    }
+
+    search.addEventListener('input', render);
+    render();
+    ctx.container.append(dialog);
+    dialog.showModal();
+    search.focus();
+  }
+
+  setMembers(members, initial);
+  const element = h('div', { class: 'field', role: 'group', 'aria-label': '인도자' },
+    h('span', { class: 'field-label', text: required ? '인도자 *' : '인도자' }), button, selected);
+  return { element, selected, button, setMembers };
+}
 
 /** Both entry points save the same person and use the permissions of the open program. */
 export async function openTargetEditor(ctx, initial, id, refresh) {
@@ -22,46 +83,96 @@ export async function openTargetEditor(ctx, initial, id, refresh) {
     if (!ctx.container.isConnected) return;
     function choices(name, rows, value = person[name] || '', attrs = {}) {
       const pairs = rows.map(row => [String(row.code ?? row.id), row.name]);
-      if (value && !pairs.some(([key]) => key === value)) pairs.push([value, value === person.employeeId ? person.employeeName || value : value]);
-      return select([['', '선택'], ...pairs], value, { name, ...attrs });
+      if (value && !pairs.some(([key]) => key === value)) pairs.push([value, value]);
+      return select([['', '미입력'], ...pairs], value, { name, ...attrs });
     }
-    const picker = select(options.districts.map(row => [JSON.stringify([row.regionCode,row.districtCode]), [row.regionName,row.name].filter(Boolean).join(' / ')]),
-      JSON.stringify([scope.regionCode,scope.districtCode]), { disabled: Boolean(id) });
-    const worker = choices('employeeId',options.members,person.employeeId || '',{required: !id});
-    let rosterReady = true, sequence = 0;
-    picker.addEventListener('change', async () => {
+
+    const addDistrictPicker = !id && options.districts.length > 1;
+    const worker = memberPicker(ctx, options.members, person, !id);
+    const picker = addDistrictPicker ? select(options.districts.map(row => [
+      JSON.stringify([row.regionCode, row.districtCode]), [row.regionName, row.name].filter(Boolean).join(' / '),
+    ]), JSON.stringify([scope.regionCode, scope.districtCode])) : null;
+    let rosterReady = true;
+    let sequence = 0;
+    picker?.addEventListener('change', async () => {
       const revision = ++sequence;
-      [scope.regionCode,scope.districtCode] = JSON.parse(picker.value);
-      worker.disabled = true; rosterReady = false;
-      worker.replaceChildren();
+      [scope.regionCode, scope.districtCode] = JSON.parse(picker.value);
+      rosterReady = false;
+      worker.button.disabled = true;
+      worker.setMembers([]);
       try {
         const updated = await getOptions();
         if (sequence !== revision) return;
-        worker.replaceChildren(...choices('employeeId',updated.members,'').children);
+        worker.setMembers(updated.members);
         rosterReady = true;
-      } catch (error) { if (sequence === revision) ctx.toast(errorMessage(error),'error'); }
-      finally { if (sequence === revision) worker.disabled = false; }
+      } catch (error) {
+        if (sequence === revision) ctx.toast(errorMessage(error), 'error');
+      } finally {
+        if (sequence === revision) worker.button.disabled = false;
+      }
     });
-    const text = (key,label,attributes = {}) => field(label,input(key,person[key] ?? '',attributes));
+
+    const text = (key, label, attrs = {}) => field(label, input(key, person[key] ?? '', attrs));
+    const originalFailDate = String(person.failDate || '').replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
+    const originalStage = person.stageCode || options.stages[0]?.code || '';
+    const stage = choices('stageCode', options.stages, originalStage, { disabled: Boolean(originalFailDate), required: true });
+    const stageDate = input('stageApplyDate', '', { type: 'date', max: date });
+    const stageDateField = field('단계 상신일', stageDate, '비우면 기준일을 사용합니다.');
+    const lifecycle = select([['active', '아니오 · 진행'], ['dropped', '예 · 탈락']], originalFailDate ? 'dropped' : 'active');
+    const failDate = input('failDate', originalFailDate, { type: 'date', max: date });
+    const failDateField = field('탈락일자 *', failDate);
+    const returnDate = input('returnDate', date, { type: 'date', min: originalFailDate || undefined, max: date });
+    const returnDateField = field('복귀일 *', returnDate, '이전 탈락 이력은 보존합니다.');
+    function syncDates() {
+      stageDateField.hidden = stageDate.disabled = stage.value === originalStage;
+      const dropped = lifecycle.value === 'dropped';
+      failDateField.hidden = failDate.disabled = !dropped;
+      failDate.required = dropped;
+      const returning = !dropped && Boolean(originalFailDate);
+      returnDateField.hidden = returnDate.disabled = !returning;
+      returnDate.required = returning;
+    }
+    stage.addEventListener('change', syncDates);
+    lifecycle.addEventListener('change', syncDates);
+    syncDates();
+
     const fields = [
-      field('구역',picker), field('인도자',worker), text('name','대상자명',{ required:true,maxlength:100 }),
-      field('단계',choices('stageCode',options.stages,person.stageCode || options.stages[0]?.code,{disabled:Boolean(person.failDate),required:true})),
-      field('분류1',choices('type1',options.type1)), field('분류2',choices('type2',options.type2.length ? options.type2 :
-        ['노방','소셜링','온라인','세미나','기타'].map(name=>({name,code:name})))),
-      field('찾B 날짜',input('findDate',id ? person.findDate || '' : date,{type:'date',max:date,required:!id})),
-      text('foundTime','찾은 시간',{type:'time'}), text('place','찾기 장소',{maxlength:80}), text('tool','사용 도구',{maxlength:100}),
-      field('성별',choices('gender',options.genders.length ? options.genders : ['남','여','미상'].map(name=>({name,code:name})))),
-      text('age','나이·생년월일',{maxlength:50}), text('phone','연락처',{type:'tel',autocomplete:'off',maxlength:30}),
-      text('residence','거주지',{maxlength:120}),text('teacher','상담사·교사',{maxlength:100}),
-      h('details',{},h('summary',{text:'단계별 날짜'}),...milestones.map(([key,label]) => text(key,label,{type:'date'}))),
-      field('메모',h('textarea',{name:'notes',maxlength:250,rows:3,text:person.notes || ''})),
+      field(id && !person.findDate ? '찾은 날짜 · 원본 미기록' : '찾은 날짜 *',
+        input('findDate', id ? person.findDate || '' : date, { type: 'date', max: date, required: !id || Boolean(person.findDate) })),
+      text('foundTime', '시간', { type: 'time' }),
+      field('분류1', choices('type1', options.type1)),
+      field('분류2', choices('type2', options.type2.length ? options.type2 :
+        ['노방', '소셜링', '온라인', '세미나', '기타'].map(name => ({ name, code: name })))),
+      text('place', '찾기 장소', { maxlength: 80 }), text('tool', '사용 도구', { maxlength: 100 }),
+      text('name', '대상자명 *', { required: true, maxlength: 100 }),
+      text('phone', '휴대폰 번호', { type: 'tel', autocomplete: 'off', maxlength: 30 }),
+      field('성별', choices('gender', options.genders.length ? options.genders :
+        ['남', '여', '기타'].map(name => ({ name, code: name })))),
+      text('age', '나이', { maxlength: 50 }),
+      text('residence', '거주지', { maxlength: 120 }),
+      h('div', { class: 'target-editor-assignment' }, worker.element, picker && field('구역', picker)),
+      field('단계 *', stage), stageDateField,
+      h('fieldset', { class: 'target-editor-milestones' }, h('legend', { text: '단계별 최초 도달일' }),
+        h('div', { class: 'grid2' }, milestones.map(([key, label]) => text(key, label, { type: 'date' })))),
+      text('dropReason', '사유', { maxlength: 255 }), text('teacher', '교사', { maxlength: 100 }),
+      field('탈락 여부 *', lifecycle), failDateField, returnDateField,
+      h('div', { class: 'target-editor-full' }, field('메모', h('textarea', {
+        name: 'notes', maxlength: 250, rows: 2, text: person.notes || '',
+      }))),
     ];
-    editor(ctx,id ? '대상자 수정' : '대상자 등록',fields, async values => {
+
+    editor(ctx, id ? '대상자 수정' : '대상자 등록', fields, async values => {
       if (!rosterReady) throw new Error('구역 명부를 불러온 뒤 저장해 주세요.');
-      const body = {...values,...scope,revision:person.revision};
+      if (!id && !worker.selected.value) throw new Error('인도자를 선택해 주세요.');
+      const body = { ...values, ...scope, revision: person.revision };
       for (const [key] of milestones) if ((body[key] || '') === (person[key] || '')) delete body[key];
+      if (!body.stageApplyDate) delete body.stageApplyDate;
+      if ((body.dropReason || '') === (person.dropReason || '')) delete body.dropReason;
+      const editedFailDate = body.failDate || '';
+      if (editedFailDate !== originalFailDate) body.failDate = editedFailDate;
+      else delete body.failDate;
       if (id && (body.phone || '') === (person.phone || '')) delete body.phone;
-      if (id) await ctx.api.put(path,body); else await ctx.api.post(path,body);
-    },refresh);
-  } catch (error) { ctx.toast(errorMessage(error),'error'); }
+      if (id) await ctx.api.put(path, body); else await ctx.api.post(path, body);
+    }, refresh, { framed: true });
+  } catch (error) { ctx.toast(errorMessage(error), 'error'); }
 }

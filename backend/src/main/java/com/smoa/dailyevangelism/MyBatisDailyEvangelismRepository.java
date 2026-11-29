@@ -152,6 +152,45 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
     }
 
     @Override
+    public LocalDate latestReturnDate(long personId) {
+        requireJournal();
+        return storedDate(mapper.latestReturnDate(personId));
+    }
+
+    @Override
+    public void saveDropout(Map<String,Object> row) {
+        // targetForm locks PERSON_MSTR and saveTargetForm checks its revision in the same transaction.
+        Object previous = row.get("priorDropDate"), next = row.get("dropDate");
+        if (previous != null || next != null) {
+            requireJournal();
+            Long currentLog = previous == null ? null : mapper.currentDropLog(row);
+            if (currentLog == null) {
+                // Materialize an imported drop before clearing its only effective date.
+                var snapshot = new HashMap<>(row);
+                if (row.get("priorDropSnapshot") instanceof Map<?,?> previousFields)
+                    previousFields.forEach((key,value) -> snapshot.put(key.toString(),value));
+                snapshot.put("kind","DROP");
+                snapshot.put("date",next != null ? next : previous);
+                if (next == null) snapshot.put("dropReason",row.get("priorReason"));
+                mapper.insertChange(snapshot);
+            } else if (next != null) {
+                row.put("logId",currentLog);
+                mapper.correctDropLog(row);
+            }
+        }
+        if (previous != null && next == null) {
+            // A real promotion always has a destination. Keep the restoration date and original stage for as-of holdings.
+            var restored = new HashMap<>(row);
+            restored.put("kind","STAGE");
+            restored.put("date",row.get("returnDate"));
+            restored.put("toStage",null);
+            restored.put("dropReason",null);
+            mapper.insertChange(restored);
+        }
+        mapper.saveDropout(row);
+    }
+
+    @Override
     public Person updateTarget(TargetChange input, AuditStamp stamp) {
         requireJournal();
         var values = query(input.district(), input.date(), input.date());

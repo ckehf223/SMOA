@@ -101,6 +101,30 @@ class RecordsFullFieldApiTest extends ApiTestBase {
     }
 
     @Test
+    void 폼_탈락일을_고치고_복귀하면_이전_탈락_한_건과_복귀일을_확인할_수_있다() throws Exception {
+        var user = admin();
+        enableProgramDuringTest("history");
+        var fields = allFields();
+        fields.put("dropoutDate","2026-01-12");
+        var created = create(user,fields);
+        assertThat(created.get("dropoutDate").asText()).isEqualTo("2026-01-12");
+        assertThat(created.get("status").asText()).isEqualTo("dropped");
+        String id = created.get("id").asText();
+        String url = "/api/programs/people/items/" + id + "/editor";
+        user.put(url,Map.of("rowVersion",1,"dropoutDate","2026-02-30")).andExpect(status().isBadRequest());
+        user.put(url,Map.of("rowVersion",1,"name","가상 정정","dropoutDate","2026-01-14"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.dropoutDate").value("2026-01-14"));
+        user.put(url,Map.of("rowVersion",2,"name","가상 정정")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.dropoutDate").value("2026-01-14"));
+        user.put(url,Map.of("rowVersion",2,"dropoutDate","","returnDate","2026-01-10")).andExpect(status().isBadRequest());
+        user.put(url,Map.of("rowVersion",2,"dropoutDate","","returnDate","2026-01-15")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.dropoutDate").doesNotExist()).andExpect(jsonPath("$.status").value("active"));
+        var rows = user.json(user.get("/api/programs/history/items?personId=" + id + "&kind=STATUS").andExpect(status().isOk()));
+        assertThat(rows).hasSize(2);
+        assertThat(rows.toString()).contains("2026-01-14","2026-01-15").doesNotContain("2026-01-12");
+    }
+
+    @Test
     void 원본_엑셀_필드를_모두_저장하고_조회하며_엑셀에도_나온다() throws Exception {
         TestClient user = admin();
         JsonNode saved = create(user, allFields());

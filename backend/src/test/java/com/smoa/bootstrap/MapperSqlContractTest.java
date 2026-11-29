@@ -124,6 +124,17 @@ class MapperSqlContractTest {
         String write = sql(prefix + "saveTargetForm",map("fields",Map.of("manpikDate","20261128"),"phoneChanged",true));
         assertThat(write).contains("MP_DATE = NULLIF(?,''),","PHONE_LAST4 = ?","WHERE PERSON_ID = ?")
                 .doesNotContain("CA_DATE =","SC_DATE =");
+        assertThat(read).contains("p.FAIL_RSN AS dropReason", "NULLIF(p.FAIL_DATE,'') AS failDate");
+        assertThat(sql(prefix + "currentDropLog",Map.of()))
+                .contains("PERSON_ID = ? AND EVENT_KIND = 'DROP' AND BASE_DATE = ?", "ORDER BY LOG_ID DESC LIMIT 1 FOR UPDATE");
+        assertThat(sql(prefix + "correctDropLog",Map.of()))
+                .contains("BASE_DATE = ?", "WHERE PERSON_ID = ? AND LOG_ID = ? AND EVENT_KIND = 'DROP'");
+        assertThat(sql(prefix + "saveDropout",Map.of())).contains("FAIL_DATE = ?", "FAIL_RSN = NULLIF(?,'')", "WHERE PERSON_ID = ?");
+        assertThat(sql(prefix + "listChanges",Map.of())).contains("newer.PERSON_ID = l.PERSON_ID AND newer.BASE_DATE = l.BASE_DATE",
+                "newer.EVENT_KIND = 'DROP' AND newer.LOG_ID > l.LOG_ID", "l.EVENT_KIND <> 'STAGE' OR l.TO_STAGE IS NOT NULL");
+        assertThat(sql(prefix + "latestReturnDate", Map.of())).contains("EVENT_KIND = 'STAGE' AND TO_STAGE IS NULL", "ORDER BY LOG_ID DESC LIMIT 1");
+        assertThat(sql(RecordsMapper.class.getName() + ".correctDropoutDate", Map.of()))
+                .contains("TIME(APPLY_DTTM)", "WHERE LIB_ID = ? AND TGT_ID = ? AND TO_STATUS = 'dropped'", "ORDER BY SEQ_NO DESC LIMIT 1");
     }
 
     // ---- 계약 ----

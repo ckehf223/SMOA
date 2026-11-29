@@ -226,6 +226,21 @@ public class MemoryRecordRepository implements RecordRepository {
     // ---- 이력 ----
 
     @Override
+    public synchronized boolean correctDropoutDate(String personId, String date) {
+        for (int i=historyList.size()-1; i>=0; i--) {
+            var entry = historyList.get(i);
+            if (HistoryEntry.KIND_STATUS.equals(entry.kind()) && personId.equals(entry.personId()) && Person.DROPPED.equals(entry.toValue())) {
+                String timestamp = entry.effectiveAt() == null ? date + "T00:00:00" : date + entry.effectiveAt().substring(10);
+                historyList.set(i,new HistoryEntry(entry.id(),entry.kind(),personId,entry.districtKey(),entry.type(),entry.fromValue(),
+                        entry.toValue(),date,timestamp,entry.timeUnknown(),entry.baseline(),entry.reason(),entry.actorAccountId(),
+                        entry.actorName(),entry.recordedAt(),entry.action(),entry.targetKind(),entry.targetId()));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Override
     public synchronized void appendHistory(HistoryEntry entry, String beforeJson, String afterJson) {
         historyList.add(new HistoryEntry(Long.toString(historySeq.incrementAndGet()), entry.kind(), entry.personId(),
                 entry.districtKey(), entry.type(), entry.fromValue(), entry.toValue(), entry.effectiveDate(),

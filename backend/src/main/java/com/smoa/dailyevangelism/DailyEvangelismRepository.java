@@ -35,6 +35,10 @@ interface DailyEvangelismRepository {
 
     void saveTargetForm(Map<String, Object> values);
 
+    LocalDate latestReturnDate(long personId);
+
+    void saveDropout(Map<String, Object> values);
+
     Person updateTarget(TargetChange input, AuditStamp stamp);
 
     List<Change> changes(DistrictKey district, LocalDate from, LocalDate to);

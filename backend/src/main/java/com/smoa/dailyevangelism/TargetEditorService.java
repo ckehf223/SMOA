@@ -78,6 +78,8 @@ public class TargetEditorService {
             var milestone = DailyEvangelismRules.storedDate(row.get(key));
             row.put(key,milestone == null ? "" : milestone.toString());
         }
+        var dropout = DailyEvangelismRules.storedDate(row.get("failDate"));
+        row.put("failDate",dropout == null ? "" : dropout.toString());
         row.computeIfPresent("employeeId",(k,v)->v.toString());
         var date = DailyEvangelismRules.storedDate(row.get("findDate"));
         row.put("findDate",date == null ? "" : date.toString());
@@ -120,6 +122,32 @@ public class TargetEditorService {
         boolean changeStage = id != null && !DailyEvangelismRules.blank(requestedStage)
                 && !requestedStage.equals(before.get("stageCode"));
         if (changeStage) requestedStage = DailyEvangelismRules.stage(requestedStage,records.codes("JD01"));
+        LocalDate stageDay = changeStage && !DailyEvangelismRules.blank(input.get("stageApplyDate"))
+                ? DailyEvangelismRules.date(input.get("stageApplyDate"),false) : day;
+        if (changeStage && (stageDay.isAfter(day) || found != null && stageDay.isBefore(found)))
+            throw ApiException.badRequest("INVALID_TARGET_DATE","단계 상신일은 찾B 날짜부터 보고일까지여야 합니다.");
+        LocalDate priorDrop = DailyEvangelismRules.storedDate(before.get("failDate"));
+        LocalDate nextDrop = !input.containsKey("failDate") ? priorDrop : DailyEvangelismRules.blank(input.get("failDate")) ? null :
+                DailyEvangelismRules.date(input.get("failDate"),false);
+        LocalDate returnDay = null;
+        if (priorDrop != null && nextDrop == null) {
+            returnDay = DailyEvangelismRules.blank(input.get("returnDate")) ? day : DailyEvangelismRules.date(input.get("returnDate"),false);
+            if (returnDay.isBefore(priorDrop) || returnDay.isAfter(day))
+                throw ApiException.badRequest("INVALID_RETURN_DATE","복귀일은 탈락일부터 보고일까지여야 합니다.");
+            if (changeStage && stageDay.isBefore(returnDay))
+                throw ApiException.badRequest("INVALID_TARGET_DATE","단계 상신일은 복귀일부터 보고일까지여야 합니다.");
+        }
+        boolean dateChanged = !Objects.equals(priorDrop,nextDrop);
+        if (id != null && dateChanged && nextDrop != null) daily.requireAfterReturn(id,nextDrop);
+        if (id != null && changeStage && returnDay == null) daily.requireAfterReturn(id,stageDay);
+        String priorReason = Objects.toString(before.get("dropReason"),"");
+        String nextReason = !input.containsKey("dropReason") ? priorReason :
+                DailyEvangelismRules.field(input.get("dropReason"),255,"탈락 사유",false);
+        boolean reasonChanged = !Objects.equals(priorReason,nextReason);
+        if (dateChanged && nextDrop != null && (nextDrop.isAfter(day) || found != null && nextDrop.isBefore(found)))
+            throw ApiException.badRequest("INVALID_DROPOUT_DATE","탈락일은 찾B 날짜부터 보고일까지여야 합니다.");
+        if (changeStage && priorDrop != null && nextDrop != null)
+            throw ApiException.conflict("TARGET_ALREADY_DROPPED","탈락한 대상자는 진행으로 복귀한 뒤 단계를 변경할 수 있습니다.");
         var stamp = AuditStamp.current();
         if (id == null) {
             String stage = DailyEvangelismRules.stage(input.get("stageCode"),records.codes("JD01"));
@@ -141,10 +169,28 @@ public class TargetEditorService {
             row.put("phoneEnc",phone.envelope()); row.put("phoneLast4",phone.last4());
         }
         records.saveTargetForm(row);
+        row.put("priorDropDate",DailyEvangelismRules.databaseDate(priorDrop));
+        row.put("dropDate",DailyEvangelismRules.databaseDate(nextDrop));
+        row.put("returnDate",DailyEvangelismRules.databaseDate(returnDay));
+        if (priorDrop != null) {
+            var snapshot = new HashMap<String,Object>();
+            for (String field : List.of("name","employeeName","className","findDate","type1","type2"))
+                snapshot.put(field,before.get(field));
+            snapshot.put("fromStage",before.get("stageCode"));
+            row.put("priorDropSnapshot",snapshot);
+        }
+        row.put("priorReason",priorReason);
+        row.put("dropReason",nextReason);
+        row.put("fromStage",before.get("stageCode"));
+        if ((dateChanged || reasonChanged) && nextDrop == null) records.saveDropout(row);
         if (changeStage) {
             String revision = form(key,id).get("revision").toString();
-            daily.changeTarget(key,day,id,new DailyEvangelismData.UpdateTargetRequest(day.toString(),key.regionCode(),
+            daily.changeTarget(key,stageDay,id,new DailyEvangelismData.UpdateTargetRequest(stageDay.toString(),key.regionCode(),
                     key.districtCode(),requestedStage,null,revision));
+        }
+        if ((dateChanged || reasonChanged) && nextDrop != null) {
+            if (changeStage) row.put("fromStage",requestedStage);
+            records.saveDropout(row);
         }
         return Long.toString(id);
     }

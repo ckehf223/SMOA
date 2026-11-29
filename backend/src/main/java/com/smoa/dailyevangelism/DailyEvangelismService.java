@@ -134,6 +134,12 @@ public class DailyEvangelismService {
         return changeTarget(district,day,DailyEvangelismRules.id(personId),input);
     }
 
+    void requireAfterReturn(long id, LocalDate day) {
+        var previous = records.latestReturnDate(id);
+        if (previous != null && day.isBefore(previous))
+            throw ApiException.badRequest("INVALID_TARGET_DATE","직전 복귀일보다 앞선 변경일은 저장할 수 없습니다.");
+    }
+
     Target changeTarget(DistrictKey district, LocalDate day, long id, UpdateTargetRequest input) {
         boolean stageChange = !DailyEvangelismRules.blank(input.stageCode());
         boolean drop = !DailyEvangelismRules.blank(input.dropReason());
@@ -149,6 +155,7 @@ public class DailyEvangelismService {
         if (current.findDate() != null && day.isBefore(current.findDate())) {
             throw ApiException.badRequest("INVALID_TARGET_DATE", "대상자 찾기일보다 앞선 변경일은 저장할 수 없습니다.");
         }
+        requireAfterReturn(id,day);
         var stages = stages();
         String stage = stageChange ? DailyEvangelismRules.stage(input.stageCode(), stages) : current.stageCode();
         String reason = drop ? DailyEvangelismRules.field(input.dropReason(), 255, "탈락 사유", true) : null;

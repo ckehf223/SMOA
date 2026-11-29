@@ -115,6 +115,70 @@
 .workarea .business-editor-fields > .field { min-width: 0; }
 .workarea .business-editor-actions { justify-content: flex-end; }
 .workarea .business-editor-actions .btn { min-height: 44px; }
+.workarea .business-editor-framed {
+  --editor-inset: clamp(12px, 3vw, 26px);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 14px;
+  color: var(--text);
+  box-shadow: 0 25px 90px rgb(12 24 42 / 30%);
+}
+.shell-body .workarea .business-editor-framed:modal {
+  width: min(860px, calc(100% - 24px));
+  max-width: none;
+  max-block-size: 92dvh;
+}
+.business-editor-framed[open], .business-editor-framed > form { display: flex; flex-direction: column; }
+.business-editor-framed > form { min-height: 0; }
+.business-editor-framed::backdrop, .target-editor-member-dialog::backdrop {
+  background: rgb(18 35 56 / 50%);
+  backdrop-filter: blur(3px);
+}
+.business-editor-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px var(--editor-inset, 16px);
+  border-bottom: 1px solid var(--line);
+}
+.business-editor-head h3 { margin: 0; font-size: 19px; }
+.business-editor-close.btn { width: 44px; min-height: 44px; padding: 0; background: transparent; border-color: transparent; }
+.business-editor-close.btn:hover { background: var(--design-control-hover); }
+.business-editor-scroll { min-height: 0; padding: 22px var(--editor-inset); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
+.business-editor-framed .business-editor-actions { flex: none; padding: 14px var(--editor-inset); border-top: 1px solid var(--line); }
+.business-editor-framed :is(.business-editor-fields, .target-editor-milestones .grid2) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.business-editor-framed .field { min-width: 0; margin: 0; }
+.business-editor-framed .field > :is(input, select, textarea) { width: 100%; min-width: 0; }
+.target-editor-milestones, .target-editor-full { grid-column: 1 / -1; min-width: 0; }
+.target-editor-milestones { margin: 0; padding: 10px 14px 14px; border: 1px solid var(--line); border-radius: var(--radius); }
+.target-editor-milestones legend { padding-inline: 5px; color: var(--text); font-size: 12px; }
+.business-editor-framed .target-editor-milestones .grid2 { gap: 8px 12px; }
+.target-editor-assignment { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; align-items: end; }
+.target-editor-assignment:has(> label) { grid-template-columns: minmax(0, 1fr) minmax(0, .9fr); }
+.target-editor-assignment div.field { display: flex; flex-direction: column; gap: 4px; }
+.target-editor-member-button.btn { justify-content: space-between; min-width: 0; padding-inline: 11px; font-weight: 400; }
+.target-editor-member-button span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.target-editor-member-dialog { width: min(30rem, calc(100% - 24px)); max-height: 85dvh; margin: auto; color: var(--text); }
+.target-editor-member-dialog[open] { display: flex; flex-direction: column; gap: 10px; }
+.target-editor-member-dialog .business-editor-head { padding: 0 0 8px; }
+.target-editor-member-results { display: grid; min-height: 0; gap: 5px; overflow: auto; }
+.target-editor-member-choice.btn { justify-content: space-between; text-align: start; }
+.target-editor-member-choice[aria-pressed="true"] { border-color: var(--primary); }
+@media (max-width: 600px) {
+  .shell-body .workarea .business-editor-framed:modal { max-block-size: calc(100dvh - 24px); }
+  .business-editor-framed :is(.business-editor-fields, .target-editor-milestones .grid2) { grid-template-columns: minmax(0, 1fr); }
+  .business-editor-framed .business-editor-head, .business-editor-framed .business-editor-actions { padding-block: 8px; }
+  .business-editor-scroll { padding-block: 14px; scrollbar-gutter: auto; }
+  .business-editor-framed .field > :is(input, select, textarea), .target-editor-member-dialog > input { min-height: 44px; font-size: 16px; }
+  .target-editor-member-button.btn, .target-editor-member-choice.btn { min-height: 44px; }
+}
 .organization-roster-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 12px; }
 .organization-roster-head :is(h3, p) { margin: 0; }
 .organization-roster-head p { margin-block-start: 4px; font-size: .85rem; }

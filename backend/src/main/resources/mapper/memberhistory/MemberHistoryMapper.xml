@@ -38,7 +38,12 @@
                R.FIND_DATE AS findings, R.MP_DATE AS manpik, R.CA_DATE AS findA, R.HB_DATE AS habB,
                R.HA_DATE AS habA, R.YD_DATE AS youngTta, R.BS_DATE AS bokshin, R.SC_DATE AS cardReceived,
                R.SD_DATE AS centerRegistered, R.FAIL_DATE AS failDate, R.STATUS_CODE AS stage
-               <if test="hasJournal">, J.BASE_DATE AS eventDate, J.TO_STAGE AS eventStage, J.EVENT_KIND AS eventKind</if>
+               <if test="hasJournal">
+               , J.BASE_DATE AS eventDate, J.EVENT_KIND AS eventKind,
+               <!-- 복귀는 단계 이동 없이 기존 단계의 보유를 다시 시작한다. -->
+               CASE WHEN J.EVENT_KIND = 'STAGE' AND J.TO_STAGE IS NULL THEN J.FROM_STAGE
+                    ELSE J.TO_STAGE END AS eventStage
+               </if>
           FROM dashboard_people R
           <if test="hasJournal">
           LEFT JOIN DAILY_EVANGELISM_TARGET_LOG J ON J.LOG_ID = (

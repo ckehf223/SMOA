@@ -133,6 +133,9 @@ public interface RecordsMapper {
 
     int insertStageLog(Map<String, Object> row);
 
+    int correctDropoutDate(@Param("libId") String libId, @Param("personId") String personId,
+            @Param("date") java.time.LocalDate date, @Param("stamp") AuditStamp stamp);
+
     int insertStatusLog(Map<String, Object> row);
 
     /** 업무 쓰기를 직렬화하는 설정 행을 생성하거나 트랜잭션 끝까지 잠근다. */

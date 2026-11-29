@@ -401,6 +401,11 @@ public class MyBatisRecordRepository implements RecordRepository {
     // ---- 이력 ----
 
     @Override
+    public boolean correctDropoutDate(String personId,String date) {
+        return mapper.correctDropoutDate(library.id(),personId,LocalDate.parse(date),AuditStamp.current()) == 1;
+    }
+
+    @Override
     public void appendHistory(HistoryEntry entry, String beforeJson, String afterJson) {
         AuditStamp stamp = AuditStamp.current();
         switch (entry.kind()) {

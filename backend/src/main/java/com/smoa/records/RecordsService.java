@@ -207,6 +207,8 @@ public class RecordsService {
         Map<String, Object> input = new LinkedHashMap<>(body);
         Object phone = input.remove("phone");
         input.remove("rowVersion");
+        String dropDate = optionalLifecycleDate(str(input.remove("dropoutDate")),"탈락일");
+        if (input.containsKey("dropReason")) input.put("reason",input.remove("dropReason"));
         Map<PersonField, Object> values = parsePersonFields(input, true);
         DistrictKey district = requireDistrict(input);
         if (!enforcer.visible(grant, district)) {
@@ -220,6 +222,11 @@ public class RecordsService {
         values.put(PersonField.DELETED, Boolean.FALSE);
         if (values.get(PersonField.FOUND_DATE) == null && !Boolean.TRUE.equals(values.get(PersonField.DATE_UNKNOWN))) {
             values.put(PersonField.FOUND_DATE, LocalDate.now(FieldValidator.SEOUL).toString());
+        }
+        if (dropDate != null) {
+            validateDropoutDate(dropDate, values.get(PersonField.FOUND_DATE));
+            values.put(PersonField.DROPOUT_DATE,dropDate);
+            values.put(PersonField.STATUS,Person.DROPPED);
         }
         checkIntroducer(grant, values);
         String phoneValue = phone == null || phone.toString().isBlank() ? null : phone.toString();
@@ -238,6 +245,10 @@ public class RecordsService {
             repository.appendHistory(stageEntry(saved, null, saved.stageId(), day, null, true, actor, null), null, null);
             repository.appendHistory(changeEntry(saved, HistoryEntry.CREATED, null, null, day, null, actor),
                     null, afterJson(values));
+            if (dropDate != null) {
+                repository.appendHistory(statusEntry(saved,Person.ACTIVE,Person.DROPPED,dropDate,saved.str(PersonField.REASON),actor),null,null);
+                return getPerson(grant,saved.id());
+            }
             return saved;
         });
     }
@@ -258,6 +269,10 @@ public class RecordsService {
         requireLive(current);
         Map<String, Object> input = new LinkedHashMap<>(body);
         long version = requireVersion(input.remove("rowVersion"));
+        boolean editDrop = editor && input.containsKey("dropoutDate");
+        String dropDate = editDrop ? optionalLifecycleDate(str(input.remove("dropoutDate")),"탈락일") : null;
+        String returnDate = editor ? optionalLifecycleDate(str(input.remove("returnDate")),"복귀일") : null;
+        if (editor && input.containsKey("dropReason")) input.put("reason",input.remove("dropReason"));
         boolean changePhone = editor && input.containsKey("phone");
         Object rawPhone = changePhone ? input.remove("phone") : null;
         for (String forbidden : List.of("phone", "stageId", "status", "deleted")) {
@@ -278,6 +293,14 @@ public class RecordsService {
             }
             changes.put(PersonField.REGION_CODE, district.regionCode());
             changes.put(PersonField.DISTRICT_CODE, district.districtCode());
+        }
+        if (editDrop) {
+            String previous = current.str(PersonField.DROPOUT_DATE);
+            if (dropDate == null && returnDate != null && previous != null && returnDate.compareTo(previous) < 0)
+                throw bad("복귀일은 탈락일보다 앞설 수 없습니다.");
+            validateDropoutDate(dropDate,changes.getOrDefault(PersonField.FOUND_DATE,current.str(PersonField.FOUND_DATE)));
+            changes.put(PersonField.DROPOUT_DATE,dropDate);
+            changes.put(PersonField.STATUS,dropDate == null ? Person.ACTIVE : Person.DROPPED);
         }
         // 실제로 값이 달라지는 필드만 남긴다(변경 없는 요청은 버전·이력을 올리지 않는다).
         Map<PersonField, Object> effective = new EnumMap<>(PersonField.class);
@@ -300,6 +323,15 @@ public class RecordsService {
                         beforeJson(current,effective.keySet()),afterJson(effective));
             }
             if (changePhone) appendPhoneHistory(saved,phone,actor);
+            if (editDrop && (effective.containsKey(PersonField.STATUS) || effective.containsKey(PersonField.DROPOUT_DATE))) {
+                boolean sameStatus = !effective.containsKey(PersonField.STATUS);
+                if (!sameStatus || dropDate != null && !repository.correctDropoutDate(id,dropDate)) {
+                    String effectiveDay = dropDate != null ? dropDate : returnDate != null ? returnDate : today();
+                    repository.appendHistory(statusEntry(saved,sameStatus ? Person.ACTIVE : current.status(),saved.status(),
+                            effectiveDay,saved.str(PersonField.REASON),actor),null,null);
+                }
+                return getPerson(grant,id);
+            }
             return saved;
         });
     }
@@ -403,10 +435,13 @@ public class RecordsService {
             long version) {
         AuditActor actor = AuditActor.of(grant);
         return unitOfWork.execute(() -> {
-            Person saved = write(grant, current.id(), Map.of(PersonField.STATUS, status), PhoneUpdate.NONE, version);
+            Map<PersonField,Object> fields = new EnumMap<>(PersonField.class);
+            fields.put(PersonField.STATUS,status);
+            fields.put(PersonField.DROPOUT_DATE,Person.DROPPED.equals(status) ? day : null);
+            Person saved = write(grant,current.id(),fields,PhoneUpdate.NONE,version);
             repository.appendHistory(statusEntry(saved, current.status(), status, day, why, actor), null, null);
             repository.appendHistory(changeEntry(saved, type, current.status(), status, day, why, actor), null, null);
-            return saved;
+            return getPerson(grant,current.id());
         });
     }
 
@@ -848,6 +883,15 @@ public class RecordsService {
             throw bad(label + ": 오늘 이후 날짜는 기록할 수 없습니다.");
         }
         return d.toString();
+    }
+
+    private static String optionalLifecycleDate(String date,String label) {
+        return blankToNull(date) == null ? null : dateRequired(date,label);
+    }
+
+    private static void validateDropoutDate(String date,Object foundDate) {
+        if (date != null && foundDate != null && date.compareTo(foundDate.toString()) < 0)
+            throw bad("탈락일은 찾B 날짜보다 앞설 수 없습니다.");
     }
 
     private static String optionalDate(String value, String label) {
