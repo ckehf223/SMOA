@@ -31,6 +31,8 @@ public class ProgramAuthorizationManagers {
     private static final Set<String> READ_METHODS = Set.of("GET", "HEAD");
     private static final Set<String> WRITE_METHODS = Set.of("POST", "PUT", "PATCH", "DELETE");
     private static final Set<String> EXPORT_METHODS = Set.of("GET", "HEAD", "POST");
+    private static final Set<String> READ_ONLY_POSTS = Set.of(
+            PROGRAM_API_PREFIX + "daily/workbook/context", PROGRAM_API_PREFIX + "daily/workbook/inspect");
 
     private static final AuthorizationDecision DENY = new AuthorizationDecision(false);
 
@@ -69,7 +71,7 @@ public class ProgramAuthorizationManagers {
             ProgramAction required;
             if (exportPath) {
                 required = EXPORT_METHODS.contains(method) ? ProgramAction.EXPORT : null;
-            } else if (READ_METHODS.contains(method)) {
+            } else if (READ_METHODS.contains(method) || ("POST".equals(method) && READ_ONLY_POSTS.contains(path))) {
                 required = ProgramAction.READ;
             } else if (WRITE_METHODS.contains(method)) {
                 required = ProgramAction.WRITE;

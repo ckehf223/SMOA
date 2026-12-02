@@ -7,6 +7,7 @@ import static org.mockito.Mockito.*;
 
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Set;
 import java.util.Map;
 import com.smoa.access.AccessGrant;
 import com.smoa.common.ApiException;
@@ -34,9 +35,10 @@ class DailyWorkbookImportTest {
     final DailyImportMapper mapper=mock(DailyImportMapper.class);
     final TargetEditorService editor=mock(TargetEditorService.class);
     final ActivityTimeService times=mock(ActivityTimeService.class);
+    final RecordsMapper records=mock(RecordsMapper.class);
     final RegionalActivityStore rules=mock(RegionalActivityStore.class);
     final DailyWorkbookImport importer=new DailyWorkbookImport(daily,repo,mapper,editor,times,
-            mock(RecordsMapper.class),mock(LibraryContext.class),mock(ReferenceRepository.class),rules);
+            records,mock(LibraryContext.class),mock(ReferenceRepository.class),rules);
 
     @BeforeEach void setup() {
         when(daily.districts(grant)).thenReturn(List.of(new DailyEvangelismData.DistrictOption("R","D","1구역","3지역"),
@@ -50,6 +52,17 @@ class DailyWorkbookImportTest {
     }
     private DailySheets.Entry row(String sheet,int line,Map<String,String> fields) {
         return new DailySheets.Entry(sheet,line,"3지역","1구역",fields);
+    }
+    @Test void aliasPrefersCurrentSpellingAndPreservesDistinctNamesakes() {
+        when(rules.readRules()).thenReturn(new RegionalActivityStore.Rules(
+            Map.of(district,Map.of("이전이름","현재이름","첫별칭","통합이름","둘별칭","통합이름")),Map.of()));
+        when(mapper.roster(anyMap())).thenReturn(List.of(
+            Map.of("id","1","district","D","name","이전이름"),Map.of("id","2","district","D","name","현재이름"),
+            Map.of("id","3","district","D","name","현재이름"),Map.of("id","4","district","E","name","이전이름"),
+            Map.of("id","5","district","D","name","첫별칭"),Map.of("id","6","district","D","name","둘별칭")));
+        var roster=importer.members(grant,day,"R");
+        assertThat(roster).extracting(DailyWorkbookImport.Member::id).containsExactly("2","3","4","5");
+        assertThat(roster).extracting(DailyWorkbookImport.Member::name).containsExactly("현재이름","현재이름","이전이름","통합이름");
     }
     @Test void statusUsesCanonicalCodeAndRejectsAChangedOrConfirmedPreview() {
         var data=new DailySheets.Data(day,List.of(row("활동자",2,Map.of("이름","가상활동자","활동여부","1"))));
@@ -102,5 +115,43 @@ class DailyWorkbookImportTest {
         var wrongPhone=row("업데이트",2,Map.of("대상자","가상대상","인도자","가상활동자","단계","찾B","탈락",day.toString(),"연락처","010-0000-2222"));
         assertThat(importer.preview(grant,new DailySheets.Data(day,List.of(wrongPhone)),"R").errors()).isOne();
         verify(daily,never()).changeTarget(any(),any(),anyLong(),any());
+    }
+
+    @Test void onlyRequestedScopedPeopleSupplyConversionDetails() {
+        var candidate=new DailyEvangelismData.Person(41,7L,"가상대상","가상활동자","1반","CB",day,null,null,"MANUAL","rev","","");
+        var other=new DailyEvangelismData.Person(51,7L,"다른대상","가상활동자","1반","CB",day,null,null,"MANUAL","rev","","");
+        when(repo.targets(district,day)).thenReturn(List.of(candidate,other));
+        when(mapper.conversionDetails(anyMap())).thenReturn(List.of(Map.of("id",41L,"tool","설문","foundTime","1430","phoneLast4","1234")));
+        var context=importer.conversionContext(grant,day,"R",List.of("D"),Set.of("가상대상"));
+        var people=(List<?>)context.get("people");
+        assertThat(people).hasSize(1);
+        var person=(Map<?,?>)people.getFirst();
+        assertThat(person.get("name")).isEqualTo("가상대상");
+        assertThat(person.get("tool")).isEqualTo("설문");
+        assertThat(person.get("time")).isEqualTo("14:30");
+        assertThat(person.get("phone")).isEqualTo("끝 네 자리 1234");
+        verify(mapper).conversionDetails(argThat(q->Set.of(41L).equals(q.get("ids"))));
+        verify(repo,never()).targets(new DistrictKey("R","E"),day);
+        assertThatThrownBy(()->importer.conversionContext(grant,day,"R",List.of("X"),Set.of("가상대상"))).isInstanceOf(ApiException.class);
+    }
+
+    @Test void defaultInactivityOnlyFillsMissingDaysAndReviewRowsDoNotBlockValidRows() {
+        var existing=new java.util.HashMap<>(member("7","D"));
+        var missing=new java.util.HashMap<>(member("8","E"));
+        missing.remove("status");
+        when(mapper.roster(anyMap())).thenReturn(List.of(existing,missing));
+        var data=new DailySheets.Data(day,List.of(
+                row("활동자",2,Map.of("이름","가상활동자","활동여부","4")),
+                new DailySheets.Entry("활동자",3,"3지역","2구역",Map.of("이름","가상활동자","활동여부","4")),
+                row("업데이트",2,Map.of("대상자","미연결","인도자","가상활동자","단계","만픽","탈락",day.toString(),"탈락사유","일정 변경"))),
+                List.of(),Set.of());
+        var preview=importer.preview(grant,data,"R");
+        assertThat(preview.errors()).isZero();
+        assertThat(preview.warnings()).isOne();
+        assertThat(preview.skipped()).isOne();
+        assertThat(preview.changes()).isOne();
+        importer.apply(grant,data,"R",preview.version());
+        verify(mapper).saveStatus(argThat(m->"8".equals(m.get("id")) && "AT4".equals(m.get("status"))));
+        verify(mapper,times(1)).saveStatus(anyMap());
     }
 }

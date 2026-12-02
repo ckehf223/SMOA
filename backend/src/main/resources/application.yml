@@ -18,7 +18,8 @@ spring:
   servlet:
     multipart:
       max-file-size: 15MB
-      max-request-size: 16MB
+      # 일보 정리본과 기존 누적 엑셀을 함께 업로드할 수 있다.
+      max-request-size: 31MB
 
 server:
   address: 127.0.0.1

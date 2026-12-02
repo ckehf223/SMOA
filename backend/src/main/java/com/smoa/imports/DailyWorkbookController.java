@@ -27,6 +27,7 @@ public class DailyWorkbookController {
     private final DailyWorkbookImport importer;
     DailyWorkbookController(DailyWorkbookImport importer){this.importer=importer;}
     public record Export(String region,DailySheets.Data data,boolean time) {}
+    public record ConversionRequest(String region,LocalDate date,List<String> districts,Set<String> targetNames) {}
     public record Confirmation(String token) {}
     public record Preview(String token,DailyWorkbookImport.View result) {}
     private record Pending(String token,String region,DailySheets.Data data,DailyWorkbookImport.View expected,Instant expires,boolean applied) {}
@@ -37,25 +38,46 @@ public class DailyWorkbookController {
     }
     @GetMapping("/workbook/context")
     public java.util.Map<String,Object> context(@RequestParam String region,@RequestParam LocalDate date,@RequestParam List<String> districts) {
-        return importer.conversionContext(CurrentAccount.require(),date,region,districts);
+        return importer.conversionContext(CurrentAccount.require(),date,region,districts,null);
+    }
+    @PostMapping("/workbook/context")
+    public java.util.Map<String,Object> context(@RequestBody ConversionRequest request) {
+        if(request.targetNames()==null) throw DailySheets.invalid("일보 대상자 목록을 확인하세요.");
+        return importer.conversionContext(CurrentAccount.require(),request.date(),request.region(),request.districts(),request.targetNames());
     }
     @PostMapping("/export/clean.xlsx")
     public ResponseEntity<byte[]> clean(@RequestBody Export request) throws IOException {
         importer.validateExport(CurrentAccount.require(),request.data(),request.region(),request.time());
         return download(DailySheets.write(request.data(),request.time()),(request.time()?"활동기록-":"일보분석-")+request.data().date()+".xlsx");
     }
+    @PostMapping(value="/workbook/inspect",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+    public DailySheets.Inspection inspect(@RequestPart("file") MultipartFile file) throws IOException {
+        if(file.isEmpty() || file.getSize()>15*1024*1024)throw DailySheets.invalid("15MB 이하의 일보 정리본을 선택하세요.");
+        return DailySheets.inspect(file.getBytes(),file.getOriginalFilename());
+    }
     @PostMapping(value="/export/cumulative.xlsx",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<byte[]> cumulative(@RequestPart("file") MultipartFile file,@RequestPart("report") Export request,
+    public ResponseEntity<byte[]> cumulative(@RequestPart(value="file",required=false) MultipartFile file,@RequestPart("report") Export request,
             @RequestParam(defaultValue="") String password) throws IOException {
-        if(file.isEmpty()||file.getSize()>15*1024*1024)throw DailySheets.invalid("15MB 이하의 누적 엑셀을 선택하세요.");
-        return download(importer.cumulative(CurrentAccount.require(),request.region(),request.data(),file.getBytes(),password),
-                "누적-"+request.data().date()+".xlsx");
+        return cumulativeDownload(file,password,request.region(),request.data(),false);
+    }
+    @PostMapping(value="/export/from-clean.xlsx",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
+    public ResponseEntity<byte[]> cumulativeFromClean(@RequestPart("clean") MultipartFile clean,
+            @RequestPart(value="file",required=false) MultipartFile base,@RequestParam(defaultValue="") String password,
+            @RequestParam LocalDate date,@RequestParam String region,@RequestParam(defaultValue="") String district,
+            @RequestParam Set<String> sheets) throws IOException {
+        if(clean.isEmpty() || clean.getSize()>15*1024*1024)throw DailySheets.invalid("15MB 이하의 일보 정리본을 선택하세요.");
+        return cumulativeDownload(base,password,region,DailySheets.read(clean.getBytes(),date,sheets,district,clean.getOriginalFilename()),true);
+    }
+    private ResponseEntity<byte[]> cumulativeDownload(MultipartFile base,String password,String region,DailySheets.Data data,boolean fromClean) throws IOException {
+        if(base!=null && (base.isEmpty()||base.getSize()>15*1024*1024))throw DailySheets.invalid("15MB 이하의 누적 엑셀을 선택하세요.");
+        return download(importer.cumulative(CurrentAccount.require(),region,data,base==null?null:base.getBytes(),password,fromClean),
+                "누적-"+data.date()+".xlsx");
     }
     @PostMapping(value="/workbook/preview",consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
     public Preview preview(HttpSession session,@RequestParam MultipartFile file,@RequestParam LocalDate date,
             @RequestParam String region,@RequestParam(defaultValue="") String district,@RequestParam Set<String> sheets) throws IOException {
         if(file.isEmpty()||file.getSize()>15*1024*1024)throw DailySheets.invalid("15MB 이하의 정리본 또는 활동기록 파일을 선택하세요.");
-        var data=DailySheets.read(file.getBytes(),date,sheets,district);
+        var data=DailySheets.read(file.getBytes(),date,sheets,district,file.getOriginalFilename());
         return stage(session,region,data);
     }
     @PostMapping(value="/workbook/preview-text",consumes=MediaType.APPLICATION_JSON_VALUE)

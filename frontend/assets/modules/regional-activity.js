@@ -378,7 +378,7 @@ function editRecord(ctx, data, view, row, refresh) {
   });
 }
 
-function ruleEditor(ctx, refresh) {
+export function ruleEditor(ctx, refresh) {
   showDialog(ctx, '활동자 제외·이름 통합', (modal) => {
     const fields = h('div', { class: 'regional-rule-fields' }, notice('info', '설정을 불러오는 중입니다.'));
     const url = BASE + '/data/roster-rules';

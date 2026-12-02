@@ -306,8 +306,7 @@ function matches(table, { row, district, worker }) {
 
 const isActive = (table, row) => blankDate(table.get(row, "drop"));
 
-function activeMatches(table, rows, explicitPhone) {
-  const candidates = rows.filter((row) => isActive(table, row));
+function matchPhone(table, candidates, explicitPhone) {
   const phone = phoneKey(explicitPhone);
   if (candidates.length > 1 && phone) {
     const exact = candidates.filter(
@@ -316,6 +315,48 @@ function activeMatches(table, rows, explicitPhone) {
     if (exact.length) return exact;
   }
   return candidates;
+}
+
+function activeMatches(table, rows, explicitPhone) {
+  return matchPhone(table, rows.filter((row) => isActive(table, row)), explicitPhone);
+}
+
+function applyDropout(table, candidates, change, day, warn) {
+  const reason = change.row.탈락사유;
+  if (!table.columns.drop || (!blank(reason) && !table.columns.dropReason)) {
+    warn(`${table.sheet.name}의 ${table.columns.drop ? "탈락사유" : "탈락일"} 열을 확인해 주세요.`);
+    return;
+  }
+  const eligible = candidates.filter((row) =>
+    table.date(row, "drop", day) === day ||
+    (isActive(table, row) && !(table.date(row, "찾B", day) > day)),
+  );
+  const rows = matchPhone(table, eligible, change.explicitPhone);
+  if (rows.length > 1) {
+    warn("누적 엑셀에서 여러 대상자가 일치해 반영할 행을 확인해 주세요.");
+    return;
+  }
+  const target = rows[0];
+  if (!target) {
+    if (candidates.some((row) => isActive(table, row)))
+      warn("찾B 날짜가 보고일보다 늦어 누적에 반영하지 않았습니다.");
+    else warn(candidates.length
+      ? "이미 기록된 탈락일을 확인해 주세요."
+      : `${table.sheet.name}에서 일치하는 대상자를 찾지 못했습니다.`);
+    return;
+  }
+  if (stages.some((step) => table.date(target, step, day) > day)) {
+    warn("누적 엑셀의 단계 날짜가 이번 탈락일보다 늦습니다.");
+    return;
+  }
+  const existingReason = table.get(target, "dropReason");
+  if (!isActive(table, target) && !blank(reason) && !blank(existingReason) && existingReason !== reason) {
+    warn(`${table.sheet.name}에 같은 날 기록된 탈락사유가 일보와 다릅니다. 기존 사유를 확인해 주세요.`);
+    return;
+  }
+  const plan = table.plan(target, { drop: day, dropReason: reason }, ["drop"], ["drop", "dropReason"]);
+  if (plan) table.apply(plan);
+  else warn("탈락일 형식 또는 탈락일·탈락사유 셀의 수식을 확인해 주세요.");
 }
 
 function applyTargets({ finding, teacher }, result, warnings) {
@@ -349,6 +390,10 @@ function applyTargets({ finding, teacher }, result, warnings) {
       continue;
     }
     const candidates = matches(table, change);
+    if (status === "탈락") {
+      applyDropout(table, candidates, change, day, warn);
+      continue;
+    }
     const recorded = candidates.filter((index) => !isActive(table, index));
     if (isNewFinding && candidates.some((row) => table.date(row, "찾B", day) === foundDate))
       continue;
@@ -366,28 +411,6 @@ function applyTargets({ finding, teacher }, result, warnings) {
       warn("찾B 날짜가 보고일보다 늦어 누적에 반영하지 않았습니다.");
       continue;
     }
-    if (status === "탈락") {
-      if (!table.columns.drop) {
-        warn(`${table.sheet.name}의 탈락일 열을 확인해 주세요.`);
-        continue;
-      }
-      if (recorded.some((row) => table.date(row, "drop", day) === day)) continue;
-      if (!target) {
-        warn(recorded.length
-          ? "이미 기록된 탈락일을 확인해 주세요."
-          : `${table.sheet.name}에서 일치하는 대상자를 찾지 못했습니다.`);
-        continue;
-      }
-      if (stages.some((step) => table.date(target, step, day) > day)) {
-        warn("누적 엑셀의 단계 날짜가 이번 탈락일보다 늦습니다.");
-        continue;
-      }
-      const plan = table.plan(target, { drop: day }, ["drop"], ["drop"]);
-      if (plan) table.apply(plan);
-      else warn("탈락일 형식 또는 탈락일 셀의 수식을 확인해 주세요.");
-      continue;
-    }
-
     const closedDates = recorded.map((row) => table.date(row, "drop", day));
     const duplicate = recorded.some((row, index) => {
       const date = table.date(row, stage, day);

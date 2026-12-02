@@ -318,7 +318,7 @@ public class DailyEvangelismService {
             java.io.InputStream base, String password) throws IOException {
         ExportRows rows = exportRows(grant, rawFrom, rawTo, region, district);
         return DailyEvangelismWorkbook.apply(base,password,List.of(new DailyEvangelismWorkbook.Input(
-                rows.district(),rows.activity(),rows.changes(),rows.details(),true)));
+                rows.district(),rows.activity(),rows.changes(),rows.details())));
     }
 
     private record ReportRows(List<RecordedActivity> activity,List<Change> changes) {}

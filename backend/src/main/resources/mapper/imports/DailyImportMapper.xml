@@ -13,6 +13,14 @@
                <foreach collection="districts" item="code">OR r.ORG_CODE=#{code}</foreach>)
          ORDER BY <if test="rosterSort">r.ROSTER_SORT_NO IS NULL,r.ROSTER_SORT_NO,</if>r.EMPL_NAME_HAN,r.EMPL_ID
     </select>
+    <select id="conversionDetails" resultType="map">
+        SELECT T.id, T.classification1, T.classification2, T.age, T.place, T.residence, T.teacher, T.foundTime,
+               <if test="shape.sexCode">T.gender,</if>
+               <if test="shape.findTool">T.tool,</if>
+               T.phoneLast4
+          <include refid="com.smoa.module.mapper.RecordsMapper.canonicalPeopleSource"/>
+         WHERE T.id IN <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </select>
     <select id="times" resultType="map">
         SELECT ACTIVE_ID id,EMPL_ID worker,START_TIME startTime,END_TIME endTime,PLACE place,
                ACTIVE_KIND_NAME kind,MEMO memo,SESSION_KEY sessionKey

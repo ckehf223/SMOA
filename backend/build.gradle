@@ -51,7 +51,7 @@ tasks.named('processResources') {
         into 'static/assets/design'
     }
     from("${projectDir}/../server/legacy") {
-        include 'clock.cjs', 'daily-area-report.cjs', 'daily-activity-roster.cjs'
+        include 'clock.cjs', 'daily-area-report.cjs', 'daily-activity-roster.cjs', 'daily-area-slash-layouts.cjs'
         rename(/(.*)\.cjs/, '$1.js')
         into 'static/assets/daily'
         filteringCharset = 'UTF-8'

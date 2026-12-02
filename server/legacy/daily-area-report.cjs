@@ -347,6 +347,20 @@ function customSlashTarget(text, layout, reportDate, year, fallbackStatus, stage
     : `${stage} 상세 행의 사용자 지정 / 항목 수를 확인해 주세요. 빈 항목에도 /를 남겨 주세요.`);
 }
 
+function takeDropReason(tokens, status) {
+  if (status !== "탈락") return "";
+  const explicit = tokens.findIndex((token) => /^(?:탈락)?사유[:：]?/u.test(token));
+  if (explicit >= 0)
+    return tokens.splice(explicit).join(" ").replace(/^(?:탈락)?사유\s*[:：]?\s*/u, "");
+  const known = tokens.join(" ").match(reasonPattern)?.[1];
+  if (!known) return "";
+  let start = tokens.length - 1;
+  while (tokens.slice(start).join(" ").length < known.length) start--;
+  const prefix = tokens.splice(start).join(" ").slice(0, -known.length).trimEnd();
+  if (prefix) tokens.push(prefix);
+  return known;
+}
+
 function fields(text, status, hasTeacher, knownNames) {
   const phone = parsePhone(text.match(phonePattern)?.[0]);
   const tokens = text
@@ -377,9 +391,10 @@ function fields(text, status, hasTeacher, knownNames) {
     teacher = "",
     reason = "";
   if (sexIndex < 0) {
-    if (tokens.length >= 3 && !classification) {
+    reason = takeDropReason(tokens, status);
+    if (!classification && (tokens.length >= 3 || (reason && tokens.length === 2))) {
       [name, introducer] = tokens;
-      method = tokens.at(-1);
+      method = tokens.length >= 3 ? tokens.at(-1) : "";
       if (hasTeacher && tokens.length > 3) teacher = tokens[2];
     } else {
       name = tokens.at(-1) || "";
@@ -413,23 +428,7 @@ function fields(text, status, hasTeacher, knownNames) {
   age = parseAge(tail[0]);
   if (age !== "" || tail[0] === "") tail.shift();
 
-  if (status === "탈락") {
-    const explicit = tail.findIndex((value) =>
-      /^(?:탈락)?사유[:：]?/u.test(value),
-    );
-    if (explicit >= 0) {
-      reason = tail
-        .splice(explicit)
-        .join(" ")
-        .replace(/^(?:탈락)?사유\s*[:：]?\s*/u, "");
-    } else {
-      const known = tail.join(" ").match(reasonPattern)?.[1];
-      if (known) {
-        reason = known;
-        tail.splice(tail.length - known.split(/\s+/u).length);
-      }
-    }
-  }
+  reason = takeDropReason(tail, status);
 
   const timeIndex = tail.findLastIndex((token) => parseTime(token));
   let memberIndex;
