@@ -24,6 +24,27 @@ class AnalysisFeatureTest extends ApiTestBase {
     private static final String DIAG = "/api/programs/diagnostics";
 
     @Test
+    void 일보_분석은_구역_범위와_내보내기_권한을_각각_적용한다() throws Exception {
+        enableProgramDuringTest("daily");
+        TestClient admin=loggedInAdmin();
+        activity(admin,"R1","가상 활동","2026-01-05","23:40","00:20","");
+        admin.post("/api/programs/activities/items",Map.of("date","2026-01-05","regionCode","R1","districtCode","D1","worker","가상 소셜링",
+                "startTime","12:00","endTime","12:15","type","소셜링","classification2","소셜링")).andExpect(status().isCreated());
+        activity(admin,"R2","외부 활동","2026-01-05","13:00","13:30","");
+        person(admin,"가상 찾기","R1","2026-01-05","12:00","2026-01-06");
+        person(admin,"지난주 찾기","R1","2026-01-01","12:00","2026-01-05");
+        person(admin,"외부 찾기","R2","2026-01-05","12:00","2026-01-05");
+        var user=loggedIn(createAccount(createPackage("일보 열람",perms("daily",ro()),org("R1","D1"))));
+        String period="?from=2026-01-05&to=2026-01-05";
+        user.get("/api/programs/daily/analysis"+period).andExpect(status().isOk())
+                .andExpect(jsonPath("$.activityCount").value(2)).andExpect(jsonPath("$.findings").value(1))
+                .andExpect(jsonPath("$.segments[*].minutes",org.hamcrest.Matchers.containsInAnyOrder(40,15)));
+        user.get("/api/programs/daily/analysis"+period+"&regionCode=R2&districtCode=D1")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.activityCount").value(0)).andExpect(jsonPath("$.findings").value(0));
+        user.get("/api/programs/daily/export/analysis.xlsx"+period).andExpect(status().isForbidden());
+    }
+
+    @Test
     void 주관_집계는_자정과_정각_보고를_해석하고_다른_지역의_구역은_제외한다() throws Exception {
         TestClient admin = loggedInAdmin();
         person(admin, "가상 A", "R1", "2026-01-05", "00:00", "2026-01-10");

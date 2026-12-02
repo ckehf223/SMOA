@@ -1,0 +1,37 @@
+.daily-activity-work .daily-work-panel { padding: 0; margin-block: var(--display-section-gap, 18px); min-width: 0; overflow: hidden; }
+.daily-work-head { padding: 20px 22px 15px; }
+.daily-work-head :is(h2,h3,p) { margin: 0; }
+.daily-work-head h2 { font-size: 15px; line-height: 20px; font-weight: 700; }
+.daily-work-head h3 { font-size: 13px; font-weight: 700; }
+.daily-work-head p { margin-top: 5px; font-size: 11px; line-height: 1.55; }
+.daily-work-body { display: grid; gap: 18px; padding: 5px 22px 22px; min-width: 0; }
+.daily-work-body > *, .daily-work-analysis-grid > section { min-width: 0; }
+.daily-work-body > div:empty { display: none; }
+.daily-work-body .field { gap: 6px; margin: 0; }
+.daily-work-body textarea { width: 100%; resize: vertical; min-height: 90px; line-height: 1.7; }
+.daily-work-fields, .daily-work-analysis-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
+.daily-work-analysis-grid { gap: 20px; }
+.daily-work-analysis-filters, .daily-work-flex { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+.daily-work-flex { justify-content: space-between; align-items: center; }
+.daily-work-analysis-filters .field { flex: 0 1 140px; }
+.daily-work-analysis-grid { margin-block: 14px; }
+.daily-activity-import-dialog {
+  width: min(860px, calc(100% - 24px)); max-height: 92dvh; margin: auto; padding: 0;
+  border: 1px solid var(--line); border-radius: 14px; color: var(--text); background: var(--panel);
+  box-shadow: 0 25px 90px rgb(13 40 28 / 25%);
+}
+.daily-activity-import-dialog .daily-work-head {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  padding: 23px 26px 18px; border-bottom: 1px solid var(--line);
+}
+.daily-activity-import-dialog .daily-work-head h2 { font-size: 19px; }
+.daily-activity-import-dialog .daily-work-body { padding: 24px 26px; }
+.daily-activity-import-dialog::backdrop { background: #172d2480; backdrop-filter: blur(3px); }
+@media (max-width: 1100px) {
+  .daily-work-analysis-grid { grid-template-columns: minmax(0,1fr); }
+}
+@media (max-width: 640px) {
+  .daily-work-fields { grid-template-columns: minmax(0,1fr); }
+  .daily-work-head,.daily-work-body,.daily-activity-import-dialog :is(.daily-work-head,.daily-work-body) { padding: 14px; }
+  .daily-work-analysis-filters :is(.field,.btn) { flex: 1 1 130px; }
+}

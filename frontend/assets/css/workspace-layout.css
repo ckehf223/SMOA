@@ -91,6 +91,32 @@
   word-break: keep-all;
 }
 
+.sidenav .nav-tree > li > .nav-group[data-menu-path="자료작업"] > summary {
+  border-radius: 5px;
+  gap: 9px;
+  padding: 11px 10px;
+  font-weight: 650;
+}
+.sidenav .nav-group[data-menu-path="자료작업"] > summary:has(~ .nav-children [aria-current="page"]) {
+  background: transparent;
+  color: var(--design-nav-marker);
+}
+.sidenav .nav-group[data-menu-path="자료작업"] > summary:hover { background: var(--design-nav-control); }
+.sidenav .nav-tree > li > .nav-group[data-menu-path="자료작업"] > .nav-children {
+  margin: 1px 0 5px 17px;
+  padding-inline-start: 7px;
+}
+.sidenav .nav-group[data-menu-path="자료작업"] .nav-link {
+  border-radius: 5px;
+  gap: 7px;
+  padding: 10px;
+  font-size: 11px;
+}
+.sidenav .nav-group[data-menu-path="자료작업"] .nav-link:not([aria-current="page"]) { font-weight: 600; }
+@media (max-width: 760px) {
+  .sidenav .nav-group[data-menu-path="자료작업"] :is(.nav-link,summary) { min-height: 44px; }
+}
+
 .workarea .breadcrumb {
   flex: 1 1 14rem;
   min-inline-size: 0;

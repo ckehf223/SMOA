@@ -43,7 +43,7 @@ public class ReportWorkbookController {
         return reports.templates();
     }
 
-    @GetMapping("/reports/export/{template}.xlsx")
+    @GetMapping({"/reports/export/{template}.xlsx","/daily/export/templates/{template}.xlsx"})
     public ResponseEntity<byte[]> template(@PathVariable String template) throws IOException {
         return download(reports.template(template), template + ".xlsx");
     }

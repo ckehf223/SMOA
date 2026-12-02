@@ -128,7 +128,20 @@ class AnalysisService {
         return db == null ? readMemory(scope, filter) : db.read(scope, filter, filter.from(), false);
     }
 
+    DailyWorkAnalysis.Summary daily(AccessGrant grant,String from,String to,String region,String district,int segmentLimit) {
+        require(grant,"daily",ProgramAction.READ);
+        var filter=filter(date(from),date(to),region,district,false);
+        var scope=enforcer.effectiveScope(grant);
+        var db=database.getIfAvailable();
+        Rows rows=db==null?readMemory(scope,filter,true):db.read(scope,filter,filter.from(),true);
+        return DailyWorkAnalysis.summarize(filter,rows,districtNames(scope),reference.displayCodes("PS02"),segmentLimit);
+    }
+
     private Rows readMemory(DataScope scope, Filter filter) {
+        return readMemory(scope,filter,false);
+    }
+
+    private Rows readMemory(DataScope scope, Filter filter, boolean allActivityTypes) {
         var findings = new ArrayList<Finding>();
         var activities = new ArrayList<Activity>();
         for (int offset = 0; ; offset += MEMORY_PAGE_SIZE) {
@@ -156,7 +169,7 @@ class AnalysisService {
                     MEMORY_PAGE_SIZE, offset), scope);
             for (var row : page) {
                 var classification = row.str(ActivityField.CLASSIFICATION2);
-                if (classification != null && !classification.equals("노방")) continue;
+                if (!allActivityTypes && classification != null && !classification.equals("노방")) continue;
                 activities.add(new Activity(date(row.date()), time(row.str(ActivityField.START_TIME)), time(row.str(ActivityField.END_TIME)),
                         row.str(ActivityField.REGION_CODE), row.str(ActivityField.DISTRICT_CODE), row.str(ActivityField.WORKER_ID),
                         row.str(ActivityField.WORKER_CODE), row.str(ActivityField.WORKER), null, row.str(ActivityField.PLACE),

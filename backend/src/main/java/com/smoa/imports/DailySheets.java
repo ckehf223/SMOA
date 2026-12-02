@@ -217,7 +217,17 @@ public final class DailySheets {
                             null,contact.matches("[0-9]{8,15}")?contact:null));
                 }
             }
-            return new Data(day,List.copyOf(rows),List.of(),reported);
+            List<String> summary=List.of();
+            if(selected.containsAll(List.of(ACTIVITY,FIND,UPDATE))) {
+                var sheet=book.getSheet("활동자보고");
+                var row=sheet==null ? null : sheet.getRow(1);
+                if(row!=null && row.getCell(0)!=null && row.getCell(0).getCellType()==CellType.STRING) {
+                    var members=row.getCell(1);
+                    if(members==null || members.getCellType()==CellType.BLANK || members.getCellType()==CellType.STRING)
+                        summary=List.of(row.getCell(0).getStringCellValue(),members==null?"":members.getStringCellValue());
+                }
+            }
+            return new Data(day,List.copyOf(rows),summary,reported);
         } catch(ApiException e) { throw e; }
         catch(Exception e) { throw invalid("엑셀 파일을 읽을 수 없습니다. SMOA 일보 정리본 또는 활동기록 양식을 확인하세요."); }
     }

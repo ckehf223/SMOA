@@ -29,7 +29,8 @@ import com.smoa.reference.ReferenceRepository;
 public class DailyWorkbookImport {
     public record Member(String id,String name,String className,String region,String district,String districtName,int status) {}
     public record Result(String sheet,int row,String name,String district,String action,String detail,String dropReason) {}
-    public record View(int total,int changes,int skipped,int errors,int warnings,List<Result> rows,String version) {}
+    public record View(int total,int changes,int skipped,int errors,int warnings,List<Result> rows,String version,
+                       Map<String,Map<String,Integer>> sheetCounts) {}
     private static final class NeedsReview extends IllegalArgumentException {
         NeedsReview(String message) { super(message); }
     }
@@ -220,6 +221,7 @@ public class DailyWorkbookImport {
         Set<String> reported=data.activityDistricts()==null?null:data.activityDistricts().stream()
                 .map(DailySheets::key).collect(java.util.stream.Collectors.toSet());
         var output=new ArrayList<Result>();var commands=new ArrayList<Cmd>();var identities=new HashSet<String>();
+        var sheetCounts=new LinkedHashMap<String,Map<String,Integer>>();
         var digest=new org.apache.commons.codec.digest.DigestUtils("SHA-256").getMessageDigest();int errors=0,skips=0,warnings=0;
         var orderedRows=reported==null?data.rows():data.rows().stream().sorted(Comparator.comparing(
                 (Entry entry)->DailySheets.ACTIVITY.equals(entry.sheet()) && !reported.contains(DailySheets.key(entry.district())))).toList();
@@ -303,10 +305,12 @@ public class DailyWorkbookImport {
             } catch(NeedsReview warning){action="확인 필요";detail=warning.getMessage();warnings++;}
               catch(IllegalArgumentException error){action="입력 오류";detail=error.getMessage();errors++;}
             digest.update((entry.sheet()+"|"+entry.line()+"|"+action+"|"+detail+"\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            sheetCounts.computeIfAbsent(entry.sheet(),ignored->new LinkedHashMap<>()).merge(action,1,Integer::sum);
             if(output.size()<500) output.add(new Result(entry.sheet(),entry.line(),PhoneMasker.mask(name).text(),display,action,detail,
                     PhoneMasker.maskForDisplay(entry.get("탈락사유"))));
         }
-        return new Plan(commands,new View(data.rows().size(),commands.size(),skips,errors,warnings,output,HexFormat.of().formatHex(digest.digest())));
+        return new Plan(commands,new View(data.rows().size(),commands.size(),skips,errors,warnings,output,
+                HexFormat.of().formatHex(digest.digest()),sheetCounts));
     }
     private Cmd target(AccessGrant g,Entry e,DistrictKey key,LocalDate day,List<Member> workers,List<DailyEvangelismData.Person> people,Set<String> seen,
             Map<Long,String> virtualPhones,RegionalActivityStore.Rules policy) {

@@ -6,11 +6,13 @@ import java.time.DateTimeException;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Service;
 
 import com.smoa.access.AccessGrant;
@@ -43,12 +45,21 @@ public class ReportWorkbookService {
             @Size(max = 100) String teacher, @Size(max = 500) String reason) {}
 
     private record Template(String id, String title, Map<String, List<String>> sheets) {}
+    private static final Map<String, String> PC_TEMPLATES = Map.of(
+            "pc-organization", "지역·구역", "pc-member", "활동자 명부",
+            "pc-activity", "활동기록", "pc-finding", "찾기건");
+    private static final List<String> CLEAN_SHEETS = List.of(DailySheets.ACTIVITY, DailySheets.FIND,
+            DailySheets.UPDATE, "활동자보고");
 
     private static final List<String> ACTIVITY = List.of("보고일", "지역", "구역", "이름", "활동여부");
     private static final List<String> PEOPLE = List.of("보고일", "지역", "구역", "찾은날짜·적용일", "단계", "상태", "대상자",
             "분류1", "분류2", "도구", "성별", "나이", "거주지", "찾기장소", "찾기시간", "인도자", "상담사", "탈락사유");
     private static final List<String> ACTIVITY_STATUSES = List.of("적극적 활동자", "전도비 후원자", "소극적 활동자", "비활동자");
     private static final List<Template> TEMPLATES = List.of(
+            new Template("clean-input", "일보 정리본", Map.of(
+                    DailySheets.ACTIVITY, DailySheets.ACT, DailySheets.FIND, DailySheets.FINDING,
+                    DailySheets.UPDATE, DailySheets.UPDATES, "활동자보고", List.of("요약보고", "활동자"))),
+            new Template("timed-input", "활동 기록", Map.of(DailySheets.TIMES, DailySheets.TIME)),
             new Template("target-input", "대상자 입력 양식", Map.of("대상자", List.of("대상자ID", "이름", "구역", "반", "담당자",
                     "찾은날짜", "분류1", "분류2", "성별", "나이", "나이기준일", "직장인구분", "최초단계", "메모",
                     "인도자ID", "만픽일", "찾A일", "복신일"))),
@@ -73,15 +84,19 @@ public class ReportWorkbookService {
     }
 
     public List<Map<String, String>> templates() {
-        return TEMPLATES.stream().map(t -> Map.of("id", t.id(), "name", t.title())).toList();
+        return Stream.concat(PC_TEMPLATES.entrySet().stream().sorted(Map.Entry.comparingByKey())
+                        .map(t -> Map.of("id", t.getKey(), "name", t.getValue())),
+                TEMPLATES.stream().map(t -> Map.of("id", t.id(), "name", t.title()))).toList();
     }
 
     public byte[] template(String id) throws IOException {
+        if (PC_TEMPLATES.containsKey(id))
+            return new ClassPathResource("workbook-templates/" + id + ".xlsx").getContentAsByteArray();
         Template template = TEMPLATES.stream().filter(t -> t.id().equals(id)).findFirst()
                 .orElseThrow(() -> ApiException.notFound("양식을 찾을 수 없습니다."));
         try (Workbook book = new XSSFWorkbook()) {
-            template.sheets().entrySet().stream().sorted(Map.Entry.comparingByKey())
-                    .forEach(entry -> sheet(book, entry.getKey(), entry.getValue()));
+            var order = "clean-input".equals(id) ? CLEAN_SHEETS : template.sheets().keySet().stream().sorted().toList();
+            for (String name : order) sheet(book, name, template.sheets().get(name));
             return bytes(book);
         }
     }

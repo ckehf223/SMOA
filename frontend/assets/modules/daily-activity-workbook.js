@@ -50,38 +50,44 @@ function analysis(result) {
   const records = result.activityRows;
   const clock = value => Number(value.slice(0, 2)) * 60 + Number(value.slice(3));
   let total = 0, known = 0;
-  const display = records.map(row => {
+  for (const row of records) {
     const complete = Boolean(row.시작시간 && row.종료시간);
-    const minutes = complete ? (clock(row.종료시간) - clock(row.시작시간) + 1440) % 1440 : null;
-    if (complete) { total += minutes; known++; }
-    return { ...row, minutes };
-  });
-  return h('section', { class: 'panel', 'aria-label': '활동 기록 양식 미리보기' },
-    h('h3', { text: '활동 기록 양식 미리보기' }),
-    h('p', { text: `활동 기록 ${records.length}건 · 타임 ${result.counts['타임']}개 · 주관 기록 ${result.counts['주관 기록']}건 · 시간 미입력 ${records.length - known}건` }),
-    h('p', { class: 'muted', text: `시작·종료가 모두 있는 ${known}개 구간의 활동시간 합계 ${total.toLocaleString('ko-KR')}분` }),
-    table([{ key: '_타임', label: '타임' }, ...HEADERS.map(label => ({ label, render: row => safeText(row[label]) || '—' })),
-      { label: '구간(분)', render: row => row.minutes ?? '미기록' }], display));
+    if (complete) { total += (clock(row.종료시간) - clock(row.시작시간) + 1440) % 1440; known++; }
+  }
+  return h('section', { 'aria-label': '활동 기록 양식 미리보기' },
+    h('h3', { text: `활동 기록 양식 미리보기 · ${records.length}건` }),
+    table([{ key: '_타임', label: '타임' }, ...HEADERS.filter(label=>label!=='회차ID')
+      .map(label => ({ label, render: row => safeText(row[label]) }))], records),
+    h('p', { class: 'muted', text: `같은 사람도 타임별로 별도 행을 저장합니다. 시작·종료가 모두 있는 ${known}개 구간의 활동시간 합계는 ${total.toLocaleString('ko-KR')}분입니다.` }));
 }
 
 export function mountActivityWorkbooks(ctx, container, districts) {
   const areas = [...new Map(districts.map(d => [d.regionCode, d.regionName])).entries()];
   if (!areas.length) return;
   const canSave = ctx.permissions.write && ctx.me?.permissions?.activities?.write;
+  if (!document.querySelector('link[href="/assets/css/daily-activity-workbook.css"]'))
+    document.head.append(h('link', { rel: 'stylesheet', href: '/assets/css/daily-activity-workbook.css' }));
+  container.classList.add('daily-activity-work');
   const region = select(areas, areas[0][0]);
   const date = h('input', { type: 'date', value: today(), required: true });
-  const kind = h('input', { value: '적극적 활동', maxlength: 60, list: 'daily-activity-kinds', required: true });
-  const raw = h('textarea', { rows: 7, maxlength: 1000000, required: true, spellcheck: 'false',
+  const kind = select(['적극적 활동','소극적 활동','대화','콜링','만남',['custom','직접 입력']],'적극적 활동');
+  const customKind = h('input', { type:'text', maxlength:60 });
+  const kindField = field('활동 종류 직접 입력', customKind);
+  kindField.hidden=true;
+  kind.addEventListener('change',()=>{kindField.hidden=kind.value!=='custom';if(!kindField.hidden)customKind.focus();});
+  const raw = h('textarea', { rows: 10, maxlength: 1000000, required: true, spellcheck: 'false',
     placeholder: '1타임 활동 (12:30-16:00)/예시장소\n- 주관자: 예시활동자\n1구역/예시활동자(13:40-)' });
   const resultHost = h('div'), reviewHost = h('div'), status = h('div', { 'aria-live': 'polite' });
   const submit = h('button', { type: 'submit', class: 'btn primary', text: '변환 확인' });
   const save = action('자료 반영 미리보기', () => run('preview'));
   const download = action('활동 기록 엑셀 저장', () => run('download'));
-  const form = h('form', { class: 'daily-conversion-form', 'aria-label': '활동 기록 변환',
+  const importForm = canSave ? fileImport(ctx, areas, districts) : null;
+  const form = h('form', { class: 'daily-work-body', 'aria-label': '활동 기록 변환',
     onsubmit: event => { event.preventDefault(); void run('convert'); } },
-    h('div', { class: 'filters' }, field('보고일', date), field('지역', region), field('활동 종류', kind)),
-    h('datalist', { id: 'daily-activity-kinds' }, ['적극적 활동', '소극적 활동', '대화', '콜링', '만남'].map(value => h('option', { value }))),
-    field('활동 공지 원문', raw), h('div', { class: 'actions' }, submit, ctx.permissions.export ? download : null, canSave ? save : null));
+    h('div', { class: 'daily-work-fields' }, field('보고일 *', date), field('활동 종류', kind), kindField,
+      areas.length>1?field('지역',region):null),
+    field('활동 공지 원문', raw), h('div', { class: 'actions' }, submit, ctx.permissions.export ? download : null,
+      importForm ? action('엑셀 가져오기', importForm.open) : null, canSave ? save : null), status, resultHost, reviewHost);
   let revision = 0, checked = null;
   function invalidate() {
     revision++;
@@ -91,8 +97,10 @@ export function mountActivityWorkbooks(ctx, container, districts) {
   }
   for (const name of ['input', 'change']) form.addEventListener(name, invalidate);
   invalidate();
-  container.append(h('section', { class: 'panel daily-conversion-panel' },
-    h('header', {}, h('h3', { text: '활동 기록 변환' })), form), status, resultHost, reviewHost);
+  container.append(h('section', { class: 'panel daily-work-panel' },
+    h('header', {class:'daily-work-head'}, h('h2', { text: '활동 기록 변환' }),
+      h('p', { class:'muted', text:'타임 제목과 구역/이름이 들어 있는 활동 공지를 붙여넣으세요.' })), form),
+    mountDailyAnalysis(ctx, districts));
   async function run(mode) {
     const serial = ++revision;
     clear(status); clear(reviewHost);
@@ -101,7 +109,8 @@ export function mountActivityWorkbooks(ctx, container, districts) {
       if (mode === 'convert') {
         checked = null;
         clear(resultHost);
-        const day = date.value, regionCode = region.value, source = raw.value, activityKind = kind.value.trim();
+        const day = date.value, regionCode = region.value, source = raw.value,
+          activityKind = kind.value==='custom'?customKind.value.trim():kind.value;
         if (!activityKind) throw Error('활동 종류를 입력하세요.');
         const roster = await ctx.api.get(base + '/workbook/roster?' + new URLSearchParams({ date: day, region: regionCode }));
         if (serial !== revision) return;
@@ -128,7 +137,10 @@ export function mountActivityWorkbooks(ctx, container, districts) {
       }
     }
   }
-  if (canSave) container.append(fileImport(ctx, areas, districts));
+  if (importForm) {
+    container.append(importForm.dialog);
+    if (ctx.initialQuery?.get('import')==='activity') importForm.open();
+  }
 }
 
 function fileImport(ctx, areas, districts) {
@@ -168,5 +180,85 @@ function fileImport(ctx, areas, districts) {
   for (const name of ['input', 'change']) form.addEventListener(name, () => {
     revision++; submit.disabled = false; clear(staged); clear(status);
   });
-  return h('section', { class: 'panel' }, h('h3', { text: '활동 기록 엑셀 가져오기' }), form, status, staged);
+  const dialog=h('dialog',{class:'daily-activity-import-dialog','aria-labelledby':'daily-activity-import-heading'},
+    h('header',{class:'daily-work-head'},h('h2',{id:'daily-activity-import-heading',text:'활동 기록 엑셀 가져오기'}),
+      action('닫기',()=>dialog.close(),'small')),
+    h('div',{class:'daily-work-body'},form,status,staged));
+  return {dialog,open:()=>{ if(!dialog.open){dialog.showModal();file.focus();} }};
+}
+
+function mountDailyAnalysis(ctx,districts) {
+  const dimensions=['개인별','지역별','구역별','반별','시간대별','일자별'];
+  const from=h('input',{type:'date'}),to=h('input',{type:'date'});
+  const districtsList=districts.map(d=>[JSON.stringify([d.regionCode,d.districtCode]),d.regionName+' / '+d.districtName]);
+  const district=select([['','전체'],...districtsList],'');
+  const basis=select(dimensions,dimensions[0],{'aria-label':'집계 기준'});
+  const output=h('div',{'aria-live':'polite'},h('p',{class:'muted',text:'기간과 구역을 정하고 분석 조회를 누르세요.'}));
+  const submit=h('button',{type:'submit',class:'btn primary',text:'분석 조회'});
+  const dimensionTable=h('div');
+  let filters=null,last=null,serial=0;
+  const columns=[
+    ['label','구분'],['workers','활동자 수'],['days','활동일수'],['activities','기록 수'],['minutes','활동시간(분)'],
+    ['findings','최초 창출'],['missingTime','시간 미기록'],
+  ].map(([key,label])=>key==='minutes'?{key,label,render:row=>row.minutes??'미기록'}:{key,label});
+  function requestParams() {
+    const query=new URLSearchParams();
+    if(from.value)query.set('from',from.value);
+    if(to.value)query.set('to',to.value);
+    if(district.value) {
+      const [regionCode,districtCode]=JSON.parse(district.value);
+      query.set('regionCode',regionCode);
+      query.set('districtCode',districtCode);
+    }
+    return query;
+  }
+  function showDimension() {
+    clear(dimensionTable).append(table(columns,last.groups[basis.value]));
+  }
+  basis.addEventListener('change',showDimension);
+  const status=h('div',{'aria-live':'polite'});
+  async function exportAnalysis(dimension) {
+    try{
+      clear(status);
+      const query=new URLSearchParams(filters);
+      if(dimension)query.set('dimension',dimension);
+      await ctx.api.download(base+'/export/analysis.xlsx?'+query,'SMOA-활동전도분석.xlsx');
+    }catch(error){status.append(message(error));}
+  }
+  const form=h('form',{class:'daily-work-analysis-filters',onsubmit:async event=>{
+    event.preventDefault();
+    const revision=++serial,query=requestParams();
+    submit.disabled=true;
+    try{
+      const data=await ctx.api.get(base+'/analysis?'+query);
+      if(revision!==serial)return;
+      last=data;filters=query;showDimension();
+      const rankings=['개인별','시간대별','구역별','반별'].map((key,index)=>
+        h('section',{},h('h3',{text:['인도자별 창출','찾은 시간대별 창출','구역별 창출','인도자 반별 창출'][index]}),
+          table([{key:'label',label:'구분'},{key:'findings',label:'최초 창출(건)'}],(key==='개인별'?data.workerTotals:key==='반별'?data.classFindings:data.groups[key])
+            .filter(row=>row.findings>0).sort((a,b)=>b.findings-a.findings))));
+      clear(output).append(
+        h('section',{class:'panel daily-work-panel'},h('header',{class:'daily-work-head daily-work-flex'},
+          h('h3',{text:'기준별 활동·전도 분석'}),basis),
+          h('div',{class:'daily-work-body'},ctx.permissions.export?h('div',{class:'actions'},
+            action('현재 집계 엑셀',()=>exportAnalysis(basis.value)),action('전체 기준·상세 엑셀',()=>exportAnalysis(null))):null,status,
+            h('p',{class:'muted',text:'시간대별 활동자는 해당 시간에 활동 구간이 걸친 고유 인원입니다.'}),dimensionTable)),
+        notice('info','최초 창출 '+data.findings+'건 · 활동 구간 '+data.activityCount+'건. 최초 창출은 찾은 날짜 기준으로 대상자당 한 번 집계합니다.'),
+        h('h3',{text:'활동자별 활동'}),table(columns,data.workerTotals.filter(row=>row.activities>0)),
+        h('div',{class:'daily-work-analysis-grid'},rankings),
+        h('h3',{text:'활동 구간'}),table([
+          {key:'day',label:'활동일'},{key:'district',label:'구역'},{key:'worker',label:'활동자'},
+          {label:'시작',render:r=>r.start?.slice(0,5)||'미기록'},
+          {label:'종료',render:r=>r.end?.slice(0,5)||'미기록'},
+          {label:'순활동(분)',render:r=>r.minutes??'미기록'},
+        ],data.segments),
+        data.activityCount>data.segments.length?h('p',{class:'muted',text:'활동 구간 상세의 앞 500건을 표시합니다.'}):null);
+    }catch(error){if(revision===serial)clear(output).append(message(error));}
+    finally{if(revision===serial)submit.disabled=false;}
+  }},field('시작일',from),field('종료일',to),field('구역',district),submit);
+  form.addEventListener('input',()=>{
+    serial++;submit.disabled=false;clear(output).append(h('p',{class:'muted',text:'분석 조회를 누르세요.'}));
+  });
+  return h('section',{class:'panel daily-work-panel'},h('header',{class:'daily-work-head'},h('h2',{text:'활동·찾기 창출 분석'})),
+    h('div',{class:'daily-work-body'},form,output));
 }

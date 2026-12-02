@@ -1,0 +1,78 @@
+.daily-conversion-panel.panel { margin-block-end: var(--display-section-gap, 22px); padding: 0; min-width: 0; }
+.daily-conversion-panel header.daily-wb-head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 12px; padding: 20px 22px 15px;
+}
+.daily-wb-head h2 { margin: 0; font-size: 15px; line-height: 20px; letter-spacing: -.4px; }
+.daily-conversion-panel .daily-wb-head p { margin: 5px 0 0; color: var(--muted); font-size: 11px; line-height: 1.55; }
+.daily-wb-stack { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; min-width: 0; }
+.daily-wb-stack > :empty:not(textarea, input, select, button) { display: none; }
+.daily-conversion-panel .daily-conversion-form { padding: 5px 22px 22px; gap: 18px; }
+:is(.daily-conversion-panel, .daily-wb-dialog) .field { gap: 6px; min-width: 0; margin: 0; }
+:is(.daily-conversion-panel, .daily-wb-dialog) :is(input:not([type="checkbox"]), select, textarea) { width: 100%; min-width: 0; max-width: 100%; }
+:is(.daily-conversion-panel, .daily-wb-dialog) textarea { min-height: 90px; line-height: 1.7; resize: vertical; }
+.daily-wb-fields { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; align-items: start; }
+.daily-wb-modes, .daily-wb-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.daily-wb-modes { gap: 7px; margin-bottom: 20px; }
+.daily-wb-modes .btn { line-height: 16px; }
+:is(.daily-conversion-panel, .daily-wb-dialog) .field-label { line-height: 1.3333; }
+.daily-conversion-form > .daily-wb-stack:has(textarea[rows="12"]) > .field { gap: 24px; }
+@media (min-width: 601px) {
+  .daily-conversion-form > .daily-wb-fields :is(input, select) { height: 37.33px; min-height: 37.33px; }
+}
+:is(.daily-wb-modes,.daily-wb-row) [aria-pressed="true"] {
+  background: var(--design-region-tint); color: var(--design-region-ink); border-color: var(--design-region-ink);
+}
+.daily-wb-note {
+  min-width: 0; margin: 0; padding: 13px 16px; overflow-wrap: anywhere;
+  background: #f2f6f1; border: 1px solid #e0e9dc; border-radius: 8px; color: #5d7755; font-size: 11px; line-height: 1.8;
+}
+[data-theme="dark"] .daily-wb-note { background: #252f39; color: #d9e3eb; border-color: #3c4855; }
+.daily-wb-note p { margin: 0; color: var(--muted); font-size: 10px; line-height: 1.7; }
+.daily-wb-note summary { cursor: pointer; font-weight: 600; }
+.daily-wb-note summary:focus-visible { outline-offset: 3px; }
+.daily-wb-settings > .daily-wb-stack { margin-top: 12px; gap: 12px; }
+.daily-wb-settings dl { margin: 8px 0; }
+.daily-wb-settings dt { font-weight: 600; }
+.daily-wb-settings dd { margin: 2px 0 6px; }
+.daily-wb-settings details { margin-top: 10px; }
+.daily-wb-cumulative .daily-wb-row { align-items: flex-end; }
+.daily-wb-districts { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px 16px; }
+.daily-wb-districts .field { margin-bottom: 6px; }
+.daily-conversion-form { container: daily-workbooks / inline-size; }
+@container daily-workbooks (min-width: 960px) {
+  .daily-wb-districts { grid-template-columns: repeat(3,minmax(0,1fr)); }
+}
+.daily-wb-report { margin: 5px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.daily-wb-dialog {
+  width: min(860px,95vw); max-width: 95vw; max-height: 92dvh; padding: 0; overflow: hidden;
+  background: var(--paper); color: var(--ink); border: 1px solid var(--border); border-radius: 14px;
+  box-shadow: 0 25px 90px #0d281c40;
+}
+.daily-wb-dialog[open] { display:flex; flex-direction:column; }
+.daily-wb-dialog::backdrop { background: rgb(10 28 20 / 45%); }
+.daily-wb-dialog > header {
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 10px;
+  padding: 23px 26px 18px; border-bottom: 1px solid var(--border);
+}
+.daily-wb-dialog h2 { margin: 0; font-size: 19px; }
+.daily-wb-dialog header p { margin: 5px 0 0; font-size: 11px; overflow-wrap:anywhere; }
+.daily-wb-dialog-body { padding: 24px 26px; overflow: auto; overscroll-behavior: contain; }
+.daily-wb-dialog fieldset { min-width: 0; margin: 0; padding: 12px 14px; border: 1px solid var(--border); border-radius: 9px; gap: 10px; }
+.daily-wb-dialog legend { padding: 0 6px; font-weight: 600; }
+.daily-wb-checks { display: grid; gap: 10px; }
+.daily-wb-checks label { display: flex; gap: 8px; align-items: center; min-height: 24px; }
+.daily-wb-checks input { width: 16px; height: 16px; margin: 0; }
+.daily-wb-dialog h4, .daily-wb-dialog-body p { margin: 0; }
+.daily-wb-dialog footer { justify-content: flex-end; padding: 17px 26px; border-top: 1px solid var(--border); }
+.daily-wb-dialog .table-wrap, .daily-wb-settings .table-wrap { max-width: 100%; }
+@media (max-width: 600px) {
+  .daily-conversion-panel header.daily-wb-head { padding: 16px 16px 10px; }
+  .daily-conversion-panel .daily-conversion-form { padding: 4px 16px 16px; gap: 14px; }
+  .daily-wb-dialog > header, .daily-wb-dialog-body, .daily-wb-dialog footer { padding: 14px 16px; }
+  .daily-wb-modes { margin-bottom: 0; }
+  .daily-wb-fields, .daily-wb-districts { grid-template-columns: minmax(0,1fr); }
+  :is(.daily-conversion-panel, .daily-wb-dialog) .btn { min-height: 44px; max-width: 100%; }
+  .daily-wb-note { padding: 11px 12px; }
+  .daily-wb-row .field { flex-basis: 100%; }
+}

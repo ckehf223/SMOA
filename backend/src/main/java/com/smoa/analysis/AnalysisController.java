@@ -27,6 +27,39 @@ public class AnalysisController {
         this.service = service;
     }
 
+    @GetMapping("/daily/analysis")
+    public DailyWorkAnalysis.Summary daily(@RequestParam(required=false) String from,@RequestParam(required=false) String to,
+            @RequestParam(required=false) String regionCode,@RequestParam(required=false) String districtCode) {
+        return service.daily(CurrentAccount.require(),from,to,regionCode,districtCode,500);
+    }
+
+    @GetMapping("/daily/export/analysis.xlsx")
+    public ResponseEntity<byte[]> dailyExport(@RequestParam(required=false) String from,@RequestParam(required=false) String to,
+            @RequestParam(required=false) String regionCode,@RequestParam(required=false) String districtCode,
+            @RequestParam(required=false) String dimension) throws IOException {
+        if(dimension!=null&&!DailyWorkAnalysis.DIMENSIONS.contains(dimension))
+            throw com.smoa.common.ApiException.badRequest("INVALID_DIMENSION","집계 기준을 확인하세요.");
+        var grant=CurrentAccount.require();
+        AnalysisService.require(grant,"daily",ProgramAction.EXPORT);
+        var data=service.daily(grant,from,to,regionCode,districtCode,dimension==null?Integer.MAX_VALUE:0);
+        try(var book=new XSSFWorkbook()) {
+            for(String label:DailyWorkAnalysis.DIMENSIONS) {
+                if(dimension!=null&&!label.equals(dimension))continue;
+                var sheet=book.createSheet(label);
+                row(sheet,"구분","활동자 수","활동일수","기록 수","활동시간(분)","최초 창출","시간 미기록");
+                for(var group:data.groups().get(label))row(sheet,group.label(),group.workers(),group.days(),
+                        group.activities(),group.minutes(),group.findings(),group.missingTime());
+            }
+            if(dimension==null) {
+                var sheet=book.createSheet("활동 구간");
+                row(sheet,"활동일","지역 / 구역","반","활동자","시작","종료","순활동(분)");
+                for(var segment:data.segments())row(sheet,segment.day(),segment.district(),segment.className(),segment.worker(),segment.start(),
+                        segment.end(),segment.minutes());
+            }
+            return workbook(book,"SMOA-activity-analysis.xlsx");
+        }
+    }
+
     @GetMapping("/findingStats/options")
     public List<AnalysisService.DistrictOption> findingOptions() {
         return service.districts(CurrentAccount.require(), AnalysisService.FINDINGS);
