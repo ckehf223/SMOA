@@ -7,8 +7,18 @@
 .desktop-imports .file-panel-body { display: grid; gap: 18px; padding: 5px 22px 22px; }
 .desktop-imports .file-panel-body > p, .file-dialog p { margin: 0; font-size: 12px; line-height: 1.7; }
 .desktop-imports .actions, .file-dialog .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.desktop-imports .actions a.btn, .file-dialog .actions a.btn { text-decoration: none; }
 .desktop-imports .actions:empty, .file-dialog [aria-live]:empty { display: none; }
 .desktop-imports .file-panel-body .notice { margin: 0; padding: 13px 16px; font-size: 11px; line-height: 1.8; border-radius: 8px; }
+.desktop-imports .file-panel-body .notice:not(.warn,.error,.ok) {
+  background: #f2f6f1; border-color: #e0e9dc; color: #5d7755;
+}
+[data-theme="dark"] .desktop-imports .file-panel-body .notice:not(.warn,.error,.ok) {
+  background: var(--design-control); border-color: var(--line); color: var(--text);
+}
+:root:not([data-theme="dark"]) .desktop-imports .file-panel-body .notice.warn {
+  background: #fbf7ec; border-color: #eee4c9; color: #9a834f;
+}
 .desktop-imports .btn, .file-dialog .btn { font: 600 12px/normal "Segoe UI","Malgun Gothic",sans-serif; padding: 10px 15px; }
 .file-filter-panel { min-width: 0; border: 1px solid var(--line); border-radius: 11px; background: var(--panel); }
 .file-filter-main, .file-filter-dates, .file-filter-foot, .file-filter-more { display: flex; align-items: center; gap: 10px; }

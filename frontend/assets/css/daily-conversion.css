@@ -66,6 +66,7 @@
 .daily-wb-dialog h4, .daily-wb-dialog-body p { margin: 0; }
 .daily-wb-dialog footer { justify-content: flex-end; padding: 17px 26px; border-top: 1px solid var(--border); }
 .daily-wb-dialog .table-wrap, .daily-wb-settings .table-wrap { max-width: 100%; }
+.daily-wb-row a.btn { text-decoration: none; }
 @media (max-width: 600px) {
   .daily-conversion-panel header.daily-wb-head { padding: 16px 16px 10px; }
   .daily-conversion-panel .daily-conversion-form { padding: 4px 16px 16px; gap: 14px; }
