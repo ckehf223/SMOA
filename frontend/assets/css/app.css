@@ -5,7 +5,7 @@
   --text: var(--ink, #22364e);
   --line: var(--border, #d7e1ef);
   --primary: var(--design-action, #225a96);
-  --primary-text: #ffffff;
+  --primary-text: var(--design-action-text, #ffffff);
   --warn: #9a5b00;
   --warn-bg: #fff4de;
   --error: #a3262a;

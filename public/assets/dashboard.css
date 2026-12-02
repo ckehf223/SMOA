@@ -201,7 +201,7 @@
 }
 .dashboard-period-switch button[aria-pressed="true"] {
   background: var(--d-action);
-  color: #fff;
+  color: var(--design-action-text, #fff);
 }
 .dashboard-period-switch button:focus-visible {
   outline-offset: 1px;
@@ -215,7 +215,7 @@
 }
 #main .dashboard-period-switch button[aria-pressed="true"] {
   background: var(--d-action);
-  color: #fff;
+  color: var(--design-action-text, #fff);
   border-color: transparent;
 }
 .dashboard-period-navigation {
@@ -334,7 +334,7 @@
 .workbench-tabs button[data-workbench-tab][aria-selected="true"] {
   border-color: var(--d-action);
   background: var(--d-action);
-  color: #fff;
+  color: var(--design-action-text, #fff);
   font-weight: 750;
 }
 .workbench-tabs button:focus-visible {

@@ -1,5 +1,5 @@
 /*
- * 색상 테마(4종 × 라이트/다크)와 밀도(3종). 기존 SMOA 데스크톱 앱 theme.css의 팔레트 값을 그대로 옮겼다.
+ * 색상 테마(5종 × 라이트/다크)와 밀도(3종). 기본 네 팔레트는 SMOA 데스크톱 앱의 값을 사용한다.
  * 팔레트는 색만 바꾼다. 배치·크기는 app.css가 이 변수들을 읽어 정한다.
  * 선택은 theme.js가 <html data-design data-theme data-density>로 표시한다. 속성이 없으면 청량한 블루(라이트)이다.
  */
@@ -274,4 +274,76 @@
   --design-nav-marker: #f1adb9;
   --design-hero-start: #30252a;
   --design-hero-end: #412f36;
+}
+
+/* 블랙 — 밝은 화면과 어두운 화면에 각각 맞춘 무채색 팔레트 */
+:root[data-design="black"] {
+  --design-background: #f4f4f5;
+  --ink: #202023;
+  --deep: #18181b;
+  --green: #27272a;
+  --muted: #606067;
+  --paper: #ffffff;
+  --border: #d4d4d8;
+  --design-control: #fafafa;
+  --design-control-hover: #e9e9ec;
+  --design-action: #27272a;
+  --design-action-hover: #3f3f46;
+  --design-action-text: #ffffff;
+  --design-table-head: #eeeeef;
+  --design-table-row: #f6f6f7;
+  --design-table-hover: #ececef;
+  --design-region-ink: #303036;
+  --design-region-tint: #eaeaed;
+  --design-rate-ink: #34343a;
+  --design-rate-tint: #e9e9ec;
+  --design-nav-background: #fafafa;
+  --design-nav-ink: #242428;
+  --design-nav-muted: #626269;
+  --design-nav-line: #d9d9dd;
+  --design-nav-control: #ffffff;
+  --design-nav-active: #e4e4e7;
+  --design-nav-marker: #27272a;
+  --design-hero-start: #ededee;
+  --design-hero-end: #e4e4e7;
+  --design-hero-ink: #202023;
+  --design-hero-label: #52525b;
+  --design-score-surface: #27272a;
+  --design-score-line: #c5c5cc;
+  --focus: #55555e;
+}
+:root[data-design="black"][data-theme="dark"] {
+  --design-background: #0b0b0c;
+  --ink: #ededf0;
+  --deep: #fafafa;
+  --green: #dedee3;
+  --muted: #b1b1ba;
+  --paper: #171719;
+  --border: #424249;
+  --design-control: #222225;
+  --design-control-hover: #303035;
+  --design-action: #d4d4d8;
+  --design-action-hover: #ededf0;
+  --design-action-text: #161618;
+  --design-table-head: #252529;
+  --design-table-row: #1d1d20;
+  --design-table-hover: #2b2b30;
+  --design-region-ink: #e1e1e6;
+  --design-region-tint: #303035;
+  --design-rate-ink: #e1e1e6;
+  --design-rate-tint: #323238;
+  --design-nav-background: #111113;
+  --design-nav-ink: #ededf0;
+  --design-nav-muted: #b1b1ba;
+  --design-nav-line: #38383e;
+  --design-nav-control: #222225;
+  --design-nav-active: #35353b;
+  --design-nav-marker: #dedee3;
+  --design-hero-start: #1c1c1f;
+  --design-hero-end: #29292e;
+  --design-hero-ink: #f4f4f5;
+  --design-hero-label: #c5c5cc;
+  --design-score-surface: #242428;
+  --design-score-line: #bdbdc5;
+  --focus: #d4d4d8;
 }

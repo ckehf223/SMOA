@@ -1,5 +1,5 @@
 /**
- * 화면 모드: 라이트/다크, 색상 테마, 밀도. 기존 SMOA 데스크톱 앱(src/ui/theme.js)과 같은 저장 키와 선택지를 쓴다.
+ * 화면 모드: 라이트/다크, 색상 테마, 밀도. 기존 SMOA 데스크톱 앱과 같은 저장 키에 웹 팔레트를 저장한다.
  * <head>에서 일반 스크립트로 먼저 읽혀 첫 화면부터 저장된 모드가 적용된다(깜빡임 없음).
  * 저장소를 쓸 수 없거나 값이 올바르지 않으면 기본값(라이트 / 청량한 블루 / 표준 보기)으로 동작한다.
  * 조절 장치는 [data-display-controls] 자리에 한 곳에서 만들어 로그인·업무·관리 화면이 똑같이 쓴다.
@@ -8,7 +8,7 @@
   const PREFERENCES = {
     design: {
       label: '색상 테마', name: '화면 색상 테마', key: 'smoa-design-v2', fallback: 'navy',
-      choices: [['navy', '청량한 블루'], ['sage', '차분한 그린'], ['sand', '따뜻한 샌드'], ['journal', '데이터 저널']],
+      choices: [['navy', '청량한 블루'], ['sage', '차분한 그린'], ['sand', '따뜻한 샌드'], ['journal', '데이터 저널'], ['black', '블랙']],
     },
     density: {
       label: '밀도', name: '화면 밀도', key: 'smoa-density', fallback: 'balanced',
