@@ -128,7 +128,8 @@ class CallingSheetApiTest extends ApiTestBase {
         TestClient restricted = loggedIn(createAccount(createPackage("명부배정", perms("callingSheet", full()), org("R1", "D1"))));
         restricted.get(BASE + "/options").andExpect(status().isOk())
                 .andExpect(jsonPath("$.defaultRounds[0].code").value("0"))
-                .andExpect(jsonPath("$.defaultRounds.length()").value(4));
+                .andExpect(jsonPath("$.defaultRounds[5].code").value("5"))
+                .andExpect(jsonPath("$.defaultRounds.length()").value(6));
         restricted.get(BASE + "/members").andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].name").value("가상인도자"))
@@ -158,6 +159,33 @@ class CallingSheetApiTest extends ApiTestBase {
                 Map.of("id", second, "rowVersion", 99, "targetName", "버전 만료"));
         admin.post(ITEMS + "/batch", Map.of("items", updates)).andExpect(status().isConflict());
         admin.get(ITEMS + "/" + first).andExpect(jsonPath("$.targetName").value("첫 행"));
+    }
+
+    @Test
+    void 비고는_수정하지_않고_여러_줄_콜링_특이사항만_저장한다() throws Exception {
+        TestClient admin = loggedInAdmin();
+        String id = create(admin, "R1", "가상 비고 검증").path("id").asText();
+        String url = ITEMS + "/" + id;
+        admin.patch(url, Map.of("rowVersion", 1, "applicationRemarks", "기존 비고 수정"))
+                .andExpect(status().isBadRequest());
+        admin.patch(url, Map.of("rowVersion", 1, "notes", "첫 줄\n둘째 줄 010-0000-\n2468"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.notes").value("첫 줄\n둘째 줄 ***-****-\n2468"));
+        assertThat(sheets.raw(Long.parseLong(id)).orElseThrow().sourceEnc()).contains("notes").doesNotContain("010-0000");
+    }
+
+    @Test
+    void 신규_보기는_기존_초기_상태를_모으고_진행된_행은_제외한다() throws Exception {
+        TestClient admin = loggedInAdmin();
+        for (String phase : List.of("NEW", "0차", "신규", "2차")) {
+            admin.post(ITEMS, Map.of("targetName", "가상 상태 " + phase, "regionCode", "R1", "districtCode", "D1",
+                    "callStatus", phase)).andExpect(status().isCreated());
+        }
+        admin.get(BASE + "/worksheet?callStatus=NEW").andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(3));
+        admin.get(BASE + "/stats?callStatus=NEW").andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(3));
+        admin.get(ITEMS + "?callStatus=2차").andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].callStatus").value("2차"));
     }
 
     private static JsonNode create(TestClient client, String region, String name) throws Exception {

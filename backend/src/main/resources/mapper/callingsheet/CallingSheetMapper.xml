@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.smoa.callingsheet.persistence.CallingSheetMapper">
+    <sql id="unseparatedNotionRemarks">
+        S.APPLICATION_ID IS NULL AND S.SYS_RUSR_ID = 'notion-calling-import' AND S.SHEET_MEMO IS NULL
+    </sql>
+
+    <sql id="remarks">
+        CASE WHEN <include refid="unseparatedNotionRemarks"/> THEN S.CALLING_NOTE ELSE S.SHEET_MEMO END
+    </sql>
+
     <sql id="columns">
         S.SHEET_ID AS id, S.PERSON_ID AS targetId, S.CALL_STATUS AS callStatus,
         COALESCE(S.CALL_RESULT, '') AS callResult,
@@ -14,8 +22,8 @@
                  THEN TIMESTAMPDIFF(YEAR, STR_TO_DATE(S.BIRTH_DATE, '%Y%m%d'),
                    COALESCE(S.APPLIED_DTTM, UTC_TIMESTAMP()) + INTERVAL 9 HOUR) END, '') AS ageText,
         COALESCE(S.RESIDENCE, '') AS residence, COALESCE(S.PREFERRED_PLACE, '') AS preferredPlace,
-        COALESCE(S.CALLING_NOTE, '') AS notes,
-        CASE WHEN S.APPLICATION_ID IS NOT NULL THEN S.SHEET_MEMO END AS applicationRemarks,
+        COALESCE(CASE WHEN <include refid="unseparatedNotionRemarks"/> THEN '' ELSE S.CALLING_NOTE END, '') AS notes,
+        <include refid="remarks"/> AS applicationRemarks,
         COALESCE(S.CONSULT_TOPIC, '') AS consultTopic,
         DATE_FORMAT(STR_TO_DATE(S.MANPIK_DATE, '%Y%m%d'), '%Y-%m-%d') AS manpikConfirmedAt,
         COALESCE(S.MANPIK_INFO, '') AS manpikInfo, S.OWNER_USER_ID AS assignedUserId,
@@ -44,7 +52,12 @@
         <if test="f.regionCode != null">
           AND S.ORG_MSTR_CODE = #{f.regionCode} AND S.ORG_CODE = #{f.districtCode}
         </if>
-        <if test="f.callStatus != null"> AND BINARY S.CALL_STATUS = BINARY #{f.callStatus} </if>
+        <choose>
+            <when test="f.callStatus == 'NEW'">
+                AND BINARY S.CALL_STATUS IN (BINARY 'NEW', BINARY '0차', BINARY '신규')
+            </when>
+            <when test="f.callStatus != null"> AND BINARY S.CALL_STATUS = BINARY #{f.callStatus} </when>
+        </choose>
         <if test="f.callResult != null"> AND BINARY S.CALL_RESULT = BINARY #{f.callResult} </if>
         <if test="f.foundFrom != null"> AND S.FIND_DATE &gt;= DATE_FORMAT(#{f.foundFrom}, '%Y%m%d') </if>
         <if test="f.foundTo != null"> AND S.FIND_DATE &lt;= DATE_FORMAT(#{f.foundTo}, '%Y%m%d') </if>
@@ -71,7 +84,7 @@
                 OR S.RESIDENCE LIKE #{f.qLike} ESCAPE '!'
                 OR S.PREFERRED_PLACE LIKE #{f.qLike} ESCAPE '!'
                 OR S.CALLING_NOTE LIKE #{f.qLike} ESCAPE '!'
-                OR (S.APPLICATION_ID IS NOT NULL AND S.SHEET_MEMO LIKE #{f.qLike} ESCAPE '!')
+                OR (<include refid="remarks"/>) LIKE #{f.qLike} ESCAPE '!'
                 OR S.CONSULT_TOPIC LIKE #{f.qLike} ESCAPE '!'
                 OR S.CALL_STATUS LIKE #{f.qLike} ESCAPE '!'
                 OR U.USER_NAME_HAN LIKE #{f.qLike} ESCAPE '!'
@@ -122,7 +135,9 @@
 
     <select id="selectWorksheetSecrets" resultType="map">
         SELECT S.SHEET_ID AS id, S.APPLICATION_ID AS applicationId, S.PHONE_ENC AS phoneEnc,
-               CASE WHEN NULLIF(TRIM(S.CONSULT_TOPIC),'') IS NULL THEN S.APPLICATION_DETAIL_ENC END AS detailEnc
+               CASE WHEN NULLIF(TRIM(S.CONSULT_TOPIC),'') IS NULL THEN S.APPLICATION_DETAIL_ENC END AS detailEnc,
+               CASE WHEN S.PHONE_ENC IS NULL AND S.SYS_RUSR_ID = 'notion-calling-import' AND JSON_VALID(S.SOURCE_ENC)
+                    THEN JSON_UNQUOTE(JSON_EXTRACT(S.SOURCE_ENC, '$.f._notionImport.source')) END AS notionSourceEnc
           FROM CALLING_SHEET S WHERE S.SHEET_ID IN
           <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
           <include refid="scope"/>
@@ -216,7 +231,11 @@
     <update id="updateSheet">
         UPDATE CALLING_SHEET S
         <set>
-            <if test="changed.contains('notes')">CALLING_NOTE = #{notes},</if>
+            <if test="changed.contains('notes')">
+                SHEET_MEMO = CASE WHEN <include refid="unseparatedNotionRemarks"/>
+                                  THEN COALESCE(S.CALLING_NOTE, '') ELSE S.SHEET_MEMO END,
+                CALLING_NOTE = #{notes},
+            </if>
             <if test="changed.contains('callStatus')">CALL_STATUS = #{callStatus},</if>
             <if test="changed.contains('callResult')">CALL_RESULT = #{callResult},</if>
             <if test="changed.contains('manpikInfo')">MANPIK_INFO = #{manpikInfo},</if>

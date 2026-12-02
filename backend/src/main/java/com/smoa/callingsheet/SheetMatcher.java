@@ -27,7 +27,7 @@ public final class SheetMatcher {
         if (f.districtCode() != null && !f.districtCode().equals(r.districtCode())) {
             return false;
         }
-        if (f.callStatus() != null && !f.callStatus().equals(r.callStatus())) {
+        if (f.callStatus() != null && !matchesStatus(r.callStatus(), f.callStatus())) {
             return false;
         }
         if (f.callResult() != null && !f.callResult().equals(r.callResult())) {
@@ -67,6 +67,10 @@ public final class SheetMatcher {
             return false;
         }
         return true;
+    }
+
+    private static boolean matchesStatus(String actual, String requested) {
+        return requested.equals(actual) || "NEW".equals(requested) && ("0차".equals(actual) || "신규".equals(actual));
     }
 
     private static boolean matchesText(SheetRow r, String q) {

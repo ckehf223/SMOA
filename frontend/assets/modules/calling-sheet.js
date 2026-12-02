@@ -3,20 +3,41 @@ import { icon } from '../js/icons.js';
 import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
 
 const BASE = '/api/programs/callingSheet';
+const REMARKS_LABEL = '비고(수정 불가)';
 const SORT_LABELS = {
   id: '번호', foundDate: '찾기일', callStatus: '콜링 상태', callResult: '콜링 결과', targetName: '대상자',
   introducerName: '인도자', district: '구역', assignedUserName: '콜링 담당',
   manpikConfirmedAt: '만픽 확정 날짜', createdAt: '등록일', updatedAt: '수정일',
 };
 const DISTRICT_SEPARATOR = '\u001f';
+const STATUSES = [['NEW', '신규'], ['1차', '1차'], ['2차', '2차'], ['3차', '3차'], ['4차', '4차'], ['5차', '5차']];
+const STATUS_LABELS = new Map(STATUSES);
 const short = (key, label, width) => ({ key, label, width });
 const button = (label, action, cls = 'btn') => h('button', { type: 'button', class: cls, text: label, onclick: action });
 const input = (type = 'text', attrs = {}) => h('input', { type, ...attrs });
 const named = (value) => value?.trim() || null;
 const pair = (region, district) => [region, district].join(DISTRICT_SEPARATOR);
-const displayPhone = (row) => row.phone || (row.phoneLast4 ? `끝 ${row.phoneLast4} · 원문 확인 불가` : '');
+const displayPhone = (row) => row.phone || (row.phoneLast4 ? `끝 ${row.phoneLast4} · 원문 확인 불가`
+  : row.phoneUnavailable ? '원문 확인 불가' : '');
+const phoneCell = (row) => {
+  const value = displayPhone(row);
+  if (!row.phone) return value ? h('span', { class: 'calling-sheet-phone-unavailable', text: value }) : '';
+  return h('span', { class: 'calling-sheet-phone-list' }, value.split(' / ').map(phone =>
+    h('span', { class: 'calling-sheet-phone', text: phone })));
+};
+const notesInput = (value = '') => h('textarea', { rows: 2, maxlength: 2000, value });
+const readonlyRemarks = (value) => h('div', { class: 'field calling-sheet-remarks' },
+  h('span', { class: 'field-label', text: REMARKS_LABEL }), h('div', { text: value || '—' }));
 const displayName = (round) => round?.callerName || '';
 const roundHeading = ({ code, label }) => code === '0' ? `${label} 콜링` : label;
+const statusValue = (value = '') => (value === '신규' || value === '0차') ? 'NEW' : (value || '');
+const statusLabel = (value) => STATUS_LABELS.get(statusValue(value)) || value;
+
+function statusSelect(value = 'NEW') {
+  const current = statusValue(value) || 'NEW';
+  const options = STATUS_LABELS.has(current) ? STATUSES : [...STATUSES, [current, current]];
+  return select(options, current);
+}
 
 function parameters(values) {
   return new URLSearchParams(Object.entries(values).filter(([, value]) => value !== '' && value !== false && value != null));
@@ -34,7 +55,8 @@ function choice(values, empty, current = '') {
 function sheetTable(columns, rows, emptyText, sortKeys, applied, sort) {
   const head = h('thead', {}, h('tr', {}, columns.map(({ key, label, width }) => {
     const active = applied.sort === key && key;
-    return h('th', { scope: 'col', 'data-width': width, 'data-calling-target': key === 'targetName' ? '' : null,
+    return h('th', { scope: 'col', 'data-grid-column-key': key,
+      'data-width': width, 'data-calling-target': key === 'targetName' ? '' : null,
       'aria-sort': active ? (applied.dir === 'desc' ? 'descending' : 'ascending') : null },
       sortKeys.includes(key) ? h('button', { type: 'button', class: 'grid-sort-button', 'data-sort-key': key,
         text: label, 'aria-label': label + ' 정렬', onclick: () => sort(key) }) : label);
@@ -51,9 +73,9 @@ function sheetTable(columns, rows, emptyText, sortKeys, applied, sort) {
   if (!rows.length) body.append(h('tr', {}, h('td', {
     colspan: columns.length, class: 'calling-sheet-empty muted', text: emptyText,
   })));
-  return h('div', { class: 'calling-sheet-scroll', role: 'region', 'data-table-paging': 'external',
+  return h('div', { class: 'calling-sheet-scroll', role: 'region', 'data-table-paging': 'external', 'data-table-key': 'calling-sheet-grid-v2',
     'aria-label': '콜링시트 조회 결과', tabindex: 0 },
-  h('table', { class: 'data calling-sheet-grid' }, head, body));
+  h('table', { class: 'data calling-sheet-grid', 'data-grid-pin-first': '' }, head, body));
 }
 
 export async function mount(ctx) {
@@ -67,8 +89,8 @@ export async function mount(ctx) {
   if (!root.isConnected) return;
   const assignmentOnly = opts.assignmentOnly === true;
   root.classList.toggle('calling-sheet-assignment-mode', assignmentOnly);
-  const statusLabel = (code) => code === 'NEW' ? '신규' : code;
-  const statusValue = (label) => label === '신규' ? 'NEW' : label;
+  const otherStatuses = [...new Set((opts.statuses || []).map(statusValue))]
+    .filter((value) => value && !STATUS_LABELS.has(value)).map((value) => [value, value]);
   const roundOptions = opts.rounds || opts.defaultRounds;
 
   const nameCounts = new Map();
@@ -86,7 +108,7 @@ export async function mount(ctx) {
   const controls = {
     q: input('search', { placeholder: '대상자·인도자·담당·특이사항', maxlength: 100 }),
     district: choice(districts, '전체'),
-    callStatus: input('text', { maxlength: 60, list: 'calling-sheet-statuses' }),
+    callStatus: choice([...STATUSES, ...otherStatuses], '전체'),
     callResult: input('text', { maxlength: 100, list: 'calling-sheet-results' }),
     foundFrom: input('date'), foundTo: input('date'), createdFrom: input('date'),
     assignedUserId: accountChoices(null, '전체'),
@@ -101,12 +123,12 @@ export async function mount(ctx) {
   };
 
   const mainViews = [
-    { label: '콜링시트' }, { label: '신규건', values: () => ({ createdFrom: dayInKorea() }) },
+    { label: '전체' }, { label: '오늘 등록', values: () => ({ createdFrom: dayInKorea() }) },
     { label: '미지정건', values: { assigned: 'none' } }, { label: '만픽건', values: { manpik: 'any' } },
     { label: '차트', mode: 'chart' },
   ];
-  const districtViews = districts.map(([district, label]) => ({ label, values: { district } }));
-  const roundViews = roundOptions.map(round => ({ label: roundHeading(round), values: { roundCode: round.code } }));
+  const districtViews = districts.map(([value, label]) => ({ label, filter: 'district', value }));
+  const statusViews = STATUSES.map(([value, label]) => ({ label, filter: 'callStatus', value }));
   let activeView = mainViews[0];
   let cardView = matchMedia('(max-width: 600px)').matches;
   let visibleResult;
@@ -135,19 +157,27 @@ export async function mount(ctx) {
     if (filterDetails.querySelector(':invalid')) filterDetails.open = true;
     if (!filters.reportValidity()) return;
     applied = readFilters();
+    for (const [view, tab] of viewButtons) {
+      const selected = view.filter ? !activeView.mode && controls[view.filter].value === view.value : view === activeView;
+      tab.setAttribute('aria-pressed', String(selected));
+    }
     page = 1;
     void load();
   }
 
   function activate(view) {
-    activeView = view;
-    if (!view.mode) {
-      filters.reset();
-      controls.sort.value = 'foundDate';
-      const values = typeof view.values === 'function' ? view.values() : view.values || {};
-      for (const [key, value] of Object.entries(values)) controls[key].value = value;
+    if (view.filter) {
+      if (activeView.mode) activeView = mainViews[0];
+      controls[view.filter].value = view.value;
+    } else {
+      activeView = view;
+      if (!view.mode) {
+        filters.reset();
+        controls.sort.value = 'foundDate';
+        const values = typeof view.values === 'function' ? view.values() : view.values || {};
+        for (const [key, value] of Object.entries(values)) controls[key].value = value;
+      }
     }
-    for (const [view, tab] of viewButtons) tab.setAttribute('aria-pressed', String(view === activeView));
     apply();
   }
 
@@ -185,6 +215,7 @@ export async function mount(ctx) {
     h('div', { class: 'row calling-sheet-filter-actions' }, h('button', { type: 'submit', class: 'btn primary' }, icon('search'), '조회'),
       button('초기화', () => activate(mainViews[0])),
       opts.canWrite && !assignmentOnly ? h('label', { class: 'calling-sheet-trash' }, controls.trash, ' 휴지통만 조회') : null));
+  controls.callStatus.addEventListener('change', apply);
   const actions = ctx.pageActions || filters.querySelector('.calling-sheet-filter-actions');
   if (exportResults) {
     exportResults.prepend(icon('download'));
@@ -207,6 +238,7 @@ export async function mount(ctx) {
   }
   async function persist() {
     if (saving || !drafts.size) return;
+    const scroll = gridPosition();
     saving = true;
     listHost.inert = true;
     updateActions();
@@ -217,7 +249,7 @@ export async function mount(ctx) {
       await ctx.api.post(BASE + '/items/batch', { items });
       drafts.clear();
       ctx.toast('콜링시트 변경을 저장했습니다.', 'success');
-      await load();
+      await load(undefined, scroll);
     } catch (err) {
       ctx.toast(errorMessage(err), 'error');
     } finally {
@@ -252,9 +284,9 @@ export async function mount(ctx) {
   const listOptions = (id, values) => h('datalist', { id }, values.map((value) => h('option', { value })));
   let editorTrigger = null;
   clear(root).append(h('nav', { class: 'panel calling-sheet-views', 'aria-label': '콜링시트 보기' },
-    viewGroup('기본 보기', mainViews, false), viewGroup('구역', districtViews), viewGroup('회차', roundViews)),
+    viewGroup('기본 보기', mainViews, false), viewGroup('콜링 상태', statusViews), viewGroup('구역', districtViews)),
     filters, editorHost, listHost,
-    listOptions('calling-sheet-statuses', opts.statuses.map(statusLabel)), listOptions('calling-sheet-results', opts.results));
+    listOptions('calling-sheet-results', opts.results));
 
   async function guarded(operation, host = null) {
     try {
@@ -265,7 +297,17 @@ export async function mount(ctx) {
     }
   }
 
-  async function load(focusTarget) {
+  function gridPosition() {
+    const scroll = listHost.querySelector('.calling-sheet-scroll');
+    return scroll ? { left: scroll.scrollLeft, top: scroll.scrollTop } : null;
+  }
+
+  function keepGridColumn() {
+    const scroll = gridPosition();
+    return scroll && { ...scroll, top: 0 };
+  }
+
+  async function load(focusTarget, scroll) {
     const token = ++request;
     visibleResult = null;
     const chart = activeView.mode === 'chart';
@@ -279,20 +321,25 @@ export async function mount(ctx) {
       if (chart) renderStats(result);
       else if (page > 1 && !result.items.length) {
         page = Math.min(page - 1, Math.max(1, Math.ceil(result.total / result.size)));
-        await load(focusTarget);
-      } else renderList(result, focusTarget);
+        await load(focusTarget, scroll);
+      } else renderList(result, focusTarget, scroll);
       if (token === request && exportResults) exportResults.disabled = false;
     } catch (err) {
       if (token === request && root.isConnected) clear(listHost).append(notice('error', errorMessage(err)),
-        h('div', { class: 'calling-sheet-retry' }, button('다시 조회', () => load(focusTarget))));
+        h('div', { class: 'calling-sheet-retry' }, button('다시 조회', () => load(focusTarget, scroll))));
     } finally {
       if (token === request) listHost.setAttribute('aria-busy', 'false');
     }
   }
 
   function renderStats(stats) {
+    const byStatus = new Map();
+    for (const { key, count } of stats.byStatus) {
+      const label = statusLabel(key) || '미기재';
+      byStatus.set(label, (byStatus.get(label) || 0) + count);
+    }
     const panels = [
-      ['콜링 상태', stats.byStatus.map(({ key, count }) => [statusLabel(key) || '미기재', count])],
+      ['콜링 상태', [...byStatus]],
       ['콜링 결과', stats.byResult.map(({ key, count }) => [key || '미기재', count])],
       ['구역', stats.byDistrict.map((d) => [districtName(d), d.count])],
     ];
@@ -311,45 +358,50 @@ export async function mount(ctx) {
       editorTrigger = event.currentTarget;
       void showDetail(r);
     }, 'calling-sheet-target-button') },
-    editable('callStatus', '콜링 상태', 'text', 20), short('foundDate', '찾기일', 'date'),
+    { key: 'phone', label: '연락처', width: 'phone', render: phoneCell },
+    editable('callStatus', '콜링 상태', 'status', 20),
     editable('callResult', '콜링 결과', 'text', 100),
-    short('introducerName', '인도자'), { label: '연락처', width: 'date', render: displayPhone },
-    { key: 'district', label: '구역', width: 'text', render: districtName },
+    { key: 'district', label: '구역', width: 'district', render: districtName },
+    short('introducerName', '인도자', 'name'), short('foundDate', '찾기일', 'date'),
+    short('applicationRemarks', REMARKS_LABEL, 'long'), editable('notes', '콜링 특이사항', 'long', 2000),
   ];
   const extra = [
+    ...opts.defaultRounds.map(round => ({ key: `round-${round.code}`, label: roundHeading(round), width: 'round', render: row => roundCell(row, round) })),
+    short('assignedUserName', '콜링 담당', 'owner'),
     short('sexCode', '성별', 'number'), short('ageText', '나이', 'number'), short('residence', '거주지', 'text'),
-    short('preferredPlace', '선호 장소', 'text'), editable('notes', '콜링 특이사항', 'long', 2000),
-    { label: '컨설팅 주제', width: 'long', render: r => r.consultTopic || (r.topicUnavailable ? '신청 원문 확인 불가' : '') },
+    short('preferredPlace', '선호 장소', 'text'),
+    { key: 'consultTopic', label: '컨설팅 주제', width: 'long', render: r => r.consultTopic || (r.topicUnavailable ? '신청 원문 확인 불가' : '') },
     editable('manpikConfirmedAt', '만픽 확정 날짜', 'date'), editable('manpikInfo', '만픽 정보', 'long', 1000),
-    ...opts.defaultRounds.map(round => ({ label: roundHeading(round), render: row => roundCell(row, round) })),
   ];
 
   function editable(key, label, width, max) {
     const date = key === 'manpikConfirmedAt';
     const status = key === 'callStatus';
-    const list = { callStatus: 'calling-sheet-statuses', callResult: 'calling-sheet-results' }[key];
+    const list = key === 'callResult' ? 'calling-sheet-results' : null;
     const display = value => date ? (value || '').slice(0, 10) : (status ? statusLabel(value) : value) || '';
     return { key, label, width, render: row => {
       if (!opts.canWrite || row.deleted) return display(row[key]);
-      const original = display(row[key]);
+      const controlValue = value => status ? statusValue(value) || 'NEW' : display(value);
+      const original = controlValue(row[key]);
       const currentValue = () => {
         const fields = drafts.get(row.id)?.fields;
         if (!fields || !Object.hasOwn(fields, key)) return original;
-        return display(fields[key]);
+        return controlValue(fields[key]);
       };
-      const control = date ? input('date') : input('text', { maxlength: max, list, autocomplete: 'off' });
+      const control = status ? statusSelect(row[key])
+        : date ? input('date') : key === 'notes' ? notesInput() : input('text', { maxlength: max, list, autocomplete: 'off' });
       control.classList.add('calling-sheet-inline-input');
       control.setAttribute('aria-label', row.targetName + ' ' + label);
       control.value = currentValue();
-      control.addEventListener('input', () => {
+      control.addEventListener(status ? 'change' : 'input', () => {
         const draft = draftFor(row);
         if (!draft) {
           control.value = currentValue();
           return;
         }
-        const next = status && !control.value.trim() ? statusLabel('NEW') : control.value;
+        const next = control.value;
         if (next === original) delete draft.fields[key];
-        else draft.fields[key] = date && next ? next + 'T00:00:00' : (status ? statusValue(next) : next) || null;
+        else draft.fields[key] = date && next ? next + 'T00:00:00' : next || null;
         changed(row, draft);
       });
       return control;
@@ -408,9 +460,9 @@ export async function mount(ctx) {
     return edit;
   }
 
-  function renderList(result, focusTarget) {
+  function renderList(result, focusTarget, scroll) {
     visibleResult = result;
-    const columns = [...primary, ...extra, short('assignedUserName', '콜링 담당')];
+    const columns = [...primary, ...extra];
     const pageCount = Math.max(1, Math.ceil(result.total / result.size));
     const narrowed = Object.entries(applied).some(([key, value]) => key !== 'sort' && key !== 'dir' && Boolean(value));
     const emptyText = applied.trash ? '휴지통에서 조회 조건에 맞는 항목이 없습니다.'
@@ -418,10 +470,13 @@ export async function mount(ctx) {
     const first = result.total ? (page - 1) * result.size + 1 : 0;
     const last = result.total ? first + result.items.length - 1 : 0;
     const resultRange = result.total ? ` · ${first}~${last}번째` : '';
+    const resultLabel = [activeView === mainViews[0] ? '' : activeView.label,
+      applied.callStatus ? statusLabel(applied.callStatus) : '', applied.districtCode ? districtName(applied) : '']
+      .filter(Boolean).join(' · ') || mainViews[0].label;
     const sizeControl = tablePageSizeSelect(pageSizeKey, pageSize, (size) => {
       pageSize = size;
       page = 1;
-      void load('size');
+      void load('size', keepGridColumn());
     });
     const grid = cardView ? sheetCards(result.items, emptyText) : sheetTable(columns, result.items, emptyText, opts.sortKeys, applied, key => {
       const dir = applied.sort === key && applied.dir === 'asc' ? 'desc' : 'asc';
@@ -429,7 +484,7 @@ export async function mount(ctx) {
       controls.dir.value = dir;
       applied = { ...applied, sort: key, dir };
       page = 1;
-      void load('sort');
+      void load('sort', keepGridColumn());
     });
     grid.id = ctx.programId + '-sheet-rows';
     const presentation = h('div', { class: 'calling-sheet-presentation', role: 'group', 'aria-label': '콜링시트 표시 방식' },
@@ -444,15 +499,18 @@ export async function mount(ctx) {
         return control;
       }));
     const pager = tablePagination({ page, pages: pageCount, controls: grid.id, label: '콜링시트 목록 페이지',
-      onPage: value => { page = value; void load('page'); } });
+      onPage: value => { page = value; void load('page', keepGridColumn()); } });
     clear(listHost).append(h('section', { class: 'panel calling-sheet-results', 'aria-label': '콜링시트 결과' },
       h('div', { class: 'list-summary calling-sheet-list-summary' },
-        h('p', { role: 'status', text: `${activeView.label} · ${result.total.toLocaleString('ko-KR')}건${resultRange}` }),
+        h('p', { role: 'status', text: `${resultLabel} · ${result.total.toLocaleString('ko-KR')}건${resultRange}` }),
         h('div', { class: 'row calling-sheet-list-actions' }, presentation, sizeControl)),
       opts.canWrite && !applied.trash ? h('div', { class: 'row calling-sheet-grid-actions' }, saveChanges, discardChanges, register) : null,
       !cardView && result.items.length ? h('p', { class: 'calling-sheet-scroll-hint muted', text: '표를 좌우로 밀면 더 많은 열을 볼 수 있습니다.' }) : null,
       grid, pager,
       narrowed && !result.items.length ? h('div', { class: 'calling-sheet-retry' }, button('조회 조건 초기화', () => activate(mainViews[0]))) : null));
+    if (scroll && !cardView) requestAnimationFrame(() => {
+      if (grid.isConnected) grid.scrollTo(scroll.left, scroll.top);
+    });
     if (focusTarget && document.activeElement === document.body) {
       const pageButton = focusTarget === 'page' && !pager.hidden && pager.querySelector('[aria-current="page"]');
       const sortButton = focusTarget === 'sort' && [...grid.querySelectorAll('[data-sort-key]')].find(el => el.dataset.sortKey === applied.sort);
@@ -468,7 +526,8 @@ export async function mount(ctx) {
       const detailLine = [districtName(row), row.introducerName, row.foundDate].filter(Boolean).join(' · ');
       return h('article', { class: 'calling-sheet-card' },
         h('header', {}, primary[0].render(row), h('span', { class: 'muted', text: detailLine })),
-        displayPhone(row) ? h('p', { class: 'calling-sheet-card-phone', text: displayPhone(row) }) : null,
+        displayPhone(row) ? h('p', { class: 'calling-sheet-card-phone' }, phoneCell(row)) : null,
+        row.applicationRemarks ? readonlyRemarks(row.applicationRemarks) : null,
         h('div', { class: 'calling-sheet-card-fields' }, editableFields.map(col => {
           const value = col.render(row);
           return value instanceof Node ? field(col.label, value) : h('div', {},
@@ -514,7 +573,7 @@ export async function mount(ctx) {
       if (row.consultTopic && !r.consultTopic) r.consultTopic = row.consultTopic;
       const details = opts.fields.filter(({ key }) => key !== 'regionCode' && key !== 'districtCode')
         .map(({ key, label }) => [label, key === 'callStatus' ? statusLabel(r[key]) : r[key]]);
-      if (r.applicationRemarks) details.push(['여백 신청 비고', r.applicationRemarks]);
+      details.push([REMARKS_LABEL, r.applicationRemarks ?? row.applicationRemarks]);
       details.push(['구역', districtName(r)], ['연락처', displayPhone(row)], ['등록일', r.createdAt], ['수정일', r.updatedAt]);
       const change = async (restore) => {
         if (!confirmAction(restore ? '이 자료를 복구하시겠습니까?' : '이 자료를 휴지통으로 이동하시겠습니까?')) return;
@@ -581,6 +640,7 @@ export async function mount(ctx) {
 
   function showNewSheet() {
     const name = input('text', { maxlength: 100, required: true });
+    const status = statusSelect();
     const phone = input('tel', { maxlength: 40, autocomplete: 'off', disabled: !opts.contactKeyAvailable });
     const district = choice(districts, opts.unassignedAllowed ? '미지정' : '구역 선택');
     district.required = !opts.unassignedAllowed;
@@ -589,9 +649,9 @@ export async function mount(ctx) {
     const topic = input('text', { maxlength: 200 });
     const confirmed = input('date');
     const info = input('text', { maxlength: 1000 });
-    const notes = input('text', { maxlength: 2000 });
+    const notes = notesInput();
     assignmentForm('콜링시트 신규 등록', [
-      field('대상자명', name), field('구역', district),
+      field('대상자명', name), field('구역', district), field('콜링 상태', status),
       field('연락처', phone, opts.contactKeyAvailable ? '' : '암호화 키를 사용할 수 없습니다.'),
       field('인도자', introducer), field('찾기일', found), field('컨설팅 주제', topic),
       field('만픽 확정 날짜', confirmed), field('만픽 정보', info), field('콜링 특이사항', notes),
@@ -599,6 +659,7 @@ export async function mount(ctx) {
       const [regionCode, districtCode] = district.value.split(DISTRICT_SEPARATOR);
       const body = {
         targetName: name.value.trim(), regionCode: regionCode || null, districtCode: districtCode || null,
+        callStatus: status.value,
         introducerName: introducer.value.trim(), foundDate: found.value || null, consultTopic: topic.value.trim(),
         manpikConfirmedAt: confirmed.value ? confirmed.value + 'T00:00:00' : null,
         manpikInfo: info.value, notes: notes.value,
@@ -611,16 +672,17 @@ export async function mount(ctx) {
 
   function showAssignments(row) {
     const owner = accountChoices(row.assignedUserId, '미배정');
-    const status = input('text', { maxlength: 20, list: 'calling-sheet-statuses', value: statusLabel(row.callStatus), required: true });
+    const status = statusSelect(row.callStatus);
     const result = input('text', { maxlength: 100, list: 'calling-sheet-results', value: row.callResult || '' });
-    const notes = input('text', { maxlength: 2000, value: row.notes || '' });
+    const notes = notesInput(row.notes || '');
     const confirmed = input('date', { value: (row.manpikConfirmedAt || '').slice(0, 10) });
     const info = input('text', { maxlength: 1000, value: row.manpikInfo || '' });
     assignmentForm(`${row.targetName} 상세 수정`, [field('콜링 상태', status), field('콜링 결과', result),
-      field('콜링 담당', owner), field('콜링 특이사항', notes), field('만픽 확정 날짜', confirmed), field('만픽 정보', info)], async () => {
+      field('콜링 담당', owner), readonlyRemarks(row.applicationRemarks), field('콜링 특이사항', notes),
+      field('만픽 확정 날짜', confirmed), field('만픽 정보', info)], async () => {
       const patch = { rowVersion: row.rowVersion };
       if (owner.value !== (row.assignedUserId || '')) patch.assignedUserId = owner.value || null;
-      if (statusValue(status.value.trim()) !== row.callStatus) patch.callStatus = statusValue(status.value.trim());
+      if (status.value !== (statusValue(row.callStatus) || 'NEW')) patch.callStatus = status.value;
       if (result.value !== (row.callResult || '')) patch.callResult = result.value;
       if (notes.value !== (row.notes || '')) patch.notes = notes.value;
       if (confirmed.value !== (row.manpikConfirmedAt || '').slice(0, 10)) {
@@ -679,11 +741,12 @@ export async function mount(ctx) {
     const excluded = new Set(['targetId', 'introducerId', 'regionCode', 'districtCode', 'assignedUserId']);
     const fields = new Map();
     for (const { key, kind, max } of opts.fields.filter(({ key }) => !excluded.has(key))) {
-      const value = (key === 'callStatus' ? statusLabel(previous[key]) : previous[key]) ?? '';
-      fields.set(key, kind === 'TEXT' ? h('textarea', { rows: 3, maxlength: max, text: value })
+      const value = previous[key] ?? '';
+      fields.set(key, key === 'callStatus' ? statusSelect(value)
+        : kind === 'TEXT' ? h('textarea', { rows: 3, maxlength: max, text: value })
         : input({ DATE: 'date', DATETIME: 'datetime-local' }[kind] || 'text', {
           value, maxlength: max, step: kind === 'DATETIME' ? 1 : null, required: key === 'targetName',
-          list: { callStatus: 'calling-sheet-statuses', callResult: 'calling-sheet-results' }[key],
+          list: key === 'callResult' ? 'calling-sheet-results' : null,
         }));
     }
     const target = lookup('targets', previous.targetId, (name) => {
@@ -724,13 +787,16 @@ export async function mount(ctx) {
         const [regionCode, districtCode] = district.value.split(DISTRICT_SEPARATOR);
         const body = {
           ...Object.fromEntries(Array.from(fields, ([key, control]) =>
-            [key, named(key === 'callStatus' ? statusValue(control.value) : control.value)])),
+            [key, named(control.value)])),
           regionCode: regionCode || null, districtCode: districtCode || null,
           targetId: target.results.value || null, introducerId: introducer.results.value || null,
           assignedUserId: assignee.value || null,
         };
         if (editing) {
-          for (const key of Object.keys(body)) if ((previous[key] || null) === body[key]) delete body[key];
+          for (const key of Object.keys(body)) {
+            const original = key === 'callStatus' ? statusValue(previous[key]) || 'NEW' : previous[key] || null;
+            if (original === body[key]) delete body[key];
+          }
           body.rowVersion = record.rowVersion;
         }
         if (erasePhone.checked) body.phone = null;
@@ -755,6 +821,7 @@ export async function mount(ctx) {
     } }, messages,
     h('div', { class: 'grid2' },
       field('구역', district), ...opts.fields.filter(({ key }) => fields.has(key)).map(({ key, label }) => field(label, fields.get(key))),
+      editing ? readonlyRemarks(previous.applicationRemarks) : null,
       field('콜링 담당 계정 연결', assignee),
       field('새 연락처', phone, opts.contactKeyAvailable ? (displayPhone(previous) || '암호화해 저장합니다.') : '연락처 암호화 키가 필요합니다.'),
       editing && previous.hasPhone ? field('저장한 연락처 삭제', erasePhone) : null),

@@ -63,6 +63,7 @@ function columnGroups(table, count) {
 export function createGridColumns(table) {
   const originalStart = new WeakMap();
   const headers = new Map();
+  const pinFirst = table.hasAttribute('data-grid-pin-first');
   let width = 0, order = [], rows = [], spans = [];
   const shortRows = new Map();
 
@@ -121,6 +122,7 @@ export function createGridColumns(table) {
 
   function valid(candidate) {
     if (!Array.isArray(candidate) || candidate.length !== width || columns.cols.length !== width) return false;
+    if (pinFirst && candidate[0] !== 0) return false;
     const positions = [];
     for (let i = 0; i < width; i++) {
       const leaf = candidate[i];

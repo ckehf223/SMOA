@@ -24,7 +24,7 @@ public class CallingSheetXlsx {
 
     public static final List<String> HEADERS = List.of("ID", "콜링 상태", "찾기일", "콜링 결과", "대상자", "인도자",
             "연락처(끝 네 자리)", "지역", "구역", "구역 이름", "성별", "나이", "거주지", "선호 장소", "콜링 특이사항", "컨설팅 주제",
-            "만픽 확정 날짜", "만픽 정보", "신규 콜링", "1차", "2차", "3차", "콜링 담당", "여백 신청 비고");
+            "만픽 확정 날짜", "만픽 정보", "신규", "1차", "2차", "3차", "4차", "5차", "콜링 담당", "비고(수정 불가)");
 
     public static final List<String> ROUND_HEADERS = List.of("ID", "회차 코드", "회차 이름", "조직 명부 연결", "담당자");
 
@@ -39,7 +39,7 @@ public class CallingSheetXlsx {
                 Row line = sheet.createRow(r++);
                 int c = 0;
                 put(line, c++, Long.toString(row.id()), null);
-                put(line, c++, "NEW".equals(row.callStatus()) ? "신규" : row.callStatus(), null);
+                put(line, c++, "NEW".equals(row.callStatus()) || "0차".equals(row.callStatus()) ? "신규" : row.callStatus(), null);
                 put(line, c++, row.foundDate(), null);
                 put(line, c++, row.callResult(), null);
                 put(line, c++, row.targetName(), null);

@@ -47,7 +47,7 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
         for (long id : ids) {
             var row = rows.get(id);
             if (row != null && !row.deleted() && scope.covers(row.regionCode(), row.districtCode()) && phones.containsKey(id)) {
-                result.put(id, new WorksheetSecret(phones.get(id).envelope(), null, null));
+                result.put(id, new WorksheetSecret(phones.get(id).envelope(), null, null, null));
             }
         }
         return result;

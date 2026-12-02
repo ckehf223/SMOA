@@ -17,6 +17,7 @@ import java.util.regex.Pattern;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -61,6 +62,8 @@ public class CallingSheetService {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Pattern CODE = Pattern.compile("[\\p{L}\\p{N}_.:@-]{1,64}");
     private static final Pattern DIGITS = Pattern.compile("\\d{1,18}");
+    private static final Pattern IMPORTED_PHONE = Pattern.compile(
+            "(?<![0-9])(?:\\+?82[ .()-]*|0)[0-9]{1,2}[ .()-]*[0-9]{3,4}[ .()-]*[0-9]{4}(?![0-9])");
     private static final Set<String> BODY_KEYS = new LinkedHashSet<>();
     private static final Set<String> ROUND_KEYS = Set.of("code", "label", "callerUserId", "callerName", "callerEmployeeId", "remove");
     private static final Set<String> ASSIGNMENT_FIELDS = Set.of("rowVersion", "assignedUserId", "notes", "rounds",
@@ -171,12 +174,20 @@ public class CallingSheetService {
                     String aad = prefix == null ? CallingSheetAad.phone(repository.libraryId(), row.id()) : prefix + "PHONE_ENC";
                     try { item.put("phone", vault.openText(secret.phoneEnc(), aad)); }
                     catch (ContactCryptoException ex) { item.put("phoneUnavailable", true); }
+                } else if (prefix == null && secret.notionSourceEnc() != null) {
+                    try {
+                        String original = vault.openText(secret.notionSourceEnc(), CallingSheetAad.notionSource(repository.libraryId(), row.id()));
+                        String contacts = importedContacts(original);
+                        if (!contacts.isEmpty()) item.put("phone", contacts);
+                    } catch (ContactCryptoException | JsonProcessingException ex) {
+                        item.put("phoneUnavailable", true);
+                    }
                 }
                 if (prefix != null && secret.detailEnc() != null && isBlank(row.consultTopic())) {
                     try {
                         String value = vault.openText(secret.detailEnc(), prefix + "APPLICATION_DETAIL_ENC");
                         item.put("consultTopic", PhoneMasker.mask(JSON.readTree(value).path("directing").asText("")).text());
-                    } catch (ContactCryptoException | com.fasterxml.jackson.core.JsonProcessingException ex) {
+                    } catch (ContactCryptoException | JsonProcessingException ex) {
                         item.put("topicUnavailable", true);
                     }
                 }
@@ -184,6 +195,21 @@ public class CallingSheetService {
             return item;
         }).toList();
         return Map.of("items", items, "total", page.total(), "page", page.page(), "size", page.size(), "sort", page.sort(), "dir", page.desc() ? "desc" : "asc");
+    }
+
+    private static String importedContacts(String original) throws JsonProcessingException {
+        var source = JSON.readTree(original);
+        if (source == null || !source.isObject()) return "";
+        var numbers = new LinkedHashMap<String, String>();
+        for (String value : List.of(source.path("fields").path("연락처").asText(""),
+                source.path("otherFields").path("전화번호").asText(""))) {
+            var matcher = IMPORTED_PHONE.matcher(value);
+            while (matcher.find()) {
+                String number = matcher.group();
+                numbers.putIfAbsent(number.replaceAll("[^0-9]", ""), number);
+            }
+        }
+        return String.join(" / ", numbers.values());
     }
 
     public SheetRow get(AccessGrant grant, long id, boolean includeDeleted) {
@@ -483,7 +509,7 @@ public class CallingSheetService {
             }
             Object value = normalize(f, body.get(f.key()));
             if (f.personalText() && value instanceof String s && !s.isEmpty()) {
-                PhoneMasker.Masked masked = PhoneMasker.mask(s);
+                PhoneMasker.Masked masked = f.kind() == SheetField.Kind.TEXT ? PhoneMasker.maskMultiline(s) : PhoneMasker.mask(s);
                 if (masked.found()) {
                     p.numbers.put(f, masked.numbers());
                 }
@@ -790,7 +816,7 @@ public class CallingSheetService {
                 if (!numbers.isEmpty()) {
                     ArrayNode array = fields.putArray(f.key());
                     for (int i = 0; i < numbers.size(); i++) {
-                        array.add(vault.seal(numbers.get(i), CallingSheetAad.source(lib, id, f.key(), i)).envelope());
+                        array.add(vault.sealText(numbers.get(i), CallingSheetAad.source(lib, id, f.key(), i)));
                     }
                 }
             }

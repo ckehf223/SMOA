@@ -12,8 +12,8 @@ public record RoundEntry(String code, String label, String callerUserId, String 
     public static final Pattern CODE = Pattern.compile("[0-9A-Za-z_\\-\\p{IsHangul}]{1,30}");
     public static final int MAX_ROUNDS = 20;
     public static final String CODE_GROUP = "CA01";
-    public static final List<String> DEFAULT_CODES = List.of("0", "1", "2", "3");
-    public static final List<String> LOCAL_CODES = List.of("0", "1", "2", "3", "4", "5");
+    public static final List<String> DEFAULT_CODES = List.of("0", "1", "2", "3", "4", "5");
+    public static final List<String> LOCAL_CODES = DEFAULT_CODES;
 
     public RoundEntry(String code, String label, String callerUserId, String callerName) {
         this(code, label, callerUserId, callerName, null);

@@ -9,6 +9,7 @@ const clamp = (width) => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(widt
 export function attachHeaderGrid(table, key) {
   const model = createGridColumns(table);
   const sorting = createHeaderSort(table, model);
+  const pinFirst = table.hasAttribute('data-grid-pin-first');
   const storageKey = table.dataset.reportColumnsKey || 'smoa.grid.columns.' + key;
   let saved;
   try { saved = JSON.parse(localStorage.getItem(storageKey)); } catch {}
@@ -94,8 +95,11 @@ export function attachHeaderGrid(table, key) {
       if (!ids?.length) continue;
       const style = getComputedStyle(cell);
       const padding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
-      const sortSpace = heading.querySelector('.report-column-sort') ? 28 : 0;
-      const width = Math.max(MIN_DEFAULT_WIDTH, clamp(heading.getBoundingClientRect().width + padding + sortSpace + 2));
+      const declaredWidth = parseFloat(style.getPropertyValue('--grid-default-width')) || 0;
+      const sortSpace = heading.querySelector('.report-column-sort') ? 28
+        : heading.querySelector('.grid-sort-button') ? parseFloat(style.getPropertyValue('--grid-sort-gutter')) || 0 : 0;
+      const width = clamp(Math.max(MIN_DEFAULT_WIDTH, declaredWidth,
+        heading.getBoundingClientRect().width + padding + sortSpace + 2));
       if (ids.length === 1) defaults[ids[0]] = Math.max(defaults[ids[0]] || MIN_WIDTH, width);
       else spans.push({ ids, width });
     }
@@ -139,7 +143,7 @@ export function attachHeaderGrid(table, key) {
       handle.setAttribute('aria-valuemin', String(MIN_WIDTH * ids.length));
       handle.setAttribute('aria-valuemax', String(MAX_WIDTH * ids.length));
       handle.title = '끌어서 너비 조절 · 두 번 클릭하면 기본 너비';
-      heading.title = label + ' · 클릭하여 정렬 · 끌어서 열 이동 (Alt + ←/→)';
+      heading.title = label + ' · 클릭하여 정렬' + (pinFirst && ids.includes(0) ? '' : ' · 끌어서 열 이동 (Alt + ←/→)');
       const clip = document.createElement('div');
       clip.className = 'grid-heading-clip';
       clip.append(heading);
@@ -230,9 +234,11 @@ export function attachHeaderGrid(table, key) {
     const cell = event.target.closest('th');
     if (active || !event.isPrimary || event.button !== 0 || !model.headers.has(cell)) return;
     const resizing = event.target.closest('.grid-resizer');
+    const ids = model.headers.get(cell);
+    const pinned = pinFirst && ids.includes(0);
+    if (!resizing && pinned) return;
     if (!resizing && event.pointerType === 'touch') return;
     if (!resizing && event.target.closest('input, select, a, button:not(.report-column-sort, .grid-sort-button)')) return;
-    const ids = model.headers.get(cell);
     const startX = event.clientX, startScroll = viewport.scrollLeft;
     const prior = ids.map(id => adjustments.get(id));
     const controller = new AbortController();
@@ -274,7 +280,7 @@ export function attachHeaderGrid(table, key) {
       }
       if (resizing) {
         const original = ids.map((id, i) => prior[i] === undefined ? fittedWidths[id] : clamp(fittedWidths[id] + prior[i]));
-        resize(ids, original, x - startX + viewport.scrollLeft - startScroll);
+        resize(ids, original, x - startX + (pinned ? 0 : viewport.scrollLeft - startScroll));
       } else { pick(); if (!frame) frame = requestAnimationFrame(autoScroll); }
       if (e.cancelable) e.preventDefault();
     }

@@ -65,7 +65,9 @@ class CallingSheetSqlContractTest {
         params.put("districts", List.of(Map.of("regionCode", "R1", "districtCode", "D1")));
         BoundSql scoped = sql("selectWorksheetSecrets", params);
         assertThat(normalized(scoped)).contains("S.SHEET_ID IN", "S.PHONE_ENC", "S.APPLICATION_DETAIL_ENC",
-                "AND (1 = 0", "OR (S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?)").doesNotContain("R1", "38");
+                "AND (1 = 0", "OR (S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?)",
+                "S.PHONE_ENC IS NULL AND S.SYS_RUSR_ID = 'notion-calling-import'",
+                "JSON_EXTRACT(S.SOURCE_ENC, '$.f._notionImport.source')").doesNotContain("R1", "38");
         params.put("districts", List.of());
         assertThat(normalized(sql("selectWorksheetSecrets", params))).contains("AND (1 = 0 )");
     }
@@ -98,8 +100,25 @@ class CallingSheetSqlContractTest {
         assertThat(normalized(bound)).contains("UPDATE CALLING_SHEET S", "CALLING_NOTE = ?", "SOURCE_ENC = ?",
                 "ROW_VERSION = ROW_VERSION + 1", "S.SHEET_ID = ?", "S.ROW_VERSION = ?",
                 "(S.ORG_MSTR_CODE IS NULL AND S.ORG_CODE IS NULL)")
-                .doesNotContain("LIB_ID", "PHONE_ENC", "PERSON_NAME", "APPLICATION_DETAIL_ENC", "SHEET_MEMO");
+                .doesNotContain("LIB_ID", "PHONE_ENC", "PERSON_NAME", "APPLICATION_DETAIL_ENC");
         assertThat(parameters(bound)).contains("notes", "sourceEnc", "expectedVersion");
+    }
+
+    @Test
+    void 최초_노션_콜링_특이사항을_별도로_저장해도_기존_비고는_보존한다() {
+        var params = new HashMap<String, Object>();
+        params.put("changed", List.of("notes"));
+        params.put("scopeUnassigned", true);
+        params.put("districts", List.of());
+        params.put("f", Map.of("qLike", "%가상%"));
+        String listSql = normalized(sql("selectSheets", params));
+        assertThat(listSql).contains("AND S.SHEET_MEMO IS NULL THEN '' ELSE S.CALLING_NOTE END",
+                "AND S.SHEET_MEMO IS NULL THEN S.CALLING_NOTE ELSE S.SHEET_MEMO END AS applicationRemarks",
+                "OR ( CASE WHEN S.APPLICATION_ID IS NULL");
+        String updateSql = normalized(sql("updateSheet", params));
+        assertThat(updateSql).contains("AND S.SHEET_MEMO IS NULL THEN COALESCE(S.CALLING_NOTE, '') ELSE S.SHEET_MEMO END",
+                "CALLING_NOTE = ?", "ROW_VERSION = ROW_VERSION + 1");
+        assertThat(updateSql.indexOf("SHEET_MEMO = CASE")).isLessThan(updateSql.indexOf("CALLING_NOTE = ?"));
     }
 
     @Test
@@ -113,6 +132,22 @@ class CallingSheetSqlContractTest {
         BoundSql update = sql("upsertRound", Map.of());
         assertThat(normalized(update)).contains("CALL_EMPL_ID", "CALL_EMPL_ID = VALUES(CALL_EMPL_ID)");
         assertThat(parameters(update)).contains("callerEmployeeId");
+    }
+
+    @Test
+    void 신규_상태는_노션_0차와_기존_신규_표기를_포함한다() {
+        Map<String, Object> params = new HashMap<>();
+        params.put("scopeUnassigned", true);
+        params.put("districts", List.of());
+        params.put("f", Map.of("callStatus", "NEW"));
+        for (String name : List.of("selectSheets", "countSheets", "selectStatsSummary", "selectStatsByStatus")) {
+            assertThat(normalized(sql(name, params)))
+                    .contains("BINARY S.CALL_STATUS IN (BINARY 'NEW', BINARY '0차', BINARY '신규')");
+        }
+        params.put("f", Map.of("callStatus", "2차"));
+        var exact = sql("selectSheets", params);
+        assertThat(normalized(exact)).contains("BINARY S.CALL_STATUS = BINARY ?").doesNotContain("'0차'");
+        assertThat(parameters(exact)).contains("f.callStatus");
     }
 
     private static BoundSql sql(String name, Map<String, Object> args) {

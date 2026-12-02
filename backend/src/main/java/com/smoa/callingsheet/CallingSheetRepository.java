@@ -20,7 +20,7 @@ import com.smoa.crypto.ContactVault.PhoneSecret;
  * </ul>
  */
 public interface CallingSheetRepository {
-    record WorksheetSecret(String phoneEnc, String applicationId, String detailEnc) {
+    record WorksheetSecret(String phoneEnc, String applicationId, String detailEnc, String notionSourceEnc) {
         @Override public String toString() { return "WorksheetSecret[sealed]"; }
     }
 

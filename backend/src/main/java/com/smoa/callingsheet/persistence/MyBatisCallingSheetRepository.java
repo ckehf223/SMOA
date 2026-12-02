@@ -40,7 +40,8 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
         Map<Long, WorksheetSecret> result = new HashMap<>();
         if (ids.isEmpty()) return result;
         for (var row : mapper.selectWorksheetSecrets(ids, scope.unassigned(), scope.districtPairs())) {
-            result.put(num(row.get("id")), new WorksheetSecret(str(row, "phoneEnc"), str(row, "applicationId"), str(row, "detailEnc")));
+            result.put(num(row.get("id")), new WorksheetSecret(str(row, "phoneEnc"), str(row, "applicationId"),
+                    str(row, "detailEnc"), str(row, "notionSourceEnc")));
         }
         return result;
     }

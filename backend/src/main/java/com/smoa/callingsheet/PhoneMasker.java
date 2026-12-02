@@ -32,7 +32,11 @@ public final class PhoneMasker {
 
     /** 조회 전용. 공백과 줄바꿈으로 이어 쓴 전화번호 여러 개도 화면에서 원문을 내보내지 않는다. */
     public static String maskForDisplay(String text) {
-        return mask(text, DISPLAY_CANDIDATE, Integer.MAX_VALUE).text();
+        return maskMultiline(text).text();
+    }
+
+    public static Masked maskMultiline(String text) {
+        return mask(text, DISPLAY_CANDIDATE, Integer.MAX_VALUE);
     }
 
     private static Masked mask(String text, Pattern pattern, int maxDigits) {

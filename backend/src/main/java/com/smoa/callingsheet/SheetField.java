@@ -30,7 +30,7 @@ public enum SheetField {
     AGE_TEXT("ageText", "나이", Kind.LINE, 60, false, true),
     RESIDENCE("residence", "거주지", Kind.LINE, 200, false, true),
     PREFERRED_PLACE("preferredPlace", "선호 장소", Kind.LINE, 200, false, true),
-    NOTES("notes", "콜링 특이사항", Kind.LINE, 2000, false, true),
+    NOTES("notes", "콜링 특이사항", Kind.TEXT, 2000, false, true),
     CONSULT_TOPIC("consultTopic", "컨설팅 주제", Kind.LINE, 200, false, true),
     MANPIK_CONFIRMED_AT("manpikConfirmedAt", "만픽 확정 날짜", Kind.DATETIME, 19, true, false),
     MANPIK_INFO("manpikInfo", "만픽 정보", Kind.LINE, 1000, false, true),

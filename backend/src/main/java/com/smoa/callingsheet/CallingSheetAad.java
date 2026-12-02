@@ -21,6 +21,10 @@ public final class CallingSheetAad {
         return "SMOA:v1:" + libraryId + ":CALLSHEET:db:" + sheetId + ":SOURCE_ENC:" + fieldKey + ":" + index;
     }
 
+    public static String notionSource(String libraryId, long sheetId) {
+        return "SMOA:v1:" + libraryId + ":CALLSHEET:db:" + sheetId + ":SOURCE_ENC:_notionImport";
+    }
+
     public static String migratedPhone(String libraryId, String sourceId) {
         return "SMOA:v1:" + libraryId + ":CALLSHEET:" + sourceId + ":PHONE_ENC";
     }
