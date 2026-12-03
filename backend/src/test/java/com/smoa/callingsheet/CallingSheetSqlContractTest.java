@@ -52,7 +52,9 @@ class CallingSheetSqlContractTest {
                     "APPLICATION_DETAIL_ENC", "2468", "%literal");
             assertThat(parameters(bound)).contains("f.roundCode", "f.phoneLast4", "f.qLike");
         }
-        assertThat(normalized(sql("selectSheets", params))).containsPattern("ORDER BY S\\.ORG_MSTR_CODE DESC *, S\\.ORG_CODE DESC");
+        assertThat(normalized(sql("selectSheets", params))).contains(
+                "ORDER BY S.ORG_MSTR_CODE DESC , REGEXP_REPLACE(S.ORG_CODE, '[0-9]+$', '') DESC ,",
+                "CAST(NULLIF(REGEXP_SUBSTR(S.ORG_CODE, '[0-9]+$'), '') AS DECIMAL(65, 0)) DESC , S.ORG_CODE DESC");
         params.put("districts", List.of());
         assertThat(normalized(sql("selectSheets", params))).contains("AND (1 = 0 )");
     }

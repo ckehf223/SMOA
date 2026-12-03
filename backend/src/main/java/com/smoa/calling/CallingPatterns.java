@@ -17,7 +17,8 @@ record CallingPatterns(List<Bucket> ageHours, List<Bucket> weekdays, List<Bucket
     record Bucket(String age, Integer period, int count, int successes, Double rate) {}
     private record Key(String age, int period) {}
     private static final List<Integer> LIMITS = List.of(0, 1, 3, 7, 14, 30);
-    private static final Comparator<Key> ORDER = Comparator.comparing(Key::age, CallingRules.KOREAN).thenComparingInt(Key::period);
+    private static final Comparator<Key> ORDER = Comparator.comparingInt((Key key) ->
+            key.age().matches("[0-9]+") ? Integer.parseInt(key.age()) : Integer.MAX_VALUE).thenComparingInt(Key::period);
     private static final class Count {
         int count, successes;
         void add(boolean success) { count++; if (success) successes++; }
@@ -33,7 +34,7 @@ record CallingPatterns(List<Bucket> ageHours, List<Bucket> weekdays, List<Bucket
         int unknownAge = 0, unknownDate = 0;
         for (var row : rows) {
             boolean success = "만픽".equals(row.outcome().result());
-            String age = ageBand(row.subject().age(), row.date());
+            String age = exactAge(row.subject().age(), row.date());
             if (age == null) { unknownAge++; age = "나이 미상"; }
             int hour = row.time() == null ? -1 : row.time().getHour();
             int day = row.date().getDayOfWeek().getValue();
@@ -54,7 +55,7 @@ record CallingPatterns(List<Bucket> ageHours, List<Bucket> weekdays, List<Bucket
         return counts.entrySet().stream().map(e -> e.getValue().bucket(e.getKey().age(), e.getKey().period())).toList();
     }
 
-    private static String ageBand(String raw, LocalDate callDate) {
+    private static String exactAge(String raw, LocalDate callDate) {
         if (raw == null) return null;
         String text = raw.strip().replace(" ", "");
         int age;
@@ -64,12 +65,12 @@ record CallingPatterns(List<Bucket> ageHours, List<Bucket> weekdays, List<Bucket
                 if (birth.isAfter(callDate)) return null;
                 age = Period.between(birth, callDate).getYears();
             } catch (DateTimeParseException ex) { return null; }
-        } else if (text.matches("[0-9]{1,3}(세|살|대)?")) {
+        } else if (text.matches("[0-9]{1,3}(세|살)?")) {
             age = Integer.parseInt(text.replaceAll("[^0-9]", ""));
         } else if (text.matches("[0-9]{4}년생")) {
             age = callDate.getYear() - Integer.parseInt(text.substring(0, 4));
         } else return null;
         if (age < 0 || age > 120) return null;
-        return age < 10 ? "10세 미만" : (age / 10 * 10) + "대";
+        return Integer.toString(age);
     }
 }

@@ -111,7 +111,12 @@
             <when test="f.sort == 'callResult'">S.CALL_RESULT</when>
             <when test="f.sort == 'targetName'">S.PERSON_NAME</when>
             <when test="f.sort == 'introducerName'">S.EMPL_NAME_HAN</when>
-            <when test="f.sort == 'district'">S.ORG_MSTR_CODE <include refid="direction"/>, S.ORG_CODE</when>
+            <when test="f.sort == 'district'">
+                S.ORG_MSTR_CODE <include refid="direction"/>,
+                REGEXP_REPLACE(S.ORG_CODE, '[0-9]+$', '') <include refid="direction"/>,
+                CAST(NULLIF(REGEXP_SUBSTR(S.ORG_CODE, '[0-9]+$'), '') AS DECIMAL(65, 0)) <include refid="direction"/>,
+                S.ORG_CODE
+            </when>
             <when test="f.sort == 'manpikConfirmedAt'">S.MANPIK_DATE</when>
             <when test="f.sort == 'assignedUserName'">U.USER_NAME_HAN</when>
             <when test="f.sort == 'createdAt'">COALESCE(S.APPLIED_DTTM, S.SYS_RUSR_DTTM)</when>

@@ -529,7 +529,7 @@ function statsPanel(summary) {
   });
   const patterns = summary.patterns;
   const weekLabel = row => ['월', '화', '수', '목', '금', '토', '일'][row.period - 1] + '요일';
-  const byAge = { key: 'age', label: '나이대' };
+  const byAge = { key: 'age', label: '나이' };
   return h('div', { class: 'calling-stats' },
     h('section', { class: 'calling-metrics', 'aria-label': '콜링 요약' }, metrics.map(metric)),
     h('section', { class: 'panel calling-panel calling-round-panel', 'aria-labelledby': 'calling-round-leaders-title' },

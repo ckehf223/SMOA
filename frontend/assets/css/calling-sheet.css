@@ -71,7 +71,7 @@
 .calling-sheet-module .calling-sheet-scroll {
   position: relative;
   isolation: isolate;
-  max-block-size: min(64dvh, 42rem);
+  max-block-size: min(96dvh, 63rem);
   overflow: auto;
   overscroll-behavior-inline: contain;
   border-top: 1px solid var(--line);
@@ -238,7 +238,7 @@
   .calling-sheet-module .field :is(input, select, textarea) { min-width: 0; }
   .calling-sheet-module :is(input, select, textarea) { font-size: 16px; }
   .calling-sheet-target-button { min-height: 44px; }
-  .calling-sheet-module .calling-sheet-scroll { max-block-size: min(53dvh, 28rem); }
+  .calling-sheet-module .calling-sheet-scroll { max-block-size: min(79.5dvh, 42rem); }
   .calling-sheet-module .calling-sheet-grid > tbody > tr > :is(th, td) { padding-block: 3px; }
   .calling-sheet-grid .calling-sheet-inline-input { min-height: 44px; }
 }

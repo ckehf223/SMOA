@@ -4,6 +4,7 @@ import java.util.Comparator;
 import java.util.Locale;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.math.BigInteger;
 
 /**
  * 필터·정렬의 메모리 구현. Mapper XML 의 WHERE/ORDER BY 와 같은 의미를 갖도록 유지한다(양쪽을 함께 고칠 것).
@@ -95,7 +96,7 @@ public final class SheetMatcher {
             case "targetName" -> text(SheetRow::targetName);
             case "introducerName" -> text(SheetRow::introducerName);
             case "assignedUserName" -> text(SheetRow::assignedUserName);
-            case "district" -> text(SheetRow::regionCode).thenComparing(text(SheetRow::districtCode));
+            case "district" -> text(SheetRow::regionCode).thenComparing(SheetRow::districtCode, districtOrder());
             case "manpikConfirmedAt" -> text(SheetRow::manpikConfirmedAt);
             case "createdAt" -> text(SheetRow::createdAt);
             case "updatedAt" -> text(SheetRow::updatedAt);
@@ -107,5 +108,15 @@ public final class SheetMatcher {
     /** NULL 은 가장 작은 값(MariaDB 와 같음: ASC 에서 앞, DESC 에서 뒤). */
     private static Comparator<SheetRow> text(java.util.function.Function<SheetRow, String> getter) {
         return Comparator.comparing(getter, Comparator.nullsFirst(String.CASE_INSENSITIVE_ORDER));
+    }
+
+    private static Comparator<String> districtOrder() {
+        return Comparator.nullsFirst(Comparator
+                .comparing((String code) -> code.replaceFirst("[0-9]+$", ""), String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(code -> {
+                    var digits = code.substring(code.replaceFirst("[0-9]+$", "").length());
+                    return digits.isEmpty() ? null : new BigInteger(digits);
+                }, Comparator.nullsFirst(Comparator.naturalOrder()))
+                .thenComparing(String.CASE_INSENSITIVE_ORDER));
     }
 }

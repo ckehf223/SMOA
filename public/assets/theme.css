@@ -278,72 +278,147 @@
 
 /* 블랙 — 밝은 화면과 어두운 화면에 각각 맞춘 무채색 팔레트 */
 :root[data-design="black"] {
-  --design-background: #f4f4f5;
-  --ink: #202023;
-  --deep: #18181b;
-  --green: #27272a;
-  --muted: #606067;
+  color-scheme: light;
+  --design-background: #f5f5f5;
+  --ink: #111111;
+  --deep: #000000;
+  --green: #1a1a1a;
+  --muted: #595959;
   --paper: #ffffff;
-  --border: #d4d4d8;
-  --design-control: #fafafa;
-  --design-control-hover: #e9e9ec;
-  --design-action: #27272a;
-  --design-action-hover: #3f3f46;
+  --border: #d4d4d4;
+  --design-control: #ffffff;
+  --design-control-hover: #f0f0f0;
+  --design-action: #111111;
+  --design-action-hover: #333333;
   --design-action-text: #ffffff;
-  --design-table-head: #eeeeef;
-  --design-table-row: #f6f6f7;
-  --design-table-hover: #ececef;
-  --design-region-ink: #303036;
-  --design-region-tint: #eaeaed;
-  --design-rate-ink: #34343a;
-  --design-rate-tint: #e9e9ec;
-  --design-nav-background: #fafafa;
-  --design-nav-ink: #242428;
-  --design-nav-muted: #626269;
-  --design-nav-line: #d9d9dd;
-  --design-nav-control: #ffffff;
-  --design-nav-active: #e4e4e7;
-  --design-nav-marker: #27272a;
-  --design-hero-start: #ededee;
-  --design-hero-end: #e4e4e7;
-  --design-hero-ink: #202023;
-  --design-hero-label: #52525b;
-  --design-score-surface: #27272a;
-  --design-score-line: #c5c5cc;
-  --focus: #55555e;
+  --design-table-head: #f0f0f0;
+  --design-table-row: #fafafa;
+  --design-table-hover: #ececec;
+  --design-region-ink: #222222;
+  --design-region-tint: #eeeeee;
+  --design-rate-ink: #222222;
+  --design-rate-tint: #eeeeee;
+  --design-nav-background: #ffffff;
+  --design-nav-ink: #111111;
+  --design-nav-muted: #595959;
+  --design-nav-line: #dddddd;
+  --design-nav-control: #f5f5f5;
+  --design-nav-active: #111111;
+  --design-nav-active-ink: #ffffff;
+  --design-nav-marker: #111111;
+  --design-hero-start: #ffffff;
+  --design-hero-end: #ffffff;
+  --design-hero-ink: #111111;
+  --design-hero-label: #595959;
+  --design-score-surface: #111111;
+  --design-score-line: #cccccc;
+  --black-input-border: #8a8a8a;
+  --black-secondary-series: #777777;
+  --focus: #111111;
 }
 :root[data-design="black"][data-theme="dark"] {
-  --design-background: #0b0b0c;
-  --ink: #ededf0;
-  --deep: #fafafa;
-  --green: #dedee3;
-  --muted: #b1b1ba;
-  --paper: #171719;
-  --border: #424249;
-  --design-control: #222225;
-  --design-control-hover: #303035;
-  --design-action: #d4d4d8;
-  --design-action-hover: #ededf0;
-  --design-action-text: #161618;
-  --design-table-head: #252529;
-  --design-table-row: #1d1d20;
-  --design-table-hover: #2b2b30;
-  --design-region-ink: #e1e1e6;
-  --design-region-tint: #303035;
-  --design-rate-ink: #e1e1e6;
-  --design-rate-tint: #323238;
-  --design-nav-background: #111113;
-  --design-nav-ink: #ededf0;
-  --design-nav-muted: #b1b1ba;
-  --design-nav-line: #38383e;
-  --design-nav-control: #222225;
-  --design-nav-active: #35353b;
-  --design-nav-marker: #dedee3;
-  --design-hero-start: #1c1c1f;
-  --design-hero-end: #29292e;
-  --design-hero-ink: #f4f4f5;
-  --design-hero-label: #c5c5cc;
-  --design-score-surface: #242428;
-  --design-score-line: #bdbdc5;
-  --focus: #d4d4d8;
+  color-scheme: dark;
+  --design-background: #000000;
+  --ink: #f5f5f5;
+  --deep: #ffffff;
+  --green: #f5f5f5;
+  --muted: #aaaaaa;
+  --paper: #111111;
+  --border: #3f3f3f;
+  --design-control: #191919;
+  --design-control-hover: #282828;
+  --design-action: #f5f5f5;
+  --design-action-hover: #dddddd;
+  --design-action-text: #000000;
+  --design-table-head: #1d1d1d;
+  --design-table-row: #171717;
+  --design-table-hover: #262626;
+  --design-region-ink: #eeeeee;
+  --design-region-tint: #292929;
+  --design-rate-ink: #eeeeee;
+  --design-rate-tint: #292929;
+  --design-nav-background: #050505;
+  --design-nav-ink: #eeeeee;
+  --design-nav-muted: #aaaaaa;
+  --design-nav-line: #333333;
+  --design-nav-control: #181818;
+  --design-nav-active: #f5f5f5;
+  --design-nav-active-ink: #000000;
+  --design-nav-marker: #ffffff;
+  --design-hero-start: #111111;
+  --design-hero-end: #111111;
+  --design-hero-ink: #ffffff;
+  --design-hero-label: #bbbbbb;
+  --design-score-surface: #171717;
+  --design-score-line: #cccccc;
+  --black-input-border: #737373;
+  --black-secondary-series: #aaaaaa;
+  --focus: #ffffff;
+}
+
+/* 블랙은 상태·차트·업무 화면의 고정 색도 무채색으로 맞춘다.
+ * 상태명, 증감 부호, 차트의 점선은 유지해 색 없이도 의미를 구분한다. */
+:root[data-design="black"][data-theme] {
+  --danger: var(--ink);
+  --success: var(--ink);
+  --ct-amber: var(--ink);
+  --error: var(--ink);
+  --warn: var(--ink);
+  --ok: var(--ink);
+  --error-bg: var(--design-control-hover);
+  --warn-bg: var(--design-control-hover);
+  --ok-bg: var(--design-control-hover);
+}
+:root[data-design="black"][data-theme] :is(input, select, textarea) { border-color: var(--black-input-border); }
+:root[data-design="black"][data-theme] ::placeholder { color: var(--muted); opacity: 1; }
+:root[data-design="black"][data-theme] :is(input, select, textarea):disabled,
+:root[data-design="black"][data-theme] :is(input, textarea)[readonly] { background: var(--design-control-hover); color: var(--muted); }
+:root[data-design="black"][data-theme] input:-webkit-autofill {
+  -webkit-box-shadow: 0 0 0 1000px var(--design-control) inset;
+  -webkit-text-fill-color: var(--ink);
+  caret-color: var(--ink);
+}
+:root[data-design="black"][data-theme] ::selection { background: var(--design-action); color: var(--design-action-text); }
+:root[data-design="black"][data-theme] .btn:hover:not(:disabled) { background: var(--design-control-hover); }
+:root[data-design="black"][data-theme] .btn.primary:hover:not(:disabled) { background: var(--design-action-hover); }
+:root[data-design="black"][data-theme] .sidenav a[aria-current="page"],
+:root[data-design="black"][data-theme] .sidenav .nav-manage:hover,
+:root[data-design="black"][data-theme] .sidebar .btn:hover {
+  background: var(--design-nav-active); color: var(--design-nav-active-ink);
+}
+:root[data-design="black"][data-theme] :is(.calling-sheet-view-tabs, .calling-sheet-presentation, .calling-periods) .btn[aria-pressed="true"] {
+  background: var(--design-action); border-color: var(--design-action); color: var(--design-action-text);
+}
+:root[data-design="black"][data-theme] .notice:is(.warn, .error, .ok) { border-color: var(--border); }
+:root[data-design="black"][data-theme] .toast { background: var(--ink); color: var(--paper); }
+:root[data-design="black"][data-theme] dialog::backdrop { background: rgb(0 0 0 / 65%); }
+:root[data-design="black"][data-theme] dialog { box-shadow: 0 20px 60px rgb(0 0 0 / 24%); }
+:root[data-design="black"][data-theme] .smoa-calendar { box-shadow: 0 12px 38px rgb(0 0 0 / 24%); }
+:root[data-design="black"][data-theme] .dashboard-root {
+  --d-blue: var(--black-secondary-series);
+  --d-amber: var(--ink);
+  --d-warning: var(--ink);
+}
+:root[data-design="black"][data-theme] .workbench-scoreboard .dashboard-change,
+:root[data-design="black"][data-theme] .dashboard-wb-delta[data-score-delta] {
+  background: #333333; color: #ffffff;
+}
+:root[data-design="black"][data-theme] :is(.record-activity-metrics, .calling-metrics, .socialing-page .report-cards, .district-report-kpis) > :nth-child(n) {
+  --work-metric-ink: var(--ink); --work-metric-tint: var(--design-control-hover);
+}
+:root[data-design="black"][data-theme] .workflow-stage { background: var(--design-control-hover); color: var(--ink); }
+:root[data-design="black"][data-theme] .finding-chart { --finding-series: var(--ink); --worker-series: var(--black-secondary-series); }
+:root[data-design="black"][data-theme] .dashboard-analysis { --dashboard-prior: var(--black-secondary-series); }
+:root[data-design="black"][data-theme] .region-weekly-trend { --trend-second: var(--black-secondary-series); }
+:root[data-design="black"][data-theme] .region-analysis { --region-negative: var(--ink); }
+:root[data-design="black"][data-theme] .region-kpi:nth-child(n) { --region-kpi-accent: var(--ink); --region-kpi-tint: var(--design-control-hover); }
+:root[data-design="black"][data-theme] .regional-state { --regional-state-foreground: var(--ink); --regional-state-background: var(--design-control-hover); }
+:root[data-design="black"][data-theme] .report-card:nth-child(n) { --metric-accent: var(--ink); }
+:root[data-design="black"][data-theme] .desktop-imports .file-panel-body .notice,
+:root[data-design="black"][data-theme] .desktop-imports .file-panel-body .notice.warn {
+  background: var(--design-control-hover); border-color: var(--border); color: var(--ink);
+}
+
+:root[data-design="black"][data-theme] .daily-wb-note {
+  background: var(--design-control-hover); border-color: var(--border); color: var(--ink);
 }
