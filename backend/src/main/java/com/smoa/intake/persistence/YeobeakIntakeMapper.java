@@ -6,6 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 
 @Mapper
 public interface YeobeakIntakeMapper {
+    java.util.List<Map<String,Object>> members(String date);
     String findApplication(String applicationId);
 
     String findArchivedApplication(String applicationId);

@@ -64,6 +64,32 @@ class DailyWorkbookImportTest {
         assertThat(roster).extracting(DailyWorkbookImport.Member::id).containsExactly("2","3","4","5");
         assertThat(roster).extracting(DailyWorkbookImport.Member::name).containsExactly("현재이름","현재이름","이전이름","통합이름");
     }
+
+    @Test void firstManpikInEitherSheetCreatesOneTargetWithSameFindingAndManpikDateAndSuffixOwner() {
+        when(mapper.roster(anyMap())).thenReturn(List.of(Map.of("id","7","name","가상활동자D","district","D","className","1반","status","AT2")));
+        when(editor.save(eq(grant),eq("people"),isNull(),anyMap())).thenReturn("91");
+        when(repo.lockTarget(eq(district),eq(day),eq(91L))).thenReturn(new DailyEvangelismData.Person(91,7L,"가상만픽","가상활동자D","1반","MP",day,null,null,"MANUAL","rev1","",""));
+        for(String sheet:List.of("찾기","업데이트")) {
+            var entry=row(sheet,2,Map.of("대상자","가상만픽","인도자","가상활동자","단계","만픽","만픽",day.minusDays(1).toString()));
+            var data=new DailySheets.Data(day,List.of(entry,entry));
+            var preview=importer.preview(grant,data,"R");
+            assertThat(preview.errors()).isZero();assertThat(preview.warnings()).isZero();assertThat(preview.changes()).isOne();
+            assertThat(preview.skipped()).isOne();
+            assertThat(preview.rows().getFirst().action()).isEqualTo("신규 만픽");
+            importer.apply(grant,data,"R",preview.version());
+        }
+        verify(editor,times(2)).save(eq(grant),eq("people"),isNull(),argThat(fields->fields.get("stageCode").equals("MP")
+                && fields.get("findDate").equals(day.minusDays(1).toString())&&fields.get("manpikDate").equals(day.minusDays(1).toString())&&fields.get("employeeId").equals("7")));
+    }
+
+    @Test void existingFindingAndManpikOnSameDayPromotesAndSameFileReplayIsSkipped() {
+        var person=new DailyEvangelismData.Person(91,7L,"가상같은날","가상활동자","1반","CB",day,null,null,"MANUAL","rev1","","");
+        when(repo.targets(district,day)).thenReturn(List.of(person));
+        var entry=row("찾기",2,Map.of("대상자","가상같은날","인도자","가상활동자","단계","찾B","찾B",day.toString(),"만픽",day.toString()));
+        var view=importer.preview(grant,new DailySheets.Data(day,List.of(entry,entry)),"R");
+        assertThat(view.errors()).isZero();assertThat(view.warnings()).isZero();assertThat(view.changes()).isOne();assertThat(view.skipped()).isOne();
+        assertThat(view.rows().getFirst().action()).isEqualTo("단계 향상");
+    }
     @Test void statusUsesCanonicalCodeAndRejectsAChangedOrConfirmedPreview() {
         var data=new DailySheets.Data(day,List.of(row("활동자",2,Map.of("이름","가상활동자","활동여부","1"))));
         var preview=importer.preview(grant,data,"R");

@@ -23,6 +23,7 @@ import com.smoa.permission.ScopeType;
 import com.smoa.program.ProgramAction;
 import com.smoa.records.ActivityTimeService;
 import com.smoa.reference.ReferenceRepository;
+import com.smoa.reference.MemberNames;
 
 @Service
 @Profile({"local","prod"})
@@ -257,6 +258,10 @@ public class DailyWorkbookImport {
                 if(!direct && districts.size()!=1) throw new IllegalArgumentException("원본 구역을 확인하거나 파일의 기본 구역을 선택하세요.");
                 var district=direct?null:new DistrictKey(region,districts.getFirst().districtCode());
                 var match=matching.stream().filter(m->direct?m.district.isBlank():m.district.equals(district.districtCode())).toList();
+                if(match.isEmpty()) {
+                    var eligible=roster.stream().filter(m->direct?m.district.isBlank():m.district.equals(district.districtCode())).toList();
+                    match=MemberNames.matching(eligible,policy.displayName(district,employeeName),Member::name);
+                }
                 Cmd command;
                 if(status) {
                     if(!entry.get("활동여부").matches("[1-4]")) throw new IllegalArgumentException("활동여부는 1~4로 입력하세요.");
@@ -315,7 +320,8 @@ public class DailyWorkbookImport {
     private Cmd target(AccessGrant g,Entry e,DistrictKey key,LocalDate day,List<Member> workers,List<DailyEvangelismData.Person> people,Set<String> seen,
             Map<Long,String> virtualPhones,RegionalActivityStore.Rules policy) {
         boolean finding=DailySheets.FIND.equals(e.sheet()),drop=!e.get("탈락").isEmpty() && !eq(e.get("탈락사유"),"상신");
-        String label=finding && e.get("단계").isBlank()?"찾B":e.get("단계");
+        String requestedLabel=finding && e.get("단계").isBlank()?"찾B":e.get("단계");
+        String label=finding && eq(requestedLabel,"찾B") && !e.get("만픽").isBlank() && !drop?"만픽":requestedLabel;
         if(e.get("대상자").isBlank())throw new IllegalArgumentException("대상자명을 입력하세요.");
         if(drop && e.get("탈락사유").codePointCount(0,e.get("탈락사유").length())>255)
             throw new IllegalArgumentException("자료에 반영할 탈락 사유는 255자 이내로 입력하세요.");
@@ -325,10 +331,12 @@ public class DailyWorkbookImport {
                 .map(DailyEvangelismData.Stage::code).findFirst().orElse("");
         if(label.equals("복음방") && stage.isBlank()) stage=stages.stream().filter(s->s.code().equals("BS") || s.code().equals("BB"))
                 .map(DailyEvangelismData.Stage::code).findFirst().orElse("");
-        if(finding && !stage.equals("CB") || !drop && stage.isEmpty()) throw new IllegalArgumentException("단계 코드를 확인하세요.");
+        if(finding && !stage.equals("CB") && !stage.equals("MP") || !drop && stage.isEmpty()) throw new IllegalArgumentException("단계 코드를 확인하세요.");
         String phone=DailySheets.phone(e.get("연락처"));String worker=e.get("인도자");
         var matches=people.stream().filter(p->eq(p.name(),e.get("대상자")) && (worker.isBlank() ||
-                eq(policy.displayName(key,p.employeeName()),policy.displayName(key,worker)))).toList();
+                eq(policy.displayName(key,p.employeeName()),policy.displayName(key,worker)) ||
+                workers.size()==1 && (Objects.toString(p.employeeId(),"").equals(workers.getFirst().id) ||
+                        eq(policy.displayName(key,p.employeeName()),workers.getFirst().name)))).toList();
         if(worker.isBlank() && phone.length()<8) throw new IllegalArgumentException("인도자 또는 전체 연락처가 필요합니다.");
         if(!e.get("찾B").isBlank()) {
             LocalDate found=validDate(e.get("찾B"),day);
@@ -347,20 +355,23 @@ public class DailyWorkbookImport {
                 throw new IllegalArgumentException("기존 대상자와 일치하는 전체 연락처를 확인하세요.");
             matches=exact.isEmpty()?missing:exact;
         }
-        if(finding) {
+        boolean newManpik=!drop && stage.equals("MP") && matches.isEmpty();
+        if(finding && stage.equals("CB") || newManpik) {
             if(matches.size()>1) throw new NeedsReview("신규 대상자가 기존 여러 건과 일치합니다.");
             if(matches.size()==1) return null;
             if(workers.size()!=1)throw new NeedsReview("신규 대상자의 인도자가 명부에서 한 명이어야 합니다.");
             var member=workers.getFirst();
-            if(e.get("대상자").isBlank() || e.get("찾B").isBlank()) throw new IllegalArgumentException("신규 찾B 대상자명과 찾기일을 입력하세요.");
+            if(!newManpik && e.get("찾B").isBlank()) throw new IllegalArgumentException("신규 찾B 대상자명과 찾기일을 입력하세요.");
             code(e.get(DailySheets.FIRST),"AT03");code(e.get(DailySheets.SECOND),"AT02");code(e.get("성별"),"PS04");
             clock(e.get("찾기시간"));
-            LocalDate found=validDate(e.get("찾B"),day);
+            LocalDate found=validDate(e.get(newManpik?"만픽":"찾B"),day);
             long pendingId=-1L-virtualPhones.size();
             virtualPhones.put(pendingId,phone);
-            people.add(new DailyEvangelismData.Person(pendingId,Long.valueOf(member.id),e.get("대상자"),member.name,member.className,"CB",
+            String initialStage=newManpik?"MP":"CB";
+            people.add(new DailyEvangelismData.Person(pendingId,Long.valueOf(member.id),e.get("대상자"),member.name,member.className,initialStage,
                     found,null,null,"MANUAL","",e.get(DailySheets.FIRST),e.get(DailySheets.SECOND)));
-            return new Cmd(e,key,member.id,Long.toString(pendingId),"","CB","신규 찾B",found);
+            if(newManpik)seen.add("P:"+List.of(pendingId,"MP",found));
+            return new Cmd(e,key,member.id,Long.toString(pendingId),"",initialStage,newManpik?"신규 만픽":"신규 찾B",found);
         }
         if(matches.size()>1) {
             var active=matches.stream().filter(p->p.failDate()==null).toList();
@@ -392,9 +403,7 @@ public class DailyWorkbookImport {
     private Member activityMember(List<Member> members,DistrictKey district,String name,String className) {
         var eligible=members.stream().filter(m->district==null?m.district.isBlank():m.district.equals(district.districtCode()))
                 .filter(m->className.isBlank() || eq(m.className.replaceFirst("반$",""),className.replaceFirst("반$",""))).toList();
-        var matches=eligible.stream().filter(m->eq(m.name,name)).toList();
-        if(matches.isEmpty() && !name.matches(".*[a-zA-Z]$"))
-            matches=eligible.stream().filter(m->eq(m.name.replaceFirst("[a-zA-Z]$",""),name)).toList();
+        var matches=MemberNames.matching(eligible,name,Member::name);
         if(matches.size()!=1)throw new NeedsReview("해당 날짜의 명부에서 이름·구역·반이 한 명과 일치해야 합니다.");
         return matches.getFirst();
     }
@@ -416,10 +425,13 @@ public class DailyWorkbookImport {
                     "startTime",e.get("시작시간"),"endTime",e.get("종료시간"),"memo",e.get("활동메모"),"sessionKey",e.get("회차ID")));
             times.create(g,fields);return;
         }
-        if(c.action.equals("신규 찾B")){
+        if(c.action.equals("신규 찾B") || c.action.equals("신규 만픽")){
             fields.putAll(Map.of("name",e.get("대상자"),"employeeId",c.member,"findDate",c.effective.toString(),"stageCode","CB","type1",code(e.get(DailySheets.FIRST),"AT03"),
                     "type2",code(e.get(DailySheets.SECOND),"AT02"),"gender",code(e.get("성별"),"PS04"),"age",e.get("나이"),"tool",e.get("도구")));
             fields.put("residence",e.get("거주지"));fields.put("place",e.get("찾기장소"));fields.put("foundTime",e.get("찾기시간"));fields.put("teacher",e.get("상담사"));
+            if(c.action.equals("신규 만픽")) {
+                fields.put("stageCode","MP"); fields.put("manpikDate",c.effective.toString()); fields.put("date",c.effective.toString());
+            }
             if(DailySheets.phone(e.get("연락처")).length()>=8) fields.put("phone",DailySheets.phone(e.get("연락처")));
             String id=editor.save(g,targetProgram(g),null,fields);
             resolvedIds.put(c.id,id);

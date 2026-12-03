@@ -70,6 +70,31 @@ class YeobeakIntakeServiceTest {
     }
 
     @Test
+    void mapsUniqueReferralToRosterNameAndPreservesOriginalInsideSealedDetailWithoutAssigningScope() throws Exception {
+        allowWrites();
+        String referral=request(VERSION).answers().referral();
+        when(mapper.members("20261129")).thenReturn(List.of(Map.of("memberId",88L,"name",referral+"D")));
+        service.accept(request(VERSION),"127.0.0.1");
+        Map<String,Object> row=stored.get();
+        assertThat(row.get("referral")).isEqualTo(referral+"D");
+        var detail=new ObjectMapper().readTree(vault.openForVerification((String)row.get("applicationDetail"),
+                List.of(YeobeakIntakeService.aad(ID,"APPLICATION_DETAIL_ENC"))));
+        assertThat(detail.path("referral").asText()).isEqualTo(referral+"D");
+        assertThat(detail.path("referralOriginal").asText()).isEqualTo(referral);
+        assertThat(row).doesNotContainKeys("emplId","orgCode","findDate");
+    }
+
+    @Test
+    void ambiguousReferralKeepsTheOriginalName() {
+        allowWrites();
+        String referral=request(VERSION).answers().referral();
+        when(mapper.members("20261129")).thenReturn(List.of(Map.of("memberId",88L,"name",referral+"D"),
+                Map.of("memberId",89L,"name",referral+"A")));
+        service.accept(request(VERSION),"127.0.0.1");
+        assertThat(stored.get().get("referral")).isEqualTo(referral);
+    }
+
+    @Test
     void savesMasterCurrentSheetConsentAndArchiveAndSealsApplicantDetails() throws Exception {
         allowWrites();
         assertThat(service.accept(request(VERSION), "127.0.0.1")).isEqualTo(new YeobeakIntakeService.Accepted(ID, true));
@@ -264,6 +289,6 @@ class YeobeakIntakeServiceTest {
         return new YeobeakIntakeRequest(ID, TIME, new YeobeakIntakeRequest.Consent(version, TIME),
                 new YeobeakIntakeRequest.Answers("커리어", new YeobeakIntakeRequest.Plans(plans, other),
                         "가상 신청자", "여", phone, birthDate, "테스트동", "잠실", "학생", "테스트", "화요일",
-                        "fixture", "별도 연락처 010-0000-4321"));
+                        "가상추천인", "별도 연락처 010-0000-4321"));
     }
 }

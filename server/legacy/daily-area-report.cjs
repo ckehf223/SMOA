@@ -535,16 +535,7 @@ function parse(text, fallbackYear = new Date().getFullYear(), { slashLayouts = {
           `대상자 행의 날짜 ${change.date}가 보고일 ${current.date}과 다릅니다.`,
         );
     }
-    for (const { label, expected, actual, line, grouped } of summary) {
-      if (grouped) continue;
-      for (const [type, count] of Object.entries(expected)) {
-        if (count !== actual[type])
-          warn(
-            line,
-            `${label} ${type} 소계는 ${count}건이고 상세 행은 ${actual[type]}건입니다.`,
-          );
-      }
-    }
+    // Handwritten stage subtotals do not affect conversion; only the actual detail rows are used.
     if (!hasStage && !current.activities.length && !current.changes.length)
       warn(current.line, "활동자 또는 단계 항목을 확인해 주세요.");
     reports.push(current);

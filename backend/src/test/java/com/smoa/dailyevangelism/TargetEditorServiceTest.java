@@ -42,6 +42,19 @@ class TargetEditorServiceTest {
     }
 
     @Test
+    void 신규_만픽은_찾B일과_만픽일이_같아도_원본과_일보_이력에_저장된다() {
+        String day="2026-11-27";
+        var fields=new HashMap<>(Map.of("date",day,"regionCode","R1","districtCode","D1","employeeId","101",
+                "name","가상 신규 만픽","stageCode","MP","findDate",day,"manpikDate",day));
+        long id=Long.parseLong(editor.save(writer,"people",null,fields));
+        assertThat(editor.read(writer,"people","R1","D1",id)).containsEntry("findDate",day)
+                .containsEntry("manpikDate",day).containsEntry("stageCode","MP");
+        assertThat(repository.changes(district,java.time.LocalDate.parse(day),java.time.LocalDate.parse(day)))
+                .anySatisfy(change->{assertThat(change.personId()).isEqualTo(Long.toString(id));
+                    assertThat(change.toStage()).isEqualTo("MP");});
+    }
+
+    @Test
     void 탈락일을_등록하고_정정하며_복귀하더라도_독립된_일보_이력을_보존한다() {
         String day = "2026-11-28";
         var fields = new HashMap<>(Map.of("date",day,"regionCode","R1","districtCode","D1","employeeId","101",

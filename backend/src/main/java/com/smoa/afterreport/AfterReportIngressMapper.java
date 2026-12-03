@@ -8,7 +8,7 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface AfterReportIngressMapper {
-    List<Map<String, Object>> memberCandidates(@Param("name") String name, @Param("date") String date);
+    List<Map<String, Object>> members(@Param("date") String date);
     int insertManager(Map<String, Object> row);
     int insertParticipant(Map<String, Object> row);
     int insertTime(Map<String, Object> row);

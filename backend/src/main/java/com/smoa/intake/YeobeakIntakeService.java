@@ -24,6 +24,7 @@ import com.smoa.callingsheet.PhoneMasker;
 import com.smoa.common.ApiException;
 import com.smoa.crypto.ContactVault;
 import com.smoa.intake.persistence.YeobeakIntakeMapper;
+import com.smoa.reference.MemberNames;
 
 @Service
 @Profile({"local", "prod"})
@@ -75,6 +76,13 @@ class YeobeakIntakeService {
         }
 
         var answers = request.answers();
+        String referral = answers.referral();
+        if (referral != null && !referral.isBlank()) {
+            String rosterDate=request.submittedAt().atOffset(ZoneOffset.ofHours(9)).toLocalDate()
+                    .format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+            var matches=MemberNames.matching(mapper.members(rosterDate),referral,member -> java.util.Objects.toString(member.get("name"),""));
+            if (matches.size()==1) referral=java.util.Objects.toString(matches.getFirst().get("name"),referral);
+        }
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("applicationId", applicationId);
         row.put("appliedAt", LocalDateTime.ofInstant(request.submittedAt(), ZoneOffset.UTC));
@@ -90,11 +98,11 @@ class YeobeakIntakeService {
         row.put("residence", PhoneMasker.mask(answers.residence()).text());
         row.put("place", answers.location());
         row.put("consultTopic", answers.directing());
-        row.put("referral", PhoneMasker.mask(answers.referral()).text());
+        row.put("referral", PhoneMasker.mask(referral).text());
         row.put("notes", PhoneMasker.mask(answers.notes()).text());
         row.put("phoneEnvelope", vault.sealText(answers.phone(), aad(applicationId, "PHONE_ENC")));
         row.put("phoneLast4", phoneLast4(answers.phone()));
-        row.put("applicationDetail", vault.sealText(applicationDetail(answers), aad(applicationId, "APPLICATION_DETAIL_ENC")));
+        row.put("applicationDetail", vault.sealText(applicationDetail(answers,referral), aad(applicationId, "APPLICATION_DETAIL_ENC")));
         row.put("remoteAddress", remoteAddress == null ? "" : remoteAddress);
 
         saved(mapper.insertSheet(row));
@@ -113,7 +121,7 @@ class YeobeakIntakeService {
         return new Accepted(applicationId, false);
     }
 
-    private String applicationDetail(YeobeakIntakeRequest.Answers answers) {
+    private String applicationDetail(YeobeakIntakeRequest.Answers answers,String referral) {
         Map<String, Object> values = new LinkedHashMap<>();
         values.put("name", answers.name());
         values.put("birthDate", answers.birthDate());
@@ -123,7 +131,8 @@ class YeobeakIntakeService {
         values.put("occupation", answers.occupation());
         values.put("field", answers.field());
         values.put("availability", answers.availability());
-        values.put("referral", answers.referral());
+        values.put("referral", referral);
+        if (!java.util.Objects.equals(referral,answers.referral())) values.put("referralOriginal",answers.referral());
         values.put("notes", answers.notes());
         try {
             return json.writeValueAsString(values);

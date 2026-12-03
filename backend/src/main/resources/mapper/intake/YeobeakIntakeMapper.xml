@@ -1,6 +1,14 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.smoa.intake.persistence.YeobeakIntakeMapper">
+    <select id="members" resultType="map">
+        SELECT DISTINCT E.EMPL_ID AS memberId, E.EMPL_NAME_HAN AS name,
+               E.ORG_MSTR_CODE AS regionCode, E.ORG_CODE AS districtCode
+          FROM PSMSTR E
+         WHERE E.EFF_DATE_FROM &lt;= #{date} AND E.EFF_DATE_TO &gt;= #{date}
+           AND E.EFF_DATE_FROM = (SELECT MAX(M.EFF_DATE_FROM) FROM PSMSTR M WHERE M.EMPL_ID=E.EMPL_ID
+                                AND M.EFF_DATE_FROM &lt;= #{date} AND M.EFF_DATE_TO &gt;= #{date})
+    </select>
     <select id="findApplication" resultType="string">
         SELECT APPLICATION_ID FROM CALLING_SHEET
         WHERE APPLICATION_ID = #{applicationId} AND SYS_RUSR_ID = 'YEOBEAK'

@@ -22,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.smoa.common.ApiException;
 import com.smoa.permission.DistrictKey;
+import com.smoa.reference.MemberNames;
 
 @Service
 @Profile({"local", "prod"})
@@ -155,8 +156,11 @@ public class AfterReportIngressService {
         row.put("name", name);
         row.put("managerInd", organizer ? "Y" : "N");
         row.put("actor", actor);
-        var candidates = mapper.memberCandidates(name, date);
+        var eligible = mapper.members(date).stream().filter(member -> scope == null ||
+                scope.regionCode().equals(member.get("regionCode")) && scope.districtCode().equals(member.get("districtCode"))).toList();
+        var candidates = MemberNames.matching(eligible,name,member -> java.util.Objects.toString(member.get("name"),""));
         var member = candidates.size() == 1 ? candidates.getFirst() : Map.<String, Object>of();
+        if (!member.isEmpty()) row.put("name", member.get("name"));
         var memberRegion = (String) member.get("regionCode");
         var memberDistrict = (String) member.get("districtCode");
         var memberScope = DistrictKey.valid(memberRegion, memberDistrict) ? new DistrictKey(memberRegion, memberDistrict) : null;

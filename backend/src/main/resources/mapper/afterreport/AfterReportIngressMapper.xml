@@ -1,12 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.smoa.afterreport.AfterReportIngressMapper">
-    <select id="memberCandidates" resultType="map">
-        SELECT DISTINCT EMPL_ID AS memberId, ORG_MSTR_CODE AS regionCode, ORG_CODE AS districtCode
-          FROM PSMSTR
-         WHERE EMPL_NAME_HAN = #{name}
-           AND EFF_DATE_FROM &lt;= #{date} AND EFF_DATE_TO &gt;= #{date}
-         LIMIT 2
+    <select id="members" resultType="map">
+        SELECT DISTINCT E.EMPL_ID AS memberId, E.EMPL_NAME_HAN AS name,
+               E.ORG_MSTR_CODE AS regionCode, E.ORG_CODE AS districtCode
+          FROM PSMSTR E
+         WHERE E.EFF_DATE_FROM &lt;= #{date} AND E.EFF_DATE_TO &gt;= #{date}
+           AND E.EFF_DATE_FROM = (SELECT MAX(M.EFF_DATE_FROM) FROM PSMSTR M WHERE M.EMPL_ID=E.EMPL_ID
+                                AND M.EFF_DATE_FROM &lt;= #{date} AND M.EFF_DATE_TO &gt;= #{date})
     </select>
     <sql id="auditColumns">
         SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM

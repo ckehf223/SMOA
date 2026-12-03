@@ -52,6 +52,32 @@ class DailyWorkbookPairTest {
         assertThat(part.getHeaders().getContentType().toString()).isEqualTo(XLSX);
         return (byte[])part.getBody();
     }
+    @Test void firstManpikAndFindingWithManpikDateSurviveCleanUploadAndCumulativeReplay() throws Exception {
+        for(String sheet:List.of("찾기","업데이트")) for(String label:List.of("찾B","만픽")) {
+            if(sheet.equals("업데이트") && label.equals("찾B")) continue;
+            LocalDate milestone=DAY.minusDays(1);
+            var entry=new DailySheets.Entry(sheet,2,"가상지역","1구역",Map.of("대상자","가상만픽","인도자","가상활동자",
+                    "단계",label,"만픽",milestone.toString(),"지역","가상지역","  구역","1구역"));
+            var data=new DailySheets.Data(DAY,List.of(entry));
+            var pair=controller.cumulative(null,new DailyWorkbookController.Export("R",data,false),"",true);
+            byte[] clean=part(pair,"clean","일보분석-"+DAY+".xlsx");
+            byte[] cumulative=part(pair,"cumulative","누적-"+DAY+".xlsx");
+            var replay=controller.cumulativeFromClean(new MockMultipartFile("clean","정리본.xlsx",XLSX,clean),
+                    new MockMultipartFile("file","누적.xlsx",XLSX,cumulative),"",DAY,"R","",SHEETS,true);
+            for(byte[] file:List.of(cumulative,part(replay,"cumulative","누적-"+DAY+".xlsx"))) {
+                try(var book=new XSSFWorkbook(new ByteArrayInputStream(file))) {
+                    var finding=book.getSheet("찾기DB");
+                    assertThat(finding.getLastRowNum()).isOne();
+                    for(String heading:List.of("찾B","만픽")) {
+                        int index=-1;
+                        for(var cell:finding.getRow(0)) if(cell.toString().equals(heading)) index=cell.getColumnIndex();
+                        assertThat(index).isNotNegative();
+                        assertThat(finding.getRow(1).getCell(index).getLocalDateTimeCellValue().toLocalDate()).isEqualTo(milestone);
+                    }
+                }
+            }
+        }
+    }
     @Test void textAndUploadReturnAFullDailyReportAlongsideAnUpdatedCumulative() throws Exception {
         var start=new DailyWorkbookController.Export("R",report(DAY.minusDays(1),false),false);
         var single=controller.cumulative(null,start,"",false);
