@@ -25,7 +25,7 @@ const phoneCell = (row) => {
   return h('span', { class: 'calling-sheet-phone-list' }, value.split(' / ').map(phone =>
     h('span', { class: 'calling-sheet-phone', text: phone })));
 };
-const notesInput = (value = '') => h('textarea', { rows: 2, maxlength: 2000, value });
+const notesInput = (value = '') => h('textarea', { class: 'calling-sheet-notes-input', rows: 2, maxlength: 2000, value });
 const readonlyRemarks = (value) => h('div', { class: 'field calling-sheet-remarks' },
   h('span', { class: 'field-label', text: REMARKS_LABEL }), h('div', { text: value || '—' }));
 const displayName = (round) => round?.callerName || '';

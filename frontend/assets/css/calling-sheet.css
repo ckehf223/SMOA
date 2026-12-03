@@ -144,11 +144,12 @@
   padding: 3px 6px;
   font: inherit;
 }
+.calling-sheet-module input[list="calling-sheet-results"]::-webkit-calendar-picker-indicator { display: none !important; }
+.calling-sheet-module .calling-sheet-notes-input { resize: none; }
 .calling-sheet-grid textarea.calling-sheet-inline-input {
   display: block;
   min-block-size: 42px;
   max-block-size: 9rem;
-  resize: vertical;
 }
 .calling-sheet-grid .calling-sheet-inline-input:focus { outline: 2px solid var(--primary); outline-offset: -2px; }
 .calling-sheet-grid td[data-width="round"] .btn.small { padding: 3px 6px; }
