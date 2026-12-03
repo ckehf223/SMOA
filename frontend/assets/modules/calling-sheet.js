@@ -109,7 +109,7 @@ export async function mount(ctx) {
     q: input('search', { placeholder: '대상자·인도자·담당·특이사항', maxlength: 100 }),
     district: choice(districts, '전체'),
     callStatus: choice([...STATUSES, ...otherStatuses], '전체'),
-    callResult: input('text', { maxlength: 100, list: 'calling-sheet-results' }),
+    callResult: input('text', { maxlength: 100, autocomplete: 'off' }),
     foundFrom: input('date'), foundTo: input('date'), createdFrom: input('date'),
     assignedUserId: accountChoices(null, '전체'),
     assigned: choice([['none', '미지정'], ['any', '지정됨']], '전체'),
@@ -309,12 +309,20 @@ export async function mount(ctx) {
 
   async function load(focusTarget, scroll) {
     const token = ++request;
-    visibleResult = null;
     const chart = activeView.mode === 'chart';
+    const preserveList = Boolean(focusTarget === 'sort' && !chart && visibleResult);
+    const summary = preserveList ? listHost.querySelector('.calling-sheet-list-summary p[role="status"]') : null;
+    const previousSummary = summary?.textContent.replace(/ · 정렬 중…$/, '');
+    listHost.querySelector('[data-calling-refresh-error]')?.remove();
     const query = parameters(chart ? applied : { ...applied, page, size: pageSize });
     if (exportResults) exportResults.disabled = true;
     listHost.setAttribute('aria-busy', 'true');
-    clear(listHost).append(h('div', { role: 'status' }, notice('info', '콜링시트를 조회하고 있습니다.')));
+    if (preserveList) {
+      if (summary) summary.textContent = previousSummary + ' · 정렬 중…';
+    } else {
+      visibleResult = null;
+      clear(listHost).append(h('div', { role: 'status' }, notice('info', '콜링시트를 조회하고 있습니다.')));
+    }
     try {
       const result = await ctx.api.get(`${BASE}/${chart ? 'stats' : 'worksheet'}?${query}`);
       if (token !== request || !root.isConnected) return;
@@ -325,8 +333,14 @@ export async function mount(ctx) {
       } else renderList(result, focusTarget, scroll);
       if (token === request && exportResults) exportResults.disabled = false;
     } catch (err) {
-      if (token === request && root.isConnected) clear(listHost).append(notice('error', errorMessage(err)),
-        h('div', { class: 'calling-sheet-retry' }, button('다시 조회', () => load(focusTarget, scroll))));
+      if (token === request && root.isConnected) {
+        const failure = h('div', { class: 'calling-sheet-retry', 'data-calling-refresh-error': '' },
+          notice('error', errorMessage(err)), button('다시 조회', () => load(focusTarget, scroll)));
+        if (preserveList) {
+          if (summary?.isConnected) summary.textContent = previousSummary;
+          listHost.prepend(failure);
+        } else clear(listHost).append(failure);
+      }
     } finally {
       if (token === request) listHost.setAttribute('aria-busy', 'false');
     }
@@ -473,6 +487,7 @@ export async function mount(ctx) {
     const resultLabel = [activeView === mainViews[0] ? '' : activeView.label,
       applied.callStatus ? statusLabel(applied.callStatus) : '', applied.districtCode ? districtName(applied) : '']
       .filter(Boolean).join(' · ') || mainViews[0].label;
+    const sortLabel = `${SORT_LABELS[applied.sort] || applied.sort} ${applied.dir === 'asc' ? '오름차순' : '내림차순'}`;
     const sizeControl = tablePageSizeSelect(pageSizeKey, pageSize, (size) => {
       pageSize = size;
       page = 1;
@@ -484,7 +499,7 @@ export async function mount(ctx) {
       controls.dir.value = dir;
       applied = { ...applied, sort: key, dir };
       page = 1;
-      void load('sort', keepGridColumn());
+      void load('sort', gridPosition());
     });
     grid.id = ctx.programId + '-sheet-rows';
     const presentation = h('div', { class: 'calling-sheet-presentation', role: 'group', 'aria-label': '콜링시트 표시 방식' },
@@ -502,7 +517,7 @@ export async function mount(ctx) {
       onPage: value => { page = value; void load('page', keepGridColumn()); } });
     clear(listHost).append(h('section', { class: 'panel calling-sheet-results', 'aria-label': '콜링시트 결과' },
       h('div', { class: 'list-summary calling-sheet-list-summary' },
-        h('p', { role: 'status', text: `${resultLabel} · ${result.total.toLocaleString('ko-KR')}건${resultRange}` }),
+        h('p', { role: 'status', text: `${resultLabel} · ${result.total.toLocaleString('ko-KR')}건${resultRange} · ${sortLabel}` }),
         h('div', { class: 'row calling-sheet-list-actions' }, presentation, sizeControl)),
       opts.canWrite && !applied.trash ? h('div', { class: 'row calling-sheet-grid-actions' }, saveChanges, discardChanges, register) : null,
       !cardView && result.items.length ? h('p', { class: 'calling-sheet-scroll-hint muted', text: '표를 좌우로 밀면 더 많은 열을 볼 수 있습니다.' }) : null,
