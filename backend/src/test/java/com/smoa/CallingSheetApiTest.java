@@ -188,6 +188,33 @@ class CallingSheetApiTest extends ApiTestBase {
                 .andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].callStatus").value("2차"));
     }
 
+    @Test
+    void 콜링결과_부분검색은_목록_시트_집계_엑셀에_같이_적용하고_특수문자는_그대로_찾는다() throws Exception {
+        TestClient admin = loggedInAdmin();
+        for (String result : List.of("재통화 예정", "통화 완료", "연결 100%_완료!", "Call back")) {
+            admin.post(ITEMS, Map.of("targetName", "가상 결과 " + result, "regionCode", "R1", "districtCode", "D1",
+                    "callResult", result)).andExpect(status().isCreated());
+        }
+        admin.post(ITEMS, Map.of("targetName", "범위 밖", "regionCode", "R2", "districtCode", "D1",
+                "callResult", "재통화 예정")).andExpect(status().isCreated());
+        create(admin, "R1", "결과 미입력");
+        TestClient restricted = loggedIn(createAccount(createPackage("결과검색", perms("callingSheet", full()), org("R1", "D1"))));
+        for (String endpoint : List.of(ITEMS, BASE + "/worksheet", BASE + "/stats")) {
+            restricted.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(endpoint)
+                    .param("callResult", "통화")).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(2));
+        }
+        for (String literal : List.of("%", "_", "!", "call")) {
+            restricted.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(ITEMS)
+                    .param("callResult", literal)).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
+        }
+        byte[] exported = restricted.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders
+                .get(BASE + "/export/items.xlsx").param("callResult", "통화"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(exported))) {
+            assertThat(workbook.getSheet("콜링시트").getPhysicalNumberOfRows()).isEqualTo(3);
+        }
+    }
+
     private static JsonNode create(TestClient client, String region, String name) throws Exception {
         Map<String, Object> values = new LinkedHashMap<>();
         values.put("targetName", name);

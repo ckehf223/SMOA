@@ -31,7 +31,8 @@ public final class SheetMatcher {
         if (f.callStatus() != null && !matchesStatus(r.callStatus(), f.callStatus())) {
             return false;
         }
-        if (f.callResult() != null && !f.callResult().equals(r.callResult())) {
+        if (f.callResult() != null && (r.callResult() == null
+                || !r.callResult().toLowerCase(Locale.ROOT).contains(f.callResult().toLowerCase(Locale.ROOT)))) {
             return false;
         }
         if (f.foundFrom() != null && (r.foundDate() == null || r.foundDate().compareTo(f.foundFrom().toString()) < 0)) {

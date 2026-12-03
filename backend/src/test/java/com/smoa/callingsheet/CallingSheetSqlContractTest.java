@@ -39,7 +39,7 @@ class CallingSheetSqlContractTest {
         params.put("scopeUnassigned", false);
         params.put("districts", List.of(Map.of("regionCode", "R1", "districtCode", "D1")));
         params.put("f", Map.of("roundCode", "4", "roundState", "none", "manpik", "any",
-                "qLike", "%literal!_%", "phoneLast4", "2468", "sort", "district", "desc", true));
+                "qLike", "%literal!_%", "callResultLike", "%재통화%", "phoneLast4", "2468", "sort", "district", "desc", true));
         params.put("offset", 0);
         params.put("limit", 25);
 
@@ -48,9 +48,9 @@ class CallingSheetSqlContractTest {
             BoundSql bound = sql(name, params);
             assertThat(normalized(bound)).contains("FROM CALLING_SHEET S", "FROM CALLING_ASSIGN R",
                     "OR (S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?)", "NOT EXISTS", "S.PHONE_LAST4 = ?", "ESCAPE '!'",
-                    "S.MANPIK_DATE IS NOT NULL").doesNotContain("LIB_ID", "PHONE_ENC", "SOURCE_ENC",
+                    "S.MANPIK_DATE IS NOT NULL", "S.CALL_RESULT LIKE ? ESCAPE '!'").doesNotContain("LIB_ID", "PHONE_ENC", "SOURCE_ENC",
                     "APPLICATION_DETAIL_ENC", "2468", "%literal");
-            assertThat(parameters(bound)).contains("f.roundCode", "f.phoneLast4", "f.qLike");
+            assertThat(parameters(bound)).contains("f.roundCode", "f.phoneLast4", "f.qLike", "f.callResultLike");
         }
         assertThat(normalized(sql("selectSheets", params))).contains(
                 "ORDER BY S.ORG_MSTR_CODE DESC , REGEXP_REPLACE(S.ORG_CODE, '[0-9]+$', '') DESC ,",

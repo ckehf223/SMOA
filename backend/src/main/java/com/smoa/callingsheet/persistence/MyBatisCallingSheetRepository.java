@@ -260,7 +260,7 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
         filters.put("regionCode", q.regionCode());
         filters.put("districtCode", q.districtCode());
         filters.put("callStatus", q.callStatus());
-        filters.put("callResult", q.callResult());
+        filters.put("callResultLike", like(q.callResult()));
         filters.put("foundFrom", q.foundFrom());
         filters.put("foundTo", q.foundTo());
         filters.put("createdFrom", q.createdFromUtc());

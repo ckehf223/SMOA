@@ -109,7 +109,7 @@ export async function mount(ctx) {
     q: input('search', { placeholder: '대상자·인도자·담당·특이사항', maxlength: 100 }),
     district: choice(districts, '전체'),
     callStatus: choice([...STATUSES, ...otherStatuses], '전체'),
-    callResult: input('text', { maxlength: 100, autocomplete: 'off' }),
+    callResult: input('text', { maxlength: 100, autocomplete: 'off', placeholder: '결과 내용 일부로 검색' }),
     foundFrom: input('date'), foundTo: input('date'), createdFrom: input('date'),
     assignedUserId: accountChoices(null, '전체'),
     assigned: choice([['none', '미지정'], ['any', '지정됨']], '전체'),

@@ -58,7 +58,7 @@
             </when>
             <when test="f.callStatus != null"> AND BINARY S.CALL_STATUS = BINARY #{f.callStatus} </when>
         </choose>
-        <if test="f.callResult != null"> AND BINARY S.CALL_RESULT = BINARY #{f.callResult} </if>
+        <if test="f.callResultLike != null"> AND S.CALL_RESULT LIKE #{f.callResultLike} ESCAPE '!' </if>
         <if test="f.foundFrom != null"> AND S.FIND_DATE &gt;= DATE_FORMAT(#{f.foundFrom}, '%Y%m%d') </if>
         <if test="f.foundTo != null"> AND S.FIND_DATE &lt;= DATE_FORMAT(#{f.foundTo}, '%Y%m%d') </if>
         <if test="f.createdFrom != null"> AND COALESCE(S.APPLIED_DTTM, S.SYS_RUSR_DTTM) &gt;= #{f.createdFrom} </if>
