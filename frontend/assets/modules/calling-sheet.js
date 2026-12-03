@@ -377,7 +377,9 @@ export async function mount(ctx) {
     editable('callResult', '콜링 결과', 'text', 100),
     { key: 'district', label: '구역', width: 'district', render: districtName },
     short('introducerName', '인도자', 'name'), short('foundDate', '찾기일', 'date'),
-    short('applicationRemarks', REMARKS_LABEL, 'long'), editable('notes', '콜링 특이사항', 'long', 2000),
+    short('applicationRemarks', REMARKS_LABEL, 'long'),
+    editable('manpikConfirmedAt', '만픽 확정 날짜', 'date'), editable('manpikInfo', '만픽 정보', 'long', 1000),
+    editable('notes', '콜링 특이사항', 'long', 2000),
   ];
   const extra = [
     ...opts.defaultRounds.map(round => ({ key: `round-${round.code}`, label: roundHeading(round), width: 'round', render: row => roundCell(row, round) })),
@@ -385,7 +387,6 @@ export async function mount(ctx) {
     short('sexCode', '성별', 'number'), short('ageText', '나이', 'number'), short('residence', '거주지', 'text'),
     short('preferredPlace', '선호 장소', 'text'),
     { key: 'consultTopic', label: '컨설팅 주제', width: 'long', render: r => r.consultTopic || (r.topicUnavailable ? '신청 원문 확인 불가' : '') },
-    editable('manpikConfirmedAt', '만픽 확정 날짜', 'date'), editable('manpikInfo', '만픽 정보', 'long', 1000),
   ];
 
   function editable(key, label, width, max) {
