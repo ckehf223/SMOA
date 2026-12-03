@@ -18,6 +18,11 @@ public interface ReferenceRepository {
     /** 지역과 구역 각각의 DB 표시 순서. 순서가 같으면 해당 코드를 기준으로 한다. */
     List<District> districts();
 
+    record DistrictClass(DistrictKey district, String className) {}
+
+    /** 현재 유효 명부의 구역·반 연결. 이름 등 구성원 개인정보는 포함하지 않는다. */
+    default List<DistrictClass> currentDistrictClasses() { return List.of(); }
+
     /** 공통코드 이름을 DB 표시 순서로 반환한다. */
     default Map<String, String> displayCodes(String group) {
         return Map.of();

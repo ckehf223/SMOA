@@ -48,6 +48,17 @@
          ORDER BY R.SORT_NO IS NULL, R.SORT_NO, D.ORG_MSTR_CODE, D.SORT_NO IS NULL, D.SORT_NO, D.ORG_CODE
     </select>
 
+    <select id="selectCurrentDistrictClasses" resultType="map">
+        SELECT DISTINCT E.ORG_MSTR_CODE AS regionCode, E.ORG_CODE AS districtCode, E.BAN_CODE AS className
+          FROM PSMSTR E
+          JOIN ORGDTL D ON D.ORG_MSTR_CODE = E.ORG_MSTR_CODE AND D.ORG_CODE = E.ORG_CODE AND D.USE_IND = 'Y'
+          JOIN ORGMSTR O ON O.ORG_MSTR_CODE = D.ORG_MSTR_CODE AND O.USE_IND = 'Y'
+         WHERE E.EFF_DATE_FROM = (SELECT MAX(V.EFF_DATE_FROM) FROM PSMSTR V
+                    WHERE V.EMPL_ID = E.EMPL_ID AND #{asOf} BETWEEN V.EFF_DATE_FROM AND V.EFF_DATE_TO)
+           AND NULLIF(TRIM(E.BAN_CODE), '') IS NOT NULL
+         ORDER BY E.ORG_MSTR_CODE, E.ORG_CODE, E.BAN_CODE
+    </select>
+
     <select id="selectDisplayCodes" resultType="map">
         SELECT BASE_CODE AS code, CODE_NAME_HAN AS name
           FROM CDBASE

@@ -19,6 +19,7 @@ public interface ReferenceMapper {
 
     /** 지역·구역이 모두 활성인 구역(범위 판정용 단일 조회). */
     List<DistrictRow> selectActiveDistricts();
+    List<Map<String, String>> selectCurrentDistrictClasses(@Param("asOf") String asOf);
     List<Map<String, String>> selectDisplayCodes(@Param("group") String group);
     boolean hasRosterSort();
 }

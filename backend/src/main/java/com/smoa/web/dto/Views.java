@@ -89,7 +89,9 @@ public final class Views {
     public record DistrictInfo(String regionCode, String districtCode, String name, boolean active) {
     }
 
-    public record ReferenceView(List<RegionView> regions, List<DistrictInfo> districts) {
+    public record ClassGroupView(String regionCode, String classCode, String name, List<DistrictView> districts) {}
+
+    public record ReferenceView(List<RegionView> regions, List<DistrictInfo> districts, List<ClassGroupView> classGroups) {
     }
 
     public record ModuleView(String moduleId, String title, String frontendScript, List<String> defaultProgramIds,

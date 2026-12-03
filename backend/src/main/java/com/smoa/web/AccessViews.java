@@ -17,6 +17,7 @@ import com.smoa.permission.ActionPermission;
 import com.smoa.permission.DataScope;
 import com.smoa.permission.DistrictKey;
 import com.smoa.permission.PackageRepository;
+import com.smoa.permission.PackageScopeGroups;
 import com.smoa.permission.PermissionPackage;
 import com.smoa.program.Program;
 import com.smoa.program.ProgramAction;
@@ -25,6 +26,7 @@ import com.smoa.reference.ReferenceRepository;
 import com.smoa.web.dto.Views.AccountView;
 import com.smoa.web.dto.Views.DataScopeView;
 import com.smoa.web.dto.Views.DistrictInfo;
+import com.smoa.web.dto.Views.ClassGroupView;
 import com.smoa.web.dto.Views.DistrictView;
 import com.smoa.web.dto.Views.MeResponse;
 import com.smoa.web.dto.Views.MenuItem;
@@ -47,9 +49,11 @@ public class AccessViews {
     private final StorageInfo storage;
     private final OtpService otp;
     private final ProgramService programs;
+    private final PackageScopeGroups scopeGroups;
 
     public AccessViews(AccessService access, ModuleRegistry modules, PackageRepository packages,
-            ReferenceRepository reference, StorageInfo storage, OtpService otp, ProgramService programs) {
+            ReferenceRepository reference, StorageInfo storage, OtpService otp, ProgramService programs,
+            PackageScopeGroups scopeGroups) {
         this.access = access;
         this.modules = modules;
         this.packages = packages;
@@ -57,6 +61,7 @@ public class AccessViews {
         this.storage = storage;
         this.otp = otp;
         this.programs = programs;
+        this.scopeGroups = scopeGroups;
     }
 
     public MeResponse me(AccessGrant grant) {
@@ -101,7 +106,9 @@ public class AccessViews {
         return new ReferenceView(
                 reference.regions().stream().map(r -> new RegionView(r.regionCode(), r.name(), r.active())).toList(),
                 reference.districts().stream().map(d -> new DistrictInfo(d.key().regionCode(), d.key().districtCode(),
-                        d.name(), d.active())).toList());
+                        d.name(), d.active())).toList(),
+                scopeGroups.list().stream().map(g -> new ClassGroupView(g.regionCode(), g.classCode(), g.name(),
+                        g.districts().stream().map(d -> new DistrictView(d.regionCode(), d.districtCode())).toList())).toList());
     }
 
     public ModuleView module(ProgramModule m) {

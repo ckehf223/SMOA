@@ -469,5 +469,9 @@ class MapperSqlContractTest {
                 assertThat(ms.getSqlCommandType().name()).isEqualTo("SELECT");
             }
         }
+        assertThat(sql("com.smoa.reference.persistence.ReferenceMapper.selectCurrentDistrictClasses", map("asOf", "20261203")))
+                .contains("SELECT DISTINCT", "FROM PSMSTR E", "MAX(V.EFF_DATE_FROM)",
+                        "BETWEEN V.EFF_DATE_FROM AND V.EFF_DATE_TO", "D.USE_IND = 'Y'", "O.USE_IND = 'Y'")
+                .doesNotContain("EMPL_NAME_HAN", "PHONE", "PASSWORD");
     }
 }

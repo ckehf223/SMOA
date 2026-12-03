@@ -72,7 +72,17 @@ class PackageAdminApiTest extends ApiTestBase {
         user.get("/api/admin/packages").andExpect(status().isForbidden());
         user.get("/api/admin/programs").andExpect(status().isForbidden());
         user.get("/api/admin/accounts").andExpect(status().isForbidden());
+        user.get("/api/admin/reference").andExpect(status().isForbidden());
         user.post("/api/admin/packages", body(unique("x"))).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void 구역_복수선택용_기준정보는_반_선택목록을_포함하고_개인정보는_포함하지_않는다() throws Exception {
+        TestClient admin = loggedInAdmin();
+        var response = admin.json(admin.get("/api/admin/reference").andExpect(status().isOk())
+                .andExpect(jsonPath("$.regions").isArray()).andExpect(jsonPath("$.districts").isArray())
+                .andExpect(jsonPath("$.classGroups").isArray()));
+        assertThat(response.toString()).doesNotContain("password", "phone", "employeeName");
     }
 
     @Test

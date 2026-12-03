@@ -7,6 +7,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -41,6 +44,15 @@ public class MyBatisReferenceRepository implements ReferenceRepository {
     public List<District> districts() {
         return mapper.selectDistricts().stream().map(MyBatisReferenceRepository::toDistrict)
                 .flatMap(Optional::stream).toList();
+    }
+
+    @Override
+    public List<DistrictClass> currentDistrictClasses() {
+        String asOf = LocalDate.now(ZoneId.of("Asia/Seoul")).format(DateTimeFormatter.BASIC_ISO_DATE);
+        return mapper.selectCurrentDistrictClasses(asOf).stream()
+                .filter(row -> DistrictKey.valid(row.get("regionCode"), row.get("districtCode")))
+                .map(row -> new DistrictClass(new DistrictKey(row.get("regionCode"), row.get("districtCode")),
+                        row.get("className"))).toList();
     }
 
     @Override

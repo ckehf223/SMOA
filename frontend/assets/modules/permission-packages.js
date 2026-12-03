@@ -1,5 +1,6 @@
 import { badge, clear, confirmAction, errorMessage, field, h, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
+import { scopePicker } from './package-scope.js';
 
 const PACKAGE_URL = '/api/admin/packages';
 const ACTIONS = { access: '접근', write: '저장', export: '내보내기' };
@@ -299,49 +300,4 @@ function choosePrograms(host, programs, addSelected, trigger) {
   filter();
   updateCount();
   dialog.showModal();
-}
-
-function scopePicker(reference, scope) {
-  const all = h('input', { type: 'radio', name: 'package-scope', checked: scope?.type === 'ALL' });
-  const org = h('input', { type: 'radio', name: 'package-scope', checked: scope?.type !== 'ALL' });
-  const existing = new Map((scope?.districts ?? []).map((district) => [districtKey(district), district]));
-  const activeRegions = new Map(reference.regions.map((region) => [region.regionCode, region]));
-  const groups = new Map();
-  const inputs = [];
-  for (const district of reference.districts) {
-    const region = activeRegions.get(district.regionCode);
-    const key = districtKey(district);
-    const active = Boolean(district.active && region?.active);
-    if (!active && !existing.has(key)) continue;
-    const input = h('input', { type: 'checkbox', checked: existing.has(key) });
-    if (!active) input.addEventListener('change', () => { input.disabled = true; });
-    inputs.push({ input, district });
-    if (!groups.has(district.regionCode)) groups.set(district.regionCode, []);
-    groups.get(district.regionCode).push(h('label', {}, input, ' ', district.name, active ? null : ' (비활성)'));
-    existing.delete(key);
-  }
-  for (const district of existing.values()) {
-    const input = h('input', { type: 'checkbox', checked: true, onchange: () => { input.disabled = true; } });
-    if (!groups.has(district.regionCode)) groups.set(district.regionCode, []);
-    groups.get(district.regionCode).push(h('label', {}, input, ` ${district.districtCode} (등록되지 않은 구역)`));
-    inputs.push({ input, district });
-  }
-  const districts = h('div', { class: 'package-districts' },
-    [...groups].map(([code, labels]) => h('fieldset', { class: 'package-district-region' },
-      h('legend', { text: activeRegions.get(code)?.name ?? code }), h('div', { class: 'check-list' }, labels))),
-    h('p', { class: 'muted package-hint', text: inputs.length
-      ? '선택한 구역이 없으면 데이터 접근이 제한됩니다.' : '선택할 수 있는 구역이 없습니다.' }));
-  const update = () => { districts.hidden = all.checked; };
-  all.addEventListener('change', update);
-  org.addEventListener('change', update);
-  update();
-  const node = h('fieldset', { class: 'package-editor-section package-scope' },
-    h('legend', { text: '데이터 범위' }),
-    h('div', { class: 'check-list' }, h('label', {}, all, ' 전체'), h('label', {}, org, ' 지정 구역')),
-    districts);
-  return { node, value: () => ({
-    type: all.checked ? 'ALL' : 'ORG',
-    districts: all.checked ? [] : inputs.filter(({ input }) => input.checked)
-      .map(({ district: { regionCode, districtCode } }) => ({ regionCode, districtCode })),
-  }) };
 }
