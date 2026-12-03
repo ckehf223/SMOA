@@ -74,13 +74,17 @@ public final class AfterReportData {
             Double score3Rate) {}
 
     record Filter(LocalDate from, LocalDate to, List<DistrictKey> districts, boolean includeUnassigned,
-            Role role, int page, int size) {
+            Role role, String name, int page, int size) {
         boolean hasScope() {
             return includeUnassigned || !districts.isEmpty();
         }
 
         public long offset() {
             return ((long) page - 1) * size;
+        }
+
+        public String nameLike() {
+            return name == null ? null : "%" + name.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
         }
     }
 }

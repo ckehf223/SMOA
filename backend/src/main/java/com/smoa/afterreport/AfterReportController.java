@@ -32,9 +32,10 @@ public class AfterReportController {
     @GetMapping("/page")
     public Page page(@PathVariable String programId, @RequestParam(required = false) String from,
             @RequestParam(required = false) String to, @RequestParam(required = false) String regionCode,
-            @RequestParam(required = false) String districtCode, @RequestParam(defaultValue = "1") int page,
+            @RequestParam(required = false) String districtCode, @RequestParam(required = false) String name,
+            @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "50") int size) {
-        return service.page(CurrentAccount.require(), programId, from, to, regionCode, districtCode, page, size);
+        return service.page(CurrentAccount.require(), programId, from, to, regionCode, districtCode, name, page, size);
     }
 
     @GetMapping("/analysis")

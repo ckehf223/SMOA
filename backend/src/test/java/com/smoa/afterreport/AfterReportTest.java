@@ -184,21 +184,68 @@ class AfterReportTest {
             assertThat(configuration.hasStatement(AfterReportMapper.class.getName() + "." + method.getName())).isTrue();
         }
         var find = configuration.getMappedStatement(AfterReportMapper.class.getName() + ".find");
-        var filter = new Filter(LocalDate.parse("2026-11-12"), null, List.of(FIRST, SECOND), false, Role.ORGANIZER, 2, 50);
+        var filter = new Filter(LocalDate.parse("2026-11-12"), null, List.of(FIRST, SECOND), false, Role.ORGANIZER, null, 2, 50);
         var bound = find.getBoundSql(Map.of("filter", filter));
         assertThat(bound.getSql().replaceAll("\\s+", " "))
                 .contains("FROM MANAGER_REPORT", "UNION ALL", "FROM ACTIVE_REPORT", "FROM ACTIVE_MSTR T",
                         "OR (R.regionCode, R.districtCode) IN", "AND R.reportRole = ?", "LIMIT ? OFFSET ?")
                 .doesNotContain("LIB_ID", "AFTRPT", "R.regionCode IS NULL");
         assertThat(configuration.newMetaObject(filter).getValue("offset")).isEqualTo(50L);
-        var empty = find.getBoundSql(Map.of("filter", new Filter(null, null, List.of(), false, null, 1, 50)));
+        var empty = find.getBoundSql(Map.of("filter", new Filter(null, null, List.of(), false, null, null, 1, 50)));
         assertThat(empty.getSql().replaceAll("\\s+", " ")).contains("WHERE (1 = 0 )");
-        var all = find.getBoundSql(Map.of("filter", new Filter(null, null, List.of(), true, null, 1, 50)));
+        var all = find.getBoundSql(Map.of("filter", new Filter(null, null, List.of(), true, null, null, 1, 50)));
         assertThat(all.getSql()).contains("OR (R.regionCode IS NULL AND R.districtCode IS NULL)");
         var scan = configuration.getMappedStatement(AfterReportMapper.class.getName() + ".scan");
         assertThat(scan.getBoundSql(Map.of("filter", filter)).getSql().replaceAll("\\s+", " "))
                 .contains("OR (R.regionCode, R.districtCode) IN", "AND R.baseDate >= DATE_FORMAT(?, '%Y%m%d')")
                 .doesNotContain("LIMIT", "FROM ACTIVE_MSTR T");
+        var named = new Filter(null, null, List.of(FIRST), false, Role.PARTICIPANT, "차%_!", 1, 1);
+        assertThat(named.nameLike()).isEqualTo("%차!%!_!!%");
+        for (String statement : List.of("find", "count", "scan")) {
+            var query = configuration.getMappedStatement(AfterReportMapper.class.getName() + "." + statement)
+                    .getBoundSql(Map.of("filter", named));
+            assertThat(query.getSql().replaceAll("\\s+", " "))
+                    .contains("AND LOWER(R.reportName) LIKE LOWER(?) ESCAPE '!'", "OR (R.regionCode, R.districtCode) IN")
+                    .doesNotContain("차%_!", "차!%!_!!");
+            assertThat(query.getParameterMappings()).anySatisfy(mapping ->
+                    assertThat(mapping.getProperty()).isEqualTo("filter.nameLike"));
+        }
+    }
+
+    @Test
+    void nameSearchUsesPartialNamesBeforePaginationAndPreservesDatesRolesAndDistrictScope() throws Exception {
+        for (String program : List.of(ORGANIZER, PARTICIPANT)) {
+            var service = service();
+            var first = grant(DataScope.org(Set.of(FIRST)), true);
+            var second = grant(DataScope.org(Set.of(SECOND)), true);
+            String template = ORGANIZER.equals(program) ? ORGANIZER_BODY : PARTICIPANT_BODY;
+            String original = ORGANIZER.equals(program) ? "가상 주관자" : "가상 활동자";
+            String matched = template.replace(original, "테스트1(차재경)");
+            service.save(first, program, parse(matched));
+            service.save(first, program, parse(matched.replace("2026-11-12", "2026-11-13")));
+            service.save(second, program, parse(matched.replace("\"R1\"", "\"R2\"")));
+            service.save(first, program, parse(template.replace(original, "다른 이름").replace("2026-11-12", "2026-11-14")));
+            service.save(first, program, parse(template.replace(original, "가상%_!Alpha").replace("2026-11-12", "2026-11-15")));
+
+            var page = service.page(first, program, null, null, null, null, "  차재  ", 1, 1);
+            assertThat(page.total()).isEqualTo(2);
+            assertThat(page.items()).singleElement().satisfies(row -> {
+                assertThat(row.name()).isEqualTo("테스트1(차재경)");
+                assertThat(row.date()).isEqualTo(LocalDate.parse("2026-11-13"));
+                assertThat(row.regionCode()).isEqualTo("R1");
+            });
+            var next = service.page(first, program, null, null, null, null, "차재", 2, 1);
+            assertThat(next.total()).isEqualTo(2);
+            assertThat(next.items()).singleElement().extracting(Report::date).isEqualTo(LocalDate.parse("2026-11-12"));
+            assertThat(service.page(first, program, "2026-11-13", "2026-11-13", "R1", "D1", "차재", 1, 50).total()).isEqualTo(1);
+            assertThat(service.page(first, program, null, null, "R2", "D1", "차재", 1, 50).total()).isZero();
+            assertThat(service.page(first, program, null, null, null, null, "%_!a", 1, 50).total()).isEqualTo(1);
+            assertThat(service.page(first, program, null, null, null, null, "%", 1, 50).total()).isEqualTo(1);
+            assertThat(service.page(first, program, null, null, null, null, "없는 이름", 1, 50).total()).isZero();
+            assertThat(service.page(first, program, null, null, null, null, " ", 1, 50).total()).isEqualTo(4);
+            assertCode(() -> service.page(first, program, null, null, null, null, "a".repeat(81), 1, 50), "INVALID_AFTER_REPORT");
+            assertCode(() -> service.page(first, program, null, null, null, null, "이름\n다른", 1, 50), "INVALID_AFTER_REPORT");
+        }
     }
 
     private static Submission parse(String input) throws Exception {

@@ -50,6 +50,21 @@
   font-size: 16px;
 }
 
+.after-report-list-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 12px;
+  min-width: 0;
+}
+
+.after-report-list-count {
+  font-size: 14px;
+  font-weight: 400;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
 .after-report-dialog .after-report-heading {
   margin: 0 0 12px;
 }

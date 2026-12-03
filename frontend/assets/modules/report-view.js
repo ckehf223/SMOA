@@ -27,6 +27,11 @@ export function useReportLayout(element) {
 export function calendarPeriod(kind, weekStart = 0, day = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10)) {
   if (kind === 'all') return ['', ''];
   const start = new Date(day + 'T00:00:00Z');
+  if (kind === 'today' || kind === 'yesterday') {
+    if (kind === 'yesterday') start.setUTCDate(start.getUTCDate() - 1);
+    const date = start.toISOString().slice(0, 10);
+    return [date, date];
+  }
   if (kind === 'lastWeek') start.setUTCDate(start.getUTCDate() - 7);
   const end = new Date(start);
   if (kind === 'month') {

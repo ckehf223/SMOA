@@ -74,11 +74,16 @@ public class AfterReportService {
 
     public Page page(AccessGrant grant, String programId, String from, String to, String regionCode,
             String districtCode, int page, int size) {
+        return page(grant, programId, from, to, regionCode, districtCode, null, page, size);
+    }
+
+    public Page page(AccessGrant grant, String programId, String from, String to, String regionCode,
+            String districtCode, String name, int page, int size) {
         Role role = permit(grant, programId, false);
         if (size < 1 || size > 200 || page < 1) {
             throw invalid("조회 기간 또는 페이지 범위를 확인해 주세요.");
         }
-        Filter filter = filter(grant, from, to, regionCode, districtCode, role, page, size);
+        Filter filter = filter(grant, from, to, regionCode, districtCode, role, name, page, size);
         if (!filter.hasScope()) {
             return new Page(List.of(), 0, page, size);
         }
@@ -92,7 +97,7 @@ public class AfterReportService {
             throw ApiException.notFound("사후 분석 화면을 찾을 수 없습니다.");
         }
         permit(grant, programId, false);
-        Filter filter = filter(grant, from, to, regionCode, districtCode, null, 1, 1);
+        Filter filter = filter(grant, from, to, regionCode, districtCode, null, null, 1, 1);
         var totals = new AfterReportAnalysis(PARTICIPANT_CHECKS);
         if (filter.hasScope()) {
             repository.visit(filter, totals::add);
@@ -101,7 +106,7 @@ public class AfterReportService {
     }
 
     private Filter filter(AccessGrant grant, String from, String to, String regionCode, String districtCode,
-            Role role, int page, int size) {
+            Role role, String name, int page, int size) {
         LocalDate begin = optionalDate(from);
         LocalDate end = optionalDate(to);
         if (begin != null && end != null && end.isBefore(begin)) {
@@ -116,7 +121,9 @@ public class AfterReportService {
         } else {
             districts = allowed.districts().stream().sorted().toList();
         }
-        return new Filter(begin, end, districts, !selectedDistrict && allowed.type() == ScopeType.ALL, role, page, size);
+        String searchedName = value(name, 80, false, true, "인도자");
+        return new Filter(begin, end, districts, !selectedDistrict && allowed.type() == ScopeType.ALL, role,
+                searchedName, page, size);
     }
 
     public Report save(AccessGrant grant, String programId, Submission body) {

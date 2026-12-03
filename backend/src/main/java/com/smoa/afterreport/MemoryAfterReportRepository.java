@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Locale;
 import java.util.function.Consumer;
 
 import org.springframework.context.annotation.Profile;
@@ -28,13 +29,13 @@ class MemoryAfterReportRepository implements AfterReportRepository {
 
     @Override
     public synchronized Results find(Filter filter) {
-        List<Row> matched = rows.values().stream().filter(row -> matches(row.key(), filter)).sorted(ORDER).toList();
+        List<Row> matched = rows.values().stream().filter(row -> matches(row, filter)).sorted(ORDER).toList();
         return new Results(matched.stream().skip(filter.offset()).limit(filter.size()).toList(), matched.size());
     }
 
     @Override
     public synchronized void visit(Filter filter, Consumer<Row> visitor) {
-        rows.values().stream().filter(row -> matches(row.key(), filter)).forEach(visitor);
+        rows.values().stream().filter(row -> matches(row, filter)).forEach(visitor);
     }
 
     @Override
@@ -47,10 +48,13 @@ class MemoryAfterReportRepository implements AfterReportRepository {
         return row;
     }
 
-    private static boolean matches(ReportKey key, Filter filter) {
+    private static boolean matches(Row row, Filter filter) {
+        ReportKey key = row.key();
         return (key.district() == null ? filter.includeUnassigned() : filter.districts().contains(key.district()))
                 && (filter.role() == null || key.role() == filter.role())
                 && (filter.from() == null || !key.date().isBefore(filter.from()))
-                && (filter.to() == null || !key.date().isAfter(filter.to()));
+                && (filter.to() == null || !key.date().isAfter(filter.to()))
+                && (filter.name() == null || row.payload().name().toLowerCase(Locale.ROOT)
+                    .contains(filter.name().toLowerCase(Locale.ROOT)));
     }
 }

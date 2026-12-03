@@ -40,6 +40,7 @@
         <if test="filter.from != null">AND R.baseDate &gt;= DATE_FORMAT(#{filter.from}, '%Y%m%d')</if>
         <if test="filter.to != null">AND R.baseDate &lt;= DATE_FORMAT(#{filter.to}, '%Y%m%d')</if>
         <if test="filter.role != null">AND R.reportRole = #{filter.role}</if>
+        <if test="filter.name != null">AND LOWER(R.reportName) LIKE LOWER(#{filter.nameLike}) ESCAPE '!'</if>
     </sql>
 
     <select id="find" resultType="map">

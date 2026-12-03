@@ -111,6 +111,7 @@ export async function mount(ctx) {
   const from = input('from', '', { type: 'date', min: '0001-01-01', max: '9999-12-31' });
   const to = input('to', '', { type: 'date', min: '0001-01-01', max: '9999-12-31' });
   const scope = emptyChoice('권한 내 전체 구역', districtChoices, { name: 'scope' });
+  const name = all ? null : input('name', '', { type: 'search', placeholder: '이름 일부 입력', maxlength: 80 });
   const status = h('div');
   const views = all ? Object.entries(VIEWS) : [['records', '사후 보고 목록']];
   const tabs = all ? h('div', { class: 'after-report-tabs', role: 'tablist', 'aria-label': '전체 사후 보기' }) : null;
@@ -123,7 +124,7 @@ export async function mount(ctx) {
   let requestId = 0;
   const sizeKey = `${ctx.programId}:사후 보고 목록`;
   let size = readTablePageSize(sizeKey, 50);
-  const listCount = h('span', { class: 'muted' });
+  const listCount = h('span', { class: 'muted after-report-list-count' });
   const listContent = h('div');
   const sizeControl = tablePageSizeSelect(sizeKey, size, (value) => {
     size = value;
@@ -149,8 +150,9 @@ export async function mount(ctx) {
     const panelAttrs = all ? { id: `after-report-panel-${view}`, role: 'tabpanel', 'aria-labelledby': tabId } : {};
     const panel = h('section', { class: 'panel after-report-list', ...panelAttrs, hidden: !active, 'aria-live': 'polite' });
     if (view === 'records') panel.append(
-      h('header', { class: 'after-report-list-header' }, h('h3', { text: '사후 보고 목록' }),
-        h('div', { class: 'actions' }, listCount, sizeControl)), listContent);
+      h('header', { class: 'after-report-list-header' },
+        h('div', { class: 'after-report-list-title' }, h('h3', { text: '사후 보고 목록' }), listCount),
+        h('div', { class: 'actions' }, sizeControl)), listContent);
     results.set(view, panel);
     if (!tabs) return;
     const button = h('button', {
@@ -183,14 +185,16 @@ export async function mount(ctx) {
   }
 
   const canWrite = ctx.permissions?.write && !all;
-  const filters = h('form', { class: 'panel row dashboard-reading-filters after-report-filters', novalidate: true, onsubmit: (event) => {
+  const filters = h('form', { class: 'panel row dashboard-reading-filters after-report-filters', 'aria-label': '사후 조회 조건', novalidate: true, onsubmit: (event) => {
     event.preventDefault();
     apply();
   } },
   field('활동 시작일', from), field('활동 종료일', to), field('구역', scope),
+  name ? field('인도자', name) : null,
   h('button', { type: 'submit', class: 'btn primary' }, icon('search'), '조회'),
   action('초기화', () => { filters.reset(); apply(); }),
-  h('div', { class: 'actions after-report-periods' }, [['lastWeek', '지난주'], ['week', '금주']].map(([period, label]) =>
+  h('div', { class: 'actions after-report-periods', 'aria-label': '빠른 기간 선택' },
+    [['yesterday', '어제'], ['today', '오늘'], ['lastWeek', '지난주'], ['week', '금주']].map(([period, label]) =>
     action(label, () => { [from.value, to.value] = calendarPeriod(period, weekStart); apply(); }, 'small'))));
   if (canWrite) {
     const add = action('보고 등록', (event) => {
