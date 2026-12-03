@@ -39,6 +39,9 @@ import com.smoa.security.CurrentAccount;
 @RequestMapping("/api/programs/callingSheet")
 public class CallingSheetController {
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.beans.factory.ObjectProvider<com.smoa.calling.CallingSheetRoundPreview> roundPreview;
+
     public record BatchBody(List<Map<String, Object>> items) {
     }
 
@@ -54,7 +57,14 @@ public class CallingSheetController {
 
     @GetMapping("/options")
     public Map<String, Object> options() {
-        return service.options(grant());
+        var result = service.options(grant());
+        var preview = roundPreview.getIfAvailable();
+        if (preview != null) {
+            result.put("roundResultsEnabled", true);
+            result.put("canRecordAttempts", preview.canWrite(grant()));
+            result.put("defaultCaller", grant().account().displayName());
+        }
+        return result;
     }
 
     @GetMapping("/items")
@@ -72,7 +82,10 @@ public class CallingSheetController {
 
     @GetMapping("/worksheet")
     public ResponseEntity<Map<String, Object>> worksheet(@RequestParam Map<String, String> params) {
-        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(service.worksheet(grant(), params));
+        var page = service.worksheet(grant(), params);
+        var preview = roundPreview.getIfAvailable();
+        if (preview != null) preview.enrich(grant(), page);
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(page);
     }
 
     /** 같은 필터 전체 집합의 정확한 집계(차트용). 페이지 크기·번호는 무시한다. */

@@ -40,6 +40,14 @@ class CallingSheetApiTest extends ApiTestBase {
     }
 
     @Test
+    void 차수결과_미리보기는_별도_프로파일_없이는_열리지_않는다() throws Exception {
+        var admin = loggedInAdmin();
+        admin.get(BASE + "/options").andExpect(status().isOk())
+                .andExpect(jsonPath("$.roundResultsEnabled").doesNotExist());
+        admin.get(BASE + "/items/1/attempts").andExpect(status().isNotFound());
+    }
+
+    @Test
     void 목록_차트_다운로드와_단건에서_지역과_구역_권한을_공통_적용한다() throws Exception {
         TestClient admin = loggedInAdmin();
         String visible = create(admin, "R1", "가상대상자").path("id").asText();

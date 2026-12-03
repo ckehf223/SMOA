@@ -266,6 +266,34 @@
 }
 .calling-sheet-dialog.calling-sheet-editor { width: min(45rem, calc(100vw - 24px)); }
 .calling-sheet-dialog::backdrop { background: rgb(10 25 45 / 55%); }
+.calling-sheet-dialog.calling-sheet-attempt-dialog { width: min(42rem, calc(100vw - 24px)); }
+.calling-sheet-attempt-heading h3 { margin: 0 0 6px; }
+.calling-sheet-attempt-heading p, .calling-sheet-attempt-help { margin: 0; line-height: 1.6; }
+.calling-sheet-attempt-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.calling-sheet-attempt-notes { width: 100%; resize: none; min-height: 7rem; }
+.calling-sheet-attempt-prior { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }
+.calling-sheet-attempt-prior p { display: grid; gap: 5px; margin: 0; }
+.calling-sheet-latest-result, .calling-sheet-round-result { display: grid; gap: 6px; min-width: 0; text-align: left; }
+.calling-sheet-latest-result { min-width: 10rem; }
+.calling-sheet-latest-result strong, .calling-sheet-round-result strong { white-space: pre-wrap; overflow-wrap: anywhere; }
+.calling-sheet-round-result { min-width: 8rem; }
+.calling-sheet-round-assignment { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.calling-sheet-round-summary { display: grid; gap: 4px; text-align: left; padding: 7px 8px; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.calling-sheet-round-preview .calling-sheet-grid > thead > tr > [data-width="round"] { --grid-default-width: 156; }
+.calling-sheet-round-preview .calling-sheet-grid > thead > tr > [data-grid-column-key="callResult"] { --grid-default-width: 190; }
+.calling-sheet-round-summary small { color: var(--muted); font-size: 11px; }
+.calling-sheet-history-button { justify-self: start; }
+.calling-sheet-attempt-history { display: grid; gap: 10px; margin-block: 12px; }
+.calling-sheet-attempt-entry { padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); }
+.calling-sheet-attempt-entry > header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 7px; }
+.calling-sheet-attempt-entry p { white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 0; }
+.calling-sheet-attempt-latest { font-size: 11px; border: 1px solid currentColor; border-radius: 4px; padding: 1px 5px; }
+.calling-sheet-attempt-actions { justify-content: flex-end; }
+@media (max-width: 480px) {
+  .calling-sheet-attempt-fields { gap: 8px; }
+  .calling-sheet-attempt-actions > .primary { flex: 1 1 100%; }
+  .calling-sheet-attempt-dialog .field { margin-bottom: 0; }
+}
 .calling-sheet-dialog form { display: grid; gap: 10px; }
 .calling-sheet-dialog :is(input:not([type="checkbox"]), select) { min-width: 0; width: 100%; }
 .calling-sheet-person-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; }
