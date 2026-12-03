@@ -437,11 +437,12 @@ export async function mount(ctx) {
     const { code } = round;
     const label = roundHeading(round);
     const pickerLabel = `${round.label} 콜링자`;
+    const emptyLabel = attempts ? '담당' : '입력';
     const original = row.rounds.find(entry => entry.code === code);
     const draftRound = () => drafts.get(row.id)?.rounds.get(code) || original;
     const draftName = () => displayName(draftRound());
     if (!opts.canWrite || row.deleted) return displayName(original);
-    const edit = button(draftName() || '입력', () => {
+    const edit = button(draftName() || emptyLabel, () => {
       if (saving) return;
       const current = draftRound();
       const selected = current?.callerEmployeeId || (displayName(current) ? 'existing' : '');
@@ -465,7 +466,10 @@ export async function mount(ctx) {
         }
         changed(row, draft);
         for (const cell of root.querySelectorAll('[data-calling-round]')) {
-          if (cell.dataset.callingRound === code && cell.dataset.callingRow === row.id) cell.textContent = draftName() || '입력';
+          if (cell.dataset.callingRound === code && cell.dataset.callingRow === row.id) {
+            cell.textContent = draftName() || emptyLabel;
+            cell.title = draftName() || '담당자 선택';
+          }
         }
         dismiss();
       } }, h('h3', { text: row.targetName + ' · ' + label }), picker.search, field('조직 명부', picker.results),
@@ -482,6 +486,7 @@ export async function mount(ctx) {
     edit.dataset.callingRound = code;
     edit.dataset.callingRow = row.id;
     edit.setAttribute('aria-label', row.targetName + ' ' + pickerLabel);
+    edit.title = draftName() || '담당자 선택';
     return edit;
   }
 

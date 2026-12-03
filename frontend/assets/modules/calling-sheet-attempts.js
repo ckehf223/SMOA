@@ -37,11 +37,13 @@ export function createRoundAttempts({ ctx, opts, root, hasDraft, reload }) {
     const result = h('input', { type: 'text', maxlength: 100, required: true, autocomplete: 'off', placeholder: '예: 부재, 재통화, 만픽' });
     const notes = h('textarea', { rows: 4, maxlength: 2000, class: 'calling-sheet-attempt-notes', placeholder: '이번 콜링에서 확인한 내용을 입력하세요.' });
     const prior = h('div', { class: 'calling-sheet-attempt-prior' });
+    const priorHistory = button('이 차수 이력 보기', event => history(row, event.currentTarget, round.value), 'btn small');
     const updatePrior = () => {
       const previous = row.roundResults?.[round.value];
       clear(prior).append(previous ? h('p', {}, h('strong', { text: `이 차수 최근 결과: ${previous.result}` }),
         h('small', { text: `${stamp(previous)} · ${previous.caller}` }))
         : h('p', { class: 'muted', text: '이 차수에 저장된 결과가 없습니다.' }));
+      if (previous) prior.append(priorHistory);
     };
     round.addEventListener('change', () => {
       const name = row.rounds?.find(r => r.code === round.value)?.callerName;
@@ -85,10 +87,10 @@ export function createRoundAttempts({ ctx, opts, root, hasDraft, reload }) {
     result.focus();
   }
 
-  async function history(row, opener) {
+  async function history(row, opener, code = '') {
     const { dialog, dismiss } = openDialog(`${row.targetName} · 콜링 이력`, opener);
     const body = h('div', { class: 'calling-sheet-attempt-history' }, notice('info', '콜링 이력을 불러오는 중입니다.'));
-    const round = select([['', '전체 차수'], ...ROUNDS], '', { 'aria-label': '이력 차수' });
+    const round = select([['', '전체 차수'], ...ROUNDS], code, { 'aria-label': '이력 차수' });
     dialog.append(h('h3', { text: `${row.targetName} · 콜링 이력` }),
       h('p', { class: 'muted', text: '최근 날짜·시간 순입니다. 같은 차수의 여러 기록도 함께 보관합니다.' }),
       field('차수별 보기', round), body, button('닫기', dismiss));
@@ -119,12 +121,16 @@ export function createRoundAttempts({ ctx, opts, root, hasDraft, reload }) {
 
   function roundCell(row, round, assignment) {
     const saved = row.roundResults?.[round.code];
+    const canRecord = opts.canRecordAttempts && !row.deleted;
+    const result = button(saved?.result || '결과 입력', event => canRecord
+      ? input(row, round.code, event.currentTarget) : history(row, event.currentTarget, round.code),
+    'btn small calling-sheet-round-outcome');
+    result.setAttribute('aria-label', `${row.targetName} ${round.label} ${canRecord ? '결과 입력' : '결과 이력'}${saved ? ': ' + saved.result : ''}`);
+    result.title = saved ? `${saved.result} · ${stamp(saved)} · ${saved.caller}` : '이 차수 결과 입력';
+    if (assignment instanceof HTMLElement) assignment.classList.add('calling-sheet-round-owner');
     return h('div', { class: 'calling-sheet-round-result' },
-      h('div', { class: 'calling-sheet-round-assignment' }, h('small', { class: 'muted', text: '담당' }), assignment || '미배정'),
-      saved ? h('button', { type: 'button', class: 'calling-sheet-round-summary', 'aria-label': `${row.targetName} ${round.label} 결과 이력`,
-        onclick: event => history(row, event.currentTarget) }, h('strong', { text: saved.result }),
-        h('small', { text: stamp(saved) })) : h('small', { class: 'muted', text: '결과 미입력' }),
-      opts.canRecordAttempts && !row.deleted ? button('결과 입력', event => input(row, round.code, event.currentTarget), 'btn small') : null);
+      assignment || h('span', { class: 'muted', text: '미배정' }),
+      canRecord || saved ? result : h('span', { class: 'muted', text: '결과 미입력' }));
   }
   return { resultCell, roundCell, history };
 }
