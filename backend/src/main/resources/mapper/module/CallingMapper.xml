@@ -38,6 +38,27 @@
         LIMIT #{limit}
     </select>
 
+    <select id="selectSheetCalls" resultType="map">
+        SELECT L.SHEET_ID AS sheetId, <include refid="recordColumns"/>
+          FROM CALLING_SHEET_CALL L JOIN CALLING c ON c.CALL_ID = L.CALL_ID
+          JOIN CALLING_SHEET S ON S.SHEET_ID = L.SHEET_ID
+         WHERE L.SHEET_ID IN <foreach collection="sheetIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+           AND c.ORG_MSTR_CODE &lt;=&gt; S.ORG_MSTR_CODE AND c.ORG_CODE &lt;=&gt; S.ORG_CODE
+           AND <include refid="scope"><property name="a" value="S"/></include>
+           AND <include refid="scope"><property name="a" value="c"/></include>
+    </select>
+    <select id="selectSheetRequest" resultType="map">
+        SELECT SHEET_ID AS sheetId, CAST(CALL_ID AS CHAR) AS callingId, ACTOR_ID AS actorId, REQUEST_HASH AS requestHash
+          FROM CALLING_SHEET_CALL WHERE REQUEST_ID = #{requestId}
+    </select>
+    <select id="selectLinkedSheet" resultType="long">
+        SELECT SHEET_ID FROM CALLING_SHEET_CALL WHERE CALL_ID = CAST(#{callingId} AS UNSIGNED)
+    </select>
+    <insert id="insertSheetLink">
+        INSERT INTO CALLING_SHEET_CALL (CALL_ID,SHEET_ID,REQUEST_ID,REQUEST_HASH,ACTOR_ID,SYS_RUSR_DTTM)
+        VALUES (#{callingId},#{sheetId},#{requestId},#{requestHash},#{actorId},#{sysAt})
+    </insert>
+
     <select id="selectCallingOptions" resultType="map">
         SELECT c.CALL_EMPL_NAME_HAN AS caller, c.CALL_SEQ AS roundCode, c.CALL_SEQ_NAME AS roundName
         FROM CALLING c

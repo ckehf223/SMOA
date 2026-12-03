@@ -227,6 +227,8 @@ class CallingService {
             if (before != null) checkVersion(before, input.rowVersion());
             String targetId = input.personId();
             boolean replace = before == null || targetId != null && !Objects.equals(targetId, before.subject().id());
+            if (before != null && replace && calling.linkedSheet(before.id()).isPresent())
+                throw CallingRules.invalid("콜링시트에서 입력한 기록의 대상자는 변경할 수 없습니다.");
             LocalDate day = CallingRules.date(input.date(), true);
             Subject subject = replace ? linkedTarget(scope, targetId, day) : before.subject();
             CallingRecord draft = draft(input, subject, before, day);

@@ -10,6 +10,14 @@ import com.smoa.calling.CallingRecord.Subject;
 import com.smoa.permission.DataScope;
 
 interface CallingRepository {
+    record SheetLink(long sheetId, String callingId, String requestId, String actorId, String requestHash) {}
+    record SheetCall(long sheetId, CallingRecord record) {}
+
+    List<SheetCall> sheetCalls(DataScope scope, List<Long> sheetIds);
+    Optional<SheetLink> requestReceipt(String requestId);
+    Optional<Long> linkedSheet(String callingId);
+    void linkSheetCall(SheetLink link);
+    default void undoSheetLink(String callingId) { throw new UnsupportedOperationException(); }
     record Range(LocalDate from, LocalDate to, String regionCode, String districtCode) {
     }
 

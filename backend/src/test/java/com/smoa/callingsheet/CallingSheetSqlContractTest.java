@@ -48,7 +48,8 @@ class CallingSheetSqlContractTest {
             BoundSql bound = sql(name, params);
             assertThat(normalized(bound)).contains("FROM CALLING_SHEET S", "FROM CALLING_ASSIGN R",
                     "OR (S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?)", "NOT EXISTS", "S.PHONE_LAST4 = ?", "ESCAPE '!'",
-                    "S.MANPIK_DATE IS NOT NULL", "S.CALL_RESULT LIKE ? ESCAPE '!'").doesNotContain("LIB_ID", "PHONE_ENC", "SOURCE_ENC",
+                    "S.MANPIK_DATE IS NOT NULL", "END) LIKE ? ESCAPE '!'", "FROM CALLING_SHEET_CALL L JOIN CALLING C",
+                    "RPAD(NULLIF(C.CALL_TIME, ''), 6, '0') DESC, C.CALL_ID DESC").doesNotContain("LIB_ID", "PHONE_ENC", "SOURCE_ENC",
                     "APPLICATION_DETAIL_ENC", "2468", "%literal");
             assertThat(parameters(bound)).contains("f.roundCode", "f.phoneLast4", "f.qLike", "f.callResultLike");
         }
@@ -144,11 +145,11 @@ class CallingSheetSqlContractTest {
         params.put("f", Map.of("callStatus", "NEW"));
         for (String name : List.of("selectSheets", "countSheets", "selectStatsSummary", "selectStatsByStatus")) {
             assertThat(normalized(sql(name, params)))
-                    .contains("BINARY S.CALL_STATUS IN (BINARY 'NEW', BINARY '0차', BINARY '신규')");
+                    .contains("BINARY (CASE WHEN A.CALL_ID IS NULL THEN S.CALL_STATUS", "END) IN (BINARY 'NEW', BINARY '0차', BINARY '신규')");
         }
         params.put("f", Map.of("callStatus", "2차"));
         var exact = sql("selectSheets", params);
-        assertThat(normalized(exact)).contains("BINARY S.CALL_STATUS = BINARY ?").doesNotContain("'0차'");
+        assertThat(normalized(exact)).contains("BINARY (CASE WHEN A.CALL_ID IS NULL THEN S.CALL_STATUS", "END) = BINARY ?").doesNotContain("'0차'");
         assertThat(parameters(exact)).contains("f.callStatus");
     }
 

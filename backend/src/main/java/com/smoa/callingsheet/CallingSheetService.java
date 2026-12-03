@@ -97,6 +97,8 @@ public class CallingSheetService {
 
     // ================= 조회 =================
 
+    public boolean assignmentOnly() { return repository.assignmentOnly(); }
+
     public Map<String, Object> options(AccessGrant grant) {
         requireAction(grant, ProgramAction.READ);
         ScopeSpec scope = ScopeSpec.of(grant, reference);

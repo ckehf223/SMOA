@@ -9,9 +9,18 @@
         CASE WHEN <include refid="unseparatedNotionRemarks"/> THEN S.CALLING_NOTE ELSE S.SHEET_MEMO END
     </sql>
 
+    <!-- Preserve legacy cells; use canonical linked CALLING values consistently for all read/filter/export paths. -->
+    <sql id="currentResult">(CASE WHEN A.CALL_ID IS NULL THEN COALESCE(S.CALL_RESULT, '')
+        ELSE COALESCE(NULLIF(A.CALL_RESULT_RAW, ''), A.CALL_RESULT, '') END)</sql>
+    <sql id="currentStatus">(CASE WHEN A.CALL_ID IS NULL THEN S.CALL_STATUS
+        WHEN A.CALL_SEQ = '0' THEN 'NEW'
+        WHEN A.CALL_SEQ IN ('1','2','3','4','5') THEN CONCAT(A.CALL_SEQ, '차')
+        WHEN A.CALL_SEQ = 'EXTRA' THEN '추가회차'
+        ELSE COALESCE(NULLIF(A.CALL_SEQ_NAME,''), A.CALL_SEQ) END)</sql>
+
     <sql id="columns">
-        S.SHEET_ID AS id, S.PERSON_ID AS targetId, S.CALL_STATUS AS callStatus,
-        COALESCE(S.CALL_RESULT, '') AS callResult,
+        S.SHEET_ID AS id, S.PERSON_ID AS targetId, <include refid="currentStatus"/> AS callStatus,
+        <include refid="currentResult"/> AS callResult,
         DATE_FORMAT(STR_TO_DATE(S.FIND_DATE, '%Y%m%d'), '%Y-%m-%d') AS foundDate,
         S.PERSON_NAME AS targetName, S.EMPL_ID AS introducerId,
         COALESCE(S.EMPL_NAME_HAN, '') AS introducerName, S.ORG_MSTR_CODE AS regionCode,
@@ -35,6 +44,12 @@
 
     <sql id="fromSheets">
         FROM CALLING_SHEET S LEFT JOIN USERMSTR U ON U.USER_ID = S.OWNER_USER_ID
+        LEFT JOIN CALLING A ON A.CALL_ID = (
+            SELECT C.CALL_ID FROM CALLING_SHEET_CALL L JOIN CALLING C ON C.CALL_ID = L.CALL_ID
+             WHERE L.SHEET_ID = S.SHEET_ID
+               AND C.ORG_MSTR_CODE &lt;=&gt; S.ORG_MSTR_CODE AND C.ORG_CODE &lt;=&gt; S.ORG_CODE
+             ORDER BY C.BASE_DATE DESC, RPAD(NULLIF(C.CALL_TIME, ''), 6, '0') DESC, C.CALL_ID DESC LIMIT 1
+        )
     </sql>
 
     <sql id="scope">
@@ -54,11 +69,11 @@
         </if>
         <choose>
             <when test="f.callStatus == 'NEW'">
-                AND BINARY S.CALL_STATUS IN (BINARY 'NEW', BINARY '0차', BINARY '신규')
+                AND BINARY <include refid="currentStatus"/> IN (BINARY 'NEW', BINARY '0차', BINARY '신규')
             </when>
-            <when test="f.callStatus != null"> AND BINARY S.CALL_STATUS = BINARY #{f.callStatus} </when>
+            <when test="f.callStatus != null"> AND BINARY <include refid="currentStatus"/> = BINARY #{f.callStatus} </when>
         </choose>
-        <if test="f.callResultLike != null"> AND S.CALL_RESULT LIKE #{f.callResultLike} ESCAPE '!' </if>
+        <if test="f.callResultLike != null"> AND <include refid="currentResult"/> LIKE #{f.callResultLike} ESCAPE '!' </if>
         <if test="f.foundFrom != null"> AND S.FIND_DATE &gt;= DATE_FORMAT(#{f.foundFrom}, '%Y%m%d') </if>
         <if test="f.foundTo != null"> AND S.FIND_DATE &lt;= DATE_FORMAT(#{f.foundTo}, '%Y%m%d') </if>
         <if test="f.createdFrom != null"> AND COALESCE(S.APPLIED_DTTM, S.SYS_RUSR_DTTM) &gt;= #{f.createdFrom} </if>
@@ -86,7 +101,7 @@
                 OR S.CALLING_NOTE LIKE #{f.qLike} ESCAPE '!'
                 OR (<include refid="remarks"/>) LIKE #{f.qLike} ESCAPE '!'
                 OR S.CONSULT_TOPIC LIKE #{f.qLike} ESCAPE '!'
-                OR S.CALL_STATUS LIKE #{f.qLike} ESCAPE '!'
+                OR <include refid="currentStatus"/> LIKE #{f.qLike} ESCAPE '!'
                 OR U.USER_NAME_HAN LIKE #{f.qLike} ESCAPE '!'
                 OR S.MANPIK_INFO LIKE #{f.qLike} ESCAPE '!'
                 OR EXISTS (
@@ -107,8 +122,8 @@
          ORDER BY
         <choose>
             <when test="f.sort == 'id'">S.SHEET_ID</when>
-            <when test="f.sort == 'callStatus'">S.CALL_STATUS</when>
-            <when test="f.sort == 'callResult'">S.CALL_RESULT</when>
+            <when test="f.sort == 'callStatus'"><include refid="currentStatus"/></when>
+            <when test="f.sort == 'callResult'"><include refid="currentResult"/></when>
             <when test="f.sort == 'targetName'">S.PERSON_NAME</when>
             <when test="f.sort == 'introducerName'">S.EMPL_NAME_HAN</when>
             <when test="f.sort == 'district'">
@@ -175,8 +190,8 @@
     </select>
 
     <select id="selectDistinctResults" resultType="string">
-        SELECT DISTINCT S.CALL_RESULT COLLATE utf8mb4_bin AS resultValue FROM CALLING_SHEET S
-         WHERE S.CALL_RESULT &lt;&gt; ''
+        SELECT DISTINCT <include refid="currentResult"/> COLLATE utf8mb4_bin AS resultValue <include refid="fromSheets"/>
+         WHERE <include refid="currentResult"/> &lt;&gt; ''
          <include refid="scope"/>
          ORDER BY resultValue LIMIT #{limit}
     </select>
@@ -203,8 +218,8 @@
     </select>
 
     <select id="selectDistinctStatuses" resultType="string">
-        SELECT DISTINCT S.CALL_STATUS COLLATE utf8mb4_bin AS statusValue FROM CALLING_SHEET S
-         WHERE S.CALL_STATUS &lt;&gt; ''
+        SELECT DISTINCT <include refid="currentStatus"/> COLLATE utf8mb4_bin AS statusValue <include refid="fromSheets"/>
+         WHERE <include refid="currentStatus"/> &lt;&gt; ''
          <include refid="scope"/>
          ORDER BY statusValue LIMIT #{limit}
     </select>
@@ -216,13 +231,13 @@
     </select>
 
     <select id="selectStatsByStatus" resultType="map">
-        SELECT S.CALL_STATUS COLLATE utf8mb4_bin AS labelValue, COUNT(*) AS cnt
+        SELECT <include refid="currentStatus"/> COLLATE utf8mb4_bin AS labelValue, COUNT(*) AS cnt
         <include refid="fromSheets"/> <include refid="filters"/>
         GROUP BY labelValue ORDER BY cnt DESC, labelValue
     </select>
 
     <select id="selectStatsByResult" resultType="map">
-        SELECT S.CALL_RESULT COLLATE utf8mb4_bin AS labelValue, COUNT(*) AS cnt
+        SELECT <include refid="currentResult"/> COLLATE utf8mb4_bin AS labelValue, COUNT(*) AS cnt
         <include refid="fromSheets"/> <include refid="filters"/>
         GROUP BY labelValue ORDER BY cnt DESC, labelValue
     </select>

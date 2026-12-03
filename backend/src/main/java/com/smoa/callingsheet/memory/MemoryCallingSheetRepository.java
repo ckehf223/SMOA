@@ -41,6 +41,13 @@ import com.smoa.records.RecordRepository;
 @Repository
 @Profile("local-memory")
 public class MemoryCallingSheetRepository implements CallingSheetRepository {
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.beans.factory.ObjectProvider<com.smoa.callingsheet.CallingSheetResultProjection> projection;
+
+    private SheetRow projected(SheetRow row, ScopeSpec scope) {
+        var calculator = projection == null ? null : projection.getIfAvailable();
+        return calculator == null ? row : calculator.project(row, scope);
+    }
     @Override
     public synchronized Map<Long, WorksheetSecret> worksheetSecrets(List<Long> ids, ScopeSpec scope) {
         Map<Long, WorksheetSecret> result = new TreeMap<>();
@@ -111,7 +118,7 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
         if (scope.isEmpty()) {
             return java.util.stream.Stream.empty();
         }
-        return rows.values().stream().filter(r -> SheetMatcher.matches(r, q, scope));
+        return rows.values().stream().map(r -> projected(r, scope)).filter(r -> SheetMatcher.matches(r, q, scope));
     }
 
     @Override
@@ -151,7 +158,7 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
                 || r.deleted() && !includeDeleted) {
             return Optional.empty();
         }
-        return Optional.of(r);
+        return Optional.of(projected(r, scope));
     }
 
     @Override
@@ -177,7 +184,7 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
         if (found.isEmpty()) {
             return Result.of(Outcome.NOT_FOUND);
         }
-        SheetRow cur = found.get();
+        SheetRow cur = rows.get(id); // Keep the legacy baseline, rather than persisting the derived result.
         if (cur.rowVersion() != expectedVersion) {
             return Result.of(Outcome.CONFLICT);
         }
@@ -193,7 +200,7 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
             if (u.phone() == null) phones.remove(id);
             else phones.put(id, u.phone());
         }
-        return Result.ok(next);
+        return Result.ok(projected(next, scope));
     }
 
     @Override
@@ -206,7 +213,7 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
         if (found.get().rowVersion() != expectedVersion) {
             return Result.of(Outcome.CONFLICT);
         }
-        SheetRow next = found.get().withDeleted(deleted, expectedVersion + 1, UTC.format(stamp.utcNow()));
+        SheetRow next = rows.get(id).withDeleted(deleted, expectedVersion + 1, UTC.format(stamp.utcNow()));
         rows.put(id, next);
         return Result.ok(next);
     }
@@ -219,7 +226,7 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
         }
         TreeSet<String> values = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         rows.values().stream().filter(r -> !r.deleted() && scope.covers(r.regionCode(), r.districtCode()))
-                .map(get).filter(s -> !s.isEmpty()).forEach(values::add);
+                .map(r -> projected(r, scope)).map(get).filter(s -> !s.isEmpty()).forEach(values::add);
         return values.stream().limit(limit).toList();
     }
 

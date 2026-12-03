@@ -291,7 +291,7 @@ export async function mount(ctx) {
     viewGroup('기본 보기', mainViews, false), viewGroup('콜링 상태', statusViews), viewGroup('구역', districtViews)),
     filters, editorHost, listHost,
     listOptions('calling-sheet-results', opts.results));
-  if (attempts) root.prepend(notice('info', '개발 미리보기 · 가상 데이터 전용입니다. 차수별 결과 입력을 확인할 수 있으며 서버를 종료하면 초기화됩니다.'));
+  if (attempts && opts.roundResultsPreview) root.prepend(notice('info', '개발 미리보기 · 가상 데이터 전용입니다. 차수별 결과 입력을 확인할 수 있으며 서버를 종료하면 초기화됩니다.'));
 
   async function guarded(operation, host = null) {
     try {

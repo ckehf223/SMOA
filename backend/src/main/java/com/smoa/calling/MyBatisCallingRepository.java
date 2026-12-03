@@ -44,6 +44,26 @@ class MyBatisCallingRepository implements CallingRepository {
     }
 
     @Override
+    public List<SheetCall> sheetCalls(DataScope dataScope, List<Long> ids) {
+        if (ids.isEmpty()) return List.of();
+        var params = scope(dataScope);
+        params.put("sheetIds", ids);
+        return mapper.selectSheetCalls(params).stream().map(r -> new SheetCall(((Number)r.get("sheetId")).longValue(), row(r))).toList();
+    }
+
+    @Override public Optional<SheetLink> requestReceipt(String requestId) {
+        var row = mapper.selectSheetRequest(requestId);
+        return row == null ? Optional.empty() : Optional.of(new SheetLink(((Number)row.get("sheetId")).longValue(),
+                value(row, "callingId"), requestId, value(row, "actorId"), value(row, "requestHash")));
+    }
+    @Override public Optional<Long> linkedSheet(String callingId) { return Optional.ofNullable(mapper.selectLinkedSheet(callingId)); }
+    @Override public void linkSheetCall(SheetLink link) {
+        if (mapper.insertSheetLink(Map.of("callingId",link.callingId(),"sheetId",link.sheetId(),"requestId",link.requestId(),
+                "actorId",link.actorId(),"requestHash",link.requestHash(),"sysAt",AuditStamp.current().utcNow())) != 1)
+            throw new IllegalStateException("콜링시트 기록 연결을 저장하지 못했습니다.");
+    }
+
+    @Override
     public List<CallingRecord> select(DataScope scope, Range range, int limit) {
         var params = scope(scope);
         params.put("from", compact(range.from()));

@@ -14,14 +14,16 @@ import com.smoa.permission.DataScope;
 @Repository
 @Profile("local-memory")
 class MemoryCallingRepository implements CallingRepository {
-    private final Map<String, CallingRecord> rows = new LinkedHashMap<>();
+    private final Map<String, CallingRecord> rows = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, SheetLink> sheetLinks = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, SheetLink> receipts = new java.util.concurrent.ConcurrentHashMap<>();
     private long nextId = 1;
 
     @Override
     public synchronized List<CallingRecord> select(DataScope scope, Range range, int limit) {
         return rows.values().stream().filter(row -> scope.covers(row.subject().district()))
                 .filter(row -> CallingAttempts.inRange(row, range))
-                .sorted(CallingAttempts.NEWEST).limit(limit).toList();
+                .sorted(CallingAttempts.NEWEST.thenComparing(r -> new java.math.BigInteger(r.id()))).limit(limit).toList();
     }
 
     @Override
@@ -31,8 +33,26 @@ class MemoryCallingRepository implements CallingRepository {
     }
 
     @Override
-    public synchronized Optional<CallingRecord> find(DataScope scope, String id) {
+    public Optional<CallingRecord> find(DataScope scope, String id) {
         return Optional.ofNullable(rows.get(id)).filter(row -> scope.covers(row.subject().district()));
+    }
+
+    @Override
+    public List<SheetCall> sheetCalls(DataScope scope, List<Long> ids) {
+        return sheetLinks.values().stream().filter(link -> ids.contains(link.sheetId()))
+                .flatMap(link -> find(scope, link.callingId()).stream().map(row -> new SheetCall(link.sheetId(), row))).toList();
+    }
+
+    @Override public Optional<SheetLink> requestReceipt(String id) { return Optional.ofNullable(receipts.get(id)); }
+    @Override public Optional<Long> linkedSheet(String id) { return Optional.ofNullable(sheetLinks.get(id)).map(SheetLink::sheetId); }
+    @Override public synchronized void linkSheetCall(SheetLink link) {
+        if (receipts.containsKey(link.requestId())) throw new IllegalStateException("중복 콜링 요청입니다.");
+        sheetLinks.put(link.callingId(), link);
+        receipts.put(link.requestId(), link);
+    }
+    @Override public synchronized void undoSheetLink(String id) {
+        SheetLink link = sheetLinks.remove(id);
+        if (link != null) receipts.remove(link.requestId());
     }
 
     @Override

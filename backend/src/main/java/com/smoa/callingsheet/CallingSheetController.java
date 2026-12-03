@@ -40,7 +40,7 @@ import com.smoa.security.CurrentAccount;
 public class CallingSheetController {
 
     @org.springframework.beans.factory.annotation.Autowired
-    private org.springframework.beans.factory.ObjectProvider<com.smoa.calling.CallingSheetRoundPreview> roundPreview;
+    private org.springframework.beans.factory.ObjectProvider<com.smoa.calling.CallingSheetAttemptsService> roundPreview;
 
     public record BatchBody(List<Map<String, Object>> items) {
     }
@@ -63,6 +63,7 @@ public class CallingSheetController {
             result.put("roundResultsEnabled", true);
             result.put("canRecordAttempts", preview.canWrite(grant()));
             result.put("defaultCaller", grant().account().displayName());
+            result.put("roundResultsPreview", !service.assignmentOnly());
         }
         return result;
     }
