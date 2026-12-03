@@ -43,7 +43,9 @@ class PerformanceRegressionTest {
                 Map.of("regionCode", "R1", "districtCode", "D2", "groupKey", "1반", "findings", 3L)));
         when(activities.read(any(), any(), any(), nullable(String.class), anyMap())).thenReturn(new PerformanceParticipation.Summary(List.of(
                 Map.of("regionCode", "R1", "districtCode", "D2", "groupKey", "1반", "activities", 4L, "minutes", 60L)), List.of(), List.of(), List.of()));
-        var service = new PerformanceService(analytics, mapper, scope, activities);
+        var classScopes = mock(ClassReportScope.class);
+        when(classScopes.resolve(eq(grant), anyString())).thenReturn(new ClassReportScope.Access(DataScope.org(Set.of(r1, r2)), null));
+        var service = new PerformanceService(analytics, mapper, activities, classScopes);
         var classes = service.overview(grant, "classData", "2026-11-01", "2026-11-27", null, null, null, null);
         assertThat(classes.rows()).hasSize(1);
         assertThat(classes.rows().getFirst().group()).isEqualTo("1반");
@@ -76,7 +78,9 @@ class PerformanceRegressionTest {
         when(mapper.selectPerformancePeople(anyMap(), any(), anyList(), anyBoolean())).thenReturn(List.of(
                 Map.of("regionCode", "R1", "districtCode", "D10", "groupKey", "1", "findings", 2L),
                 Map.of("regionCode", "R1", "districtCode", "D1", "groupKey", "3", "findings", 3L)));
-        var service = new PerformanceService(analytics, mapper, scope, activities);
+        var classScopes = mock(ClassReportScope.class);
+        when(classScopes.resolve(eq(grant), anyString())).thenReturn(new ClassReportScope.Access(DataScope.org(Set.of(tenth, first)), null));
+        var service = new PerformanceService(analytics, mapper, activities, classScopes);
         assertThat(service.overview(grant, "memberData", "2026-11-01", "2026-11-27", null, null, null, null).rows())
                 .extracting(PerformanceService.Line::district).containsExactly("1구역", "10구역");
         assertThat(service.overview(grant, "classData", "2026-11-01", "2026-11-27", null, null, null, null).rows())

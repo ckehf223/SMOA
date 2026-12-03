@@ -177,7 +177,26 @@ public class BusinessService {
     }
 
     public Map<String, Object> goals(AccessGrant grant, Filters filters) {
+        return goals(grant, filters, null);
+    }
+
+    /** Class-report read only: include unscoped whole-class targets only when their region is unambiguous. */
+    public Map<String, Object> classReportGoals(AccessGrant grant, Filters filters,
+            List<com.smoa.analytics.ClassReportScope.ClassKey> classes) {
+        if (!grant.canAll("classData", com.smoa.program.ProgramAction.ACCESS, com.smoa.program.ProgramAction.READ)) {
+            throw ApiException.forbidden("REPORT_ACCESS_DENIED", "반별 자료 조회 권한을 확인해 주세요.");
+        }
+        return goals(grant, filters, classes);
+    }
+
+    private Map<String, Object> goals(AccessGrant grant, Filters filters,
+            List<com.smoa.analytics.ClassReportScope.ClassKey> classes) {
         var query = query(grant, filters);
+        if (classes != null && grant.scope().type() == ScopeType.ORG && query.get("regionCode") == null) {
+            var regions = reference.activeDistricts().stream().map(DistrictKey::regionCode).distinct().toList();
+            if (regions.size() == 1) query.put("classReportGoals", classes.stream()
+                    .filter(c -> c.regionCode().equals(regions.getFirst())).toList());
+        }
         var registered = mapper.selectCodes(query);
         var stageCodes = new LinkedHashMap<String, Map<String, Object>>();
         registered.stream().filter(item -> "JD01".equals(text(item, "groupCode")))

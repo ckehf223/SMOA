@@ -16,14 +16,18 @@ import com.smoa.module.mapper.AnalyticsMapper;
 import com.smoa.permission.DistrictKey;
 import com.smoa.permission.ScopeType;
 import com.smoa.reference.ReferenceRepository;
-import com.smoa.scope.ScopeEnforcer;
 
 @Service
 @Profile({"local", "prod"})
 public class PerformanceService {
 
     public record Filter(String from, String to, String regionCode, String districtCode, String className,
-            String classification, String mode, String employment) {
+            String classification, String mode, String employment,
+            @com.fasterxml.jackson.annotation.JsonIgnore List<ClassReportScope.ClassKey> classScope) {
+        public Filter(String from, String to, String regionCode, String districtCode, String className,
+                String classification, String mode, String employment) {
+            this(from, to, regionCode, districtCode, className, classification, mode, employment, null);
+        }
         public Filter(String from, String to, String regionCode, String districtCode, String className,
                 String classification, String mode) {
             this(from, to, regionCode, districtCode, className, classification, mode, null);
@@ -56,15 +60,16 @@ public class PerformanceService {
 
     private final AnalyticsService analytics;
     private final AnalyticsMapper mapper;
-    private final ScopeEnforcer enforcer;
+    private final ClassReportScope classScopes;
 
     private final PerformanceParticipation participation;
 
-    public PerformanceService(AnalyticsService analytics, AnalyticsMapper mapper, ScopeEnforcer enforcer, PerformanceParticipation participation) {
+    public PerformanceService(AnalyticsService analytics, AnalyticsMapper mapper, PerformanceParticipation participation,
+            ClassReportScope classScopes) {
         this.analytics = analytics;
         this.mapper = mapper;
-        this.enforcer = enforcer;
         this.participation = participation;
+        this.classScopes = classScopes;
     }
 
     public Overview overview(AccessGrant grant, String program, String from, String to, String region, String district,
@@ -82,11 +87,13 @@ public class PerformanceService {
             case "stagePerformance", "regionData" -> "STAGE";
             default -> throw ApiException.notFound("통계 메뉴를 찾을 수 없습니다.");
         };
+        var access = classScopes.resolve(grant, program);
+        String selectedClass = access.classFilter(optional(className, 60));
         Filter filter = new Filter(query.from(), query.to(), query.regionCode(), query.districtCode(),
-                optional(className, 60), optional(classification, 60), mode, optional(employment, 60));
+                selectedClass, optional(classification, 60), mode, optional(employment, 60), access.classes());
         boolean stageView = "STAGE".equals(mode);
         List<Metric> metrics = stageView ? STAGES : ALL_METRICS;
-        var scope = enforcer.effectiveScope(grant);
+        var scope = access.scope();
         if (region != null && !scope.covers(new DistrictKey(region, district))) {
             throw ApiException.forbidden("OUT_OF_SCOPE", "접근할 수 없는 구역입니다.");
         }
@@ -113,6 +120,12 @@ public class PerformanceService {
         Map<String, String> classes = combineClasses ? analytics.classNames() : Map.of();
         for (var source : List.of(findings, detail.counts())) {
             for (var row : source) {
+                var rowRegion = java.util.Objects.toString(row.get("regionCode"), "");
+                var rowDistrict = java.util.Objects.toString(row.get("districtCode"), "");
+                if (access.classes() != null && (!DistrictKey.valid(rowRegion, rowDistrict)
+                        || !scope.covers(new DistrictKey(rowRegion, rowDistrict)))) continue;
+                if (!access.includes(java.util.Objects.toString(row.get("regionCode"), ""),
+                        java.util.Objects.toString(row.get("groupKey"), ""))) continue;
                 if (combineClasses && !ReportFilterOptions.visibleClass(java.util.Objects.toString(row.get("groupKey"), ""), classes)) continue;
                 if (selected == null || selected.equals(ReportFilterOptions.memberKey(row, "groupKey"))) {
                     accumulate(counts, row, total, labels, rows, combineClasses, classes);

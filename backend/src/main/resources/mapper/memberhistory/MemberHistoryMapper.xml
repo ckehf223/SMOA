@@ -55,6 +55,15 @@
          WHERE <include refid="scopedPair"><property name="a" value="R"/></include>
     </select>
 
+    <sql id="classReportScope">
+        <if test="f.classScope != null">
+            AND (1 = 0
+            <foreach collection="f.classScope" item="cls">
+                OR (R.ORG_MSTR_CODE = #{cls.regionCode} AND R.FIND_BAN_CODE IN (#{cls.code}, #{cls.label}, #{cls.alias}))
+            </foreach>
+            )
+        </if>
+    </sql>
     <select id="findingGroups" resultType="map">
         WITH <include refid="com.smoa.module.mapper.AnalyticsMapper.dashboardPeopleSource"/>, facts AS (
             SELECT R.ORG_MSTR_CODE AS regionCode, R.ORG_CODE AS districtCode,
@@ -69,6 +78,7 @@
               FROM dashboard_people R
              WHERE R.FIND_DATE <include refid="com.smoa.module.mapper.AnalyticsMapper.period"/>
                AND <include refid="scopedPair"><property name="a" value="R"/></include>
+               <include refid="classReportScope"/>
                <if test="f.regionCode != null">
                    AND R.ORG_MSTR_CODE = #{f.regionCode} AND R.ORG_CODE = #{f.districtCode}
                </if>

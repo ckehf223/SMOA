@@ -14,6 +14,8 @@ import com.smoa.permission.DistrictKey;
 public interface AnalyticsMapper {
     Map<String, Object> dashboardSchema();
 
+    List<Map<String, Object>> currentDistrictClasses(@Param("asOf") String asOf);
+
     List<Map<String, Object>> memberDisplayOrder(@Param("f") Query filter, @Param("districts") List<DistrictKey> districts,
             @Param("unassigned") boolean unassigned);
 

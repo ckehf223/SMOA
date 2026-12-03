@@ -1,0 +1,68 @@
+package com.smoa.analytics;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import java.util.List;
+import java.util.Map;
+import org.apache.ibatis.builder.xml.XMLMapperBuilder;
+import org.apache.ibatis.mapping.BoundSql;
+import org.apache.ibatis.session.Configuration;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import com.smoa.memberhistory.MemberHistoryService;
+import com.smoa.permission.DistrictKey;
+
+class ClassReportSqlTest {
+    private static final Configuration CONFIG = new Configuration();
+    @BeforeAll
+    static void load() throws Exception {
+        for (String path : List.of("mapper/module/RecordsMapper.xml", "mapper/module/AnalyticsMapper.xml", "mapper/memberhistory/MemberHistoryMapper.xml", "mapper/organization/BusinessMapper.xml")) {
+            try (var stream = ClassReportSqlTest.class.getClassLoader().getResourceAsStream(path)) {
+                new XMLMapperBuilder(stream,CONFIG,path,CONFIG.getSqlFragments()).parse();
+            }
+        }
+    }
+    @Test
+    void summaryAndFindingDetailBindBothRegionAndClassAndKeepDistrictScope() {
+        var classes = List.of(new ClassReportScope.ClassKey("R1", "1B", "1반", "1"));
+        var summary = new PerformanceService.Filter("2026-11-01","2026-11-30",null,null,null,null,"CLASS",null,classes);
+        var detail = new MemberHistoryService.Criteria("2026-11-01","2026-11-30",null,null,null,null,null,classes);
+        assertScope(sql("com.smoa.module.mapper.AnalyticsMapper.selectPerformancePeople",summary),"R.BAN_CODE");
+        assertScope(sql("com.smoa.memberhistory.MemberHistoryMapper.findingGroups",detail),"R.FIND_BAN_CODE");
+    }
+    @Test
+    void emptyClassPermissionFailsClosedEvenWhenDistrictsAreSupplied() {
+        var filter = new PerformanceService.Filter(null,null,null,null,null,null,"CLASS",null,List.of());
+        assertThat(text(sql("com.smoa.module.mapper.AnalyticsMapper.selectPerformancePeople",filter))).contains("AND (1 = 0 )");
+    }
+    @Test
+    void membershipUsesEffectiveRosterAndActiveOrganizations() {
+        var bound = CONFIG.getMappedStatement("com.smoa.module.mapper.AnalyticsMapper.currentDistrictClasses")
+                .getBoundSql(Map.of("asOf","20261203"));
+        assertThat(text(bound)).contains("SELECT DISTINCT", "D.USE_IND = 'Y'", "O.USE_IND = 'Y'", "MAX(V.EFF_DATE_FROM)",
+                "? BETWEEN V.EFF_DATE_FROM AND V.EFF_DATE_TO").doesNotContain("20261203", "EMPL_NAME_HAN");
+    }
+    @Test
+    void wholeClassGoalsAreBoundAndNormalGoalQueriesKeepDistrictScope() {
+        var params = new java.util.HashMap<String,Object>();
+        params.put("unassigned",false);params.put("districts",List.of(new DistrictKey("R1","D1")));params.put("libraryId","SYSTEM");
+        String id="com.smoa.organization.persistence.BusinessMapper.selectGoals";
+        String normal=text(CONFIG.getMappedStatement(id).getBoundSql(params));
+        assertThat(normal).contains("s.ORG_MSTR_CODE = ?").doesNotContain("AND s.TYPE = 'BAN'");
+        params.put("classReportGoals",List.of(new ClassReportScope.ClassKey("R1","1B","1반","1")));
+        String scoped=text(CONFIG.getMappedStatement(id).getBoundSql(params));
+        assertThat(scoped).contains("AND s.TYPE = 'BAN'", "s.ORG_MSTR_CODE IS NULL AND s.ORG_CODE IS NULL", "s.BAN_CODE IN (?, ?, ?)")
+                .doesNotContain("1B", "1반");
+    }
+    private static BoundSql sql(String id,Object filter) {
+        return CONFIG.getMappedStatement(id).getBoundSql(Map.of("f",filter,"schema",Map.of(),"unassigned",false,
+                "districts",List.of(new DistrictKey("R1","D1"),new DistrictKey("R1","D3"))));
+    }
+    private static String text(BoundSql sql) { return sql.getSql().replaceAll("\\s+"," ").trim(); }
+    private static void assertScope(BoundSql bound,String column) {
+        assertThat(text(bound)).contains("R.ORG_MSTR_CODE = ?", "R.ORG_CODE = ?", column+" IN (?, ?, ?)")
+                .doesNotContain("R1", "1반");
+        assertThat(bound.getParameterMappings()).extracting(org.apache.ibatis.mapping.ParameterMapping::getProperty)
+                .anyMatch(p->p.contains("cls_") && p.endsWith(".regionCode"))
+                .anyMatch(p->p.contains("cls_") && p.endsWith(".code"));
+    }
+}

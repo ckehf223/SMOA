@@ -360,6 +360,32 @@ class BusinessServiceTest {
         return (List<Map<String, Object>>) response.get("items");
     }
 
+    @Test
+    void wholeClassTargetsAreAvailableOnlyForExplicitClassReportsInOneActiveRegion() {
+        when(library.id()).thenReturn("test-library");
+        when(reference.activeDistricts()).thenReturn(Set.of(DISTRICT));
+        var base=grant();
+        var reader=new AccessGrant(base.account(),base.packageId(),base.packageName(),true,false,
+                Map.of("classData",new com.smoa.permission.ActionPermission(true,true,false,false)),Map.of(),base.scope());
+        var classes=List.of(new com.smoa.analytics.ClassReportScope.ClassKey("R1","1B","1반","1"));
+        service.classReportGoals(reader,filters(null,null,"2026-11-01","2026-11-30",null),classes);
+        when(reference.activeDistricts()).thenReturn(Set.of(DISTRICT,new DistrictKey("R2","D1")));
+        service.classReportGoals(reader,filters(null,null,"2026-11-01","2026-11-30",null),classes);
+        service.goals(reader,filters(null,null,"2026-11-01","2026-11-30",null));
+        @SuppressWarnings("unchecked") ArgumentCaptor<Map<String,Object>> query=ArgumentCaptor.forClass(Map.class);
+        verify(mapper,times(3)).selectGoals(query.capture());
+        assertThat(query.getAllValues().get(0)).containsEntry("classReportGoals",classes);
+        assertThat(query.getAllValues().get(1)).doesNotContainKey("classReportGoals");
+        assertThat(query.getAllValues().get(2)).doesNotContainKey("classReportGoals");
+    }
+
+    @Test
+    void wholeClassTargetsRequireClassDataReadPermission() {
+        assertThatThrownBy(()->service.classReportGoals(grant(),filters(null,null,null,null,null),List.of()))
+                .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("REPORT_ACCESS_DENIED"));
+        verify(mapper,never()).selectGoals(anyMap());
+    }
+
     private static AccessGrant grant() {
         return new AccessGrant(new Account("account", "user", "검증계정", "pkg", "hash", true, 1),
                 "pkg", "패키지", true, false, Map.of(), Map.of(), DataScope.org(List.of(DISTRICT)));

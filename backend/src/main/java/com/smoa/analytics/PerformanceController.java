@@ -25,15 +25,19 @@ public class PerformanceController {
 
     private final AnalyticsService analytics;
     private final PerformanceService performance;
+    private final ClassReportScope classScopes;
 
-    public PerformanceController(AnalyticsService analytics, PerformanceService performance) {
+    public PerformanceController(AnalyticsService analytics, PerformanceService performance, ClassReportScope classScopes) {
         this.analytics = analytics;
         this.performance = performance;
+        this.classScopes = classScopes;
     }
 
     @GetMapping("/options")
-    public List<AnalyticsService.DistrictOption> options() {
-        return analytics.districts(CurrentAccount.require());
+    public List<AnalyticsService.DistrictOption> options(@PathVariable String program) {
+        var access = classScopes.resolve(CurrentAccount.require(), program);
+        return analytics.districtNames(access.scope()).entrySet().stream()
+                .map(e -> new AnalyticsService.DistrictOption(e.getKey().regionCode(), e.getKey().districtCode(), e.getValue())).toList();
     }
 
     @GetMapping("/data/summary")

@@ -42,7 +42,8 @@ class MemberHistoryServiceTest {
     private final ReferenceRepository reference = mock(ReferenceRepository.class);
     private final SystemSettingsService settings = mock(SystemSettingsService.class);
     private final MemberHistoryService service = new MemberHistoryService(mapper, analytics, reference,
-            new ScopeEnforcer(reference), settings);
+            new ScopeEnforcer(reference), settings,
+            new com.smoa.analytics.ClassReportScope(analytics, reference, new ScopeEnforcer(reference)));
 
     @Test
     void fullTimeUsesCurrentRosterKeepsZerosAndCombinesPreviousWeekAndHistoricalHoldings() throws Exception {
@@ -176,7 +177,34 @@ class MemberHistoryServiceTest {
         assertThatThrownBy(() -> service.findingDetail(grant(DataScope.org(Set.of(FIRST)), true), "classData", null, null,
                 "R2", "D1", null, null, null)).isInstanceOfSatisfying(ApiException.class,
                         error -> assertThat(error.code()).isEqualTo("OUT_OF_SCOPE"));
-        verifyNoInteractions(mapper, analytics, settings);
+        verifyNoInteractions(mapper, settings);
+        org.mockito.Mockito.verify(analytics, org.mockito.Mockito.never()).dashboardSchema();
+    }
+
+    @Test
+    void classFindingDetailIncludesPeersAndFiltersMixedClassRows() {
+        var peer=new DistrictKey("R1","D3");
+        when(reference.activeDistricts()).thenReturn(Set.of(FIRST,peer,OTHER));
+        when(reference.displayCodes("PS02")).thenReturn(Map.of("1B","1반","2B","2반"));
+        when(analytics.currentDistrictClasses(org.mockito.ArgumentMatchers.anyString())).thenReturn(List.of(
+                Map.of("regionCode","R1","districtCode","D1","className","1B"),
+                Map.of("regionCode","R1","districtCode","D3","className","1B"),
+                Map.of("regionCode","R2","districtCode","D1","className","1B")));
+        when(mapper.findingGroups(any(),any(),any(),org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(List.of(
+                classFact("R1","D1","1B",2),classFact("R1","D3","1B",3),
+                classFact("R1","D3","2B",100),classFact("R2","D1","1B",200)));
+        var result=service.findingDetail(grant(DataScope.org(Set.of(FIRST)),true),"classData","2026-11-23","2026-11-29",
+                null,null,null,null,null);
+        assertThat(result.findings()).isEqualTo(5);
+        assertThat(result.choices()).extracting(MemberHistoryService.Choice::label).containsExactly("1반");
+        when(mapper.findingGroups(any(),any(),any(),org.mockito.ArgumentMatchers.anyBoolean()))
+                .thenReturn(List.of(classFact("R1","D3","1B",3)));
+        assertThat(service.findingDetail(grant(DataScope.org(Set.of(FIRST)),true),"classData","2026-11-23","2026-11-29",
+                "R1","D3","1반",null,null).findings()).isEqualTo(3);
+    }
+    private static Map<String,Object> classFact(String region,String district,String cls,int count) {
+        return Map.of("regionCode",region,"districtCode",district,"className",cls,"memberKey","id:fixture",
+                "day","2026-11-24","weekday",1,"amount",count);
     }
 
     private static Map<String, Object> roster(String id, String name, boolean fullTime) {

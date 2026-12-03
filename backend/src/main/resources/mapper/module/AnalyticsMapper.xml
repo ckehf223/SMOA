@@ -257,8 +257,29 @@
                      (c.CODE_NAME_HAN = R.CLASS2_CODE AND c.BASE_CODE = #{f.classification}))))</otherwise></choose>
         </if>
     </sql>
+    <select id="currentDistrictClasses" resultType="map">
+        SELECT DISTINCT E.ORG_MSTR_CODE AS regionCode, E.ORG_CODE AS districtCode, E.BAN_CODE AS className
+          FROM PSMSTR E
+          JOIN ORGDTL D ON D.ORG_MSTR_CODE = E.ORG_MSTR_CODE AND D.ORG_CODE = E.ORG_CODE AND D.USE_IND = 'Y'
+          JOIN ORGMSTR O ON O.ORG_MSTR_CODE = D.ORG_MSTR_CODE AND O.USE_IND = 'Y'
+         WHERE E.EFF_DATE_FROM = (SELECT MAX(V.EFF_DATE_FROM) FROM PSMSTR V
+                    WHERE V.EMPL_ID = E.EMPL_ID AND #{asOf} BETWEEN V.EFF_DATE_FROM AND V.EFF_DATE_TO)
+           AND NULLIF(TRIM(E.BAN_CODE), '') IS NOT NULL
+         ORDER BY E.ORG_MSTR_CODE, E.ORG_CODE, E.BAN_CODE
+    </select>
+
+    <sql id="classReportScope">
+        <if test="f.classScope != null">
+            AND (1 = 0
+            <foreach collection="f.classScope" item="cls">
+                OR (R.ORG_MSTR_CODE = #{cls.regionCode} AND R.BAN_CODE IN (#{cls.code}, #{cls.label}, #{cls.alias}))
+            </foreach>
+            )
+        </if>
+    </sql>
     <sql id="performanceFilter">
         <include refid="scope"/>
+        <include refid="classReportScope"/>
         <if test="f.className != null">
             <choose><when test="f.className == '__unclassified__'">AND NULLIF(TRIM(R.BAN_CODE), '') IS NULL</when>
             <otherwise>AND (R.BAN_CODE = #{f.className} OR EXISTS (SELECT 1 FROM CDBASE c

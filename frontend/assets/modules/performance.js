@@ -147,7 +147,7 @@ function renderOverview(results, data, group, districtName, classification, clas
   ];
   const stages = reportTable(group ? '기간 내 단계별 실적' : '기간별 단계 실적과 비율', [...columns, ...(group ? stageColumns : counts)], visible,
     '선택 조건에 해당하는 실적이 없습니다.', group
-      ? '찾은 날짜와 저장된 단계 날짜를 기준으로 집계합니다. 반별 조회는 권한 내 조회 구역의 같은 반을 합산합니다.'
+      ? '찾은 날짜와 저장된 단계 날짜를 기준으로 집계합니다.' + (group === '반' ? ' 담당 구역이 포함된 반 전체를 조회할 수 있습니다. 구역을 선택하면 해당 구역만 집계합니다.' : '')
       : '각 칸에 신규 건수, 직전 단계 대비 비율, 조회 범위 전체 비율과의 차이를 표시합니다.');
   const participation = group && reportTable(group === '반' ? '반별 참여 데이터' : '개인별 참여와 실적',
     [...columns, ...activityColumns], visible, '선택 조건에 해당하는 활동이 없습니다.',

@@ -16,6 +16,7 @@ import org.springframework.stereotype.Service;
 import com.smoa.access.AccessGrant;
 import com.smoa.analytics.PerformanceService.Filter;
 import com.smoa.analytics.ReportFilterOptions;
+import com.smoa.analytics.ClassReportScope;
 import com.smoa.callingsheet.PhoneMasker;
 import com.smoa.organization.BusinessService;
 import com.smoa.permission.DataScope;
@@ -75,6 +76,7 @@ public class PerformanceParticipation {
         var groups = new LinkedHashMap<String, ClassActivity>();
         var employees = new HashMap<Worker, String>();
         for (var row : roster) {
+            if (!classVisible(request, scope, row.district(), row.className())) continue;
             if (!dimension(request.className(), row.className(), classes) || !job(request.employment(), row.jobCode(), jobs)) continue;
             Worker worker = worker(row.district(), row.id(), row.name());
             if (!selected(worker, member)) continue;
@@ -88,6 +90,7 @@ public class PerformanceParticipation {
         var spans = new HashMap<SegmentGroup, List<FindingAnalysis.Span>>();
         var intervals = new ArrayList<Interval>();
         for (var row : data.activities()) {
+            if (!classVisible(request, scope, row.district(), row.className())) continue;
             if (row.date() == null || !dimension(request.className(), row.className(), classes)
                     || !job(request.employment(), row.jobCode(), jobs)) continue;
             var span = FindingAnalysis.clipped(row, filter);
@@ -120,6 +123,7 @@ public class PerformanceParticipation {
             tally.get(entry.getKey()).minutes = merged.stream().mapToLong(FindingAnalysis.Span::minutes).sum();
         }
         for (var row : data.findings()) {
+            if (!classVisible(request, scope, row.district(), row.className())) continue;
             if (row.district() == null || !filter.includes(row.date()) || row.time() == null || !"노방".equals(row.classification())
                     || !dimension(request.classification(), row.classification(), kinds)
                     || !dimension(request.className(), row.className(), classes) || !job(request.employment(), row.jobCode(), jobs)) continue;
@@ -142,8 +146,10 @@ public class PerformanceParticipation {
         if (byClass) {
             var conditions = new BusinessService.Filters(request.regionCode(), request.districtCode(), request.from(), request.to(),
                     null, null, "all", null, null, null, null, null, null, null);
-            markStatuses(business.regionalActivity(grant, conditions), employees, groups);
-            if (request.from() != null && request.to() != null) goals = goals(business.goals(grant, conditions), request, classes);
+            var readGrant = request.classScope() == null ? grant : new ClassReportScope.Access(scope, request.classScope()).readGrant(grant);
+            markStatuses(business.regionalActivity(readGrant, conditions), employees, groups);
+            if (request.from() != null && request.to() != null) goals = goals(request.classScope() == null
+                    ? business.goals(readGrant, conditions) : business.classReportGoals(readGrant, conditions, request.classScope()), request, classes);
         }
         var engagement = groups.entrySet().stream().map(e -> {
             var v = e.getValue();
@@ -154,6 +160,11 @@ public class PerformanceParticipation {
                 ReferenceRepository.displayPosition(List.copyOf(classes.values()), item.className())).thenComparing(Engagement::className)).toList();
         intervals.sort(java.util.Comparator.comparing(Interval::date).thenComparing(Interval::start).thenComparing(Interval::name));
         return new Summary(values, intervals, byClass ? engagement : List.of(), goals);
+    }
+
+    private static boolean classVisible(Filter request, DataScope scope, DistrictKey district, String className) {
+        return request.classScope() == null || scope.covers(district)
+                && ClassReportScope.allows(request.classScope(), district == null ? null : district.regionCode(), className);
     }
 
     private static void markStatuses(Map<String, Object> data, Map<Worker, String> employees, Map<String, ClassActivity> groups) {
@@ -178,6 +189,10 @@ public class PerformanceParticipation {
             if (!(value instanceof Map<?, ?> row) || !"BAN".equals(row.get("goalType"))
                     || !filter.from().equals(Objects.toString(row.get("from"))) || !filter.to().equals(Objects.toString(row.get("to")))) continue;
             String cls = Objects.toString(row.get("className"), "");
+            String region = Objects.toString(row.get("regionCode"), null);
+            boolean wholeClass = region == null && row.get("districtCode") == null;
+            if (!(wholeClass ? ClassReportScope.allowsWholeClass(filter.classScope(), cls)
+                    : ClassReportScope.allows(filter.classScope(), region, cls))) continue;
             if (!dimension(filter.className(), cls, classes) || !ReportFilterOptions.visibleClass(cls, classes)) continue;
             grouped.computeIfAbsent(new Key(classes.getOrDefault(cls, cls), Objects.toString(row.get("stageName"))), ignored -> new ArrayList<>())
                     .add(new Target(row.get("districtCode") == null, ((Number) row.get("actual")).longValue(), ((Number) row.get("target")).longValue()));

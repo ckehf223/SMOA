@@ -24,7 +24,6 @@ import com.smoa.callingsheet.PhoneMasker;
 import com.smoa.module.mapper.AnalyticsMapper;
 import com.smoa.permission.ScopeType;
 import com.smoa.reference.ReferenceRepository;
-import com.smoa.scope.ScopeEnforcer;
 import com.smoa.security.CurrentAccount;
 import com.smoa.settings.SystemSettingsService;
 
@@ -40,28 +39,31 @@ public class ReportFilterOptions {
 
     private final AnalyticsMapper mapper;
     private final ReferenceRepository reference;
-    private final ScopeEnforcer scopes;
     private final SystemSettingsService settings;
+    private final ClassReportScope classScopes;
 
-    public ReportFilterOptions(AnalyticsMapper mapper, ReferenceRepository reference, ScopeEnforcer scopes,
-            SystemSettingsService settings) {
+    public ReportFilterOptions(AnalyticsMapper mapper, ReferenceRepository reference,
+            SystemSettingsService settings, ClassReportScope classScopes) {
         this.mapper = mapper;
         this.reference = reference;
-        this.scopes = scopes;
         this.settings = settings;
+        this.classScopes = classScopes;
     }
 
     @GetMapping("/api/programs/{program:regionData|memberData|classData|stagePerformance|stages}/data/filter-options")
     @Transactional(readOnly = true)
     public Choices choices(@PathVariable String program) {
         var grant = CurrentAccount.require();
-        var scope = scopes.effectiveScope(grant);
+        var access = classScopes.resolve(grant, program);
+        var scope = access.scope();
         boolean includeMembers = "memberData".equals(program) || "stages".equals(program);
         String today = LocalDate.now(ZoneId.of("Asia/Seoul")).toString();
         var schema = mapper.dashboardSchema();
         var rows = scope.isEmptyAssignment() ? List.<Map<String, Object>>of() : mapper.performanceOptions(
                 schema, new AnalyticsService.Query(null, today, null, null),
                 List.copyOf(scope.districts()), scope.type() == ScopeType.ALL, includeMembers);
+        if ("classData".equals(program)) rows = rows.stream()
+                .filter(row -> access.includes(text(row, "regionCode"), text(row, "className"))).toList();
         var classes = reference.displayCodes("PS02");
         var jobs = reference.displayCodes("PS03");
         var kinds = reference.displayCodes("AT02");
@@ -82,7 +84,9 @@ public class ReportFilterOptions {
                 .map(d -> new Pair(d.regionCode(), d.districtCode())).toList();
         List<Option> classOptions = options(classes, rows, "className");
         if ("classData".equals(program)) classOptions = classOptions.stream()
-                .filter(option -> visibleClass(option.value(), classes)).toList();
+                .filter(option -> visibleClass(option.value(), classes))
+                .filter(option -> access.classes() == null || access.classes().stream().anyMatch(c -> c.code().equals(option.value())))
+                .toList();
         return new Choices(districts, settings.read(grant).weekStart(), classOptions,
                 jobs.entrySet().stream().filter(e -> isEmploymentLabel(e.getValue()))
                         .map(e -> new Option(e.getKey(), e.getValue())).toList(), options(kinds, rows, "classification"), ordered);

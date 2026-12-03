@@ -149,7 +149,22 @@
           <include refid="districtNames"/>
           LEFT JOIN CDBASE c ON c.PATTERN_ID = 'PS02' AND c.BASE_CODE = s.BAN_CODE
          WHERE s.TYPE IN ('GU', 'BAN')
-         <include refid="scope"><property name="a" value="s"/></include>
+         <choose>
+             <when test="classReportGoals != null and regionCode == null">
+                 AND s.TYPE = 'BAN'
+                 AND (1 = 0
+                     <foreach collection="classReportGoals" item="cls">
+                         OR s.BAN_CODE IN (#{cls.code}, #{cls.label}, #{cls.alias})
+                     </foreach>
+                 )
+                 AND ((s.ORG_MSTR_CODE IS NULL AND s.ORG_CODE IS NULL)
+                     <foreach collection="districts" item="district">
+                         OR (s.ORG_MSTR_CODE = #{district.regionCode} AND s.ORG_CODE = #{district.districtCode})
+                     </foreach>
+                 )
+             </when>
+             <otherwise><include refid="scope"><property name="a" value="s"/></include></otherwise>
+         </choose>
          <if test="id != null">AND s.TARGET_ID = #{id}</if>
          <if test="from != null">AND s.END_DATE &gt;= REPLACE(#{from}, '-', '')</if>
          <if test="to != null">AND s.START_DATE &lt;= REPLACE(#{to}, '-', '')</if>

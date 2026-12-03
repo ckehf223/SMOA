@@ -23,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.smoa.access.AccessGrant;
+import com.smoa.analytics.ClassReportScope;
 import com.smoa.callingsheet.PhoneMasker;
 import com.smoa.common.ApiException;
 import com.smoa.module.mapper.AnalyticsMapper;
@@ -52,18 +53,26 @@ public class MemberHistoryService {
     private final ReferenceRepository reference;
     private final ScopeEnforcer scope;
     private final SystemSettingsService settings;
+    private final ClassReportScope classScopes;
 
     public MemberHistoryService(MemberHistoryMapper mapper, AnalyticsMapper analytics, ReferenceRepository reference,
-            ScopeEnforcer scope, SystemSettingsService settings) {
+            ScopeEnforcer scope, SystemSettingsService settings, ClassReportScope classScopes) {
         this.mapper = mapper;
         this.analytics = analytics;
         this.reference = reference;
         this.scope = scope;
         this.settings = settings;
+        this.classScopes = classScopes;
     }
 
     public record Criteria(String from, String to, String regionCode, String districtCode, String className,
-            String classification, String employment) { }
+            String classification, String employment,
+            @com.fasterxml.jackson.annotation.JsonIgnore List<ClassReportScope.ClassKey> classScope) {
+        public Criteria(String from, String to, String regionCode, String districtCode, String className,
+                String classification, String employment) {
+            this(from, to, regionCode, districtCode, className, classification, employment, null);
+        }
+    }
     public record Period(LocalDate from, LocalDate to) { }
     public record Stage(String key, String label) { }
     public record Counts(int members, long[] current, long[] previous, long[] holdings) { }
@@ -160,15 +169,19 @@ public class MemberHistoryService {
             String district, String className, String classification, String requestedGroup, String employment, boolean allPeriod) {
         if (!Set.of(MEMBER, CLASS).contains(program)) throw ApiException.notFound("찾기 상세 메뉴를 찾을 수 없습니다.");
         requireRead(grant, program);
-        var allowed = scope.effectiveScope(grant);
+        var access = classScopes.resolve(grant, program);
+        var allowed = access.scope();
+        String classFilter = access.classFilter(optional(className, 60));
         selectedDistrict(allowed, region, district);
         var requested = com.smoa.analytics.PerformanceService.reportPeriod(rawFrom, rawTo, region, district, allPeriod);
         var period = new Period(requested.from() == null ? null : LocalDate.parse(requested.from()),
                 requested.to() == null ? null : LocalDate.parse(requested.to()));
         List<Map<String, Object>> facts = allowed.isEmptyAssignment() ? List.of() : mapper.findingGroups(
                 analytics.dashboardSchema(), new Criteria(requested.from(), requested.to(), region, district,
-                        optional(className, 60), optional(classification, 60), optional(employment, 60)), allowed.districts().stream().sorted().toList(),
+                        classFilter, optional(classification, 60), optional(employment, 60), access.classes()), allowed.districts().stream().sorted().toList(),
                 allowed.type() == ScopeType.ALL);
+        if (access.classes() != null) facts = facts.stream().filter(row -> allowed.covers(rowDistrict(row))
+                && access.includes(text(row, "regionCode"), text(row, "className"))).toList();
         return summarizeFindings(program, period, facts, labels(allowed),
                 CLASS.equals(program) ? reference.displayCodes("PS02") : Map.of(), optional(requestedGroup, 360));
     }
