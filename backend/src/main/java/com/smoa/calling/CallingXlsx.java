@@ -112,6 +112,15 @@ class CallingXlsx {
             statsSheet(workbook, "차수별", summary.byRound());
             statsSheet(workbook, "콜링자와 시간대별", summary.byCallerHour());
             statsSheet(workbook, "콜링자와 차수별", summary.byCallerRound());
+            if (summary.patterns()!=null) {
+                var ages=heading(workbook,"나이별 연결률",List.of("나이","콜링 건수","연결 건수","비연결 건수","연결률(%)","비연결률(%)"));
+                int ageRow=1;
+                for (var age:summary.patterns().byAge()) {
+                    Row row=ages.createRow(ageRow++);
+                    text(row,0,age.age());number(row,1,age.count());number(row,2,age.successes());
+                    number(row,3,age.failures());number(row,4,age.rate());number(row,5,age.failureRate());
+                }
+            }
             if (!summary.connected().isEmpty()) {
                 var connected = heading(workbook, "만픽 정보", List.of("콜링자", "인도자", "대상자"));
                 i = 1;

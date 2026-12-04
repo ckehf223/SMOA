@@ -13,8 +13,9 @@ import java.util.TreeMap;
 
 /** Rates use attempts in each bucket, including repeated calls to the same target. */
 record CallingPatterns(List<Bucket> ageHours, List<Bucket> weekdays, List<Bucket> ageWeekdays,
-        List<Bucket> sinceFinding, int missingAge, int missingFindingDate) {
+        List<Bucket> sinceFinding, int missingAge, int missingFindingDate, List<Age> byAge) {
     record Bucket(String age, Integer period, int count, int successes, Double rate) {}
+    record Age(String age, int count, int successes, int failures, Double rate, Double failureRate) {}
     private record Key(String age, int period) {}
     private static final List<Integer> LIMITS = List.of(0, 1, 3, 7, 14, 30);
     private static final Comparator<Key> ORDER = Comparator.comparingInt((Key key) ->
@@ -29,6 +30,7 @@ record CallingPatterns(List<Bucket> ageHours, List<Bucket> weekdays, List<Bucket
 
     static CallingPatterns from(List<CallingRecord> rows) {
         Map<Key, Count> hours = new TreeMap<>(ORDER), weekdays = new TreeMap<>(ORDER), ageDays = new TreeMap<>(ORDER);
+        Map<Key, Count> ages = new TreeMap<>(ORDER);
         for (int day = 1; day <= 7; day++) weekdays.put(new Key("", day), new Count());
         var delays = LIMITS.stream().map(n -> new Count()).toList();
         int unknownAge = 0, unknownDate = 0;
@@ -36,6 +38,7 @@ record CallingPatterns(List<Bucket> ageHours, List<Bucket> weekdays, List<Bucket
             boolean success = "만픽".equals(row.outcome().result());
             String age = exactAge(row.subject().age(), row.date());
             if (age == null) { unknownAge++; age = "나이 미상"; }
+            ages.computeIfAbsent(new Key(age,0), k -> new Count()).add(success);
             int hour = row.time() == null ? -1 : row.time().getHour();
             int day = row.date().getDayOfWeek().getValue();
             hours.computeIfAbsent(new Key(age, hour), k -> new Count()).add(success);
@@ -48,7 +51,12 @@ record CallingPatterns(List<Bucket> ageHours, List<Bucket> weekdays, List<Bucket
         }
         var cumulative = new ArrayList<Bucket>();
         for (int i = 0; i < LIMITS.size(); i++) cumulative.add(delays.get(i).bucket(null, LIMITS.get(i)));
-        return new CallingPatterns(buckets(hours), buckets(weekdays), buckets(ageDays), cumulative, unknownAge, unknownDate);
+        var byAge=ages.entrySet().stream().map(entry->{
+            var count=entry.getValue();
+            return new Age(entry.getKey().age(),count.count,count.successes,count.count-count.successes,
+                    100.0*count.successes/count.count,100.0*(count.count-count.successes)/count.count);
+        }).toList();
+        return new CallingPatterns(buckets(hours), buckets(weekdays), buckets(ageDays), cumulative, unknownAge, unknownDate,byAge);
     }
 
     private static List<Bucket> buckets(Map<Key, Count> counts) {

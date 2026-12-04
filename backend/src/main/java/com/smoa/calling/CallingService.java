@@ -33,6 +33,8 @@ import com.smoa.scope.ScopeEnforcer;
 
 @Service
 class CallingService {
+    private static final com.fasterxml.jackson.databind.ObjectMapper FILTER_JSON = new com.fasterxml.jackson.databind.ObjectMapper()
+            .enable(com.fasterxml.jackson.databind.DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     static final String MANAGE = "callingManage";
     static final String STATS = "callingStats";
     private static final int QUERY_LIMIT = 10_000;
@@ -59,14 +61,14 @@ class CallingService {
     }
 
     record Options(List<String> callers, List<RoundOption> rounds, List<String> results, List<DistrictOption> districts,
-            LocalDate today, int weekStart) {
+            LocalDate today, int weekStart, List<String> recordedResults) {
     }
 
     record Target(String id, String name, String code, String introducer, String regionCode, String districtCode,
             String districtName, LocalDate findingDate) {
     }
 
-    private record Filter(Range range, String search, String caller, Round round) {
+    private record Filter(Range range, String search, String caller, Round round, Set<String> results) {
     }
 
     private record Query(List<CallingRecord> rows, Range range, List<Round> rounds, Map<String, String> callers) {
@@ -97,7 +99,9 @@ class CallingService {
         var rounds = rounds(values).stream().map(r -> new RoundOption(r.value(), r.label())).toList();
         var districts = reference.districts().stream().filter(d -> scope.covers(d.key())).map(d -> new DistrictOption(
                 d.key().regionCode(), d.key().districtCode(), d.name())).toList();
-        return new Options(callers, rounds, CallingRules.RESULTS, districts, LocalDate.now(SEOUL), calling.weekStart());
+        var results=values.stream().map(CallingRepository.Option::result).map(CallingRules::mask)
+                .filter(value->value!=null&&!value.isBlank()).distinct().sorted(CallingRules.KOREAN).toList();
+        return new Options(callers, rounds, CallingRules.RESULTS, districts, LocalDate.now(SEOUL), calling.weekStart(),results);
     }
 
     Page page(AccessGrant grant, Map<String, String> params) {
@@ -139,6 +143,7 @@ class CallingService {
     private static boolean matches(CallingRecord row, Filter filter, Map<DistrictKey, String> districts) {
         if (!filter.caller().isEmpty() && !CallingRules.callerKey(CallingRules.mask(row.caller())).equals(filter.caller())) return false;
         if (filter.round() != null && !filter.round().equals(row.round())) return false;
+        if (!filter.results().isEmpty() && !filter.results().contains(CallingRules.mask(row.outcome().display()))) return false;
         if (filter.search().isEmpty()) return true;
         var p = row.subject();
         String area = p.district() == null ? null : districts.getOrDefault(p.district(), p.district().districtCode());
@@ -163,7 +168,33 @@ class CallingService {
         String roundInput = params.get("round");
         Round round = roundInput == null || roundInput.isBlank() ? null : CallingRules.parseRound(roundInput, false);
         if (round != null && "5차".equals(round.name()) && !rounds.contains(round)) round = new Round(5, null);
-        return new Filter(new Range(from, to, region, district), search, caller, round);
+        return new Filter(new Range(from, to, region, district), search, caller, round, resultFilters(params));
+    }
+
+    private static Set<String> resultFilters(Map<String,String> params) {
+        Set<String> results=new LinkedHashSet<>();
+        String single=params.get("result");
+        if (single!=null&&!single.isBlank()) results.add(resultFilterValue(single));
+        String multiple=params.get("results");
+        if (multiple!=null&&!multiple.isBlank()) {
+            if (multiple.length()>12000) throw CallingRules.invalid("선택한 콜링 결과가 너무 많습니다.");
+            try {
+                var values=FILTER_JSON.readTree(multiple);
+                if (!values.isArray()||values.size()>100) throw CallingRules.invalid("콜링 결과는 최대 100개까지 선택해 주세요.");
+                for (var value:values) {
+                    if (!value.isTextual()) throw CallingRules.invalid("선택한 콜링 결과를 확인해 주세요.");
+                    results.add(resultFilterValue(value.asText()));
+                }
+            } catch (com.fasterxml.jackson.core.JsonProcessingException error) {
+                throw CallingRules.invalid("선택한 콜링 결과를 확인해 주세요.");
+            }
+        }
+        return Set.copyOf(results);
+    }
+
+    private static String resultFilterValue(String value) {
+        CallingRules.text(value,100,"콜링 결과",true);
+        return CallingRules.mask(value);
     }
 
     private static String code(String value) {

@@ -89,6 +89,48 @@ function presetDates(key, options) {
   return calendarPeriod(key, options.weekStart, day);
 }
 
+function resultFilter(values, multiple) {
+  if (!multiple) {
+    const control = select([...empty('전체 결과'), ...values], '', { 'aria-label': '콜링 결과' });
+    return { control, close() {}, reset() { control.value = ''; }, query(params) { if (control.value) params.set('result', control.value); },
+      update(next) { const current = control.value; clear(control).append(...select([...empty('전체 결과'),
+        ...new Set([...next, ...(current ? [current] : [])])], current).children); } };
+  }
+  const chosen = new Set();
+  let available = values;
+  const caption = h('summary', { text: '전체 결과', 'aria-label': '콜링 결과 선택' });
+  const search = h('input', { type: 'search', placeholder: '저장된 결과 검색', maxlength: 100, 'aria-label': '저장된 콜링 결과 검색' });
+  const list = h('div', { class: 'calling-result-choices', role: 'group', 'aria-label': '저장된 콜링 결과' });
+  const status = h('small', { class: 'muted', role: 'status' });
+  const describe = () => {
+    caption.textContent = chosen.size === 0 ? '전체 결과' : chosen.size === 1 ? [...chosen][0] : chosen.size + '개 결과 선택';
+    caption.title = chosen.size ? [...chosen].join(' · ') : '전체 결과';
+    status.textContent = chosen.size ? chosen.size + '개 결과를 선택했습니다. 조회를 누르면 적용됩니다.' : '선택하지 않으면 전체 결과를 조회합니다.';
+  };
+  const render = () => {
+    const key = search.value.trim().toLocaleLowerCase('ko-KR');
+    const matches = [...new Set([...available, ...chosen])].filter(value => value.toLocaleLowerCase('ko-KR').includes(key));
+    clear(list).append(...matches.map(value => h('label', { class: 'calling-result-choice' },
+      h('input', { type: 'checkbox', value, checked: chosen.has(value), onchange: event => {
+        if (event.target.checked && chosen.size >= 100) {
+          event.target.checked = false; status.textContent = '결과는 최대 100개까지 선택할 수 있습니다.'; return;
+        }
+        if (event.target.checked) chosen.add(value); else chosen.delete(value);
+        describe();
+      } }), h('span', { text: value }))));
+    if (!matches.length) list.append(h('p', { class: 'muted', text: available.length ? '검색한 결과가 없습니다.' : '저장된 결과가 없습니다.' }));
+  };
+  search.addEventListener('input', render);
+  const reset = () => { chosen.clear(); search.value = ''; render(); describe(); };
+  const control = h('details', { class: 'calling-result-picker' }, caption,
+    h('div', { class: 'calling-result-popup' }, search, list, status, button('선택 해제 · 전체 결과', reset, 'small ghost')));
+  control.addEventListener('keydown', event => { if (event.key === 'Escape') { control.open = false; caption.focus(); event.preventDefault(); } });
+  render(); describe();
+  return { control, close() { control.open = false; }, reset() { reset(); control.open = false; }, query(params) {
+    if (chosen.size) params.set('results', JSON.stringify([...chosen]));
+  }, update(next) { available = next; render(); } };
+}
+
 function buildFilters(options, isStats, submit) {
   const search = h('input', { type: 'search', maxlength: 200, placeholder: '대상자명, 인도자, 특이사항 등 검색' });
   const from = h('input', { type: 'date', 'aria-label': '시작일' });
@@ -96,11 +138,12 @@ function buildFilters(options, isStats, submit) {
   const caller = select([...empty('전체 콜링자'), ...options.callers], '');
   const district = select([...empty('전체 구역'), ...options.districts.map(d => [composite(d), d.name])], '');
   const round = isStats ? select([...empty('전체 차수'), ...options.rounds.map(r => [r.value, r.label])], '') : null;
+  const results = resultFilter(options.recordedResults ?? options.results, isStats);
   let active = 'all';
   const periods = [['today', '오늘'], ['lastWeek', '지난주'], ['week', '금주'], ['month', '금월'], ['all', '전체']];
   const submitFilters = () => {
     to.setCustomValidity(from.value && to.value && from.value > to.value ? '종료일은 시작일과 같거나 이후여야 합니다.' : '');
-    if (to.reportValidity()) submit();
+    if (to.reportValidity()) { results.close(); submit(); }
   };
   const setPeriod = (key) => {
     active = key;
@@ -127,20 +170,23 @@ function buildFilters(options, isStats, submit) {
     h('fieldset', { class: 'calling-filter-dates' }, h('legend', { class: 'field-label', text: '조회 기간' }),
       h('div', { class: 'calling-date-range' }, from, h('span', { 'aria-hidden': 'true', text: '—' }), to)),
     field('콜링자', caller), field('구역', district), round ? field('차수', round) : null,
+    h('div', { class: 'field calling-filter-result' }, h('span', { class: 'field-label', text: isStats ? '콜링 결과 · 여러 개 선택' : '콜링 결과' }), results.control),
     h('button', { type: 'submit', class: 'btn primary', text: '조회' })),
   h('div', { class: 'calling-filter-foot' }, presets, button('초기화', () => {
     search.value = from.value = to.value = caller.value = district.value = '';
     if (round) round.value = '';
+    results.reset();
     setPeriod('all');
     submitFilters();
   }, 'small ghost')));
-  return { form, caller, query() {
+  return { form, caller, updateResults: results.update, query() {
     const params = new URLSearchParams();
     const [regionCode, districtCode] = district.value.split('|');
     Object.entries({ search: search.value.trim(), from: from.value, to: to.value, caller: caller.value,
       round: round?.value, regionCode, districtCode }).forEach(([key, value]) => {
       if (value) params.set(key, value);
     });
+    results.query(params);
     return params;
   } };
 }
@@ -538,6 +584,15 @@ function statsPanel(summary) {
         : h('p', { class: 'muted calling-round-empty', text: '선택한 기간에 콜링 기록이 없습니다.' })),
     patterns ? h('section', { class: 'calling-patterns' },
       h('p', { class: 'muted', text: '만픽률은 해당 조건의 만픽 건수를 콜링 시도 건수로 나눈 비율입니다. 같은 대상자의 재콜링도 한 건씩 셉니다.' }),
+      h('section', { class: 'panel calling-panel calling-age-rates', 'aria-label': '나이별 연결률·비연결률' },
+        h('div', { class: 'calling-panel-head' }, h('h2', { text: '나이별 연결률·비연결률' }),
+          h('p', { class: 'muted', text: '선택한 조회 조건의 콜링 시도 기준입니다. 연결은 만픽, 비연결은 그 외 결과입니다.' })),
+        callingTable([byAge, { label: '콜링 건수', numeric: true, render: row => number(row.count) },
+          { label: '연결 건수', numeric: true, render: row => number(row.successes) },
+          { label: '비연결 건수', numeric: true, render: row => number(row.failures) },
+          { label: '연결률', numeric: true, render: row => rate(row.rate) },
+          { label: '비연결률', numeric: true, render: row => rate(row.failureRate) },
+        ], patterns.byAge || [], '나이별 연결률·비연결률')),
       h('div', { class: 'calling-breakdowns' },
         breakdown('나이·시간대별 만픽률', [byAge, { label: '시간대', render: r => r.period < 0 ? '시간 미입력' : r.period + '시' }], patterns.ageHours),
         breakdown('요일별 만픽률', [{ label: '요일', render: weekLabel }], patterns.weekdays),
@@ -647,6 +702,7 @@ export async function mount(ctx) {
       const current = filters.caller.value;
       const choices = current && !options.callers.includes(current) ? [...options.callers, current] : options.callers;
       clear(filters.caller).append(...select([...empty('전체 콜링자'), ...choices], current).children);
+      filters.updateResults(options.recordedResults ?? options.results);
     } catch {
       ctx.toast('콜링자 선택 목록을 갱신하지 못했습니다.', 'warn');
     }

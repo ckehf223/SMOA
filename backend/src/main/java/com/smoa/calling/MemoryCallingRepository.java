@@ -29,7 +29,7 @@ class MemoryCallingRepository implements CallingRepository {
     @Override
     public synchronized List<Option> options(DataScope scope) {
         return rows.values().stream().filter(row -> scope.covers(row.subject().district()))
-                .map(row -> new Option(row.caller(), row.round())).distinct().toList();
+                .map(row -> new Option(row.caller(), row.round(), row.outcome().display())).distinct().toList();
     }
 
     @Override

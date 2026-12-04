@@ -77,7 +77,7 @@ class MyBatisCallingRepository implements CallingRepository {
     @Override
     public List<Option> options(DataScope scope) {
         return mapper.selectCallingOptions(scope(scope)).stream()
-                .map(r -> new Option(value(r, "caller"), round(r))).toList();
+                .map(r -> new Option(value(r, "caller"), round(r), outcome(r).display())).toList();
     }
 
     @Override
@@ -195,20 +195,23 @@ class MyBatisCallingRepository implements CallingRepository {
                 date(row, "foundDate"), false, value(row, "introducerId"), value(row, "reportedDistrict"), value(row, "targetAge"));
     }
 
-    static CallingRecord row(Map<String, Object> row) {
+    private static Outcome outcome(Map<String,Object> row) {
         String result = value(row, "result");
         String raw = value(row, "resultRaw");
         boolean known = result != null && CallingRules.RESULTS.contains(result);
         String canonical = known ? result : "기타";
         if (raw == null && !known) raw = result;
         boolean hasSourceResult = raw != null && !raw.equals(canonical);
-        var outcome = new Outcome(canonical, hasSourceResult && canonical.equals("기타") ? raw : null,
+        return new Outcome(canonical, hasSourceResult && canonical.equals("기타") ? raw : null,
                 hasSourceResult && !canonical.equals("기타") ? raw : null);
+    }
+
+    static CallingRecord row(Map<String, Object> row) {
         String clock = value(row, "callTime");
         LocalTime time = clock == null || clock.isBlank() ? null
                 : LocalTime.parse(clock, clock.length() == 4 ? MINUTE_CLOCK : SECOND_CLOCK);
         return new CallingRecord(value(row, "id"), ((Number) row.get("rowVersion")).longValue(), subject(row),
-                date(row, "callDate"), time, value(row, "caller"), round(row), outcome, value(row, "notes"));
+                date(row, "callDate"), time, value(row, "caller"), round(row), outcome(row), value(row, "notes"));
     }
 
     private static Round round(Map<String, Object> row) {

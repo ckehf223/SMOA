@@ -60,11 +60,13 @@
     </insert>
 
     <select id="selectCallingOptions" resultType="map">
-        SELECT c.CALL_EMPL_NAME_HAN AS caller, c.CALL_SEQ AS roundCode, c.CALL_SEQ_NAME AS roundName
+        SELECT c.CALL_EMPL_NAME_HAN AS caller, c.CALL_SEQ AS roundCode, c.CALL_SEQ_NAME AS roundName,
+               c.CALL_RESULT AS result, c.CALL_RESULT_RAW AS resultRaw
         FROM CALLING c
         WHERE <include refid="scope"><property name="a" value="c"/></include>
         GROUP BY BINARY c.CALL_EMPL_NAME_HAN, c.CALL_EMPL_NAME_HAN, c.CALL_SEQ,
-            BINARY c.CALL_SEQ_NAME, c.CALL_SEQ_NAME
+            BINARY c.CALL_SEQ_NAME, c.CALL_SEQ_NAME, BINARY c.CALL_RESULT, c.CALL_RESULT,
+            BINARY c.CALL_RESULT_RAW, c.CALL_RESULT_RAW
         ORDER BY MIN(c.CALL_ID)
     </select>
 

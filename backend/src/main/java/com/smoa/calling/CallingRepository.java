@@ -21,7 +21,7 @@ interface CallingRepository {
     record Range(LocalDate from, LocalDate to, String regionCode, String districtCode) {
     }
 
-    record Option(String caller, Round round) {
+    record Option(String caller, Round round, String result) {
     }
 
     List<CallingRecord> select(DataScope scope, Range range, int limit);
