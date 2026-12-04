@@ -137,9 +137,9 @@ export function dateFields(values) {
   ];
 }
 
-export function editor(ctx, heading, fields, save, refresh, { framed = false } = {}) {
+export function editor(ctx, heading, fields, save, refresh, { framed = false, submitText = '저장' } = {}) {
   const status = h('p', { class: 'notice error', role: 'alert', hidden: true, tabindex: -1 });
-  const submitLabel = h('span', { text: '저장' });
+  const submitLabel = h('span', { text: submitText });
   const submit = h('button', { type: 'submit', class: 'btn primary' }, framed && icon('check'), submitLabel);
   const cancel = action('취소', () => dialog.close());
   const close = framed ? h('button', { class: 'btn business-editor-close', type: 'button', 'aria-label': '닫기',
@@ -163,7 +163,7 @@ export function editor(ctx, heading, fields, save, refresh, { framed = false } =
       submit.disabled = false;
       cancel.disabled = false;
       if (close) close.disabled = false;
-      submitLabel.textContent = '저장';
+      submitLabel.textContent = submitText;
       form.removeAttribute('aria-busy');
       status.focus();
       return;

@@ -70,6 +70,11 @@ public class MyBatisAccountRepository implements AccountRepository {
         }
     }
 
+    @Override
+    public void delete(String id) {
+        if (mapper.deleteAccount(id) != 1) throw new IllegalStateException("계정 삭제 결과가 1건이 아닙니다.");
+    }
+
     private static AccountRow toRow(Account a) {
         AccountRow row = new AccountRow();
         row.id = a.id();

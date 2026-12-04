@@ -59,6 +59,10 @@ export async function mountPackages(ctx) {
       }, h('strong', { text: pkg.name }), h('small', { text: scopeLabel(pkg.dataScope) }),
       pkg.superAdmin ? badge('시스템 보호', 'warn') : pkg.active ? null : badge('비활성', 'error')) },
       { label: '계정', key: 'accountCount' },
+      { label: '관리', render: (pkg) => h('button', { type: 'button', class: 'btn small danger', text: '삭제',
+        'aria-label': `${pkg.name} 패키지 삭제`, disabled: busy || pkg.superAdmin || pkg.accountCount > 0,
+        title: pkg.superAdmin ? '총관리자 시스템 패키지는 보호됩니다.' : pkg.accountCount > 0 ? '연결된 계정의 패키지를 먼저 변경해 주세요.' : '권한 패키지 삭제',
+        onclick: () => remove(pkg, editor) }) },
     ], found, packages.length ? '검색 조건에 해당하는 패키지가 없습니다.' : '등록된 패키지가 없습니다.'));
   }
 
@@ -115,7 +119,9 @@ export async function mountPackages(ctx) {
       h('div', { class: 'row package-editor-actions' },
         h('button', { type: 'submit', class: 'btn primary', text: '패키지 저장' }),
         h('button', { type: 'button', class: 'btn', text: '취소', onclick: () => show(pkg ?? previous ?? defaultPackage(), true) }),
-        pkg ? h('button', { type: 'button', class: 'btn danger', text: '패키지 삭제', onclick: () => remove(pkg, controls) }) : null));
+        pkg ? h('button', { type: 'button', class: 'btn danger', text: '패키지 삭제', disabled: pkg.accountCount > 0,
+          title: pkg.accountCount > 0 ? '연결된 계정의 패키지를 먼저 변경해 주세요.' : '', onclick: () => remove(pkg, controls) }) : null),
+      pkg?.accountCount > 0 ? h('p', { class: 'muted', text: `계정 ${pkg.accountCount}개가 연결되어 있습니다. 계정의 패키지를 바꾼 뒤 삭제할 수 있습니다.` }) : null);
     editor.append(h('form', { onsubmit: async (event) => {
       event.preventDefault();
       if (busy) return;
@@ -132,7 +138,8 @@ export async function mountPackages(ctx) {
   }
 
   async function remove(pkg, controls) {
-    if (busy || !confirmAction(`'${pkg.name}' 패키지를 삭제할까요?`)) return;
+    if (busy || pkg.superAdmin || pkg.accountCount > 0 || !confirmAction(`'${pkg.name}' 패키지를 삭제할까요?`)) return;
+    if (selected?.packageId !== pkg.packageId && changed() && !confirmAction('편집 중인 변경 사항을 취소하고 패키지를 삭제할까요?')) return;
     await mutate(controls, async () => {
       await ctx.api.del(packageUrl(pkg));
       packages = packages.filter((item) => item.packageId !== pkg.packageId);
@@ -154,6 +161,7 @@ export async function mountPackages(ctx) {
       busy = false;
       controls.disabled = false;
       addPackage.disabled = false;
+      renderList();
     }
   }
 

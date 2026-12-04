@@ -116,6 +116,29 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
     private final Map<ActivityKey, Integer> activity = new LinkedHashMap<>();
     private final List<StoredChange> changes = new ArrayList<>();
     private long sequence = 1000;
+    private final Map<String,DailyDeletionData.Request> deletionRequests = new LinkedHashMap<>();
+    @Override public synchronized List<DailyDeletionData.Request> deletionRequests() { return List.copyOf(deletionRequests.values()); }
+    @Override public synchronized void saveDeletionRequest(DailyDeletionData.Request request,boolean create) {
+        if(create==deletionRequests.containsKey(request.id())) throw new IllegalStateException("삭제 상신 저장 상태가 다릅니다.");
+        deletionRequests.put(request.id(),request);
+    }
+    @Override public synchronized String deletionFingerprint(DistrictKey district,long id) {
+        var events=changes.stream().filter(r -> r.change().personId().equals(Long.toString(id))).toList();
+        if(events.stream().anyMatch(r -> !"NEW".equals(r.change().action()) || !"CB".equals(r.change().toStage())))
+            throw ApiException.conflict("ONLY_NEW_FIND_B","다음 단계 이력이 있는 대상자는 삭제할 수 없습니다.");
+        return DailyDeletionData.digest(List.of(people.get(id),profiles.getOrDefault(id,Map.of()),events));
+    }
+    @Override public synchronized Map<String,Long> deletionImpact(long id) {
+        return Map.of("people",people.containsKey(id)?1L:0L,"callingSheets",0L,"calls",0L,
+                "newFindings",changes.stream().filter(r -> r.change().personId().equals(Long.toString(id))).count());
+    }
+    @Override public synchronized void deleteNewFinding(DistrictKey district,long id,AuditStamp stamp) {
+        if(!people.containsKey(id)||!district.equals(people.get(id).district())) throw DailyEvangelismService.stale();
+        people.remove(id); profiles.remove(id);
+        changes.removeIf(r -> r.change().personId().equals(Long.toString(id)));
+        confirmed.values().forEach(days -> days.replaceAll((day,s) -> DailyDeletionData.without(s,Long.toString(id))));
+        drafts.values().forEach(days -> days.replaceAll((day,edits) -> edits.stream().filter(e -> e.id()!=id).toList()));
+    }
 
     MemoryDailyEvangelismRepository() {
         people.put(1L, new StoredPerson(FIRST, new Person(1L, FIRST_INTRODUCER.id(), "가상 대상자 1",

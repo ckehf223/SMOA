@@ -33,4 +33,7 @@ public interface AccountRepository {
 
     /** 표시명·비밀번호 해시·활성·credentialVersion·packageId 를 교체한다. */
     void update(Account account);
+
+    /** 계정만 삭제한다. 기존 업무 기록의 작성자 표시는 보존한다. */
+    void delete(String id);
 }

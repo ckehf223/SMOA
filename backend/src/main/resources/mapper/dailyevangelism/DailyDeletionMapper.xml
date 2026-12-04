@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smoa.dailyevangelism.DailyDeletionMapper">
+    <sql id="lock"><if test="lock">FOR UPDATE</if></sql>
+    <select id="requests" resultType="string">
+        SELECT CONFIG_VALUE FROM SYSCFG WHERE LIB_ID=#{storageKey} AND CONFIG_CODE LIKE 'FBDEL1!_%' ESCAPE '!'
+        ORDER BY CONFIG_CODE
+    </select>
+    <insert id="insertRequest">
+        INSERT INTO SYSCFG (LIB_ID,CONFIG_CODE,CONFIG_NAME,CONFIG_VALUE,SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
+        VALUES (#{storageKey},#{code},'찾B 신규 삭제 상신',#{value},#{stamp.userId},#{stamp.ip},#{stamp.utcNow},#{stamp.userId},#{stamp.ip},#{stamp.utcNow})
+    </insert>
+    <update id="updateRequest">
+        UPDATE SYSCFG SET CONFIG_VALUE=#{value},SYS_MUSR_ID=#{stamp.userId},SYS_MUSR_IP=#{stamp.ip},SYS_MUSR_DTTM=#{stamp.utcNow}
+        WHERE LIB_ID=#{storageKey} AND CONFIG_CODE=#{code}
+    </update>
+    <select id="person" resultType="map">
+        SELECT * FROM PERSON_MSTR WHERE PERSON_ID=#{personId} <include refid="lock"/>
+    </select>
+    <select id="sheets" resultType="map">
+        SELECT * FROM CALLING_SHEET WHERE PERSON_ID=#{personId} ORDER BY SHEET_ID <include refid="lock"/>
+    </select>
+    <sql id="relatedCall">
+        C.PERSON_ID=#{personId} OR EXISTS (SELECT 1 FROM CALLING_SHEET_CALL L JOIN CALLING_SHEET S ON S.SHEET_ID=L.SHEET_ID
+            WHERE L.CALL_ID=C.CALL_ID AND S.PERSON_ID=#{personId})
+    </sql>
+    <select id="calls" resultType="map">
+        SELECT C.* FROM CALLING C WHERE <include refid="relatedCall"/> ORDER BY C.CALL_ID <include refid="lock"/>
+    </select>
+    <select id="assignments" resultType="map">
+        SELECT A.* FROM CALLING_ASSIGN A JOIN CALLING_SHEET S ON S.SHEET_ID=A.SHEET_ID
+        WHERE S.PERSON_ID=#{personId} ORDER BY A.SHEET_ID,A.CALL_SEQ <include refid="lock"/>
+    </select>
+    <select id="callOwners" resultType="map">
+        SELECT L.CALL_ID AS callId,S.SHEET_ID AS sheetId,S.PERSON_ID AS personId
+        FROM CALLING_SHEET_CALL L JOIN CALLING C ON C.CALL_ID=L.CALL_ID
+        LEFT JOIN CALLING_SHEET S ON S.SHEET_ID=L.SHEET_ID
+        WHERE C.PERSON_ID=#{personId} OR S.PERSON_ID=#{personId}
+        ORDER BY L.CALL_ID <include refid="lock"/>
+    </select>
+    <select id="sheetCalls" resultType="map">
+        SELECT L.* FROM CALLING_SHEET_CALL L JOIN CALLING_SHEET S ON S.SHEET_ID=L.SHEET_ID
+        WHERE S.PERSON_ID=#{personId} ORDER BY L.CALL_ID <include refid="lock"/>
+    </select>
+    <select id="events" resultType="map">
+        SELECT * FROM DAILY_EVANGELISM_TARGET_LOG WHERE PERSON_ID=#{personId} ORDER BY LOG_ID <include refid="lock"/>
+    </select>
+    <select id="documents" resultType="map">
+        SELECT CONFIG_CODE AS code,CONFIG_VALUE AS value FROM SYSCFG WHERE LIB_ID=#{storageKey}
+        AND (CONFIG_CODE LIKE 'DR1!_%' ESCAPE '!' OR CONFIG_CODE LIKE 'DD1!_%' ESCAPE '!')
+        ORDER BY CONFIG_CODE <include refid="lock"/>
+    </select>
+    <update id="updateDocument">
+        UPDATE SYSCFG SET CONFIG_VALUE=#{value},SYS_MUSR_ID=#{stamp.userId},SYS_MUSR_IP=#{stamp.ip},SYS_MUSR_DTTM=#{stamp.utcNow}
+        WHERE LIB_ID=#{storageKey} AND CONFIG_CODE=#{code}
+    </update>
+    <insert id="archiveApplications">
+        INSERT INTO SYSCFG (LIB_ID,CONFIG_CODE,CONFIG_NAME,CONFIG_VALUE,SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
+        SELECT #{storageKey},CONCAT('YAR1_',A.APPLICATION_ID),'신규 취소 여백 원본 조회 정보',
+            JSON_OBJECT('regionCode',S.ORG_MSTR_CODE,'districtCode',S.ORG_CODE,'phoneLast4',S.PHONE_LAST4,'cancelled',TRUE),
+            #{stamp.userId},#{stamp.ip},#{stamp.utcNow},#{stamp.userId},#{stamp.ip},#{stamp.utcNow}
+        FROM YEOBEAK_APPLICATION A JOIN CALLING_SHEET S ON S.APPLICATION_ID=A.APPLICATION_ID AND S.PERSON_ID=A.PERSON_ID
+        WHERE A.PERSON_ID=#{personId}
+    </insert>
+    <delete id="deleteCalls">
+        DELETE FROM CALLING WHERE CALL_ID IN
+        <foreach collection="callIds" item="callId" open="(" close=")" separator=",">#{callId}</foreach>
+    </delete>
+    <delete id="deleteSheetCalls">
+        DELETE L FROM CALLING_SHEET_CALL L LEFT JOIN CALLING_SHEET S ON S.SHEET_ID=L.SHEET_ID WHERE S.PERSON_ID=#{personId}
+        <if test="callIds != null and !callIds.isEmpty()"> OR L.CALL_ID IN
+            <foreach collection="callIds" item="callId" open="(" close=")" separator=",">#{callId}</foreach>
+        </if>
+    </delete>
+    <delete id="deleteAssignments">
+        DELETE A FROM CALLING_ASSIGN A JOIN CALLING_SHEET S ON S.SHEET_ID=A.SHEET_ID WHERE S.PERSON_ID=#{personId}
+    </delete>
+    <delete id="deleteSheets">DELETE FROM CALLING_SHEET WHERE PERSON_ID=#{personId}</delete>
+    <delete id="deleteEvents">DELETE FROM DAILY_EVANGELISM_TARGET_LOG WHERE PERSON_ID=#{personId}</delete>
+    <delete id="deletePerson">DELETE FROM PERSON_MSTR WHERE PERSON_ID=#{personId} AND STATUS_CODE='CB'</delete>
+</mapper>

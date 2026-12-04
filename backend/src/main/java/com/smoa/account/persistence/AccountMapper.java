@@ -33,4 +33,6 @@ public interface AccountMapper {
 
     /** USER_ID 기준. 영향 행 1이어야 한다. */
     int updateAccount(AccountRow row);
+
+    int deleteAccount(@Param("id") String id);
 }

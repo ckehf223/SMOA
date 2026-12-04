@@ -35,10 +35,12 @@ public class DailyEvangelismController {
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     private final DailyEvangelismService reports;
     private final DailyReportDraftService drafts;
+    private final DailyDeletionService deletions;
 
-    public DailyEvangelismController(DailyEvangelismService reports, DailyReportDraftService drafts) {
+    public DailyEvangelismController(DailyEvangelismService reports, DailyReportDraftService drafts, DailyDeletionService deletions) {
         this.reports = reports;
         this.drafts = drafts;
+        this.deletions = deletions;
     }
 
     @GetMapping("/data/context")
@@ -99,6 +101,26 @@ public class DailyEvangelismController {
     public Summary summary(@RequestParam(required = false) String date, @RequestParam String regionCode,
             @RequestParam String districtCode) {
         return reports.summary(CurrentAccount.require(), date, regionCode, districtCode);
+    }
+
+    @GetMapping("/data/deletion-requests")
+    public java.util.List<DailyDeletionData.View> deletionRequests(@RequestParam(required=false) String status) {
+        return deletions.list(CurrentAccount.require(),status);
+    }
+
+    @PostMapping("/data/targets/{personId}/deletion-requests")
+    public DailyDeletionData.View requestDeletion(@PathVariable String personId,@RequestBody DailyDeletionData.Submit input) {
+        return deletions.submit(CurrentAccount.require(),personId,input);
+    }
+
+    @GetMapping("/data/deletion-requests/{id}")
+    public DailyDeletionData.Detail deletionRequest(@PathVariable String id) {
+        return deletions.detail(CurrentAccount.require(),id);
+    }
+
+    @PostMapping("/data/deletion-requests/{id}/review")
+    public DailyDeletionData.View reviewDeletion(@PathVariable String id,@RequestBody DailyDeletionData.Review input) {
+        return deletions.review(CurrentAccount.require(),id,input);
     }
 
     @GetMapping("/export/cumulative")

@@ -55,6 +55,18 @@ interface DailyEvangelismRepository {
 
     int weekStart();
 
+    default void lockDeletionWrites() {}
+    default List<DailyDeletionData.Request> deletionRequests() { return List.of(); }
+    default void saveDeletionRequest(DailyDeletionData.Request request, boolean create) { throw new UnsupportedOperationException(); }
+    default String deletionFingerprint(DistrictKey district, long id) { throw new UnsupportedOperationException(); }
+    default Map<String,Long> deletionImpact(long id) { return Map.of(); }
+    default void deleteNewFinding(DistrictKey district, long id, AuditStamp stamp) { throw new UnsupportedOperationException(); }
+
+    default boolean pendingDeletion(DistrictKey district, LocalDate day) {
+        return deletionRequests().stream().anyMatch(r -> "PENDING".equals(r.status()) && r.date().equals(day)
+                && r.regionCode().equals(district.regionCode()) && r.districtCode().equals(district.districtCode()));
+    }
+
     default List<Stage> codes(String group) {
         return switch (group) {
             case "JD01" -> DailyEvangelismRules.STAGES;

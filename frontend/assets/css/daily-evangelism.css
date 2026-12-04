@@ -98,3 +98,28 @@
 .daily-stage-results summary { cursor:pointer; padding:8px 2px; }
 .daily-stage-counts { margin-inline-start:12px; font-size:.88em; }
 .daily-stage-group h4 { margin:8px 0 4px; }
+.daily-deletion-dialog { width:min(640px,calc(100vw - 24px)); max-height:calc(100dvh - 32px); overflow:auto; }
+.daily-deletion-detail { display:grid; grid-template-columns:7rem minmax(0,1fr); gap:8px 14px; }
+.daily-deletion-detail dt { color:var(--muted); }
+.daily-deletion-detail dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.daily-deletion-dialog textarea { width:100%; resize:none; }
+.daily-deletion-actions { flex-wrap:wrap; justify-content:flex-end; margin-top:16px; }
+.daily-deletion-panel .daily-report-heading { justify-content:flex-start; gap:14px; }
+.daily-deletion-panel table td { overflow-wrap:anywhere; }
+.daily-deletion-desktop table { min-width:1100px; }
+.daily-deletion-cards, .daily-deletion-mobile-empty { display:none; }
+.workarea .business-editor-framed:modal:has(.daily-deletion-reason) { width:min(640px,calc(100vw - 24px)); }
+.workarea .business-editor-framed textarea.daily-deletion-reason { resize:none !important; }
+@media(max-width:600px) {
+  .daily-report-tabs { flex-wrap:wrap; }
+  .daily-report-tabs .btn { flex:1 1 42%; min-height:44px; }
+  .daily-deletion-detail { grid-template-columns:5rem minmax(0,1fr); }
+  .daily-deletion-actions .btn { min-height:44px; }
+  .daily-deletion-desktop { display:none; }
+  .daily-deletion-cards { display:grid; gap:12px; list-style:none; padding:0; margin:12px 0 0; }
+  .daily-deletion-cards > li { border:1px solid var(--line); border-radius:var(--radius); padding:14px; overflow-wrap:anywhere; }
+  .daily-deletion-card-title { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+  .daily-deletion-cards p { margin:8px 0; }
+  .daily-deletion-cards .btn { width:100%; min-height:44px; margin-top:4px; }
+  .daily-deletion-mobile-empty { display:block; }
+}

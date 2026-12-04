@@ -5,7 +5,7 @@ import { mobileRecordList } from './mobile-record-list.js';
 
 const BASE = '/api/programs/yeobeakApplications';
 const PLACES = ['잠실', '건대', '군자', '천호'];
-const ASSIGNMENTS = [['all', '전체'], ['assigned', '배정됨'], ['unassigned', '미배정']];
+const ASSIGNMENTS = [['all', '전체'], ['assigned', '배정됨'], ['unassigned', '미배정'], ['cancelled', '신규 취소·원본 보관']];
 const dateTimeFormat = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul', year: 'numeric', month: 'short', day: 'numeric',
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -28,6 +28,7 @@ function dateText(value) {
 }
 
 function assignment(row) {
+  if (row.findingCancelled) return badge(`원본 보관 · ${display(row.districtName || row.districtCode)}`, 'warn');
   const label = row.assigned ? display(row.districtName || row.districtCode) : '미배정';
   return row.assigned ? label : badge(label, 'warn');
 }

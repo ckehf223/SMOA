@@ -11,11 +11,11 @@ import com.smoa.intake.YeobeakApplicationService.Filter;
 @Mapper
 public interface YeobeakApplicationMapper {
     List<Map<String, Object>> page(@Param("f") Filter filter, @Param("unassigned") boolean unassigned,
-            @Param("districts") List<Map<String, String>> districts);
+            @Param("districts") List<Map<String, String>> districts, @Param("libraryId") String libraryId);
 
     long count(@Param("f") Filter filter, @Param("unassigned") boolean unassigned,
-            @Param("districts") List<Map<String, String>> districts);
+            @Param("districts") List<Map<String, String>> districts, @Param("libraryId") String libraryId);
 
     Map<String, Object> detail(@Param("id") String applicationId, @Param("unassigned") boolean unassigned,
-            @Param("districts") List<Map<String, String>> districts);
+            @Param("districts") List<Map<String, String>> districts, @Param("libraryId") String libraryId);
 }

@@ -35,11 +35,13 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
     private final ReferenceRepository reference;
     private final String compatibilityKey;
     private final com.smoa.module.mapper.RecordsMapper recordMapper;
+    private final DailyDeletionMapper deletionMapper;
 
     MyBatisDailyEvangelismRepository(DailyEvangelismMapper mapper, LibraryContext library, ReferenceRepository reference,
-            com.smoa.module.mapper.RecordsMapper recordMapper) {
+            com.smoa.module.mapper.RecordsMapper recordMapper, DailyDeletionMapper deletionMapper) {
         this.mapper = mapper;
         this.recordMapper = recordMapper;
+        this.deletionMapper = deletionMapper;
         this.reference = reference;
         this.compatibilityKey = library.id();
     }
@@ -50,6 +52,84 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         parameters.put("rosterSort", reference.hasRosterSort());
         return mapper.roster(parameters).stream().map(row -> new Employee(
                 number(row, "employeeId"), text(row, "name"), text(row, "className"))).toList();
+    }
+
+    @Override public void lockDeletionWrites() { recordMapper.lockBusinessWrites(compatibilityKey,AuditStamp.current()); }
+    private Map<String,Object> deletionQuery(long id) {
+        var query=new HashMap<String,Object>(); query.put("storageKey",compatibilityKey); query.put("personId",id);
+        query.put("lock",!org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly());
+        query.put("stamp",AuditStamp.current()); return query;
+    }
+    @Override public List<DailyDeletionData.Request> deletionRequests() {
+        return deletionMapper.requests(Map.of("storageKey",compatibilityKey)).stream().map(value -> {
+            try { return SNAPSHOT_JSON.readValue(value,DailyDeletionData.Request.class); }
+            catch (com.fasterxml.jackson.core.JsonProcessingException e) { throw new IllegalStateException("삭제 상신을 읽을 수 없습니다."); }
+        }).toList();
+    }
+    @Override public void saveDeletionRequest(DailyDeletionData.Request request,boolean create) {
+        var row=deletionQuery(0); row.put("code","FBDEL1_"+request.id());
+        try { row.put("value",SNAPSHOT_JSON.writeValueAsString(request)); }
+        catch (com.fasterxml.jackson.core.JsonProcessingException e) { throw new IllegalStateException("삭제 상신을 저장할 수 없습니다."); }
+        int count=create ? deletionMapper.insertRequest(row) : deletionMapper.updateRequest(row);
+        if(count!=1) throw new IllegalStateException("삭제 상신 저장 결과가 1건이 아닙니다.");
+    }
+    private List<Object> deletionState(long id) {
+        var query=deletionQuery(id);
+        var people=deletionMapper.person(query);
+        var sheets=deletionMapper.sheets(query);
+        var calls=deletionMapper.calls(query);
+        for(var row:calls) {
+            Object linked=row.get("PERSON_ID");
+            if(linked!=null && Long.parseLong(linked.toString())!=id)
+                throw ApiException.conflict("DELETE_LINK_CONFLICT","다른 대상자와 연결된 콜링이 있어 삭제할 수 없습니다.");
+        }
+        var events=deletionMapper.events(query);
+        var owners=deletionMapper.callOwners(query);
+        if(owners.stream().anyMatch(row -> row.get("sheetId")!=null && (row.get("personId")==null
+                || Long.parseLong(row.get("personId").toString())!=id)))
+            throw ApiException.conflict("DELETE_LINK_CONFLICT","콜링이 다른 콜링시트에 연결되어 있어 삭제할 수 없습니다.");
+        if(events.stream().anyMatch(row -> !"NEW".equals(row.get("EVENT_KIND")) || !"CB".equals(row.get("TO_STAGE"))))
+            throw ApiException.conflict("ONLY_NEW_FIND_B","단계 변경·탈락·복귀 이력이 있는 대상자는 찾B 신규 삭제를 할 수 없습니다.");
+        return List.of(people,sheets,calls,deletionMapper.assignments(query),deletionMapper.sheetCalls(query),events,owners);
+    }
+    @Override public String deletionFingerprint(DistrictKey district,long id) { return DailyDeletionData.digest(deletionState(id)); }
+    @Override public Map<String,Long> deletionImpact(long id) {
+        if(id<0) return Map.of("people",0L,"callingSheets",0L,"calls",0L,"newFindings",0L);
+        var query=deletionQuery(id); query.put("lock",false);
+        return Map.of("people",(long)deletionMapper.person(query).size(),"callingSheets",(long)deletionMapper.sheets(query).size(),
+                "calls",(long)deletionMapper.calls(query).size(),"newFindings",(long)deletionMapper.events(query).size());
+    }
+    @Override public void deleteNewFinding(DistrictKey district,long id,AuditStamp stamp) {
+        var query=deletionQuery(id); query.put("stamp",stamp);
+        deletionState(id);
+        var documents=deletionMapper.documents(query);
+        try {
+            for(var document:documents) {
+                String code=Objects.toString(document.get("code")),value=Objects.toString(document.get("value"));
+                String next;
+                if(code.startsWith("DR1_")) {
+                    var before=SNAPSHOT_JSON.readValue(value,DailyEvangelismData.Snapshot.class);
+                    var after=DailyDeletionData.without(before,Long.toString(id));
+                    if(before.equals(after)) continue;
+                    next=SNAPSHOT_JSON.writeValueAsString(after);
+                } else {
+                    List<DailyEvangelismData.DraftEdit> before=SNAPSHOT_JSON.readValue(value,new com.fasterxml.jackson.core.type.TypeReference<>() {});
+                    var after=before.stream().filter(e -> e.id()!=id).toList();
+                    if(before.size()==after.size()) continue;
+                    next=SNAPSHOT_JSON.writeValueAsString(after);
+                }
+                var update=new HashMap<>(query); update.put("code",code); update.put("value",next);
+                if(deletionMapper.updateDocument(update)!=1) throw new IllegalStateException("일보 삭제 반영에 실패했습니다.");
+            }
+        } catch(com.fasterxml.jackson.core.JsonProcessingException e) { throw new IllegalStateException("일보 보관 정보를 읽을 수 없습니다."); }
+        deletionMapper.archiveApplications(query);
+        var callIds=deletionMapper.calls(query).stream().map(r -> Long.parseLong(r.get("CALL_ID").toString())).toList();
+        query.put("callIds",callIds);
+        deletionMapper.deleteSheetCalls(query);
+        if(!callIds.isEmpty()) deletionMapper.deleteCalls(query);
+        deletionMapper.deleteAssignments(query);
+        deletionMapper.deleteSheets(query); deletionMapper.deleteEvents(query);
+        if(deletionMapper.deletePerson(query)!=1) throw DailyEvangelismService.stale();
     }
 
     @Override

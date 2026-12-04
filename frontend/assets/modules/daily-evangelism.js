@@ -3,10 +3,11 @@ import { icon } from '../js/icons.js';
 import { openTargetEditor } from './target-editor.js';
 import { action, anyText, districtKey, districtSelect, editor, input } from './business-ui.js';
 import { reportScopeFromQuery } from './report-view.js';
+import { deletionList, openDeletion, submitDeletion } from './daily-deletions.js';
 
 const API = '/api/programs/dailyEvangelism';
 const ACTIVITY = [['1', '적극적 활동자'], ['2', '전도비 후원자'], ['3', '소극적 활동자'], ['4', '비활동자']];
-const VIEWS = [['activities', '구성원 활동'], ['targets', '대상자'], ['report', '일보·주간 보고']];
+const VIEWS = [['activities', '구성원 활동'], ['targets', '대상자'], ['report', '일보·주간 보고'], ['deletions','삭제 상신']];
 const TARGET_ACTION = { NEW: '신규 등록', STAGE: '단계 변경', DROP: '탈락', RETURN: '복귀', DETAIL: '정보 수정' };
 const changeKind = row => row.action === 'STAGE' && !row.toStage ? 'RETURN' : row.action;
 const seoulDay = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
@@ -56,6 +57,7 @@ export async function mount(ctx) {
   let scope = { date: initial.date || seoulDay(), regionCode: initial.districtCode ? initial.regionCode : '',
     districtCode: initial.districtCode };
   let context;
+  let deletionRows=[];
   const views = VIEWS.filter(([key]) => key !== 'report' || ctx.me?.admin);
   let view = views.some(([key]) => key === initialView) ? initialView : 'activities';
   let loading = false;
@@ -99,7 +101,7 @@ export async function mount(ctx) {
       if (next === undefined) return;
       event.preventDefault();
       activateTab(next, true);
-    } }, icon({ activities: 'activity', targets: 'people', report: 'file' }[key]), label));
+    } }, icon({ activities: 'activity', targets: 'people', report: 'file', deletions:'file' }[key]), label));
   const tabs = h('div', { class: 'daily-report-tabs', role: 'tablist', 'aria-label': '전도 일보 보기' }, tabButtons);
   clear(ctx.container).append(filter, status, confirmation, tabs, content);
 
@@ -139,6 +141,7 @@ export async function mount(ctx) {
         next = { date: data.date, regionCode, districtCode };
         data = await ctx.api.get(API + '/data/context?' + scopeQuery(next));
       }
+      deletionRows=await ctx.api.get(API+'/data/deletion-requests?status=ALL');
       context = data;
       canWrite = writeGranted && !data.confirmed;
       if (data.confirmed) activityDraft.clear();
@@ -319,11 +322,16 @@ export async function mount(ctx) {
     const rows = context.targets.filter((target) => !focusedTarget || target.personId === focusedTarget).map((target) => {
       const dropped = target.status === 'DROPPED';
       const pending = context.pendingChanges?.includes(target.personId);
-      const actions = canWrite ? h('div', { class: 'actions daily-report-target-actions' },
-        action('정보 수정', () => editTarget('edit',target), 'small'),
-        !dropped && context.stages.some(({ code }) => code !== target.stageCode) ? action('단계 변경', () => editTarget('stage', target), 'small') : null,
-        dropped ? action('복귀', () => editTarget('return',target), 'small') : action('탈락', () => editTarget('drop', target), 'small danger'),
-        pending ? action('임시 변경 취소', async () => {
+      const requestable=writeGranted&&target.stageCode==='CB'&&target.reportGroup==='NEW'&&!dropped;
+      const waiting=deletionRows.find(r=>r.status==='PENDING'&&r.personId===target.personId&&r.regionCode===scope.regionCode&&r.districtCode===scope.districtCode&&
+        (Number(target.personId)>0||r.date===scope.date));
+      const actions = canWrite || requestable ? h('div', { class: 'actions daily-report-target-actions' },
+        canWrite ? action('정보 수정', () => editTarget('edit',target), 'small') : null,
+        canWrite && !dropped && context.stages.some(({ code }) => code !== target.stageCode) ? action('단계 변경', () => editTarget('stage', target), 'small') : null,
+        canWrite ? (dropped ? action('복귀', () => editTarget('return',target), 'small') : action('탈락', () => editTarget('drop', target), 'small danger')) : null,
+        requestable ? action(waiting?'삭제 검토 대기':'삭제 상신',()=>waiting?openDeletion(ctx,waiting.id,()=>load(scope,{keepDraft:true})):
+          submitDeletion(ctx,scope,target,()=>load(scope,{keepDraft:true})),'small danger') : null,
+        canWrite && pending && Number(target.personId)>0 ? action('임시 변경 취소', async () => {
           if (!confirmAction(target.name + '의 이 일보에서 작성한 변경을 모두 취소하시겠습니까?')) return;
           try {
             await ctx.api.del(API + '/data/targets/' + encodeURIComponent(target.personId) + '/draft?' + scopeQuery(scope));
@@ -511,10 +519,15 @@ export async function mount(ctx) {
       button.setAttribute('aria-selected', String(active));
       button.tabIndex = active ? 0 : -1;
       if (index === 0) button.textContent = activityDraft.size ? `구성원 활동 (${count(activityDraft.size)})` : VIEWS[0][1];
+      if (views[index][0] === 'deletions') {
+        const pending=deletionRows.filter(r=>r.status==='PENDING').length;
+        button.textContent=pending?`삭제 상신 (${count(pending)})`:'삭제 상신';
+      }
       if (active) content.setAttribute('aria-labelledby', button.id);
     });
     clear(content);
     clear(confirmation);
+    if(view==='deletions') {content.append(deletionList(ctx,deletionRows,()=>load(scope,{keepDraft:true})));return;}
     if (scope.districtCode && context) {
       if (context.confirmed) {
         confirmation.append(notice('info','관리자가 확정한 일보입니다.'));

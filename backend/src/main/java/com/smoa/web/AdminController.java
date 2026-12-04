@@ -169,6 +169,12 @@ public class AdminController {
         return views.account(accounts.update(actor, id, new UpdateCommand(r.displayName(), r.active(), r.packageId())));
     }
 
+    @DeleteMapping("/accounts/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteAccount(@PathVariable String id) {
+        accounts.delete(AdminGuard.superAdmin(), id);
+    }
+
     @PutMapping("/accounts/{id}/password")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void resetPassword(@PathVariable String id, @Valid @RequestBody ResetPasswordRequest r) {

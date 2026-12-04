@@ -2,30 +2,34 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.smoa.intake.persistence.YeobeakApplicationMapper">
     <sql id="summaryColumns">
-        A.APPLICATION_ID AS applicationId, CAST(A.PERSON_ID AS CHAR) AS personId,
+        A.APPLICATION_ID AS applicationId, CAST(S.PERSON_ID AS CHAR) AS personId,
         DATE_FORMAT(A.APPLIED_DTTM, '%Y-%m-%dT%H:%i:%s.%fZ') AS submittedAt,
-        S.PERSON_NAME AS name, S.PHONE_LAST4 AS phoneLast4,
+        COALESCE(S.PERSON_NAME,C.TARGET_NAME) AS name, COALESCE(S.PHONE_LAST4,JSON_VALUE(R.CONFIG_VALUE,'$.phoneLast4')) AS phoneLast4,
         CASE A.SEX_CODE WHEN 'MM' THEN '남' WHEN 'FM' THEN '여' END AS gender,
         DATE_FORMAT(STR_TO_DATE(NULLIF(A.BIRTH_DATE, ''), '%Y%m%d'), '%Y-%m-%d') AS birthDate,
-        A.PREFERRED_PLACE AS location, S.ORG_MSTR_CODE AS regionCode, S.ORG_CODE AS districtCode,
-        O.ORG_NAME_HAN AS districtName
+        A.PREFERRED_PLACE AS location, <include refid="region"/> AS regionCode, <include refid="district"/> AS districtCode,
+        O.ORG_NAME_HAN AS districtName, (R.CONFIG_CODE IS NOT NULL AND S.SHEET_ID IS NULL) AS findingCancelled
     </sql>
+    <sql id="region">COALESCE(S.ORG_MSTR_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.regionCode'))</sql>
+    <sql id="district">COALESCE(S.ORG_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.districtCode'))</sql>
 
     <sql id="fromApplications">
         FROM YEOBEAK_APPLICATION A
         LEFT JOIN CALLING_SHEET S ON S.APPLICATION_ID = A.APPLICATION_ID AND S.PERSON_ID = A.PERSON_ID
             AND S.SYS_RUSR_ID = 'YEOBEAK'
+        LEFT JOIN CONSENTLOG C ON C.CONSENT_ID=A.CONSENT_ID AND C.APPLICATION_ID=A.APPLICATION_ID
+        LEFT JOIN SYSCFG R ON R.LIB_ID=#{libraryId} AND R.CONFIG_CODE=CONCAT('YAR1_',A.APPLICATION_ID)
     </sql>
 
     <sql id="districtNames">
-        LEFT JOIN ORGDTL O ON O.ORG_MSTR_CODE = S.ORG_MSTR_CODE AND O.ORG_CODE = S.ORG_CODE
+        LEFT JOIN ORGDTL O ON O.ORG_MSTR_CODE = <include refid="region"/> AND O.ORG_CODE = <include refid="district"/>
     </sql>
 
     <sql id="scope">
         AND (1 = 0
-        <if test="unassigned"> OR (S.ORG_MSTR_CODE IS NULL AND S.ORG_CODE IS NULL) </if>
+        <if test="unassigned"> OR (<include refid="region"/> IS NULL AND <include refid="district"/> IS NULL) </if>
         <foreach collection="districts" item="d">
-            OR (S.ORG_MSTR_CODE = #{d.regionCode} AND S.ORG_CODE = #{d.districtCode})
+            OR (<include refid="region"/> = #{d.regionCode} AND <include refid="district"/> = #{d.districtCode})
         </foreach>
         )
     </sql>
@@ -34,15 +38,16 @@
         WHERE 1 = 1
         <include refid="scope"/>
         <if test="f.qLike != null">
-            AND (S.PERSON_NAME LIKE #{f.qLike} ESCAPE '!'
+            AND (COALESCE(S.PERSON_NAME,C.TARGET_NAME) LIKE #{f.qLike} ESCAPE '!'
                 OR CONVERT(A.APPLICATION_ID USING utf8mb4) COLLATE utf8mb4_general_ci LIKE #{f.qLike} ESCAPE '!'
-            <if test="f.phoneLast4 != null"> OR S.PHONE_LAST4 = #{f.phoneLast4} </if>)
+            <if test="f.phoneLast4 != null"> OR COALESCE(S.PHONE_LAST4,JSON_VALUE(R.CONFIG_VALUE,'$.phoneLast4')) = #{f.phoneLast4} </if>)
         </if>
         <if test="f.from != null"> AND A.APPLIED_DTTM &gt;= #{f.from} </if>
         <if test="f.until != null"> AND A.APPLIED_DTTM &lt; #{f.until} </if>
         <if test="f.place != null"> AND A.PREFERRED_PLACE = #{f.place} </if>
         <if test="f.assignment == 'assigned'"> AND S.ORG_MSTR_CODE IS NOT NULL AND S.ORG_CODE IS NOT NULL </if>
-        <if test="f.assignment == 'unassigned'"> AND S.ORG_MSTR_CODE IS NULL AND S.ORG_CODE IS NULL </if>
+        <if test="f.assignment == 'unassigned'"> AND S.ORG_MSTR_CODE IS NULL AND S.ORG_CODE IS NULL AND R.CONFIG_CODE IS NULL </if>
+        <if test="f.assignment == 'cancelled'"> AND R.CONFIG_CODE IS NOT NULL AND S.SHEET_ID IS NULL </if>
     </sql>
 
     <select id="page" resultType="map">

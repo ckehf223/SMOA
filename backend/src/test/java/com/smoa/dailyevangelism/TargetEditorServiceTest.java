@@ -123,7 +123,7 @@ class TargetEditorServiceTest {
         when(mapper.journalAvailable()).thenReturn(true);
         when(mapper.currentDropLog(anyMap())).thenReturn(null);
         var storage = new MyBatisDailyEvangelismRepository(mapper,mock(com.smoa.config.LibraryContext.class),
-                new MemoryReferenceRepository(),mock(com.smoa.module.mapper.RecordsMapper.class));
+                new MemoryReferenceRepository(),mock(com.smoa.module.mapper.RecordsMapper.class),mock(DailyDeletionMapper.class));
         var row = new HashMap<String,Object>(Map.of("personId",1L,"name","수정 이름","priorDropDate","20261110",
                 "priorReason","과거 사유","dropReason","","priorDropSnapshot",Map.of("name","과거 이름","employeeName","과거 인도자")));
         row.put("returnDate","20261116");

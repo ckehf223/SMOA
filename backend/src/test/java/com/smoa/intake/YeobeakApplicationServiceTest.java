@@ -49,7 +49,9 @@ class YeobeakApplicationServiceTest {
         var environment = new MockEnvironment();
         environment.setActiveProfiles("local-memory");
         vault = new ContactVault(new SmoaProperties(null, null, null, null, new SmoaProperties.Contact("")), environment);
-        service = new YeobeakApplicationService(mapper, reference, vault, json);
+        var library=mock(com.smoa.config.LibraryContext.class);
+        when(library.id()).thenReturn("SYSTEM");
+        service = new YeobeakApplicationService(mapper, reference, vault, json,library);
     }
 
     @Test
@@ -67,8 +69,8 @@ class YeobeakApplicationServiceTest {
     void staffReadUsesOnlyActiveGrantedDistrictPairsAndDoesNotRevealAnOutOfScopeReceipt() {
         when(reference.activeDistricts()).thenReturn(Set.of(ALLOWED, OTHER));
         var staff = grant(DataScope.org(Set.of(ALLOWED, INACTIVE)));
-        when(mapper.count(any(), eq(false), eq(DISTRICTS))).thenReturn(1L);
-        when(mapper.page(any(), eq(false), eq(DISTRICTS))).thenReturn(List.of(row()));
+        when(mapper.count(any(), eq(false), eq(DISTRICTS),eq("SYSTEM"))).thenReturn(1L);
+        when(mapper.page(any(), eq(false), eq(DISTRICTS),eq("SYSTEM"))).thenReturn(List.of(row()));
 
         var page = service.page(staff, Map.of());
         assertThat(page.total()).isEqualTo(1);
@@ -79,7 +81,7 @@ class YeobeakApplicationServiceTest {
         });
         assertThatThrownBy(() -> service.detail(staff, ID)).isInstanceOfSatisfying(ApiException.class,
                 error -> assertThat(error.status().value()).isEqualTo(404));
-        verify(mapper).detail(ID, false, DISTRICTS);
+        verify(mapper).detail(ID, false, DISTRICTS,"SYSTEM");
     }
 
     @Test
@@ -102,7 +104,7 @@ class YeobeakApplicationServiceTest {
                 "referral", "010-1234-9876", "notes", "010-0000-1234 010-0000-5678\n추가 메모",
                 "phone", "01000001234")), YeobeakIntakeService.aad(ID, "APPLICATION_DETAIL_ENC")));
         when(reference.activeDistricts()).thenReturn(Set.of());
-        when(mapper.detail(ID, true, List.of())).thenReturn(row);
+        when(mapper.detail(ID, true, List.of(),"SYSTEM")).thenReturn(row);
 
         var detail = service.detail(grant(DataScope.all()), ID);
         var response = json.valueToTree(detail);
@@ -122,7 +124,7 @@ class YeobeakApplicationServiceTest {
         var row = row();
         row.remove("birthDate");
         when(reference.activeDistricts()).thenReturn(Set.of());
-        when(mapper.detail(ID, true, List.of())).thenReturn(row);
+        when(mapper.detail(ID, true, List.of(),"SYSTEM")).thenReturn(row);
         row.put("applicationDetail", vault.sealText("{\"birthDate\":\"90. 1. 2\"}",
                 YeobeakIntakeService.aad(ID, "APPLICATION_DETAIL_ENC")));
         var original = service.detail(grant(DataScope.all()), ID);
@@ -139,7 +141,7 @@ class YeobeakApplicationServiceTest {
         var row = row();
         row.put("applicationDetail", "fixture is private: 01000001234");
         when(reference.activeDistricts()).thenReturn(Set.of());
-        when(mapper.detail(ID, true, List.of())).thenReturn(row);
+        when(mapper.detail(ID, true, List.of(),"SYSTEM")).thenReturn(row);
         assertThatThrownBy(() -> service.detail(grant(DataScope.all()), ID)).isInstanceOfSatisfying(ApiException.class,
                 error -> {
                     assertThat(error.code()).isEqualTo("APPLICATION_DETAIL_UNAVAILABLE");
@@ -151,7 +153,7 @@ class YeobeakApplicationServiceTest {
     @Test
     void pagingEscapesLiteralWildcardsAndUsesInclusiveKoreanCalendarDates() {
         when(reference.activeDistricts()).thenReturn(Set.of());
-        when(mapper.count(any(), eq(true), eq(List.of()))).thenAnswer(call -> {
+        when(mapper.count(any(), eq(true), eq(List.of()),eq("SYSTEM"))).thenAnswer(call -> {
             YeobeakApplicationService.Filter filter = call.getArgument(0);
             assertThat(filter.from()).isEqualTo(LocalDateTime.parse("2026-11-28T15:00:00"));
             assertThat(filter.until()).isEqualTo(LocalDateTime.parse("2026-11-29T15:00:00"));
@@ -178,20 +180,24 @@ class YeobeakApplicationServiceTest {
         params.put("id", ID);
         params.put("districts", DISTRICTS);
         params.put("unassigned", false);
+        params.put("libraryId","fixture");
         for (String statement : List.of("page", "count", "detail")) {
             String sql = bound(config, statement, params);
             assertThat(sql).contains("S.APPLICATION_ID = A.APPLICATION_ID AND S.PERSON_ID = A.PERSON_ID",
-                    "S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?").doesNotContain("PHONE_ENC", "S.ORG_MSTR_CODE IS NULL");
+                    "COALESCE(S.ORG_MSTR_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.regionCode')) = ?",
+                    "COALESCE(S.ORG_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.districtCode')) = ?", "R.LIB_ID=?")
+                    .doesNotContain("PHONE_ENC", "S.ORG_MSTR_CODE IS NULL");
             if ("detail".equals(statement)) {
                 assertThat(sql).contains("WHERE A.APPLICATION_ID = ?", "A.APPLICATION_DETAIL_ENC");
             } else {
-                assertThat(sql).contains("S.PHONE_LAST4 = ?", "ESCAPE '!'",
+                assertThat(sql).contains("COALESCE(S.PHONE_LAST4,JSON_VALUE(R.CONFIG_VALUE,'$.phoneLast4')) = ?", "ESCAPE '!'",
                         "CONVERT(A.APPLICATION_ID USING utf8mb4) COLLATE utf8mb4_general_ci LIKE ?")
                         .doesNotContain("APPLICATION_DETAIL_ENC");
             }
         }
         params.put("unassigned", true);
-        assertThat(bound(config, "detail", params)).contains("S.ORG_MSTR_CODE IS NULL AND S.ORG_CODE IS NULL");
+        assertThat(bound(config, "detail", params)).contains("COALESCE(S.ORG_MSTR_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.regionCode')) IS NULL",
+                "COALESCE(S.ORG_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.districtCode')) IS NULL");
         params.put("unassigned", false);
         params.put("districts", List.of());
         assertThat(bound(config, "detail", params)).contains("AND (1 = 0 )");

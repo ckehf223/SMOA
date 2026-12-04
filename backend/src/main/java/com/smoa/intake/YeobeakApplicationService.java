@@ -36,24 +36,26 @@ import com.smoa.reference.ReferenceRepository;
 public class YeobeakApplicationService {
     public static final String PROGRAM = "yeobeakApplications";
     private static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
-    private static final Set<String> ASSIGNMENTS = Set.of("all", "assigned", "unassigned");
+    private static final Set<String> ASSIGNMENTS = Set.of("all", "assigned", "unassigned", "cancelled");
 
     private final YeobeakApplicationMapper mapper;
     private final ReferenceRepository reference;
     private final ContactVault vault;
     private final ObjectMapper json;
+    private final String libraryId;
 
     YeobeakApplicationService(YeobeakApplicationMapper mapper, ReferenceRepository reference, ContactVault vault,
-            ObjectMapper json) {
+            ObjectMapper json, com.smoa.config.LibraryContext library) {
         this.mapper = mapper;
         this.reference = reference;
         this.vault = vault;
         this.json = json;
+        this.libraryId = library.id();
     }
 
     public record Summary(String applicationId, String submittedAt, String name, String phoneLast4, String gender,
             String birthDate, String location, String regionCode, String districtCode, String districtName,
-            boolean assigned, String personId) { }
+            boolean assigned, String personId, boolean findingCancelled) { }
 
     public record Page(List<Summary> items, long total, int page, int size) { }
 
@@ -83,8 +85,8 @@ public class YeobeakApplicationService {
         if (scope.isEmpty()) return new Page(List.of(), 0, filter.page(), filter.size());
 
         var districts = scope.districtPairs();
-        long total = mapper.count(filter, scope.unassigned(), districts);
-        var items = filter.offset() < total ? mapper.page(filter, scope.unassigned(), districts).stream()
+        long total = mapper.count(filter, scope.unassigned(), districts, libraryId);
+        var items = filter.offset() < total ? mapper.page(filter, scope.unassigned(), districts, libraryId).stream()
                 .map(row -> summary(row, value(row, "name"))).toList() : List.<Summary>of();
         return new Page(items, total, filter.page(), filter.size());
     }
@@ -95,7 +97,7 @@ public class YeobeakApplicationService {
         String id = canonicalId(applicationId);
         var scope = ScopeSpec.of(grant, reference);
         if (scope.isEmpty()) throw notFound();
-        var row = mapper.detail(id, scope.unassigned(), scope.districtPairs());
+        var row = mapper.detail(id, scope.unassigned(), scope.districtPairs(), libraryId);
         if (row == null || row.isEmpty()) throw notFound();
 
         OriginalAnswers answers = readAnswers(id, value(row, "applicationDetail"));
@@ -140,7 +142,8 @@ public class YeobeakApplicationService {
         return new Summary(value(row, "applicationId"), value(row, "submittedAt"), masked(name),
                 last4 != null && last4.matches("[0-9]{4}") ? last4 : null, value(row, "gender"), value(row, "birthDate"),
                 masked(value(row, "location")), masked(region), masked(district), masked(value(row, "districtName")),
-                region != null && district != null, value(row, "personId"));
+                region != null && district != null && value(row,"personId") != null, value(row, "personId"),
+                List.of("1","true").contains(Objects.toString(row.get("findingCancelled"),"")));
     }
 
     private static String masked(String text) {

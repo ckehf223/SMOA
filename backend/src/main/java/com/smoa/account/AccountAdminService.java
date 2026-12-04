@@ -99,6 +99,22 @@ public class AccountAdminService {
         });
     }
 
+    public void delete(AccessGrant actor, String id) {
+        requireSuperAdmin(actor);
+        lock.run(() -> {
+            Account target = repository.findById(id).orElseThrow(() -> ApiException.notFound("계정을 찾을 수 없습니다."));
+            if (target.usernameKey().equals("admin"))
+                throw ApiException.conflict("ADMIN_ACCOUNT_PROTECTED", "최종 관리자 admin 계정은 삭제할 수 없습니다.");
+            if (target.id().equals(actor.accountId()))
+                throw ApiException.conflict("SELF_DELETE_FORBIDDEN", "로그인 중인 본인 계정은 삭제할 수 없습니다.");
+            if (isActiveSuperAdmin(target) && repository.countActiveSuperAdmins() <= 1)
+                throw ApiException.conflict("LAST_SUPER_ADMIN", "마지막 활성 총관리자는 삭제할 수 없습니다.");
+            repository.delete(id);
+            log.info("계정 삭제 actor={} target={}", actor.accountId(), id);
+            return null;
+        });
+    }
+
     public void resetPassword(AccessGrant actor, String id, String newPassword) {
         requireSuperAdmin(actor);
         lock.run(() -> {

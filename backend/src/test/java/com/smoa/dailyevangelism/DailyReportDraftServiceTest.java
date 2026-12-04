@@ -141,8 +141,9 @@ class DailyReportDraftServiceTest {
                 .extracting("code").isEqualTo("NOT_FOUND");
         assertThatThrownBy(() -> drafts.readForm(district,DAY,"R1","D2",id)).isInstanceOf(ApiException.class)
                 .extracting("code").isEqualTo("OUT_OF_SCOPE");
-        drafts.discard(district,Long.toString(id),scope(DAY));
-        assertThat(drafts.context(district,DAY,"R1","D1").pendingChanges()).isEmpty();
+        assertThatThrownBy(() -> drafts.discard(district,Long.toString(id),scope(DAY))).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("DELETE_APPROVAL_REQUIRED");
+        assertThat(drafts.context(district,DAY,"R1","D1").pendingChanges()).contains(Long.toString(id));
     }
 
     private static Map<String,String> base(String day,String name) {

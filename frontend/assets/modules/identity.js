@@ -229,6 +229,7 @@ async function mountAccounts(ctx) {
   const root = ctx.container;
   const listState = { search: '', active: '', group: '' };
   const pendingOtp = new Set();
+  const pendingDelete = new Set();
   const afterSave = async () => {
     await render();
     root.querySelector('input[type="search"]')?.focus({ preventScroll: true });
@@ -262,6 +263,10 @@ async function mountAccounts(ctx) {
             onclick: (event) => showForm(a, event.currentTarget) }),
           h('button', { class: 'btn small', type: 'button', text: '비밀번호 초기화', 'aria-label': a.username + ' 비밀번호 초기화',
             onclick: (event) => showReset(a, event.currentTarget) }),
+          h('button', { class: 'btn small danger', type: 'button', text: '삭제', 'aria-label': a.username + ' 삭제',
+            disabled: a.id === ctx.me?.accountId || a.username.toLowerCase() === 'admin' || pendingDelete.has(a.id),
+            title: a.id === ctx.me?.accountId ? '본인 계정은 삭제할 수 없습니다.' : a.username.toLowerCase() === 'admin' ? '최종 관리자 계정은 보호됩니다.' : '기존 업무 기록은 보존됩니다.',
+            onclick: (event) => removeAccount(a, event.currentTarget) }),
           otpRequired && a.active && a.otpEnrolled !== true && a.id !== ctx.me?.accountId
             ? h('button', {
               class: 'btn small', type: 'button', text: 'OTP 등록 키 발급',
@@ -270,6 +275,22 @@ async function mountAccounts(ctx) {
             })
             : null) },
       ] }));
+
+    async function removeAccount(account, trigger) {
+      if (pendingDelete.has(account.id) || !confirmAction(`${account.username} (${account.displayName}) 계정을 삭제할까요?\n로그인과 기존 세션이 종료되며, 작성한 업무 기록은 보존됩니다.`)) return;
+      pendingDelete.add(account.id);
+      trigger.disabled = true;
+      try {
+        await ctx.api.del(`/api/admin/accounts/${encodeURIComponent(account.id)}`);
+        ctx.toast('계정을 삭제했습니다.', 'ok');
+        await afterSave();
+      } catch (error) {
+        ctx.toast(errorMessage(error), 'error');
+      } finally {
+        pendingDelete.delete(account.id);
+        if (trigger.isConnected) trigger.disabled = false;
+      }
+    }
 
     async function issueOtpKey(account, trigger) {
       if (pendingOtp.has(account.id) || !confirmAction(`${account.username} 계정의 OTP 등록 키를 발급하시겠습니까?`)) return;

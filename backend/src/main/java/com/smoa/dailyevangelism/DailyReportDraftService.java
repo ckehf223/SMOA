@@ -184,6 +184,9 @@ public class DailyReportDraftService {
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public void discard(AccessGrant grant,String rawId,ConfirmRequest input) {
         var scope = editable(grant,input.date(),input.regionCode(),input.districtCode());
+        if (records.draft(scope.district(),scope.day()).stream().anyMatch(edit -> edit.target().personId().equals(rawId)
+                && edit.id()<0))
+            throw ApiException.conflict("DELETE_APPROVAL_REQUIRED","찾B 신규 건은 삭제 상신 후 admin 승인으로 취소할 수 있습니다.");
         var edits = records.draft(scope.district(),scope.day()).stream()
                 .filter(edit -> !edit.target().personId().equals(rawId)).toList();
         records.saveDraft(scope.district(),scope.day(),edits,AuditStamp.current());
@@ -195,6 +198,8 @@ public class DailyReportDraftService {
         DailyEvangelismService.require(grant,ProgramAction.WRITE);
         var scope = scope(grant,input.date(),input.regionCode(),input.districtCode());
         records.lockDistrict(scope.district());
+        if (records.pendingDeletion(scope.district(),scope.day()))
+            throw ApiException.conflict("DELETE_REQUEST_PENDING","삭제 상신을 승인 또는 반려한 뒤 일보를 확정해 주세요.");
         var editedForms = new java.util.LinkedHashSet<String>();
         if (!records.isConfirmed(scope.district(),scope.day())) {
             var edits = records.draft(scope.district(),scope.day());

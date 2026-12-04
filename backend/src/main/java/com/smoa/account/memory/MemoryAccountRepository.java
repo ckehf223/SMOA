@@ -76,4 +76,9 @@ public class MemoryAccountRepository implements AccountRepository {
         }
         byId.put(account.id(), account);
     }
+
+    @Override
+    public synchronized void delete(String id) {
+        if (byId.remove(id) == null) throw new IllegalStateException("삭제할 계정이 없습니다.");
+    }
 }
