@@ -8,6 +8,7 @@ import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -23,7 +24,9 @@ import com.smoa.account.UnitOfWork;
 import com.smoa.callingsheet.PhoneMasker;
 import com.smoa.common.ApiException;
 import com.smoa.crypto.ContactVault;
+import com.smoa.dailyevangelism.DailyEvangelismService;
 import com.smoa.intake.persistence.YeobeakIntakeMapper;
+import com.smoa.permission.DistrictKey;
 import com.smoa.reference.MemberNames;
 
 @Service
@@ -42,12 +45,15 @@ class YeobeakIntakeService {
     private final UnitOfWork transaction;
     private final ContactVault vault;
     private final ObjectMapper json;
+    private final DailyEvangelismService daily;
 
-    YeobeakIntakeService(YeobeakIntakeMapper mapper, UnitOfWork transaction, ContactVault vault, ObjectMapper json) {
+    YeobeakIntakeService(YeobeakIntakeMapper mapper, UnitOfWork transaction, ContactVault vault, ObjectMapper json,
+            DailyEvangelismService daily) {
         this.mapper = mapper;
         this.transaction = transaction;
         this.vault = vault;
         this.json = json;
+        this.daily = daily;
     }
 
     record Accepted(String applicationId, boolean created) {
@@ -76,14 +82,28 @@ class YeobeakIntakeService {
         }
 
         var answers = request.answers();
+        LocalDate day = request.submittedAt().atOffset(ZoneOffset.ofHours(9)).toLocalDate();
         String referral = answers.referral();
+        Map<String,Object> introducer = null;
         if (referral != null && !referral.isBlank()) {
-            String rosterDate=request.submittedAt().atOffset(ZoneOffset.ofHours(9)).toLocalDate()
-                    .format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
-            var matches=MemberNames.matching(mapper.members(rosterDate),referral,member -> java.util.Objects.toString(member.get("name"),""));
-            if (matches.size()==1) referral=java.util.Objects.toString(matches.getFirst().get("name"),referral);
+            String rosterDate=day.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
+            var matches=MemberNames.matching(mapper.members(rosterDate),referral,member -> Objects.toString(member.get("name"),""));
+            if (matches.size()==1) {
+                introducer=matches.getFirst();
+                referral=Objects.toString(introducer.get("name"),referral);
+            }
         }
         Map<String, Object> row = new LinkedHashMap<>();
+        row.put("autoAssigned",false);
+        if (assignable(introducer) && daily.lockUnconfirmedDay(new DistrictKey(
+                (String)introducer.get("regionCode"),(String)introducer.get("districtCode")),day)) {
+            row.put("autoAssigned",true);
+            row.put("employeeId",introducer.get("memberId"));
+            row.put("employeeName",introducer.get("name"));
+            for (String key : java.util.List.of("regionCode","districtCode","regionName","districtName","className"))
+                row.put(key,introducer.get(key));
+            row.put("findDate",day.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE));
+        }
         row.put("applicationId", applicationId);
         row.put("appliedAt", LocalDateTime.ofInstant(request.submittedAt(), ZoneOffset.UTC));
         row.put("consentedAt", LocalDateTime.ofInstant(request.privacyConsent().agreedAt(), ZoneOffset.UTC));
@@ -109,9 +129,17 @@ class YeobeakIntakeService {
         saved(mapper.insertPerson(row));
         if (!(row.get("personId") instanceof Number id) || id.longValue() < 1) throw saveFailure();
         saved(mapper.linkPerson(row));
+        if (Boolean.TRUE.equals(row.get("autoAssigned"))) saved(mapper.insertFinding(row));
         saved(mapper.insertConsent(row));
         saved(mapper.archiveApplication(applicationId));
         return new Accepted(applicationId, true);
+    }
+
+    private static boolean assignable(Map<String,Object> member) {
+        return member != null && member.get("memberId") instanceof Number id && id.longValue()>0
+                && "Y".equals(member.get("assignable"))
+                && member.get("regionCode") instanceof String region && !region.isBlank()
+                && member.get("districtCode") instanceof String district && !district.isBlank();
     }
 
     private Accepted existing(String applicationId) {

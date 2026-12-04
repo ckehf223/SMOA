@@ -49,6 +49,17 @@ class DailyEvangelismServiceTest {
     }
 
     @Test
+    void intakeAndReportWritesShareTheSameConfirmationGuard() {
+        var day=LocalDate.parse(DAY);
+        assertThat(service.lockUnconfirmedDay(FIRST,day)).isTrue();
+        service.confirm(administrator,new DailyEvangelismData.ConfirmRequest(DAY,"R1","D1"));
+        assertThat(service.lockUnconfirmedDay(FIRST,day)).isFalse();
+        assertThat(service.lockUnconfirmedDay(FIRST,day.plusDays(1))).isTrue();
+        assertThatThrownBy(()->service.requireEditable(FIRST,day)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("REPORT_CONFIRMED");
+    }
+
+    @Test
     void 활동_저장_취소와_주간_집계는_날짜별_기록에서_계산한다() {
         save("2026-11-24", new ActivityInput("101", 3));
         save("2026-11-29", new ActivityInput("101", 1), new ActivityInput("102", 2));

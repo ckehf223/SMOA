@@ -70,9 +70,14 @@ public class DailyEvangelismService {
 
     /** Call inside the writer's transaction, before changing a submitted business date. */
     public void requireEditable(DistrictKey district, LocalDate day) {
-        records.lockDistrict(district);
-        if (records.isConfirmed(district,day))
+        if (!lockUnconfirmedDay(district,day))
             throw ApiException.conflict("REPORT_CONFIRMED","해당 일자와 구역의 전도일보가 확정되어 수정할 수 없습니다.");
+    }
+
+    /** Trusted intake writers use the same district lock as report confirmation, inside their transaction. */
+    public boolean lockUnconfirmedDay(DistrictKey district, LocalDate day) {
+        records.lockDistrict(district);
+        return !records.isConfirmed(district,day);
     }
 
     @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)

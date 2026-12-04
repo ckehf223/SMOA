@@ -19,6 +19,8 @@ public interface YeobeakIntakeMapper {
 
     int linkPerson(Map<String, Object> row);
 
+    int insertFinding(Map<String, Object> row);
+
     int insertConsent(Map<String, Object> row);
 
     int archiveApplication(String applicationId);

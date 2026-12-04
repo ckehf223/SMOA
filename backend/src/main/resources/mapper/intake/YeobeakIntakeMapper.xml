@@ -3,8 +3,12 @@
 <mapper namespace="com.smoa.intake.persistence.YeobeakIntakeMapper">
     <select id="members" resultType="map">
         SELECT DISTINCT E.EMPL_ID AS memberId, E.EMPL_NAME_HAN AS name,
-               E.ORG_MSTR_CODE AS regionCode, E.ORG_CODE AS districtCode
+               E.ORG_MSTR_CODE AS regionCode, E.ORG_CODE AS districtCode, E.BAN_CODE AS className,
+               O.ORG_MSTR_NAME_HAN AS regionName, D.ORG_NAME_HAN AS districtName,
+               CASE WHEN O.USE_IND='Y' AND D.USE_IND='Y' THEN 'Y' ELSE 'N' END AS assignable
           FROM PSMSTR E
+          LEFT JOIN ORGMSTR O ON O.ORG_MSTR_CODE=E.ORG_MSTR_CODE
+          LEFT JOIN ORGDTL D ON D.ORG_MSTR_CODE=E.ORG_MSTR_CODE AND D.ORG_CODE=E.ORG_CODE
          WHERE E.EFF_DATE_FROM &lt;= #{date} AND E.EFF_DATE_TO &gt;= #{date}
            AND E.EFF_DATE_FROM = (SELECT MAX(M.EFF_DATE_FROM) FROM PSMSTR M WHERE M.EMPL_ID=E.EMPL_ID
                                 AND M.EFF_DATE_FROM &lt;= #{date} AND M.EFF_DATE_TO &gt;= #{date})
@@ -28,20 +32,26 @@
             (APPLICATION_ID, APPLIED_DTTM, PERSON_NAME, SEX_CODE, BIRTH_DATE, AGE, RESIDENCE,
              REFERRAL_CODE, PREFERRED_PLACE, SHEET_MEMO, CONSULT_TOPIC, PHONE_ENC, PHONE_LAST4, APPLICATION_DETAIL_ENC,
              CONSENT_IND, CONSENT_VERSION, CONSENT_DTTM, CALL_STATUS,
+             <if test="autoAssigned">EMPL_ID, EMPL_NAME_HAN, ORG_MSTR_CODE, ORG_CODE, FIND_DATE,</if>
              SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM)
         VALUES
             (#{applicationId}, #{appliedAt}, #{name}, #{gender}, #{birthDate}, #{callingAge}, #{residence},
              #{referral}, #{place}, #{notes}, #{consultTopic}, #{phoneEnvelope}, #{phoneLast4}, #{applicationDetail},
              'Y', #{consentVersion}, #{consentedAt}, 'NEW',
+             <if test="autoAssigned">#{employeeId}, #{employeeName}, #{regionCode}, #{districtCode}, #{findDate},</if>
              'YEOBEAK', #{remoteAddress}, UTC_TIMESTAMP(), 'YEOBEAK', #{remoteAddress}, UTC_TIMESTAMP())
     </insert>
 
     <insert id="insertPerson" useGeneratedKeys="true" keyProperty="personId" keyColumn="PERSON_ID">
         INSERT INTO PERSON_MSTR
             (NAME, AGE, RESIDENCE, STATUS_CODE,
+             <if test="autoAssigned">EMPL_ID, FIND_DATE, SEX_CODE, INTRO_ORG_MSTR_CODE, INTRO_ORG_CODE,
+                 INTRO_ORG_NAME, INTRO_DISTRICT_NAME, INTRO_EMPL_NAME,</if>
              SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM)
         VALUES
-            (#{name}, #{personAge}, #{residence}, 'NEW',
+            (#{name}, #{personAge}, #{residence}, <choose><when test="autoAssigned">'CB'</when><otherwise>'NEW'</otherwise></choose>,
+             <if test="autoAssigned">#{employeeId}, #{findDate}, #{gender}, #{regionCode}, #{districtCode},
+                 #{regionName}, #{districtName}, #{employeeName},</if>
              'YEOBEAK', #{remoteAddress}, UTC_TIMESTAMP(), 'YEOBEAK', #{remoteAddress}, UTC_TIMESTAMP())
     </insert>
 
@@ -49,6 +59,15 @@
         UPDATE CALLING_SHEET SET PERSON_ID = #{personId}
         WHERE APPLICATION_ID = #{applicationId} AND PERSON_ID IS NULL
     </update>
+
+    <insert id="insertFinding">
+        INSERT INTO DAILY_EVANGELISM_TARGET_LOG
+            (PERSON_ID, BASE_DATE, ORG_MSTR_CODE, ORG_CODE, EVENT_KIND, PERSON_NAME, EMPL_NAME_HAN, BAN_CODE,
+             FIND_DATE, TO_STAGE, SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM)
+        VALUES
+            (#{personId}, #{findDate}, #{regionCode}, #{districtCode}, 'NEW', #{name}, #{employeeName}, #{className},
+             #{findDate}, 'CB', 'YEOBEAK', #{remoteAddress}, UTC_TIMESTAMP(), 'YEOBEAK', #{remoteAddress}, UTC_TIMESTAMP())
+    </insert>
 
     <insert id="insertConsent">
         INSERT INTO CONSENTLOG (TARGET_ID, TARGET_NAME, DOC_ID, CONSENT_AT, APPLICATION_ID, CONSENT_IND)

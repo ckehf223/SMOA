@@ -3,6 +3,7 @@ package com.smoa.intake;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyMap;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -14,6 +15,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
@@ -32,7 +34,9 @@ import com.smoa.account.memory.MemoryUnitOfWork;
 import com.smoa.common.ApiException;
 import com.smoa.config.SmoaProperties;
 import com.smoa.crypto.ContactVault;
+import com.smoa.dailyevangelism.DailyEvangelismService;
 import com.smoa.intake.persistence.YeobeakIntakeMapper;
+import com.smoa.permission.DistrictKey;
 
 class YeobeakIntakeServiceTest {
     static final String ID = "9c3187bd-60ff-44fb-82dd-d0286a7610bd";
@@ -41,6 +45,7 @@ class YeobeakIntakeServiceTest {
     static final Instant TIME = Instant.parse("2026-11-29T02:00:01.123Z");
 
     private final YeobeakIntakeMapper mapper = mock(YeobeakIntakeMapper.class);
+    private final DailyEvangelismService daily = mock(DailyEvangelismService.class);
     private final AtomicReference<Map<String, Object>> stored = new AtomicReference<>();
     private ContactVault vault;
     private YeobeakIntakeService service;
@@ -50,7 +55,8 @@ class YeobeakIntakeServiceTest {
         MockEnvironment environment = new MockEnvironment();
         environment.setActiveProfiles("local-memory");
         vault = new ContactVault(new SmoaProperties(null, null, null, null, new SmoaProperties.Contact("")), environment);
-        service = new YeobeakIntakeService(mapper, new MemoryUnitOfWork(), vault, new ObjectMapper());
+        service = new YeobeakIntakeService(mapper, new MemoryUnitOfWork(), vault, new ObjectMapper(), daily);
+        when(daily.lockUnconfirmedDay(any(),any())).thenReturn(true);
     }
 
     private void allowWrites() {
@@ -62,6 +68,7 @@ class YeobeakIntakeServiceTest {
             return 1;
         });
         when(mapper.linkPerson(anyMap())).thenReturn(1);
+        when(mapper.insertFinding(anyMap())).thenReturn(1);
         when(mapper.insertConsent(anyMap())).thenAnswer(call -> {
             stored.set(call.getArgument(0));
             return 1;
@@ -70,7 +77,7 @@ class YeobeakIntakeServiceTest {
     }
 
     @Test
-    void mapsUniqueReferralToRosterNameAndPreservesOriginalInsideSealedDetailWithoutAssigningScope() throws Exception {
+    void canonicalizesReferralButKeepsAnIncompleteRosterEntryPending() throws Exception {
         allowWrites();
         String referral=request(VERSION).answers().referral();
         when(mapper.members("20261129")).thenReturn(List.of(Map.of("memberId",88L,"name",referral+"D")));
@@ -82,6 +89,102 @@ class YeobeakIntakeServiceTest {
         assertThat(detail.path("referral").asText()).isEqualTo(referral+"D");
         assertThat(detail.path("referralOriginal").asText()).isEqualTo(referral);
         assertThat(row).doesNotContainKeys("emplId","orgCode","findDate");
+        verifyNoInteractions(daily);
+        verify(mapper,never()).insertFinding(anyMap());
+    }
+
+    @Test
+    void uniqueReferralCreatesOneDistrictFindingAndTheSameLinkedCallingPerson() throws Exception {
+        allowWrites();
+        String original=request(VERSION).answers().referral();
+        when(mapper.members("20261129")).thenReturn(List.of(member(original+"D","Y")));
+        assertThat(service.accept(request(VERSION),"127.0.0.1").created()).isTrue();
+        var row=stored.get();
+        assertThat(row).containsEntry("autoAssigned",true).containsEntry("personId",77L)
+                .containsEntry("employeeId",88L).containsEntry("employeeName",original+"D")
+                .containsEntry("regionCode","R1").containsEntry("districtCode","D3")
+                .containsEntry("className","B2").containsEntry("findDate","20261129");
+        verify(daily).lockUnconfirmedDay(new DistrictKey("R1","D3"),LocalDate.parse("2026-11-29"));
+        var sequence=inOrder(mapper);
+        sequence.verify(mapper).insertSheet(row);
+        sequence.verify(mapper).insertPerson(row);
+        sequence.verify(mapper).linkPerson(row);
+        sequence.verify(mapper).insertFinding(row);
+        sequence.verify(mapper).insertConsent(row);
+        sequence.verify(mapper).archiveApplication(ID);
+        var detail=new ObjectMapper().readTree(vault.openText((String)row.get("applicationDetail"),
+                YeobeakIntakeService.aad(ID,"APPLICATION_DETAIL_ENC")));
+        assertThat(detail.path("referralOriginal").asText()).isEqualTo(original);
+    }
+
+    @Test
+    void findingUsesTheKoreanApplicationDayAndItsEffectiveRoster() {
+        allowWrites();
+        var original=request(VERSION);
+        var time=Instant.parse("2026-11-28T15:00:00Z");
+        when(mapper.members("20261129")).thenReturn(List.of(member(original.answers().referral(),"Y")));
+        var input=new YeobeakIntakeRequest(ID,time,new YeobeakIntakeRequest.Consent(VERSION,time),original.answers());
+        service.accept(input,"");
+        assertThat(stored.get()).containsEntry("findDate","20261129");
+        verify(mapper,never()).members("20261128");
+    }
+
+    @Test
+    void confirmedDayStillAcceptsTheApplicationAsPendingWithoutChangingTheReport() {
+        allowWrites();
+        when(mapper.members("20261129")).thenReturn(List.of(member(request(VERSION).answers().referral(),"Y")));
+        when(daily.lockUnconfirmedDay(any(),any())).thenReturn(false);
+        assertThat(service.accept(request(VERSION),"").created()).isTrue();
+        assertThat(stored.get()).containsEntry("autoAssigned",false)
+                .doesNotContainKeys("employeeId","regionCode","districtCode","findDate");
+        verify(mapper,never()).insertFinding(anyMap());
+        verify(mapper).insertConsent(anyMap());
+    }
+
+    @Test
+    void disabledOrMissingDistrictAndInvalidEmployeeStayPending() {
+        allowWrites();
+        var disabled=member(request(VERSION).answers().referral(),"N");
+        var missing=new java.util.HashMap<>(member(request(VERSION).answers().referral(),"Y"));
+        missing.remove("districtCode");
+        var invalid=new java.util.HashMap<>(member(request(VERSION).answers().referral(),"Y"));
+        invalid.put("memberId",0L);
+        for (var candidate:List.of(disabled,missing,invalid)) {
+            when(mapper.members("20261129")).thenReturn(List.of(candidate));
+            assertThat(service.accept(request(VERSION),"").created()).isTrue();
+            assertThat(stored.get()).containsEntry("autoAssigned",false).doesNotContainKeys("employeeId","findDate");
+        }
+        verifyNoInteractions(daily);
+        verify(mapper,never()).insertFinding(anyMap());
+    }
+
+    @Test
+    void exactNameWinsOverTheSuffixAliasButDuplicateExactNamesAreNotAssigned() {
+        allowWrites();
+        String referral=request(VERSION).answers().referral();
+        var exact=member(referral,"Y");
+        when(mapper.members("20261129")).thenReturn(List.of(exact,member(referral+"D","Y")));
+        service.accept(request(VERSION),"");
+        assertThat(stored.get()).containsEntry("employeeName",referral).containsEntry("autoAssigned",true);
+        when(mapper.members("20261129")).thenReturn(List.of(exact,exact));
+        service.accept(request(VERSION),"");
+        assertThat(stored.get()).containsEntry("autoAssigned",false).doesNotContainKeys("employeeId","findDate");
+    }
+
+    @Test
+    void failedFindingSaveStopsBeforeConsentAndArchive() {
+        allowWrites();
+        when(mapper.members("20261129")).thenReturn(List.of(member(request(VERSION).answers().referral(),"Y")));
+        when(mapper.insertFinding(anyMap())).thenReturn(0);
+        assertThatThrownBy(()->service.accept(request(VERSION),"")).isInstanceOfSatisfying(ApiException.class,
+                error->assertThat(error.code()).isEqualTo("APPLICATION_SAVE_FAILED"));
+        verify(mapper,never()).insertConsent(anyMap());
+        verify(mapper,never()).archiveApplication(ID);
+    }
+
+    private static Map<String,Object> member(String name,String assignable) {
+        return Map.of("memberId",88L,"name",name,"regionCode","R1","districtCode","D3","className","B2",
+                "regionName","가상 지역","districtName","가상 구역","assignable",assignable);
     }
 
     @Test
@@ -92,6 +195,8 @@ class YeobeakIntakeServiceTest {
                 Map.of("memberId",89L,"name",referral+"A")));
         service.accept(request(VERSION),"127.0.0.1");
         assertThat(stored.get().get("referral")).isEqualTo(referral);
+        assertThat(stored.get()).containsEntry("autoAssigned",false).doesNotContainKeys("employeeId","findDate");
+        verifyNoInteractions(daily);
     }
 
     @Test
@@ -201,6 +306,8 @@ class YeobeakIntakeServiceTest {
         verify(mapper, never()).insertSheet(anyMap());
         verify(mapper, never()).insertConsent(anyMap());
         verify(mapper, never()).archiveApplication(ID);
+        verify(mapper, never()).insertFinding(anyMap());
+        verifyNoInteractions(daily);
     }
 
     @Test
