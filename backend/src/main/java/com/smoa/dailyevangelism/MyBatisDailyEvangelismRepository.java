@@ -186,6 +186,22 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         return mapper.confirmedDay(query)!=null;
     }
 
+    @Override public void cancelConfirmation(DistrictKey scope, LocalDate day, AuditStamp stamp) {
+        mapper.deleteDraft(snapshotQuery(scope,day,day));
+    }
+    private Map<String,Object> finalizationQuery(String region, LocalDate day) {
+        return storedDayQuery(new DistrictKey(region,"ALL"),day,day,"DF1_");
+    }
+    @Override public boolean isFinalized(String region, LocalDate day) {
+        return "true".equals(mapper.selectDraft(finalizationQuery(region,day)));
+    }
+    @Override public void setFinalized(String region, LocalDate day, boolean finalized, AuditStamp stamp) {
+        var query=finalizationQuery(region,day);
+        query.put("snapshot",Boolean.toString(finalized)); query.put("stamp",stamp);
+        if(mapper.upsertFinalization(query)!=1 && !Boolean.toString(finalized).equals(mapper.selectDraft(query)))
+            throw new IllegalStateException("최종확정 상태를 저장하지 못했습니다.");
+    }
+
     @Override
     public Map<LocalDate,DailyEvangelismData.Snapshot> snapshots(DistrictKey scope, LocalDate from, LocalDate to) {
         Map<LocalDate,DailyEvangelismData.Snapshot> days = new HashMap<>();

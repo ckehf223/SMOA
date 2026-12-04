@@ -24,6 +24,7 @@ public interface DailyEvangelismMapper {
     int deleteDraft(Map<String,Object> row);
     List<Map<String,Object>> snapshots(Map<String,Object> query);
     int insertConfirmation(Map<String,Object> row);
+    int upsertFinalization(Map<String,Object> row);
     List<Map<String,Object>> scopedJournal(Map<String,Object> query);
 
     Map<String, Object> introducerColumns();

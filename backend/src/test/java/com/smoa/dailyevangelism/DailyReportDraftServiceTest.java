@@ -61,11 +61,9 @@ class DailyReportDraftServiceTest {
         assertThat(drafts.context(district,NEXT,"R1","D1").pendingChanges()).isEmpty();
         assertThatThrownBy(() -> daily.export(admin,DAY,DAY,"R1","D1")).isInstanceOf(ApiException.class)
                 .extracting("code").isEqualTo("NO_CONFIRMED_REPORTS");
-        assertThatThrownBy(() -> drafts.confirm(district,scope(DAY))).isInstanceOf(ApiException.class)
-                .extracting("code").isEqualTo("REPORT_ADMIN_REQUIRED");
         var row = drafts.context(district,DAY,"R1","D1").targets().stream().filter(x -> x.personId().equals(Long.toString(temporary))).findFirst().orElseThrow();
         drafts.change(district,row.personId(),new UpdateTargetRequest(DAY,"R1","D1","MP",null,row.revision()),false);
-        var confirmed = drafts.confirm(admin,scope(DAY));
+        var confirmed = drafts.confirm(district,scope(DAY));
         var person = confirmed.targets().stream().filter(x -> "가상 확정".equals(x.name())).findFirst().orElseThrow();
         assertThat(confirmed.pendingChanges()).isEmpty();
         assertThat(confirmed.confirmed()).isTrue();
@@ -73,6 +71,8 @@ class DailyReportDraftServiceTest {
         assertThat(editor.read(district,"people","R1","D1",Long.parseLong(person.personId())))
                 .containsEntry("tool","가상 도구").containsEntry("phone","010-0000-0123");
         assertThat(drafts.confirm(admin,scope(DAY)).targets()).isEqualTo(confirmed.targets());
+        drafts.confirm(admin,new ConfirmRequest(DAY,"R1","D2"));
+        new DailyFinalizationService(repo,daily).finalizeRegion(admin,new DailyFinalizationService.Request(DAY,"R1"),true);
         byte[] first = daily.export(admin,DAY,DAY,"R1","D1");
         byte[] reapplied = daily.applyWorkbook(admin,DAY,DAY,"R1","D1",new ByteArrayInputStream(first),null);
         try (var book = new XSSFWorkbook(new ByteArrayInputStream(reapplied))) {

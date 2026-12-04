@@ -194,7 +194,6 @@ public class DailyReportDraftService {
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public Context confirm(AccessGrant grant,ConfirmRequest input) {
-        DailyEvangelismService.requireReportAdmin(grant);
         DailyEvangelismService.require(grant,ProgramAction.WRITE);
         var scope = scope(grant,input.date(),input.regionCode(),input.districtCode());
         records.lockDistrict(scope.district());
@@ -202,6 +201,7 @@ public class DailyReportDraftService {
             throw ApiException.conflict("DELETE_REQUEST_PENDING","삭제 상신을 승인 또는 반려한 뒤 일보를 확정해 주세요.");
         var editedForms = new java.util.LinkedHashSet<String>();
         if (!records.isConfirmed(scope.district(),scope.day())) {
+            daily.requireEditable(scope.district(),scope.day());
             var edits = records.draft(scope.district(),scope.day());
             var master = daily.context(grant,input.date(),input.regionCode(),input.districtCode());
             var live = new HashMap<String,String>();

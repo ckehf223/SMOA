@@ -26,25 +26,6 @@ function dateRange({ from, to }) {
   return from === to ? from : `${from} ~ ${to}`;
 }
 
-function reportCopy(ctx, text, label) {
-  const reportText = h('textarea', { readOnly: true, rows: 7, 'aria-label': label, value: text });
-  const status = h('p', { role: 'status', class: 'muted' });
-  const preview = h('details', { class: 'daily-report-copy' }, h('summary', { text: '보고문 보기' }), reportText, status);
-  const button = action('보고문 복사', async () => {
-    try {
-      await navigator.clipboard.writeText(reportText.value);
-      status.textContent = '';
-      ctx.toast('보고문을 복사했습니다.', 'ok');
-    } catch {
-      preview.open = true;
-      reportText.focus();
-      reportText.select();
-      status.textContent = '선택한 보고문을 복사해 주세요.';
-    }
-  });
-  return { preview, button };
-}
-
 export async function mount(ctx) {
   if (!document.getElementById('daily-evangelism-style')) {
     document.head.append(h('link', { id: 'daily-evangelism-style', rel: 'stylesheet', href: '/assets/css/daily-evangelism.css' }));
@@ -58,7 +39,10 @@ export async function mount(ctx) {
     districtCode: initial.districtCode };
   let context;
   let deletionRows=[];
-  const views = VIEWS.filter(([key]) => key !== 'report' || ctx.me?.admin);
+  let confirmations={regions:[]};
+  const isAdmin=Boolean(ctx.me?.admin);
+  const views = VIEWS.filter(([key]) => key !== 'deletions' || isAdmin)
+    .map(([key,label])=>[key,key==='report'&&!isAdmin?'일일 보고':label]);
   let view = views.some(([key]) => key === initialView) ? initialView : 'activities';
   let loading = false;
   let saving = false;
@@ -70,7 +54,7 @@ export async function mount(ctx) {
   let reportRequest = 0;
   const writeGranted = Boolean(ctx.permissions?.write);
   let canWrite = writeGranted;
-  const canExport = Boolean(ctx.permissions?.export);
+  const canExport = isAdmin && Boolean(ctx.permissions?.export);
   const activityDraft = new Map();
   const activityOptions = () => context?.activityOptions?.length
     ? context.activityOptions.map(({ status, name }) => [String(status), name]) : ACTIVITY;
@@ -128,6 +112,7 @@ export async function mount(ctx) {
     for (const button of tabButtons) button.disabled = value;
     content.setAttribute('aria-busy', String(value));
     content.inert = value;
+    confirmation.inert=value;
   }
 
   async function load(next = scope, { chooseSingleDistrict = false, keepDraft = false } = {}) {
@@ -141,7 +126,12 @@ export async function mount(ctx) {
         next = { date: data.date, regionCode, districtCode };
         data = await ctx.api.get(API + '/data/context?' + scopeQuery(next));
       }
-      deletionRows=await ctx.api.get(API+'/data/deletion-requests?status=ALL');
+      const [progress,deletions]=await Promise.all([
+        ctx.api.get(API+'/data/confirmations?'+scopeQuery({date:data.date})),
+        isAdmin?ctx.api.get(API+'/data/deletion-requests?status=ALL'):Promise.resolve([]),
+      ]);
+      confirmations=progress;
+      deletionRows=deletions;
       context = data;
       canWrite = writeGranted && !data.confirmed;
       if (data.confirmed) activityDraft.clear();
@@ -322,7 +312,7 @@ export async function mount(ctx) {
     const rows = context.targets.filter((target) => !focusedTarget || target.personId === focusedTarget).map((target) => {
       const dropped = target.status === 'DROPPED';
       const pending = context.pendingChanges?.includes(target.personId);
-      const requestable=writeGranted&&target.stageCode==='CB'&&target.reportGroup==='NEW'&&!dropped;
+      const requestable=isAdmin&&canWrite&&target.stageCode==='CB'&&target.reportGroup==='NEW'&&!dropped;
       const waiting=deletionRows.find(r=>r.status==='PENDING'&&r.personId===target.personId&&r.regionCode===scope.regionCode&&r.districtCode===scope.districtCode&&
         (Number(target.personId)>0||r.date===scope.date));
       const actions = canWrite || requestable ? h('div', { class: 'actions daily-report-target-actions' },
@@ -395,7 +385,6 @@ export async function mount(ctx) {
       ...activityOptions().map(([code, name]) => [name, period.statusCounts?.[code]]),
     ];
     const changes = period.changes || [];
-    const copy = period.reportText ? reportCopy(ctx, period.reportText, `${label} 문구`) : null;
     const large = changes.length > 6;
     const changeList = h('ul', { class: 'daily-change-list' }, changes.map((row) => {
       const detail = row.action === 'DROP' ? row.dropReason : [row.fromStage, row.toStage].filter(Boolean).join(' → ');
@@ -410,7 +399,6 @@ export async function mount(ctx) {
       : changes.length ? changeList : h('p', { class: 'daily-empty', text: '대상자 변경 기록이 없습니다.' });
     return h('section', { id, class: 'panel daily-report-section' }, heading(label, h('p', { class: 'daily-report-period', text: dateRange(period) })),
       h('dl', { class: 'daily-report-counts' }, kinds.map(([name, value]) => h('div', {}, h('dt', { text: name }), h('dd', { text: count(value) })))),
-      copy ? h('div', { class: 'daily-report-text-actions' }, copy.button, copy.preview) : null,
       changeContent);
   }
 
@@ -438,6 +426,10 @@ export async function mount(ctx) {
   function renderExport() {
     const from = input('from', scope.date, { type: 'date', required: true });
     const to = input('to', scope.date, { type: 'date', required: true });
+    const areas=[['','전체 지역 · 전체 구역'],...[...new Map((context?.districts||[]).map(d=>[d.regionCode,d])).values()]
+      .map(d=>[JSON.stringify([d.regionCode,'']),d.regionName+' · 전체 구역']),
+      ...(context?.districts||[]).map(d=>[JSON.stringify([d.regionCode,d.districtCode]),d.regionName+' / '+d.name])];
+    const area=select(areas,scope.regionCode?JSON.stringify([scope.regionCode,'']):'');
     const workbook = h('input', { type: 'file', name: 'file', accept: '.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
     const password = h('input', { type: 'password', name: 'password', autocomplete: 'off', disabled: true });
     const passwordField = field('파일 열기 암호 (선택)', password, '암호로 보호된 엑셀이면 입력하세요.');
@@ -459,7 +451,7 @@ export async function mount(ctx) {
         exportStatus.append(notice('error', '종료일은 시작일과 같거나 뒤여야 합니다.'));
         return;
       }
-      const { regionCode, districtCode } = scope;
+      const [regionCode,districtCode]=area.value?JSON.parse(area.value):['',''];
       const params = scopeQuery({ from: from.value, to: to.value, regionCode, districtCode });
       button.disabled = true;
       workbook.disabled = password.disabled = true;
@@ -480,14 +472,14 @@ export async function mount(ctx) {
         workbook.disabled = false;
         password.disabled = !workbook.files.length;
       }
-    } }, field('시작일', from), field('종료일', to), fileField, passwordField, button);
+    } }, field('반영 범위',area),field('시작일', from), field('종료일', to), fileField, passwordField, button);
     return h('section', { id: 'daily-export', class: 'panel daily-report-section' }, heading('누적 엑셀'),
-      h('p', { class: 'muted', text: '선택한 구역과 기간의 확정 일보만 엑셀에 반영합니다.' }), form, exportStatus);
+      h('p', { class: 'muted', text: '관리자가 최종 확정한 일자의 모든 구역을 누적 엑셀에 함께 반영합니다. 지역 또는 구역을 선택해 범위를 좁힐 수도 있습니다.' }), form, exportStatus);
   }
 
   async function showReport(id) {
-    const report = h('div', {}, notice('info', '일보와 주간 보고를 조회하는 중입니다.'));
-    const choices = [['daily-period-day', '일일 보고'], ['daily-period-week', '주간 보고'], ['daily-report-comparison', '전주 비교']];
+    const report = h('div', {}, notice('info', isAdmin?'일보와 주간 보고를 조회하는 중입니다.':'일일 보고를 조회하는 중입니다.'));
+    const choices = [['daily-period-day', '일일 보고'], ...(isAdmin?[['daily-period-week', '주간 보고'], ['daily-report-comparison', '전주 비교']]:[])];
     if (canExport) choices.push(['daily-export', '누적 엑셀']);
     const buttons = choices.map(([sectionId, label]) => {
       const button = action(label, () => {
@@ -503,12 +495,52 @@ export async function mount(ctx) {
     try {
       const summary = await ctx.api.get(API + '/data/summary?' + scopeQuery(scope));
       if (reportRequest !== id) return;
-      clear(report).append(renderPeriod(summary.day, '일일 보고', 'daily-period-day'), renderPeriod(summary.week, '주간 보고', 'daily-period-week'),
-        renderComparison(summary.week, summary.previousWeek, summary.weeklyComparison));
+      clear(report).append(renderPeriod(summary.day, '일일 보고', 'daily-period-day'));
+      if(isAdmin) report.append(renderPeriod(summary.week, '주간 보고', 'daily-period-week'),renderComparison(summary.week, summary.previousWeek, summary.weeklyComparison));
       buttons.forEach((button) => { button.disabled = false; });
     } catch (error) {
       if (reportRequest !== id) return;
       clear(report).append(notice('error', errorMessage(error)), action('다시 조회', renderView));
+    }
+  }
+
+  async function changeConfirmation(endpoint,body,message) {
+    if(saving||loading) return;
+    if(activityDraft.size) {ctx.toast('구성원 활동을 먼저 저장해 주세요.','error');return;}
+    if(!confirmAction(message)) return;
+    saving=true;setLoading(true);
+    try {await ctx.api.post(API+'/data/'+endpoint,body);await load(scope);}
+    catch(error) {status.replaceChildren(notice('error',errorMessage(error)));}
+    finally {saving=false;setLoading(false);}
+  }
+
+  function renderConfirmationControls() {
+    const region=confirmations.regions.find(r=>r.regionCode===scope.regionCode);
+    if(scope.districtCode&&context) {
+      const selected=h('section',{class:'panel daily-district-confirmation'},h('strong',{text:scope.date+' · '+(context.districts.find(d=>d.regionCode===scope.regionCode&&d.districtCode===scope.districtCode)?.name||'선택 구역')}));
+      if(context.confirmed) {
+        selected.append(h('p',{class:'muted',text:region?.finalized?'최종 확정되었습니다. 구역 확정을 취소하려면 관리자가 최종 확정을 먼저 취소해야 합니다.':'구역 일보가 확정되어 수정할 수 없습니다. 수정하려면 구역 확정을 먼저 취소해 주세요.'}));
+        if(writeGranted&&!region?.finalized) selected.append(action('구역 확정 취소',()=>changeConfirmation('unconfirm',scope,'구역 일보 확정을 취소하고 다시 수정하시겠습니까?'),'small'));
+      } else {
+        selected.append(h('p',{class:'muted',text:'내용을 확인하고 구역 일보를 확정해 주세요. 확정 후에는 확정을 취소해야 수정할 수 있습니다.'}));
+        if(writeGranted) selected.append(action('구역 일보 확정',()=>changeConfirmation('confirm',scope,scope.date+' 구역 일보를 확정하시겠습니까? 확정 후에는 확정을 취소해야 수정할 수 있습니다.'),'primary'));
+      }
+      confirmation.append(selected);
+    }
+    if(isAdmin) for(const region of confirmations.regions) {
+      const done=region.districts.filter(d=>d.confirmed).length;
+      const finalButton=action(region.finalized?'최종 확정 취소':'최종 일보 확정',()=>changeConfirmation(region.finalized?'unfinalize':'finalize',
+        {date:scope.date,regionCode:region.regionCode},region.finalized?'최종 확정을 취소하시겠습니까? 구역별 확정은 유지됩니다.':scope.date+' '+region.name+' 전체 일보를 최종 확정하시겠습니까? 최종 확정 후 구역에서는 확정을 취소할 수 없습니다.'),region.finalized?'small':'primary small');
+      finalButton.disabled=!writeGranted||!region.finalized&&done!==region.districts.length;
+      confirmation.append(h('section',{class:'panel daily-finalization'},
+        h('header',{},h('div',{},h('strong',{text:region.name+' 확정 현황'}),h('p',{class:'muted',text:done+' / '+region.districts.length+'개 구역 확정'})),finalButton),
+        h('div',{class:'daily-confirmation-districts'},region.districts.map(d=>action(d.name+' · '+(d.confirmed?'확정':'미확정'),()=>{
+          if(saving||loading) return;
+          if(activityDraft.size&&!confirmAction('저장하지 않은 활동 상태가 있습니다. 조회 구역을 바꾸시겠습니까?')) return;
+          focusedTarget='';
+          void load({date:scope.date,regionCode:d.regionCode,districtCode:d.districtCode});
+        },d.confirmed?'small daily-district-confirmed':'small ghost'))),
+        region.finalized?badge('최종 확정','ok'):h('p',{class:'muted daily-finalization-help',text:'모든 구역의 일보를 확정한 뒤 최종 확정할 수 있습니다.'})));
     }
   }
 
@@ -527,41 +559,8 @@ export async function mount(ctx) {
     });
     clear(content);
     clear(confirmation);
+    renderConfirmationControls();
     if(view==='deletions') {content.append(deletionList(ctx,deletionRows,()=>load(scope,{keepDraft:true})));return;}
-    if (scope.districtCode && context) {
-      if (context.confirmed) {
-        confirmation.append(notice('info','관리자가 확정한 일보입니다.'));
-        if (ctx.me?.admin && canExport && view !== 'report') {
-          confirmation.append(action('누적 엑셀 반영', () => {
-            activateTab(views.findIndex(([key]) => key === 'report'));
-            content.querySelector('#daily-export')?.scrollIntoView({ block: 'start' });
-          },'small'));
-        }
-      }
-      else if (writeGranted && ctx.me?.admin) {
-        const confirmDay = action('일보 확정', async () => {
-          if (saving || loading) return;
-          if (activityDraft.size) {
-            ctx.toast('구성원 활동을 먼저 저장해 주세요.','error');
-            return;
-          }
-          if (!confirmAction(scope.date + ' ' + (context.districts.find(row=>row.regionCode===scope.regionCode && row.districtCode===scope.districtCode)?.name || '') +
-              ' 일보를 확정하시겠습니까? 확정 후에는 해당 일보를 수정할 수 없습니다.')) return;
-          saving = true;
-          setLoading(true);
-          try {
-            await ctx.api.post(API + '/data/confirm',scope);
-            await load(scope);
-          } catch (error) {
-            status.replaceChildren(notice('error',errorMessage(error)));
-          } finally {
-            saving = false;
-            setLoading(false);
-          }
-        },'primary');
-        confirmation.append(confirmDay);
-      }
-    }
     if (view === 'targets' && context) {
       const pending = focusedTarget ? null : renderPendingIntake();
       if (pending) content.append(pending);
@@ -571,6 +570,7 @@ export async function mount(ctx) {
       }
     }
     if (!scope.districtCode) {
+      if(view==='report'&&canExport) {content.append(renderExport());return;}
       content.append(notice('info', context?.districts.length ? '구역과 일자를 선택한 뒤 조회하세요.' : '조회할 수 있는 구역이 없습니다.'));
     } else if (view === 'activities') content.append(renderActivities());
     else void showReport(id);

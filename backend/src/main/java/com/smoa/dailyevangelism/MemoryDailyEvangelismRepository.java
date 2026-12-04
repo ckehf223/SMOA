@@ -181,6 +181,14 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
     }
 
     private final Map<DistrictKey,Map<LocalDate,DailyEvangelismData.Snapshot>> confirmed = new java.util.HashMap<>();
+    private final java.util.Set<String> finalDays = new java.util.HashSet<>();
+    @Override public synchronized void cancelConfirmation(DistrictKey district, LocalDate day, AuditStamp stamp) {
+        var days=confirmed.get(district); if(days!=null) days.remove(day);
+    }
+    @Override public synchronized boolean isFinalized(String region, LocalDate day) { return finalDays.contains(region+"/"+day); }
+    @Override public synchronized void setFinalized(String region, LocalDate day, boolean finalized, AuditStamp stamp) {
+        if(finalized) finalDays.add(region+"/"+day); else finalDays.remove(region+"/"+day);
+    }
 
     @Override public void lockDistrict(DistrictKey district) {}
     @Override public synchronized boolean isConfirmed(DistrictKey district, LocalDate day) {

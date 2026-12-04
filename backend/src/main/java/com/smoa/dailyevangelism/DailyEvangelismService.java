@@ -77,7 +77,7 @@ public class DailyEvangelismService {
     /** Trusted intake writers use the same district lock as report confirmation, inside their transaction. */
     public boolean lockUnconfirmedDay(DistrictKey district, LocalDate day) {
         records.lockDistrict(district);
-        return !records.isConfirmed(district,day);
+        return !records.isConfirmed(district,day) && !records.isFinalized(district.regionCode(),day);
     }
 
     @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
@@ -86,7 +86,6 @@ public class DailyEvangelismService {
     }
 
     Context confirm(AccessGrant grant,DailyEvangelismData.ConfirmRequest input,java.util.Set<String> editedForms) {
-        requireReportAdmin(grant);
         require(grant,ProgramAction.WRITE);
         var day=DailyEvangelismRules.date(input.date(),false);
         var options=districts(grant);
@@ -94,6 +93,7 @@ public class DailyEvangelismService {
         var key=key(selected);
         records.lockDistrict(key);
         if (!records.isConfirmed(key,day)) {
+            requireEditable(key,day);
             var current=context(grant,options,selected,day);
             var changes = new ArrayList<>(displayChanges(reportChanges(records.changes(key,day,day)),stages(),type1Options()));
             var lastDrop = new HashMap<String,Change>();
@@ -285,7 +285,6 @@ public class DailyEvangelismService {
 
     @Transactional(readOnly = true)
     public Summary summary(AccessGrant grant, String rawDate, String region, String district) {
-        requireReportAdmin(grant);
         require(grant, ProgramAction.READ);
         LocalDate day = DailyEvangelismRules.date(rawDate, true);
         DistrictOption selected = district(districts(grant), region, district);
@@ -295,11 +294,12 @@ public class DailyEvangelismService {
         LocalDate weekEnd = weekStart.plusDays(6);
         LocalDate previousStart = weekStart.minusWeeks(1);
         LocalDate previousEnd = weekStart.minusDays(1);
-        var rows=reportRows(key,previousStart,weekEnd);
+        var rows=reportRows(key,grant.superAdmin() ? previousStart : day,grant.superAdmin() ? weekEnd : day);
         var activity=rows.activity();
         var changes=displayChanges(reportChanges(rows.changes()),stages(),type1Options());
         var statusLabels = activityOptions();
         var currentDay = period(selected, day, day, activity, changes, statusLabels);
+        if (!grant.superAdmin()) return new Summary(day,currentDay,null,null,null);
         var currentWeek = period(selected, weekStart, weekEnd, activity, changes, statusLabels);
         var previousWeek = period(selected, previousStart, previousEnd, activity, changes, statusLabels);
         Map<Integer, Integer> differences = statusCounts();
@@ -314,16 +314,13 @@ public class DailyEvangelismService {
 
     @Transactional(readOnly = true)
     public byte[] export(AccessGrant grant, String rawFrom, String rawTo, String region, String district) throws IOException {
-        ExportRows rows = exportRows(grant, rawFrom, rawTo, region, district);
-        return DailyEvangelismWorkbook.create(rows.district(), rows.activity(), rows.changes(),rows.details());
+        return DailyEvangelismWorkbook.create(exportGroups(grant, rawFrom, rawTo, region, district));
     }
 
     @Transactional(readOnly = true)
     public byte[] applyWorkbook(AccessGrant grant, String rawFrom, String rawTo, String region, String district,
             java.io.InputStream base, String password) throws IOException {
-        ExportRows rows = exportRows(grant, rawFrom, rawTo, region, district);
-        return DailyEvangelismWorkbook.apply(base,password,List.of(new DailyEvangelismWorkbook.Input(
-                rows.district(),rows.activity(),rows.changes(),rows.details())));
+        return DailyEvangelismWorkbook.apply(base,password,exportGroups(grant,rawFrom,rawTo,region,district));
     }
 
     private record ReportRows(List<RecordedActivity> activity,List<Change> changes) {}
@@ -344,7 +341,7 @@ public class DailyEvangelismService {
     private record ExportRows(DistrictOption district, List<RecordedActivity> activity, List<Change> changes,
             Map<Change,Map<String,String>> details) {}
 
-    private ExportRows exportRows(AccessGrant grant, String rawFrom, String rawTo, String region, String district) {
+    private List<DailyEvangelismWorkbook.Input> exportGroups(AccessGrant grant,String rawFrom,String rawTo,String region,String district) {
         requireReportAdmin(grant);
         require(grant, ProgramAction.EXPORT);
         LocalDate from = DailyEvangelismRules.date(rawFrom, false);
@@ -352,10 +349,28 @@ public class DailyEvangelismService {
         if (from.isAfter(to) || ChronoUnit.DAYS.between(from, to) > 366) {
             throw ApiException.badRequest("INVALID_REPORT_RANGE", "조회 기간은 최대 1년으로 선택해 주세요.");
         }
-        DistrictOption selected = district(districts(grant), region, district);
+        List<DistrictOption> selected;
+        if(!DailyEvangelismRules.blank(district)) selected=List.of(district(districts(grant),region,district));
+        else {
+            selected=districts(grant).stream().filter(d->DailyEvangelismRules.blank(region)||d.regionCode().equals(region)).toList();
+            if(selected.isEmpty()) throw ApiException.badRequest("INVALID_REGION","반영할 지역과 구역을 확인해 주세요.");
+        }
+        var groups=new ArrayList<DailyEvangelismWorkbook.Input>();
+        for(var area:selected) {
+            var rows=exportRows(area,from,to);
+            if(rows!=null) groups.add(new DailyEvangelismWorkbook.Input(area,rows.activity(),rows.changes(),rows.details()));
+        }
+        if(groups.isEmpty()) throw ApiException.badRequest("NO_CONFIRMED_REPORTS","선택한 기간에 최종 확정된 일보가 없습니다.");
+        if(groups.stream().mapToLong(g->g.activity().size()+g.changes().size()).sum()>100_000)
+            throw ApiException.badRequest("REPORT_TOO_LARGE","기간을 줄여 100,000행 이하로 내려받아 주세요.");
+        return List.copyOf(groups);
+    }
+
+    private ExportRows exportRows(DistrictOption selected,LocalDate from,LocalDate to) {
         DistrictKey key = key(selected);
-        var frozen=records.snapshots(key,from,to).entrySet().stream().sorted(Map.Entry.comparingByKey()).toList();
-        if (frozen.isEmpty()) throw ApiException.badRequest("NO_CONFIRMED_REPORTS","선택한 기간과 구역에 확정된 일보가 없습니다.");
+        var frozen=records.snapshots(key,from,to).entrySet().stream()
+                .filter(row->records.isFinalized(selected.regionCode(),row.getKey())).sorted(Map.Entry.comparingByKey()).toList();
+        if (frozen.isEmpty()) return null;
         var activity=frozen.stream().flatMap(row -> row.getValue().activity().stream().filter(entry -> row.getKey().equals(entry.date()))).toList();
         var changes=new ArrayList<Change>();
         var details=new LinkedHashMap<Change,Map<String,String>>();

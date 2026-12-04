@@ -38,7 +38,9 @@ class DailyDeletionServiceTest {
     @Test void submissionRetainsTheDraftAndRequiresAdminApprovalBeforeAnyDeletion(){
         var id=drafts.saveForm(user,null,fields("가상 신규"));
         var r=submit(id);
-        assertThat(service.list(user,"PENDING")).extracting(DailyDeletionData.View::id).containsExactly(r.id());
+        assertThat(service.list(admin,"PENDING")).extracting(DailyDeletionData.View::id).containsExactly(r.id());
+        assertThatThrownBy(()->service.list(user,"PENDING")).isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_ADMIN_REQUIRED");
+        assertThatThrownBy(()->service.submit(user,id,input())).isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_ADMIN_REQUIRED");
         assertThat(context()).extracting(DailyEvangelismData.Target::personId).contains(id);
         assertThatThrownBy(()->drafts.confirm(admin,scope())).isInstanceOf(ApiException.class).extracting("code").isEqualTo("DELETE_REQUEST_PENDING");
         assertThatThrownBy(()->service.review(user,r.id(),new DailyDeletionData.Review("APPROVE","")))
@@ -50,15 +52,17 @@ class DailyDeletionServiceTest {
         assertThat(service.detail(admin,r.id()).canApprove()).isTrue();
         service.review(admin,r.id(),new DailyDeletionData.Review("APPROVE","중복 신규 확인"));
         assertThat(context()).extracting(DailyEvangelismData.Target::personId).doesNotContain(id);
-        var done=service.list(user,"APPROVED").getFirst();
+        var done=service.list(admin,"APPROVED").getFirst();
         assertThat(done.reviewerName()).isEqualTo("가상 admin");assertThat(done.reviewedAt()).isNotNull();
         assertThatThrownBy(()->service.review(admin,r.id(),new DailyDeletionData.Review("APPROVE","")))
                 .isInstanceOf(ApiException.class).extracting("code").isEqualTo("DELETE_REQUEST_PROCESSED");
     }
-    @Test void approvalRemovesPersistedNewFindingFromConfirmedSnapshotsAndLeavesOtherPeopleUntouched() throws Exception {
+    @Test void confirmedReportMustBeReopenedBeforeDeletionAndOtherPeopleAreRetained() throws Exception {
         var fresh=daily.create(user,new DailyEvangelismData.NewTargetRequest(DAY,"R1","D1","가상 실제 신규","101","CB",DAY,"GC","노방"));
         var other=daily.create(user,new DailyEvangelismData.NewTargetRequest(DAY,"R1","D1","가상 보존 신규","102","CB",DAY,"GC","노방"));
         drafts.confirm(admin,scope());
+        assertThatThrownBy(()->submit(fresh.personId())).isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_CONFIRMED");
+        new DailyFinalizationService(repo,daily).cancelDistrict(user,scope());
         var r=submit(fresh.personId());
         assertThat(repo.targets(KEY,LocalDate.parse(DAY))).extracting(DailyEvangelismData.Person::id).contains(Long.parseLong(fresh.personId()));
         assertThat(service.detail(admin,r.id()).impact()).containsEntry("people",1L);
@@ -66,10 +70,11 @@ class DailyDeletionServiceTest {
         assertThat(context()).extracting(DailyEvangelismData.Target::personId).doesNotContain(fresh.personId()).contains(other.personId());
         assertThat(repo.targets(KEY,LocalDate.parse(DAY))).extracting(DailyEvangelismData.Person::id).doesNotContain(Long.parseLong(fresh.personId()));
         assertThat(repo.changes(KEY,LocalDate.parse(DAY),LocalDate.parse(DAY))).extracting(DailyEvangelismData.Change::personId).doesNotContain(fresh.personId()).contains(other.personId());
+        drafts.confirm(user,scope());
         var snapshot=repo.snapshots(KEY,LocalDate.parse(DAY),LocalDate.parse(DAY)).get(LocalDate.parse(DAY));
         assertThat(snapshot.changes()).extracting(DailyEvangelismData.Change::personId).doesNotContain(fresh.personId()).contains(other.personId());
         assertThat(snapshot.details()).doesNotContainKey(fresh.personId());
-        assertThat(daily.export(admin,DAY,DAY,"R1","D1")).isNotEmpty();
+        assertThatThrownBy(()->daily.export(admin,DAY,DAY,"R1","D1")).isInstanceOf(ApiException.class).extracting("code").isEqualTo("NO_CONFIRMED_REPORTS");
     }
     @Test void duplicateSubmissionIsRejectedAndRejectingKeepsDataAndAllowsAReasonedResubmission(){
         var id=drafts.saveForm(user,null,fields("가상 반려"));var r=submit(id);
@@ -78,7 +83,7 @@ class DailyDeletionServiceTest {
                 .isInstanceOf(ApiException.class).extracting("code").isEqualTo("INVALID_DELETE_REASON");
         service.review(admin,r.id(),new DailyDeletionData.Review("REJECT","실제 신규로 확인"));
         assertThat(context()).extracting(DailyEvangelismData.Target::personId).contains(id);
-        assertThat(service.list(user,"REJECTED")).hasSize(1);assertThat(submit(id).id()).isNotEqualTo(r.id());
+        assertThat(service.list(admin,"REJECTED")).hasSize(1);assertThat(submit(id).id()).isNotEqualTo(r.id());
     }
     @Test void changedDataCannotBeApprovedAndReadOnlyOrOtherDistrictAccountsCannotRequestOrReadIt(){
         var id=drafts.saveForm(user,null,fields("가상 변경"));var r=submit(id);
@@ -88,10 +93,10 @@ class DailyDeletionServiceTest {
         assertThat(service.detail(admin,r.id()).canApprove()).isFalse();
         assertThatThrownBy(()->service.review(admin,r.id(),new DailyDeletionData.Review("APPROVE","")))
                 .isInstanceOf(ApiException.class).extracting("code").isEqualTo("DELETE_TARGET_CHANGED");
-        var other=grant("other",false,DataScope.org(List.of(new DistrictKey("R1","D2"))),true);
+        var other=grant("other",true,DataScope.org(List.of(new DistrictKey("R1","D2"))),true);
         assertThat(service.list(other,"ALL")).isEmpty();
         assertThatThrownBy(()->service.detail(other,r.id())).isInstanceOf(ApiException.class).extracting("code").isEqualTo("OUT_OF_SCOPE");
-        var reader=grant("reader",false,DataScope.org(List.of(KEY)),false);
+        var reader=grant("reader",true,DataScope.org(List.of(KEY)),false);
         assertThatThrownBy(()->service.submit(reader,id,input())).isInstanceOf(ApiException.class);
         assertThat(context()).extracting(DailyEvangelismData.Target::name).contains("가상 변경 이후");
     }
@@ -99,7 +104,7 @@ class DailyDeletionServiceTest {
         assertThatThrownBy(()->submit("1")).isInstanceOf(ApiException.class).extracting("code").isEqualTo("ONLY_NEW_FIND_B");
         var fields=fields("가상 만픽");fields.put("stageCode","MP");var id=drafts.saveForm(user,null,fields);
         assertThatThrownBy(()->submit(id)).isInstanceOf(ApiException.class).extracting("code").isEqualTo("ONLY_NEW_FIND_B");
-        assertThatThrownBy(()->service.submit(user,id,new DailyDeletionData.Submit(DAY,"R1","D1"," ")))
+        assertThatThrownBy(()->service.submit(admin,id,new DailyDeletionData.Submit(DAY,"R1","D1"," ")))
                 .isInstanceOf(ApiException.class).extracting("code").isEqualTo("INVALID_DELETE_REASON");
     }
     @Test void stagingAStageChangeCannotTurnAnExistingKeepTargetIntoADeletableNewFinding(){
@@ -111,7 +116,7 @@ class DailyDeletionServiceTest {
         assertThatThrownBy(()->submit("1")).isInstanceOf(ApiException.class).extracting("code").isEqualTo("ONLY_NEW_FIND_B");
         assertThat(repo.targets(KEY,LocalDate.parse(DAY))).extracting(DailyEvangelismData.Person::id).contains(1L);
     }
-    private DailyDeletionData.View submit(String id){return service.submit(user,id,input());}
+    private DailyDeletionData.View submit(String id){return service.submit(admin,id,input());}
     private DailyDeletionData.Submit input(){return new DailyDeletionData.Submit(DAY,"R1","D1","가상 오기입 확인 요청");}
     private DailyEvangelismData.ConfirmRequest scope(){return new DailyEvangelismData.ConfirmRequest(DAY,"R1","D1");}
     private List<DailyEvangelismData.Target> context(){return drafts.context(user,DAY,"R1","D1").targets();}

@@ -10,6 +10,8 @@
   --display-table-text: 13px;
   --display-section-gap: 22px;
   --display-panel-radius: 9px;
+  --display-panel-pad: 16px;
+  --display-control-height: 38px;
   --danger: #b3261e;
   --ok: #17794a;
   --focus: #f2a900;
@@ -18,11 +20,15 @@
   --display-row-padding: 16px;
   --display-table-text: 14px;
   --display-section-gap: 30px;
+  --display-panel-pad: 20px;
+  --display-control-height: 42px;
 }
 :root[data-density="compact"] {
-  --display-row-padding: 8px;
+  --display-row-padding: 4px;
   --display-table-text: 12px;
-  --display-section-gap: 15px;
+  --display-section-gap: 10px;
+  --display-panel-pad: 12px;
+  --display-control-height: 30px;
 }
 :root[data-theme="dark"] {
   color-scheme: dark;

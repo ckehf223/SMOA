@@ -36,11 +36,30 @@ public class DailyEvangelismController {
     private final DailyEvangelismService reports;
     private final DailyReportDraftService drafts;
     private final DailyDeletionService deletions;
+    private final DailyFinalizationService finalization;
 
-    public DailyEvangelismController(DailyEvangelismService reports, DailyReportDraftService drafts, DailyDeletionService deletions) {
+    public DailyEvangelismController(DailyEvangelismService reports, DailyReportDraftService drafts, DailyDeletionService deletions, DailyFinalizationService finalization) {
         this.reports = reports;
         this.drafts = drafts;
         this.deletions = deletions;
+        this.finalization = finalization;
+    }
+
+    @GetMapping("/data/confirmations")
+    public DailyFinalizationService.Status confirmations(@RequestParam(required=false) String date) {
+        return finalization.status(CurrentAccount.require(),date);
+    }
+    @PostMapping("/data/unconfirm")
+    public DailyFinalizationService.Status unconfirm(@RequestBody DailyEvangelismData.ConfirmRequest input) {
+        return finalization.cancelDistrict(CurrentAccount.require(),input);
+    }
+    @PostMapping("/data/finalize")
+    public DailyFinalizationService.Status finalizeReport(@RequestBody DailyFinalizationService.Request input) {
+        return finalization.finalizeRegion(CurrentAccount.require(),input,true);
+    }
+    @PostMapping("/data/unfinalize")
+    public DailyFinalizationService.Status unfinalizeReport(@RequestBody DailyFinalizationService.Request input) {
+        return finalization.finalizeRegion(CurrentAccount.require(),input,false);
     }
 
     @GetMapping("/data/context")
@@ -125,13 +144,13 @@ public class DailyEvangelismController {
 
     @GetMapping("/export/cumulative")
     public ResponseEntity<byte[]> export(@RequestParam String from, @RequestParam String to,
-            @RequestParam String regionCode, @RequestParam String districtCode) throws IOException {
+            @RequestParam(required=false) String regionCode, @RequestParam(required=false) String districtCode) throws IOException {
         return download(reports.export(CurrentAccount.require(), from, to, regionCode, districtCode));
     }
 
     @PostMapping(path = "/export/cumulative", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<byte[]> applyWorkbook(@RequestParam String from, @RequestParam String to,
-            @RequestParam String regionCode, @RequestParam String districtCode, @RequestParam MultipartFile file,
+            @RequestParam(required=false) String regionCode, @RequestParam(required=false) String districtCode, @RequestParam MultipartFile file,
             @RequestParam(required = false) String password)
             throws IOException {
         if (file.isEmpty() || file.getSize() > 15 * 1024L * 1024L) {

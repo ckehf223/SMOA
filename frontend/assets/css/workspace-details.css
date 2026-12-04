@@ -1,0 +1,88 @@
+/* Shared geometry and interaction states use every palette's own color tokens. */
+html .shell-body :is(.panel,.grid2,.row,.actions,fieldset,details,.field) { min-inline-size: 0; }
+html .shell-body :is(.field,.row,.grid2,fieldset) > :is(input,select,textarea) { min-inline-size: 0; }
+html .shell-body .field :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea) { inline-size: 100%; max-inline-size: 100%; }
+html .shell-body .field-label { display: block; line-height: 1.5; overflow-wrap: anywhere; }
+html .shell-body fieldset { margin-inline: 0; max-inline-size: 100%; }
+html .shell-body legend { max-inline-size: 100%; line-height: 1.5; white-space: normal; }
+html .shell-body :is(.panel,dialog) > :first-child { margin-block-start: 0; }
+html .shell-body .btn { text-decoration: none; transition: background-color .12s,border-color .12s,box-shadow .12s; }
+html .shell-body .btn:hover:enabled:not(.primary):not(.danger):not(.calling-target-link) {
+  color: var(--primary); border-color: color-mix(in srgb,var(--primary) 55%,var(--line));
+  background: color-mix(in srgb,var(--primary) 7%,var(--panel));
+}
+html .shell-body .btn.primary:hover:enabled { background: var(--design-action-hover); border-color: var(--design-action-hover); color: var(--primary-text); }
+html .shell-body .btn:focus-visible { outline-color: var(--primary); outline-offset: 3px; }
+html .shell-body :is(input,select,textarea):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-color: var(--primary); }
+html .shell-body .btn[aria-pressed="true"]:not(.primary),
+html .shell-body [role="tab"][aria-selected="true"] {
+  color: var(--primary); background: var(--design-rate-tint); border-color: var(--primary); font-weight: 700;
+}
+html .shell-body .sidebar .btn:hover:enabled { color: var(--design-nav-ink); background: var(--design-nav-active); border-color: var(--design-nav-marker); }
+html .shell-body :is(.record-filter-more,.calling-sheet-more-filters,.report-filter-more) > summary {
+  min-block-size: var(--display-control-height); display: flex; align-items: center; gap: 6px;
+  padding: 5px 9px; border: 1px solid var(--line); border-radius: 6px;
+  color: var(--primary); background: var(--design-control); inline-size: fit-content; max-inline-size: 100%; cursor: pointer;
+}
+html .shell-body :is(.record-filter-more,.calling-sheet-more-filters,.report-filter-more)[open] {
+  flex-basis: 100%; grid-column: 1 / -1; margin-block-start: 10px; padding-block-start: 10px;
+  border-block-start: 1px solid var(--line);
+}
+html .shell-body :is(.record-filter-more,.calling-sheet-more-filters,.report-filter-more)[open] > summary { margin-block-end: 10px; }
+html .shell-body :is(.record-filter-grid,.calling-sheet-advanced-fields,.calling-filter-fields) { gap: 10px 12px; align-items: end; }
+html .shell-body :is(.record-filter-grid,.calling-sheet-advanced-fields) > .field { margin-block-end: 0; }
+html .shell-body .calling-sheet-basic-fields { grid-template-columns: minmax(10rem,1.35fr) repeat(var(--calling-sheet-filter-count,3),minmax(0,1fr)); }
+
+/* Toolbars are siblings of the viewport, so inset them when a card has an edge-to-edge table. */
+html .shell-body .table-view-controls { position: relative; margin: 0; padding-block: 10px; min-block-size: 48px; gap: 8px 12px; }
+html .shell-body .table-view-count { line-height: 1.5; }
+html .shell-body :is(.calling-panel,.record-list,.regional-panel,.daily-work-panel,.daily-conversion-panel,.report-block,.after-report-panel,.calling-sheet-results) > :is(.table-view-controls,.table-view-pagination) {
+  padding-inline: var(--calling-inset,var(--display-panel-pad,16px));
+}
+html .shell-body .calling-report-grid > section > .table-view-controls { padding-block: 4px 10px; min-block-size: 44px; }
+html .shell-body .table-view-actions { max-inline-size: 100%; }
+html .shell-body .table-view-pagination { margin: 0; padding-block: 12px; }
+html .shell-body .table-scroll-viewport { isolation: isolate; }
+html .shell-body table.data :is(th,td) { line-height: 1.4; }
+html .shell-body table.data :is(button,input,select,textarea) { max-inline-size: 100%; }
+html .shell-body .calling-report-head > .actions { justify-content: flex-end; }
+html .shell-body .calling-report-head .btn { white-space: normal; }
+html .shell-body :is(.record-list-head,.calling-panel-head,.daily-report-heading) { gap: 10px 14px; }
+html .shell-body .daily-report-export { align-items: end; grid-template-columns: repeat(auto-fit,minmax(min(100%,10rem),1fr)); }
+html .shell-body .daily-report-export .field { margin: 0; }
+
+@media (min-width: 761px) {
+  html[data-density="compact"] .shell-body .workarea { --workspace-filter-gap: 7px 10px; padding-inline: clamp(12px,2vw,26px); }
+  html[data-density="compact"] .shell-body .topbar { min-height: 48px; padding-block: 6px; }
+  html[data-density="compact"] .shell-body :is(.btn,input:not([type="checkbox"]):not([type="radio"]),select) { min-block-size: 30px; padding-block: 5px; }
+  html[data-density="compact"] .shell-body .btn.small { min-block-size: 26px; padding-block: 3px; }
+  html[data-density="compact"] .shell-body label.field { gap: 3px; margin-block-end: 6px; }
+  html[data-density="compact"] .shell-body table.data :is(th,td) { padding-block: 4px; line-height: 1.35; }
+  html[data-density="compact"] .shell-body table.data .btn { min-block-size: 25px; padding-block: 2px; }
+  html[data-density="compact"] .shell-body .calling-sheet-grid :is(input,.btn) { min-block-size: 26px; padding-block: 3px; }
+  html[data-density="compact"] .shell-body .calling-sheet-target-button { min-block-size: 25px; }
+  html[data-density="compact"] .shell-body :is(.calling-panel-head,.record-list-head) { padding-block: 9px; }
+  html[data-density="compact"] .shell-body :is(.table-view-controls,.table-view-pagination) { min-block-size: 36px; padding-block: 6px; }
+  html[data-density="compact"] .shell-body .daily-report-target-card { padding-block: 9px; }
+  html[data-density="compact"] .shell-body .calling-module { --calling-gap: 10px; --calling-inset: 14px; }
+  html[data-density="compact"] .shell-body .record-filter-grid { gap: 7px 10px; }
+  html[data-density="compact"] .shell-body .sidenav :is(.nav-link,.nav-group > summary) { min-block-size: 28px; padding-block: 5px; }
+}
+@media (max-width: 760px) {
+  html .shell-body :is(.record-date-range,.calling-date-range) { min-inline-size: 0; inline-size: 100%; }
+  html .shell-body .calling-sheet-basic-fields { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  html .shell-body .calling-sheet-basic-fields > :first-child { grid-column: 1 / -1; }
+  html .shell-body .calling-sheet-basic-fields > :last-child { grid-column: 1 / -1; }
+  html .shell-body :is(.record-filter-grid,.calling-sheet-advanced-fields) { grid-template-columns: repeat(auto-fit,minmax(min(100%,9rem),1fr)); }
+  html .shell-body .calling-report-head > .actions { inline-size: 100%; justify-content: flex-start; }
+  html .shell-body .table-view-controls { align-items: flex-start; }
+  html .shell-body .table-view-actions { margin-inline-start: 0; }
+  html .shell-body .table-page-size select { min-block-size: 40px; }
+  html .shell-body .table-view-pagination .btn { min-inline-size: 38px; min-block-size: 40px; }
+  html[data-density="compact"] .shell-body table.data :is(th,td) { padding-block: 5px; }
+  html .shell-body .daily-finalization { padding: 12px; }
+  html .shell-body .daily-finalization header > .btn { inline-size: 100%; }
+  html .shell-body .daily-district-confirmation > .btn { inline-size:100%; }
+  html .shell-body .daily-confirmation-districts .btn { min-block-size: 40px; flex: 1 1 8rem; }
+}
+@media (prefers-reduced-motion:reduce) { html .shell-body .btn { transition: none; } }

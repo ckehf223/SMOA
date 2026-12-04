@@ -33,6 +33,7 @@ public class DailyDeletionService {
 
     @Transactional(readOnly=true)
     public List<DailyDeletionData.View> list(AccessGrant grant, String status) {
+        DailyEvangelismService.requireReportAdmin(grant);
         DailyEvangelismService.require(grant,ProgramAction.READ);
         if (status != null && !List.of("PENDING","APPROVED","REJECTED","ALL").contains(status))
             throw ApiException.badRequest("INVALID_DELETE_STATUS","삭제 상신 상태를 확인해 주세요.");
@@ -45,6 +46,7 @@ public class DailyDeletionService {
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public synchronized DailyDeletionData.View submit(AccessGrant grant, String personId, DailyDeletionData.Submit input) {
+        DailyEvangelismService.requireReportAdmin(grant);
         DailyEvangelismService.require(grant,ProgramAction.WRITE);
         var day=DailyEvangelismRules.date(input.date(),false);
         var selected=DailyEvangelismService.district(daily.districts(grant),input.regionCode(),input.districtCode());
@@ -53,6 +55,7 @@ public class DailyDeletionService {
         if (personId==null || !personId.matches("-?[1-9][0-9]{0,17}"))
             throw ApiException.badRequest("INVALID_TARGET_ID","대상자를 확인해 주세요.");
         records.lockDeletionWrites(); records.lockDistrict(district);
+        daily.requireEditable(district,day);
         if (records.deletionRequests().stream().anyMatch(r -> r.personId().equals(personId) && key(r).equals(district)
                 && (Long.parseLong(personId)>0 || r.date().equals(day)) && r.status().equals("PENDING")))
             throw ApiException.conflict("DELETE_REQUEST_PENDING","이미 삭제 검토 중인 대상자입니다.");
@@ -66,6 +69,7 @@ public class DailyDeletionService {
 
     @Transactional(readOnly=true)
     public DailyDeletionData.Detail detail(AccessGrant grant,String id) {
+        DailyEvangelismService.requireReportAdmin(grant);
         DailyEvangelismService.require(grant,ProgramAction.READ);
         var r=request(grant,id);
         boolean current=false; String message="이미 처리된 삭제 상신입니다.";
@@ -94,6 +98,7 @@ public class DailyDeletionService {
         var r=request(grant,id); records.lockDistrict(key(r));
         if (!r.status().equals("PENDING")) throw ApiException.conflict("DELETE_REQUEST_PROCESSED","이미 처리된 삭제 상신입니다.");
         if (input.decision().equals("APPROVE")) {
+            daily.requireEditable(key(r),r.date());
             var target=candidate(grant,key(r),r.date(),r.personId());
             if (!r.fingerprint().equals(fingerprint(key(r),r.date(),target)))
                 throw ApiException.conflict("DELETE_TARGET_CHANGED","상신 후 대상자 또는 연결 기록이 변경됐습니다. 반려 후 다시 상신해 주세요.");

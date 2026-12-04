@@ -93,7 +93,7 @@
   .daily-report-section { scroll-margin-block-start: 4.5rem; }
 }
 
-.daily-confirm-controls:not(:empty) { display:flex; justify-content:flex-end; margin:8px 0; }
+.daily-confirm-controls:not(:empty) { display:flex; flex-wrap:wrap; align-items:stretch; gap:10px; margin:10px 0; }
 .daily-stage-results { margin-block:8px; }
 .daily-stage-results summary { cursor:pointer; padding:8px 2px; }
 .daily-stage-counts { margin-inline-start:12px; font-size:.88em; }
@@ -123,3 +123,13 @@
   .daily-deletion-cards .btn { width:100%; min-height:44px; margin-top:4px; }
   .daily-deletion-mobile-empty { display:block; }
 }
+.daily-finalization { margin: 0; padding: 14px; min-width: 0; }
+.daily-finalization > header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
+.daily-finalization header p { margin: 3px 0 0; }
+.daily-confirmation-districts { display: flex; flex-wrap: wrap; gap: 7px; }
+.daily-district-confirmed { color: var(--primary); border-color: color-mix(in srgb,var(--primary) 40%,var(--line)); background: var(--design-rate-tint); }
+.daily-finalization-help { margin: 10px 0 0; font-size: 12px; }
+.daily-district-confirmation { flex:1 1 100%; display:flex; align-items:center; flex-wrap:wrap; gap:8px 14px; padding:12px 14px; margin:0; }
+.daily-district-confirmation > p { flex:1 1 18rem; margin:0; line-height:1.5; }
+.daily-district-confirmation > .btn { flex:0 0 auto; align-self:center; }
+.daily-finalization.panel { flex:1 1 24rem; margin:0; }

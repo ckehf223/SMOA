@@ -20,7 +20,9 @@ class DailyDeletionApiTest extends ApiTestBase {
                 .andReturn().getResponse().getContentAsString());
         String person=created.get("id").asText();
         var request=Map.of("date","2026-12-04","regionCode","R1","districtCode","D1","reason","가상 중복 신규 확인");
-        var submitted=json.readTree(session.post("/api/programs/dailyEvangelism/data/targets/"+person+"/deletion-requests",request)
+        session.post("/api/programs/dailyEvangelism/data/targets/"+person+"/deletion-requests",request)
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("REPORT_ADMIN_REQUIRED"));
+        var submitted=json.readTree(loggedInAdmin().post("/api/programs/dailyEvangelism/data/targets/"+person+"/deletion-requests",request)
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PENDING"))
                 .andReturn().getResponse().getContentAsString());
         String id=submitted.get("id").asText();
@@ -35,7 +37,9 @@ class DailyDeletionApiTest extends ApiTestBase {
         var reader=createAccount(createPackage("가상 읽기 전용",perms("dailyEvangelism",ro()),org("R1","D1")));
         loggedIn(reader).post("/api/programs/dailyEvangelism/data/targets/"+person+"/deletion-requests",request).andExpect(status().isForbidden());
         session.get("/api/programs/dailyEvangelism/data/deletion-requests/"+id)
+                .andExpect(status().isForbidden());
+        loggedInAdmin().get("/api/programs/dailyEvangelism/data/deletion-requests/"+id)
                 .andExpect(status().isOk()).andExpect(jsonPath("$.request.status").value("PENDING"))
-                .andExpect(jsonPath("$.canReview").value(false)).andExpect(jsonPath("$.request.fingerprint").doesNotExist());
+                .andExpect(jsonPath("$.request.fingerprint").doesNotExist());
     }
 }

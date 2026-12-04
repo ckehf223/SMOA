@@ -42,10 +42,11 @@ class DailyEvangelismServiceTest {
     private final AccessGrant district = grant(DataScope.org(List.of(FIRST)));
     private final AccessGrant administrator = grant(DataScope.all());
     private final DailyEvangelismService service;
+    private final MemoryDailyEvangelismRepository records=new MemoryDailyEvangelismRepository();
 
     DailyEvangelismServiceTest() {
         var reference = new MemoryReferenceRepository();
-        this.service = new DailyEvangelismService(new MemoryDailyEvangelismRepository(), reference, new ScopeEnforcer(reference));
+        this.service = new DailyEvangelismService(records, reference, new ScopeEnforcer(reference));
     }
 
     @Test
@@ -70,7 +71,7 @@ class DailyEvangelismServiceTest {
         assertThat(summary.week().statusCounts()).isEqualTo(Map.of(1, 1, 2, 1, 3, 0, 4, 1));
         assertThat(summary.weeklyComparison().activeDifference()).isEqualTo(1);
         assertThat(summary.weeklyComparison().activeToInactive()).isEmpty();
-        assertThatThrownBy(() -> service.summary(district, DAY,"R1","D1")).isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_ADMIN_REQUIRED");
+        assertThat(service.summary(district,DAY,"R1","D1").week()).isNull();
         assertThatThrownBy(() -> service.export(district, DAY,DAY,"R1","D1")).isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_ADMIN_REQUIRED");
         assertThat(save(DAY, new ActivityInput("103", null)).members().getLast().status()).isNull();
         assertThatThrownBy(() -> save(DAY, new ActivityInput("201", 1))).isInstanceOf(ApiException.class);
@@ -271,7 +272,7 @@ class DailyEvangelismServiceTest {
         var selected=new DailyEvangelismData.ConfirmRequest(DAY,"R1","D1");
         var t=service.create(district,new NewTargetRequest(DAY,"R1","D1","확정 가상","101","CB",DAY,"GC","노방"));
         save(DAY,new ActivityInput("101",1));
-        assertThatThrownBy(()->service.confirm(district,selected)).isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_ADMIN_REQUIRED");
+        assertThat(service.confirm(district,selected).confirmed()).isTrue();
         var confirmed=service.confirm(administrator,selected);
         assertThat(confirmed.confirmed()).isTrue();
         assertThat(service.confirm(administrator,selected).targets()).isEqualTo(confirmed.targets());
@@ -290,6 +291,8 @@ class DailyEvangelismServiceTest {
 
     private void confirm(String day) {
         service.confirm(administrator,new DailyEvangelismData.ConfirmRequest(day,"R1","D1"));
+        service.confirm(administrator,new DailyEvangelismData.ConfirmRequest(day,"R1","D2"));
+        records.setFinalized("R1",LocalDate.parse(day),true,com.smoa.audit.AuditStamp.current());
     }
 
     private static byte[] fixtureEncryption(XSSFWorkbook book, String password) throws Exception {
