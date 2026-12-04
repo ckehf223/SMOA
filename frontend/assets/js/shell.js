@@ -13,6 +13,9 @@ import { legacyRoute } from './app-route.js';
 const navEl = document.getElementById('nav');
 const mainEl = document.getElementById('main');
 const sidebar = document.getElementById('sidebar');
+const sidebarFrame = document.getElementById('sidebar-frame');
+const navRail = document.getElementById('nav-rail');
+const navCollapse = document.getElementById('nav-collapse');
 const navToggle = document.getElementById('nav-toggle');
 const navClose = document.getElementById('nav-close');
 const backdrop = document.getElementById('nav-backdrop');
@@ -24,6 +27,10 @@ const compact = window.matchMedia('(max-width: 760px)');
 const sidebarPreference = 'smoa-sidebar-collapsed';
 let desktopCollapsed = false;
 try { desktopCollapsed = localStorage.getItem(sidebarPreference) === 'true'; } catch {}
+let peekOpen = false;
+let peekCloseTimer;
+let suppressFocusPeek = false;
+let navigationScrollTop = 0;
 const initialRoute = legacyRoute(location.hash);
 history.replaceState(history.state, '', '/');
 let current = null; // 로그인한 me 응답
@@ -39,7 +46,7 @@ const finder = installProgramFinder({
     navigate(id);
   },
   closeNavigation() {
-    if (sidebar.classList.contains('open')) setMenu(false);
+    closeTransientNavigation();
   },
 });
 
@@ -56,14 +63,61 @@ document.getElementById('logout').addEventListener('click', async () => {
 
 function syncMenuControls() {
   const mobile = compact.matches;
-  const expanded = mobile ? sidebar.classList.contains('open') : !desktopCollapsed;
-  const label = mobile ? (expanded ? '메뉴 닫기' : '메뉴 열기') : (expanded ? '메뉴 접기' : '메뉴 펼치기');
-  navToggle.replaceChildren(icon(mobile ? 'grid' : expanded ? 'back' : 'chevron'), h('span', { text: mobile ? '메뉴' : label }));
+  const expanded = mobile ? sidebar.classList.contains('open') : !desktopCollapsed || peekOpen;
+  const wasHidden = sidebar.hidden;
+  if (!mobile && !wasHidden && !expanded) navigationScrollTop = navEl.scrollTop;
+  const label = mobile && expanded ? '메뉴 닫기' : '메뉴 열기';
+  navToggle.replaceChildren(icon('grid'), ...(mobile ? [h('span', { text: '메뉴' })] : []));
   navToggle.setAttribute('aria-expanded', String(expanded));
   navToggle.setAttribute('aria-label', label);
   navToggle.title = label;
-  sidebar.hidden = !mobile && desktopCollapsed;
+  const collapseLabel = desktopCollapsed ? '메뉴 고정하기' : '메뉴 접기';
+  navCollapse.replaceChildren(icon(desktopCollapsed ? 'chevron' : 'back'));
+  navCollapse.setAttribute('aria-label', collapseLabel);
+  navCollapse.title = collapseLabel;
+  sidebarFrame.classList.toggle('is-collapsed', !mobile && desktopCollapsed);
+  sidebarFrame.classList.toggle('is-peeking', !mobile && desktopCollapsed && peekOpen);
+  navRail.hidden = mobile || !desktopCollapsed;
+  sidebar.hidden = !mobile && !expanded;
   sidebar.inert = !expanded;
+  if (!mobile && wasHidden && expanded) navEl.scrollTop = navigationScrollTop;
+}
+
+function focusNavigation(control) {
+  suppressFocusPeek = true;
+  control.focus({ preventScroll: true });
+  suppressFocusPeek = false;
+}
+
+function setPeek(open) {
+  clearTimeout(peekCloseTimer);
+  peekOpen = Boolean(open && !compact.matches && desktopCollapsed);
+  if (!compact.matches && !peekOpen && desktopCollapsed && sidebar.contains(document.activeElement)) focusNavigation(navToggle);
+  syncMenuControls();
+}
+
+function schedulePeekClose() {
+  clearTimeout(peekCloseTimer);
+  if (!peekOpen) return;
+  peekCloseTimer = setTimeout(() => {
+    const focused = document.activeElement;
+    if (sidebarFrame.matches(':hover') || sidebarFrame.contains(focused) && focused.matches(':focus-visible')) return;
+    setPeek(false);
+  }, 180);
+}
+
+function closeTransientNavigation() {
+  if (sidebar.classList.contains('open')) setMenu(false);
+  if (peekOpen) setPeek(false);
+}
+
+function setDesktopCollapsed(collapsed) {
+  desktopCollapsed = collapsed;
+  peekOpen = false;
+  clearTimeout(peekCloseTimer);
+  try { localStorage.setItem(sidebarPreference, String(collapsed)); } catch {}
+  setMenu(false);
+  focusNavigation(collapsed ? navToggle : navCollapse);
 }
 
 function setMenu(open) {
@@ -92,13 +146,17 @@ function closeMenu() {
 function updateMenuLayout() {
   const focused = document.activeElement;
   const menuHadFocus = sidebar.contains(focused) || displayControls.contains(focused);
+  peekOpen = false;
+  clearTimeout(peekCloseTimer);
+  if (compact.matches) topbar.prepend(navToggle);
+  else navRail.append(navToggle);
   setMenu(false);
   mobileDisplay.hidden = !compact.matches;
   (compact.matches ? mobileDisplay : topbar).append(displayControls);
   if (compact.matches && menuHadFocus) navToggle.focus({ preventScroll: true });
   if (!compact.matches) {
-    if (focused === navClose || (desktopCollapsed && sidebar.contains(focused))) {
-      navToggle.focus({ preventScroll: true });
+    if (focused === navToggle || focused === navClose || (desktopCollapsed && sidebar.contains(focused))) {
+      focusNavigation(desktopCollapsed ? navToggle : navCollapse);
     } else if (displayControls.contains(focused)) {
       focused.focus({ preventScroll: true });
     }
@@ -107,16 +165,26 @@ function updateMenuLayout() {
 
 navToggle.addEventListener('click', () => {
   if (compact.matches) setMenu(!sidebar.classList.contains('open'));
-  else {
-    desktopCollapsed = !desktopCollapsed;
-    try { localStorage.setItem(sidebarPreference, String(desktopCollapsed)); } catch {}
-    setMenu(false);
-  }
+  else setDesktopCollapsed(false);
 });
+navCollapse.addEventListener('click', () => { if (!compact.matches) setDesktopCollapsed(!desktopCollapsed); });
+sidebarFrame.addEventListener('pointerenter', (event) => {
+  if (!compact.matches && desktopCollapsed && event.pointerType !== 'touch') setPeek(true);
+});
+sidebarFrame.addEventListener('pointerleave', schedulePeekClose);
+sidebarFrame.addEventListener('focusin', (event) => {
+  if (!suppressFocusPeek && event.target.matches(':focus-visible') && !compact.matches && desktopCollapsed) setPeek(true);
+});
+sidebarFrame.addEventListener('focusout', (event) => { if (!sidebarFrame.contains(event.relatedTarget)) schedulePeekClose(); });
 navClose.addEventListener('click', closeMenu);
 backdrop.addEventListener('click', closeMenu);
 compact.addEventListener('change', updateMenuLayout);
 document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && peekOpen) {
+    event.preventDefault();
+    setPeek(false);
+    return;
+  }
   if (!sidebar.classList.contains('open')) return;
   if (event.key === 'Escape') {
     event.preventDefault();
@@ -148,7 +216,7 @@ function renderNav() {
     try { open = new Set(JSON.parse(localStorage.getItem('smoa:open-menus:' + current.accountId) || '[]')); }
     catch { open = new Set(); }
   }
-  const scrollBox = compact.matches ? navEl : sidebar;
+  const scrollBox = navEl;
   const previousScroll = scrollBox.scrollTop;
   const focusedId = navEl.contains(document.activeElement) ? document.activeElement.dataset.programId : null;
   clear(navEl);
@@ -241,7 +309,7 @@ async function openProgram(programId, retry = false) {
   }
   markActive(programId);
   markLocation(item);
-  if (sidebar.classList.contains('open')) setMenu(false);
+  closeTransientNavigation();
   if (!retry) window.scrollTo(0, 0);
   mainEl.focus({ preventScroll: true });
   mainEl.setAttribute('aria-busy', 'true');
@@ -293,7 +361,7 @@ function navigate(programId, query = '', replace = false) {
   }
   const next = { programId, query: new URLSearchParams(query).toString() };
   if (!replace && routeState?.programId === next.programId && routeState.query === next.query) {
-    if (sidebar.classList.contains('open')) setMenu(false);
+    closeTransientNavigation();
     mainEl.focus({ preventScroll: true });
     return;
   }

@@ -12,9 +12,13 @@
 }
 
 .sidebar .nav-close { display: none; }
+.sidebar .nav-collapse { display: none; }
 .shell-body .sidebar[hidden] { display: none; }
 .workarea .nav-toggle { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; }
 .workarea .nav-toggle .ico { inline-size: 16px; block-size: 16px; }
+.sidebar, .sidebar .sidenav { scrollbar-width: none; -ms-overflow-style: none; }
+.sidebar::-webkit-scrollbar, .sidebar .sidenav::-webkit-scrollbar { display: none; width: 0; height: 0; }
+.nav-rail[hidden] { display: none; }
 
 .sidebar .brand-name { font-size: 14px; }
 .sidebar .brand-sub { max-width: 12ch; }
@@ -367,14 +371,24 @@
 }
 
 @media (min-width: 761px) {
+  .shell { --sidebar-width: 226px; --sidebar-rail-width: 44px; }
+  .sidebar-frame { position: sticky; inset-block-start: 0; block-size: 100dvh; flex: 0 0 var(--sidebar-width); min-inline-size: 0; z-index: 10; }
+  .sidebar-frame > .sidebar { position: static; inline-size: 100%; block-size: 100%; }
+  .sidebar-frame.is-collapsed { flex-basis: var(--sidebar-rail-width); }
+  .sidebar-frame.is-collapsed > .sidebar { position: absolute; inset: 0 auto 0 0; inline-size: var(--sidebar-width); border-radius: 0 9px 9px 0; box-shadow: 6px 0 24px color-mix(in srgb,var(--text) 16%,transparent); }
+  .nav-rail { display: flex; justify-content: center; align-items: flex-start; block-size: 100%; padding-block: 10px; border-inline-end: 1px solid var(--line); background: var(--bg); }
+  .nav-rail .nav-toggle { display: inline-flex; align-items: center; justify-content: center; inline-size: 34px; min-inline-size: 34px; min-block-size: 34px; padding: 6px; }
+  .sidebar .nav-collapse { display: inline-flex; align-items: center; justify-content: center; flex: none; inline-size: 28px; min-inline-size: 28px; min-block-size: 28px; padding: 4px; margin-inline-start: auto; border-color: transparent; }
+  .sidebar .brand { padding-inline: 0; gap: 8px; }
+  .sidebar .brand > div { flex: 1; min-inline-size: 0; }
   .shell-body .sidebar {
     flex-basis: 226px;
     padding: 30px 18px 20px;
-    overflow-y: auto;
+    overflow: hidden;
     overscroll-behavior: contain;
   }
   .sidebar > * { flex-shrink: 0; }
-  .sidebar .sidenav { flex: 1 0 auto; overflow: visible; }
+  .sidebar .sidenav { flex: 1 1 auto; min-block-size: 0; overflow-y: auto; overscroll-behavior: contain; }
   .sidebar .brand { padding-bottom: 22px; margin-bottom: 18px; }
 
   .program-body .record-list .record-table {
@@ -391,6 +405,7 @@
 }
 
 @media (761px <= width <= 1200px) {
+  .shell { --sidebar-width: 195px; }
   .shell-body .sidebar {
     flex-basis: 195px;
     padding-inline: 12px;
@@ -402,6 +417,7 @@
 }
 
 @media (max-width: 760px) {
+  .sidebar-frame { display: contents; }
   .sidebar-scope { margin-block-end: 8px; }
   .sidebar #logout { min-block-size: 44px; padding-inline: 8px; }
   .page-head > .actions { width: 100%; }

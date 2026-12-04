@@ -22,10 +22,13 @@
 </head>
 <body class="shell-body">
   <div class="shell">
+    <div id="sidebar-frame" class="sidebar-frame">
+      <div id="nav-rail" class="nav-rail" hidden></div>
     <aside id="sidebar" class="sidebar">
       <div class="brand">
         <img src="/assets/smoa.svg" class="brand-mark" alt="" width="36" height="36">
         <div><strong class="brand-name">SMOA</strong><div class="brand-sub" lang="en">ACTIVITY WORKSPACE</div></div>
+        <button id="nav-collapse" class="btn small nav-collapse" type="button" aria-label="메뉴 접기" aria-controls="sidebar"></button>
         <button id="nav-close" class="btn small nav-close" type="button" aria-label="메뉴 닫기">닫기</button>
       </div>
       <div class="sidebar-scope" id="sidebar-scope" hidden>
@@ -48,6 +51,7 @@
         </div>
       </div>
     </aside>
+    </div>
     <div id="nav-backdrop" class="nav-backdrop" aria-hidden="true" hidden></div>
     <div id="workarea" class="workarea">
       <header class="topbar">
