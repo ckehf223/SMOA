@@ -103,7 +103,9 @@ class YeobeakIntakeServiceTest {
         assertThat(row).containsEntry("autoAssigned",true).containsEntry("personId",77L)
                 .containsEntry("employeeId",88L).containsEntry("employeeName",original+"D")
                 .containsEntry("regionCode","R1").containsEntry("districtCode","D3")
-                .containsEntry("className","B2").containsEntry("findDate","20261129");
+                .containsEntry("className","B2").containsEntry("findDate","20261129")
+                .containsEntry("foundTime","1100").containsEntry("type1","GC")
+                .containsEntry("type2","노방").containsEntry("tool","여백");
         verify(daily).lockUnconfirmedDay(new DistrictKey("R1","D3"),LocalDate.parse("2026-11-29"));
         var sequence=inOrder(mapper);
         sequence.verify(mapper).insertSheet(row);
@@ -117,16 +119,25 @@ class YeobeakIntakeServiceTest {
         assertThat(detail.path("referralOriginal").asText()).isEqualTo(original);
     }
 
-    @Test
-    void findingUsesTheKoreanApplicationDayAndItsEffectiveRoster() {
+    @ParameterizedTest
+    @CsvSource({
+            "2026-11-28T15:00:00Z, 20261129, 0000",
+            "2026-12-03T13:12:24Z, 20261203, 2212",
+            "2026-12-04T02:09:38.008Z, 20261204, 1109",
+            "2026-12-04T14:59:59Z, 20261204, 2359",
+            "2026-12-31T15:05:09Z, 20270101, 0005"
+    })
+    void findingUsesTheKoreanApplicationDayTimeAndItsEffectiveRoster(String instant, String date, String timeOfDay) {
         allowWrites();
         var original=request(VERSION);
-        var time=Instant.parse("2026-11-28T15:00:00Z");
-        when(mapper.members("20261129")).thenReturn(List.of(member(original.answers().referral(),"Y")));
+        var time=Instant.parse(instant);
+        when(mapper.members(date)).thenReturn(List.of(member(original.answers().referral(),"Y")));
         var input=new YeobeakIntakeRequest(ID,time,new YeobeakIntakeRequest.Consent(VERSION,time),original.answers());
         service.accept(input,"");
-        assertThat(stored.get()).containsEntry("findDate","20261129");
-        verify(mapper,never()).members("20261128");
+        assertThat(stored.get()).containsEntry("findDate",date).containsEntry("foundTime",timeOfDay)
+                .containsEntry("type1","GC").containsEntry("type2","노방").containsEntry("tool","여백")
+                .containsEntry("appliedAt",LocalDateTime.ofInstant(time,java.time.ZoneOffset.UTC));
+        verify(mapper).members(date);
     }
 
     @Test
@@ -136,6 +147,8 @@ class YeobeakIntakeServiceTest {
         when(daily.lockUnconfirmedDay(any(),any())).thenReturn(false);
         assertThat(service.accept(request(VERSION),"").created()).isTrue();
         assertThat(stored.get()).containsEntry("autoAssigned",false)
+                .containsEntry("foundTime","1100").containsEntry("type1","GC")
+                .containsEntry("type2","노방").containsEntry("tool","여백")
                 .doesNotContainKeys("employeeId","regionCode","districtCode","findDate");
         verify(mapper,never()).insertFinding(anyMap());
         verify(mapper).insertConsent(anyMap());

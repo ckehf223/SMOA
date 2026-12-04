@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -40,6 +41,7 @@ class YeobeakIntakeService {
     private static final Set<String> OCCUPATIONS = Set.of("학생", "직장인", "기타");
     private static final int MAX_FREE_FORMAT_LENGTH = 64;
     private static final Pattern PHONE_NUMBER = Pattern.compile("\\+?[\\p{Nd}\\p{Zs}().\\p{Pd}]+");
+    private static final DateTimeFormatter FIND_TIME = DateTimeFormatter.ofPattern("HHmm");
 
     private final YeobeakIntakeMapper mapper;
     private final UnitOfWork transaction;
@@ -82,7 +84,8 @@ class YeobeakIntakeService {
         }
 
         var answers = request.answers();
-        LocalDate day = request.submittedAt().atOffset(ZoneOffset.ofHours(9)).toLocalDate();
+        var submittedInKorea = request.submittedAt().atOffset(ZoneOffset.ofHours(9));
+        LocalDate day = submittedInKorea.toLocalDate();
         String referral = answers.referral();
         Map<String,Object> introducer = null;
         if (referral != null && !referral.isBlank()) {
@@ -94,6 +97,10 @@ class YeobeakIntakeService {
             }
         }
         Map<String, Object> row = new LinkedHashMap<>();
+        row.put("foundTime", submittedInKorea.format(FIND_TIME));
+        row.put("type1", "GC");
+        row.put("type2", "노방");
+        row.put("tool", "여백");
         row.put("autoAssigned",false);
         if (assignable(introducer) && daily.lockUnconfirmedDay(new DistrictKey(
                 (String)introducer.get("regionCode"),(String)introducer.get("districtCode")),day)) {

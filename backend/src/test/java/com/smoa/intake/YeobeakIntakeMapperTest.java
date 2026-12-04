@@ -44,6 +44,23 @@ class YeobeakIntakeMapperTest {
                 .doesNotContain("'CB'", "EMPL_ID", "FIND_DATE", "INTRO_ORG_MSTR_CODE");
     }
 
+    @Test
+    void bothAssignedAndPendingPeopleKeepTheApplicationTimeAndYeobeakClassifications() {
+        for (boolean assigned : java.util.List.of(true, false)) {
+            var row = Map.<String,Object>of("autoAssigned", assigned, "foundTime", "1109",
+                    "type1", "GC", "type2", "노방", "tool", "여백");
+            var bound = configuration.getMappedStatement(YeobeakIntakeMapper.class.getName()+".insertPerson").getBoundSql(row);
+            assertThat(bound.getSql().replaceAll("\\s+"," ")).contains("FIND_TIME, TYPE1, TYPE2, FIND_TOOL");
+            assertThat(bound.getParameterMappings().stream().map(mapping -> mapping.getProperty()).toList())
+                    .containsSubsequence("foundTime", "type1", "type2", "tool");
+        }
+        var bound = configuration.getMappedStatement(YeobeakIntakeMapper.class.getName()+".insertFinding")
+                .getBoundSql(Map.of("autoAssigned",true));
+        assertThat(bound.getSql().replaceAll("\\s+"," ")).contains("FIND_DATE, TYPE1, TYPE2, TO_STAGE");
+        assertThat(bound.getParameterMappings().stream().map(mapping -> mapping.getProperty()).toList())
+                .containsSubsequence("findDate", "type1", "type2");
+    }
+
     private String sql(String operation,Map<String,Object> row) {
         return configuration.getMappedStatement(YeobeakIntakeMapper.class.getName()+"."+operation)
                 .getBoundSql(row).getSql().replaceAll("\\s+"," ").strip();

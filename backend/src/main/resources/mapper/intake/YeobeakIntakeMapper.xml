@@ -44,12 +44,13 @@
 
     <insert id="insertPerson" useGeneratedKeys="true" keyProperty="personId" keyColumn="PERSON_ID">
         INSERT INTO PERSON_MSTR
-            (NAME, AGE, RESIDENCE, STATUS_CODE,
+            (NAME, AGE, RESIDENCE, FIND_TIME, TYPE1, TYPE2, FIND_TOOL, STATUS_CODE,
              <if test="autoAssigned">EMPL_ID, FIND_DATE, SEX_CODE, INTRO_ORG_MSTR_CODE, INTRO_ORG_CODE,
                  INTRO_ORG_NAME, INTRO_DISTRICT_NAME, INTRO_EMPL_NAME,</if>
              SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM)
         VALUES
-            (#{name}, #{personAge}, #{residence}, <choose><when test="autoAssigned">'CB'</when><otherwise>'NEW'</otherwise></choose>,
+            (#{name}, #{personAge}, #{residence}, #{foundTime}, #{type1}, #{type2}, #{tool},
+             <choose><when test="autoAssigned">'CB'</when><otherwise>'NEW'</otherwise></choose>,
              <if test="autoAssigned">#{employeeId}, #{findDate}, #{gender}, #{regionCode}, #{districtCode},
                  #{regionName}, #{districtName}, #{employeeName},</if>
              'YEOBEAK', #{remoteAddress}, UTC_TIMESTAMP(), 'YEOBEAK', #{remoteAddress}, UTC_TIMESTAMP())
@@ -63,10 +64,10 @@
     <insert id="insertFinding">
         INSERT INTO DAILY_EVANGELISM_TARGET_LOG
             (PERSON_ID, BASE_DATE, ORG_MSTR_CODE, ORG_CODE, EVENT_KIND, PERSON_NAME, EMPL_NAME_HAN, BAN_CODE,
-             FIND_DATE, TO_STAGE, SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM)
+             FIND_DATE, TYPE1, TYPE2, TO_STAGE, SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM)
         VALUES
             (#{personId}, #{findDate}, #{regionCode}, #{districtCode}, 'NEW', #{name}, #{employeeName}, #{className},
-             #{findDate}, 'CB', 'YEOBEAK', #{remoteAddress}, UTC_TIMESTAMP(), 'YEOBEAK', #{remoteAddress}, UTC_TIMESTAMP())
+             #{findDate}, #{type1}, #{type2}, 'CB', 'YEOBEAK', #{remoteAddress}, UTC_TIMESTAMP(), 'YEOBEAK', #{remoteAddress}, UTC_TIMESTAMP())
     </insert>
 
     <insert id="insertConsent">
