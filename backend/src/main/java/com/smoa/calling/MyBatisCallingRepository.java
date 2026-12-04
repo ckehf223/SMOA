@@ -198,6 +198,8 @@ class MyBatisCallingRepository implements CallingRepository {
     private static Outcome outcome(Map<String,Object> row) {
         String result = value(row, "result");
         String raw = value(row, "resultRaw");
+        if ((result==null || result.isBlank()) && (raw==null || raw.isBlank())) return new Outcome("기타","",null);
+        if (raw!=null && raw.isBlank()) raw=null;
         boolean known = result != null && CallingRules.RESULTS.contains(result);
         String canonical = known ? result : "기타";
         if (raw == null && !known) raw = result;

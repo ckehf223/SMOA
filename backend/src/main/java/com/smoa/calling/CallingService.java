@@ -68,12 +68,16 @@ class CallingService {
             String districtName, LocalDate findingDate) {
     }
 
-    private record Filter(Range range, String search, String caller, Round round, Set<String> results) {
+    private record Filter(Range range, String search, String caller, Round round, Set<String> results,
+            CallingAgeOutcomes.Selection ages) {
     }
 
-    private record Query(List<CallingRecord> rows, Range range, List<Round> rounds, Map<String, String> callers) {
+    private record Query(List<CallingRecord> rows, Range range, List<Round> rounds, Map<String, String> callers,
+            List<CallingRecord> ageCandidates, Filter filter) {
         CallingStatistics.Summary summary(boolean includeConnected) {
-            return CallingStatistics.summarize(rows, rounds, callers, range, includeConnected);
+            var summary=CallingStatistics.summarize(rows, rounds, callers, range, includeConnected);
+            return includeConnected ? summary : summary.withAgeOutcomes(
+                    CallingAgeOutcomes.summarize(ageCandidates,filter.ages(),filter.results()));
         }
     }
 
@@ -99,8 +103,10 @@ class CallingService {
         var rounds = rounds(values).stream().map(r -> new RoundOption(r.value(), r.label())).toList();
         var districts = reference.districts().stream().filter(d -> scope.covers(d.key())).map(d -> new DistrictOption(
                 d.key().regionCode(), d.key().districtCode(), d.name())).toList();
-        var results=values.stream().map(CallingRepository.Option::result).map(CallingRules::mask)
-                .filter(value->value!=null&&!value.isBlank()).distinct().sorted(CallingRules.KOREAN).toList();
+        var resultValues=new ArrayList<>(values.stream().map(CallingRepository.Option::result).map(CallingRules::mask)
+                .filter(value->value!=null&&!value.isBlank()).toList());
+        if (STATS.equals(program)) resultValues.add("미입력");
+        var results=resultValues.stream().distinct().sorted(CallingRules.KOREAN).toList();
         return new Options(callers, rounds, CallingRules.RESULTS, districts, LocalDate.now(SEOUL), calling.weekStart(),results);
     }
 
@@ -119,7 +125,7 @@ class CallingService {
     }
 
     CallingStatistics.Summary summary(AccessGrant grant, String program, Map<String, String> params, boolean export) {
-        return query(scope(grant, program, export ? ProgramAction.EXPORT : ProgramAction.READ), params).summary(MANAGE.equals(program));
+        return query(scope(grant, program, export ? ProgramAction.EXPORT : ProgramAction.READ),params).summary(MANAGE.equals(program));
     }
 
     private Query query(DataScope scope, Map<String, String> params) {
@@ -132,18 +138,19 @@ class CallingService {
             throw ApiException.badRequest("CALLING_RANGE_LIMIT", "조회할 콜링 기록이 많습니다. 기간 또는 구역을 좁혀 주세요.");
         }
         var districtNames = districtNames();
-        var rows = candidates.stream().filter(r -> matches(r, filter, districtNames))
+        var base = candidates.stream().filter(r -> matches(r, filter, districtNames))
                 .map(r -> new CallingRecord(r.id(), r.rowVersion(), r.subject(), r.date(), r.time(),
                         callers.getOrDefault(CallingRules.callerKey(CallingRules.mask(r.caller())), CallingRules.mask(r.caller())),
                         r.round(), r.outcome(), r.notes())).toList();
+        var rows=base.stream().filter(r->filter.ages().matches(r.subject().age(),r.date()))
+                .filter(r->filter.results().isEmpty() || filter.results().contains(CallingAgeOutcomes.result(r.outcome().display()))).toList();
         if (filter.round() != null) rounds = List.of(filter.round());
-        return new Query(rows, filter.range(), rounds, callers);
+        return new Query(rows, filter.range(), rounds, callers,base,filter);
     }
 
     private static boolean matches(CallingRecord row, Filter filter, Map<DistrictKey, String> districts) {
         if (!filter.caller().isEmpty() && !CallingRules.callerKey(CallingRules.mask(row.caller())).equals(filter.caller())) return false;
         if (filter.round() != null && !filter.round().equals(row.round())) return false;
-        if (!filter.results().isEmpty() && !filter.results().contains(CallingRules.mask(row.outcome().display()))) return false;
         if (filter.search().isEmpty()) return true;
         var p = row.subject();
         String area = p.district() == null ? null : districts.getOrDefault(p.district(), p.district().districtCode());
@@ -168,7 +175,7 @@ class CallingService {
         String roundInput = params.get("round");
         Round round = roundInput == null || roundInput.isBlank() ? null : CallingRules.parseRound(roundInput, false);
         if (round != null && "5차".equals(round.name()) && !rounds.contains(round)) round = new Round(5, null);
-        return new Filter(new Range(from, to, region, district), search, caller, round, resultFilters(params));
+        return new Filter(new Range(from, to, region, district), search, caller, round, resultFilters(params),CallingAgeOutcomes.Selection.parse(params));
     }
 
     private static Set<String> resultFilters(Map<String,String> params) {

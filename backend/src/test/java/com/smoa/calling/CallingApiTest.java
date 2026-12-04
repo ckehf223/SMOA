@@ -40,6 +40,13 @@ class CallingApiTest extends ApiTestBase {
             reader.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(STATS+"/summary").param("results","[\"만픽\",\"부재\"]")).andExpect(status().isOk())
                     .andExpect(jsonPath("$.totals.count").value(1));
             reader.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(STATS+"/summary").param("results","[null]")).andExpect(status().isBadRequest());
+            reader.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(STATS+"/summary")
+                    .param("ageFrom","19").param("ageTo","20")).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.ageOutcomes.ageLabel").value("19~20세"))
+                    .andExpect(jsonPath("$.ageOutcomes.totalTargets").isNumber())
+                    .andExpect(jsonPath("$.ageOutcomes.results[4].result").value("미입력"));
+            reader.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(STATS+"/summary")
+                    .param("ageFrom","20").param("ageTo","19")).andExpect(status().isBadRequest());
             reader.get(firstItem).andExpect(status().isOk()).andExpect(jsonPath("$.notes").value("***-****-0000"));
             reader.get(secondItem).andExpect(status().isNotFound());
             reader.get(MANAGE + "/targets").andExpect(status().isForbidden());

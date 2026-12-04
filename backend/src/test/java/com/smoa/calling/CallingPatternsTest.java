@@ -8,6 +8,15 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 class CallingPatternsTest {
     @Test
+    void callingSheetAgeFormatsIncludeCompactBirthdaysAndYearsWithoutInventingAmbiguousDates() {
+        var day=LocalDate.parse("2026-12-04");
+        for (var item:java.util.Map.of("2006.12.4","20","06.12.04","20","061204","20","2006/12/05","19",
+                "2006.1205","19","만 19세","19","약 19세","19","2007","19","07년생","19","2007.","19").entrySet())
+            assertThat(CallingPatterns.exactAge(item.getKey(),day)).as(item.getKey()).isEqualTo(item.getValue());
+        for (var text:List.of("2006 12","19.12","2006.02.30","20060230","20대","20대 초반 예상"))
+            assertThat(CallingPatterns.exactAge(text,day)).as(text).isNull();
+    }
+    @Test
     void ratesUseAllMatchedAttemptsAndKeepUnknownAgesAndTimesVisible() {
         var report = CallingPatterns.from(List.of(row("20060105", "2026-01-04", "2026-01-04", 9, "만픽"),
                 row("2006-01-05", "2026-01-05", "2026-01-04", 9, "부재중"),

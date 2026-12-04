@@ -139,11 +139,20 @@ function buildFilters(options, isStats, submit) {
   const district = select([...empty('전체 구역'), ...options.districts.map(d => [composite(d), d.name])], '');
   const round = isStats ? select([...empty('전체 차수'), ...options.rounds.map(r => [r.value, r.label])], '') : null;
   const results = resultFilter(options.recordedResults ?? options.results, isStats);
+  const ageFrom = isStats ? h('input', { type: 'number', min: 0, max: 120, step: 1, placeholder: '제한 없음', 'aria-label': '최소 나이' }) : null;
+  const ageTo = isStats ? h('input', { type: 'number', min: 0, max: 120, step: 1, placeholder: '제한 없음', 'aria-label': '최대 나이' }) : null;
+  const ageUnknown = isStats ? h('input', { type: 'checkbox', onchange: () => {
+    ageFrom.disabled = ageTo.disabled = ageUnknown.checked;
+    if (ageUnknown.checked) ageFrom.value = ageTo.value = '';
+    ageTo.setCustomValidity('');
+  } }) : null;
   let active = 'all';
   const periods = [['today', '오늘'], ['lastWeek', '지난주'], ['week', '금주'], ['month', '금월'], ['all', '전체']];
   const submitFilters = () => {
     to.setCustomValidity(from.value && to.value && from.value > to.value ? '종료일은 시작일과 같거나 이후여야 합니다.' : '');
-    if (to.reportValidity()) { results.close(); submit(); }
+    if (ageTo) ageTo.setCustomValidity(ageFrom.value !== '' && ageTo.value !== '' && Number(ageFrom.value) > Number(ageTo.value)
+      ? '최대 나이는 최소 나이와 같거나 커야 합니다.' : '');
+    if (to.reportValidity() && (!ageTo || ageTo.reportValidity()) && (!ageFrom || ageFrom.reportValidity())) { results.close(); submit(); }
   };
   const setPeriod = (key) => {
     active = key;
@@ -171,10 +180,14 @@ function buildFilters(options, isStats, submit) {
       h('div', { class: 'calling-date-range' }, from, h('span', { 'aria-hidden': 'true', text: '—' }), to)),
     field('콜링자', caller), field('구역', district), round ? field('차수', round) : null,
     h('div', { class: 'field calling-filter-result' }, h('span', { class: 'field-label', text: isStats ? '콜링 결과 · 여러 개 선택' : '콜링 결과' }), results.control),
+    isStats ? h('fieldset', { class: 'calling-filter-ages' }, h('legend', { class: 'field-label', text: '나이 선택' }),
+      h('div', { class: 'calling-age-range' }, ageFrom, h('span', { 'aria-hidden': 'true', text: '~' }), ageTo),
+      h('label', { class: 'calling-age-unknown' }, ageUnknown, h('span', { text: '나이 미상만' }))) : null,
     h('button', { type: 'submit', class: 'btn primary', text: '조회' })),
   h('div', { class: 'calling-filter-foot' }, presets, button('초기화', () => {
     search.value = from.value = to.value = caller.value = district.value = '';
     if (round) round.value = '';
+    if (ageFrom) { ageFrom.value = ageTo.value = ''; ageUnknown.checked = false; ageFrom.disabled = ageTo.disabled = false; ageTo.setCustomValidity(''); }
     results.reset();
     setPeriod('all');
     submitFilters();
@@ -183,8 +196,9 @@ function buildFilters(options, isStats, submit) {
     const params = new URLSearchParams();
     const [regionCode, districtCode] = district.value.split('|');
     Object.entries({ search: search.value.trim(), from: from.value, to: to.value, caller: caller.value,
-      round: round?.value, regionCode, districtCode }).forEach(([key, value]) => {
-      if (value) params.set(key, value);
+      round: round?.value, regionCode, districtCode, ageFrom: ageFrom?.value, ageTo: ageTo?.value,
+      ageUnknown: ageUnknown?.checked ? 'true' : '' }).forEach(([key, value]) => {
+      if (value !== '' && value != null) params.set(key, value);
     });
     results.query(params);
     return params;
@@ -576,23 +590,27 @@ function statsPanel(summary) {
   const patterns = summary.patterns;
   const weekLabel = row => ['월', '화', '수', '목', '금', '토', '일'][row.period - 1] + '요일';
   const byAge = { key: 'age', label: '나이' };
+  const ages = summary.ageOutcomes;
   return h('div', { class: 'calling-stats' },
     h('section', { class: 'calling-metrics', 'aria-label': '콜링 요약' }, metrics.map(metric)),
+    ages ? h('section', { class: 'panel calling-panel calling-age-outcomes', 'aria-label': '선택 나이의 콜링 결과' },
+      h('div', { class: 'calling-panel-head' }, h('h2', { text: '선택 나이의 콜링 결과' }),
+        h('p', { class: 'muted', text: '콜링 관리에서 조회한 대상자를 한 명씩 세고, 조회 범위의 최신 결과만 집계합니다.' })),
+      h('dl', { class: 'calling-age-summary' },
+        h('div', {}, h('dt', { text: '전체 대상자 · 나이 조건 제외' }), h('dd', { text: number(ages.totalTargets) + '명' })),
+        h('div', {}, h('dt', { text: ages.ageLabel + ' 대상자' }), h('dd', { text: number(ages.selectedTargets) + '명' })),
+        h('div', {}, h('dt', { text: '전체 중 선택 나이 비중' }), h('dd', { text: rate(ages.share) }))),
+      callingTable([{ key: 'result', label: '콜링 결과' },
+        { label: '대상자 수', numeric: true, render: row => number(row.count) + '명' },
+        { label: '선택 나이 내 비율', numeric: true, render: row => rate(row.rate) },
+      ], ages.results, '선택 나이별 결과 분포'),
+      h('p', { class: 'muted calling-age-basis', text: '비율: 선택 나이 대상자 기준 · 기간: 콜링일 기준 · 결과 조건은 최신 결과에 적용 · 나이 미상 ' + number(ages.unknownAge) + '명' })) : null,
     h('section', { class: 'panel calling-panel calling-round-panel', 'aria-labelledby': 'calling-round-leaders-title' },
       h('div', { class: 'calling-panel-head' }, h('h2', { id: 'calling-round-leaders-title', text: '차수별 최다 만픽 콜링자' })),
       winners.length ? h('ul', { class: 'calling-round-leaders', role: 'list', tabindex: 0, 'aria-labelledby': 'calling-round-leaders-title' }, winners)
         : h('p', { class: 'muted calling-round-empty', text: '선택한 기간에 콜링 기록이 없습니다.' })),
     patterns ? h('section', { class: 'calling-patterns' },
       h('p', { class: 'muted', text: '만픽률은 해당 조건의 만픽 건수를 콜링 시도 건수로 나눈 비율입니다. 같은 대상자의 재콜링도 한 건씩 셉니다.' }),
-      h('section', { class: 'panel calling-panel calling-age-rates', 'aria-label': '나이별 연결률·비연결률' },
-        h('div', { class: 'calling-panel-head' }, h('h2', { text: '나이별 연결률·비연결률' }),
-          h('p', { class: 'muted', text: '선택한 조회 조건의 콜링 시도 기준입니다. 연결은 만픽, 비연결은 그 외 결과입니다.' })),
-        callingTable([byAge, { label: '콜링 건수', numeric: true, render: row => number(row.count) },
-          { label: '연결 건수', numeric: true, render: row => number(row.successes) },
-          { label: '비연결 건수', numeric: true, render: row => number(row.failures) },
-          { label: '연결률', numeric: true, render: row => rate(row.rate) },
-          { label: '비연결률', numeric: true, render: row => rate(row.failureRate) },
-        ], patterns.byAge || [], '나이별 연결률·비연결률')),
       h('div', { class: 'calling-breakdowns' },
         breakdown('나이·시간대별 만픽률', [byAge, { label: '시간대', render: r => r.period < 0 ? '시간 미입력' : r.period + '시' }], patterns.ageHours),
         breakdown('요일별 만픽률', [{ label: '요일', render: weekLabel }], patterns.weekdays),

@@ -32,7 +32,11 @@ final class CallingStatistics {
 
     record Summary(Total totals, int missingTime, List<Group> byHour, List<Group> byCaller, List<Group> byRound,
             List<Group> byCallerHour, List<Group> byCallerRound, Lag lag, List<Connected> connected, String report,
-            CallingPatterns patterns) {
+            CallingPatterns patterns, CallingAgeOutcomes.Report ageOutcomes) {
+        Summary withAgeOutcomes(CallingAgeOutcomes.Report report) {
+            return new Summary(totals,missingTime,byHour,byCaller,byRound,byCallerHour,byCallerRound,lag,connected,
+                    this.report,patterns,report);
+        }
     }
 
     private record GroupKey(String caller, Integer hour, Round round) {
@@ -92,7 +96,7 @@ final class CallingStatistics {
         var roundGroups = groups(byRound);
         return new Summary(totals, missingTime, groups(byHour), groups(byCaller), roundGroups,
                 groups(byCallerHour), groups(byCallerRound), lag(firstSuccess), connected, report(range, roundGroups, totals),
-                includeConnected ? null : CallingPatterns.from(rows));
+                includeConnected ? null : CallingPatterns.from(rows),null);
     }
 
     private static void count(Map<GroupKey, Counts> groups, String caller, Integer hour, Round round, boolean success) {

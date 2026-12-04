@@ -112,14 +112,26 @@ class CallingXlsx {
             statsSheet(workbook, "차수별", summary.byRound());
             statsSheet(workbook, "콜링자와 시간대별", summary.byCallerHour());
             statsSheet(workbook, "콜링자와 차수별", summary.byCallerRound());
-            if (summary.patterns()!=null) {
-                var ages=heading(workbook,"나이별 연결률",List.of("나이","콜링 건수","연결 건수","비연결 건수","연결률(%)","비연결률(%)"));
+            if (summary.ageOutcomes()!=null) {
+                var report=summary.ageOutcomes();
+                var ages=heading(workbook,"선택 나이별 결과",List.of("콜링 결과","대상자 수","선택 나이 내 비율(%)"));
+                var rateStyle=workbook.createCellStyle();
+                rateStyle.setDataFormat(workbook.createDataFormat().getFormat("0.0"));
                 int ageRow=1;
-                for (var age:summary.patterns().byAge()) {
+                for (var result:report.results()) {
                     Row row=ages.createRow(ageRow++);
-                    text(row,0,age.age());number(row,1,age.count());number(row,2,age.successes());
-                    number(row,3,age.failures());number(row,4,age.rate());number(row,5,age.failureRate());
+                    text(row,0,result.result());number(row,1,result.count());number(row,2,result.rate());
+                    if (row.getCell(2)!=null) row.getCell(2).setCellStyle(rateStyle);
                 }
+                text(ages.createRow(++ageRow),0,"전체 대상자 · 나이 조건 제외");number(ages.getRow(ageRow++),1,report.totalTargets());
+                text(ages.createRow(ageRow),0,report.ageLabel()+" 대상자");number(ages.getRow(ageRow++),1,report.selectedTargets());
+                text(ages.createRow(ageRow),0,"전체 중 선택 나이 비중(%)");number(ages.getRow(ageRow),1,report.share());
+                if (ages.getRow(ageRow).getCell(1)!=null) ages.getRow(ageRow).getCell(1).setCellStyle(rateStyle);
+                ageRow++;
+                var basis=text(ages.createRow(ageRow),0,"콜링 관리 대상자별 최신 결과 기준 · 기간은 콜링일 기준 · 결과 조건은 최신 결과에 적용");
+                var wrap=workbook.createCellStyle();wrap.setWrapText(true);basis.setCellStyle(wrap);
+                ages.addMergedRegion(new CellRangeAddress(ageRow,ageRow,0,2));ages.getRow(ageRow).setHeightInPoints(30);
+                ages.setColumnWidth(0,52*256);ages.setColumnWidth(2,26*256);
             }
             if (!summary.connected().isEmpty()) {
                 var connected = heading(workbook, "만픽 정보", List.of("콜링자", "인도자", "대상자"));

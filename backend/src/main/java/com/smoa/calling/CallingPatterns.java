@@ -3,7 +3,8 @@ package com.smoa.calling;
 import java.time.LocalDate;
 import java.time.Period;
 import java.time.format.DateTimeFormatter;
-import java.time.format.DateTimeParseException;
+import java.time.DateTimeException;
+import java.text.Normalizer;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -63,22 +64,40 @@ record CallingPatterns(List<Bucket> ageHours, List<Bucket> weekdays, List<Bucket
         return counts.entrySet().stream().map(e -> e.getValue().bucket(e.getKey().age(), e.getKey().period())).toList();
     }
 
-    private static String exactAge(String raw, LocalDate callDate) {
+    static String exactAge(String raw, LocalDate callDate) {
         if (raw == null) return null;
-        String text = raw.strip().replace(" ", "");
+        String text = Normalizer.normalize(raw,Normalizer.Form.NFKC).strip();
+        String compact=text.replace(" ","");
         int age;
-        if (text.matches("[0-9]{8}|[0-9]{4}-[0-9]{2}-[0-9]{2}")) {
-            try {
-                LocalDate birth = LocalDate.parse(text.replace("-", ""), DateTimeFormatter.BASIC_ISO_DATE);
+        try {
+            LocalDate birth=null;
+            if (text.matches("[0-9]{8}")) birth=LocalDate.parse(text,DateTimeFormatter.BASIC_ISO_DATE);
+            else if (text.matches("[0-9]{6}")) birth=LocalDate.of(shortYear(Integer.parseInt(text.substring(0,2)),callDate),
+                    Integer.parseInt(text.substring(2,4)),Integer.parseInt(text.substring(4)));
+            else {
+                var parts=java.util.regex.Pattern.compile("([0-9]{4}|[0-9]{2})[ ./년-]+([0-9]{1,2})[ ./월-]+([0-9]{1,2})[.일]?").matcher(text);
+                if (parts.matches()) birth=LocalDate.of(parts.group(1).length()==2 ? shortYear(Integer.parseInt(parts.group(1)),callDate)
+                        : Integer.parseInt(parts.group(1)),Integer.parseInt(parts.group(2)),Integer.parseInt(parts.group(3)));
+                else if (text.matches("[0-9]{4}[./-][0-9]{4}")) birth=LocalDate.parse(text.replaceAll("[./-]",""),DateTimeFormatter.BASIC_ISO_DATE);
+            }
+            if (birth!=null) {
                 if (birth.isAfter(callDate)) return null;
                 age = Period.between(birth, callDate).getYears();
-            } catch (DateTimeParseException ex) { return null; }
-        } else if (text.matches("[0-9]{1,3}(세|살)?")) {
-            age = Integer.parseInt(text.replaceAll("[^0-9]", ""));
-        } else if (text.matches("[0-9]{4}년생")) {
-            age = callDate.getYear() - Integer.parseInt(text.substring(0, 4));
-        } else return null;
+            } else if (compact.matches("(?:약|만)?[0-9]{1,3}(세|살)?")) {
+                age = Integer.parseInt(compact.replaceAll("[^0-9]", ""));
+            } else if (compact.matches("[0-9]{4}(년생|년|\\.)?")) {
+                int born=Integer.parseInt(compact.substring(0,4));
+                if (born<1900) return null;
+                age=callDate.getYear()-born;
+            } else if (compact.matches("[0-9]{2}년생")) age=callDate.getYear()-shortYear(Integer.parseInt(compact.substring(0,2)),callDate);
+            else return null;
+        } catch (DateTimeException ex) { return null; }
         if (age < 0 || age > 120) return null;
         return Integer.toString(age);
+    }
+
+    private static int shortYear(int year,LocalDate reference) {
+        int full=reference.getYear()/100*100+year;
+        return full>reference.getYear() ? full-100 : full;
     }
 }

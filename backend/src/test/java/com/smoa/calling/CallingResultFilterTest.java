@@ -47,7 +47,7 @@ class CallingResultFilterTest {
     @Test
     void recordedChoicesKeepExactFreeTextAndOnlyIncludePermittedDistricts() {
         var options=service.options(reader,CallingService.STATS);
-        assertThat(options.recordedResults()).containsExactlyInAnyOrder("만픽","부재",CUSTOM,"거절","재콜요청","한 건");
+        assertThat(options.recordedResults()).containsExactlyInAnyOrder("만픽","부재",CUSTOM,"거절","재콜요청","한 건","미입력");
         assertThat(options.recordedResults()).doesNotContain("다른 구역 비공개 결과","기타","재통화");
         assertThat(options.results()).contains("만픽","기타");
     }
@@ -79,12 +79,9 @@ class CallingResultFilterTest {
         });
         var exported=service.summary(reader,CallingService.STATS,query,true);
         try(var workbook=new XSSFWorkbook(new ByteArrayInputStream(new CallingXlsx().stats(exported)))) {
-            var sheet=workbook.getSheet("나이별 연결률");
-            assertThat(sheet.getLastRowNum()).isEqualTo(1);
-            assertThat(sheet.getRow(1).getCell(0).getStringCellValue()).isEqualTo("19");
-            assertThat(sheet.getRow(1).getCell(1).getNumericCellValue()).isEqualTo(2);
-            assertThat(sheet.getRow(1).getCell(3).getNumericCellValue()).isEqualTo(1);
-            assertThat(sheet.getRow(1).getCell(5).getNumericCellValue()).isEqualTo(50);
+            assertThat(workbook.getSheet("나이별 연결률")).isNull();
+            var sheet=workbook.getSheet("선택 나이별 결과");
+            assertThat(sheet.getRow(0).getCell(2).getStringCellValue()).isEqualTo("선택 나이 내 비율(%)");
         }
     }
 

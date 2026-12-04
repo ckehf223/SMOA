@@ -45,8 +45,26 @@
 .calling-result-choice { display: flex; align-items: center; gap: 8px; padding: 8px 3px; cursor: pointer; overflow-wrap: anywhere; }
 .calling-result-choice > input[type="checkbox"] { width: 18px; height: 18px; flex: 0 0 18px; margin: 0; }
 .calling-result-choice:has(:focus-visible) { outline: 2px solid var(--primary); outline-offset: -2px; }
-.calling-age-rates table { min-width: 550px; }
-.calling-age-rates .table-wrap { max-width: 100%; overflow-x: auto; }
+.calling-filter-ages { border: 0; padding: 0; margin: 0; min-width: 0; grid-column: 1 / -2; }
+.calling-filter-fields:has(.calling-filter-ages) > button[type="submit"] { grid-column: -2 / -1; }
+.calling-filter-ages legend { padding: 0; margin-bottom: 4px; }
+.calling-age-range { display: inline-grid; grid-template-columns: minmax(70px, 110px) auto minmax(70px, 110px); align-items: center; gap: 8px; vertical-align: middle; }
+.calling-age-range input { min-width: 0; width: 100%; }
+.calling-age-unknown { display: inline-flex; align-items: center; gap: 6px; margin-inline-start: 14px; vertical-align: middle; }
+.calling-age-unknown input { width: 18px; height: 18px; margin: 0; }
+.calling-age-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 0 var(--calling-inset) 16px; }
+.calling-age-summary > div { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 8px; }
+.calling-age-summary dt { color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
+.calling-age-summary dd { margin: 6px 0 0; font-size: 1.3rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.calling-age-outcomes table { min-width: 310px; }
+.calling-age-outcomes { --design-table-row: var(--panel); }
+.calling-age-basis { line-height: 1.6; margin: 12px var(--calling-inset) 16px; }
+@media (max-width: 540px) {
+  .calling-age-summary { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .calling-age-summary > div { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .calling-age-summary dd { margin: 0; flex-shrink: 0; }
+  .calling-age-unknown { display: flex; margin: 10px 0 0; }
+}
 .calling-filter-fields .field,
 .calling-filter-dates { min-width: 0; margin: 0; }
 .calling-filter-dates { border: 0; padding: 0; }
@@ -329,5 +347,6 @@
   .calling-target-detail dl.detail { grid-template-columns: minmax(5rem, 0.55fr) minmax(0, 1fr); }
 }
 @media (max-width: 540px) {
-  .program-page[data-program-id="callingStats"] .calling-filter-fields > button[type="submit"] { grid-column: auto; }
+  .program-page[data-program-id="callingStats"] .calling-filter-ages,
+  .program-page[data-program-id="callingStats"] .calling-filter-fields > button[type="submit"] { grid-column: 1 / -1; }
 }
