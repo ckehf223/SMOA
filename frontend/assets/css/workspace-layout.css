@@ -12,6 +12,9 @@
 }
 
 .sidebar .nav-close { display: none; }
+.shell-body .sidebar[hidden] { display: none; }
+.workarea .nav-toggle { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; }
+.workarea .nav-toggle .ico { inline-size: 16px; block-size: 16px; }
 
 .sidebar .brand-name { font-size: 14px; }
 .sidebar .brand-sub { max-width: 12ch; }

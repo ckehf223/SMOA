@@ -21,6 +21,9 @@ const mobileDisplay = document.getElementById('mobile-display');
 const displayControls = document.getElementById('display-controls');
 const topbar = displayControls.parentElement;
 const compact = window.matchMedia('(max-width: 760px)');
+const sidebarPreference = 'smoa-sidebar-collapsed';
+let desktopCollapsed = false;
+try { desktopCollapsed = localStorage.getItem(sidebarPreference) === 'true'; } catch {}
 const initialRoute = legacyRoute(location.hash);
 history.replaceState(history.state, '', '/');
 let current = null; // 로그인한 me 응답
@@ -51,11 +54,22 @@ document.getElementById('logout').addEventListener('click', async () => {
   window.location.replace('/');
 });
 
+function syncMenuControls() {
+  const mobile = compact.matches;
+  const expanded = mobile ? sidebar.classList.contains('open') : !desktopCollapsed;
+  const label = mobile ? (expanded ? '메뉴 닫기' : '메뉴 열기') : (expanded ? '메뉴 접기' : '메뉴 펼치기');
+  navToggle.replaceChildren(icon(mobile ? 'grid' : expanded ? 'back' : 'chevron'), h('span', { text: mobile ? '메뉴' : label }));
+  navToggle.setAttribute('aria-expanded', String(expanded));
+  navToggle.setAttribute('aria-label', label);
+  navToggle.title = label;
+  sidebar.hidden = !mobile && desktopCollapsed;
+  sidebar.inert = !expanded;
+}
+
 function setMenu(open) {
+  open = compact.matches && open;
   sidebar.classList.toggle('open', open);
-  navToggle.setAttribute('aria-expanded', String(open));
   backdrop.hidden = !open;
-  sidebar.inert = compact.matches && !open;
   workarea.inert = open;
   if (open) {
     sidebar.setAttribute('role', 'dialog');
@@ -67,6 +81,7 @@ function setMenu(open) {
     sidebar.removeAttribute('aria-modal');
     sidebar.removeAttribute('aria-label');
   }
+  syncMenuControls();
 }
 
 function closeMenu() {
@@ -82,15 +97,22 @@ function updateMenuLayout() {
   (compact.matches ? mobileDisplay : topbar).append(displayControls);
   if (compact.matches && menuHadFocus) navToggle.focus({ preventScroll: true });
   if (!compact.matches) {
-    if (focused === navToggle || focused === navClose || focused === mobileDisplay.firstElementChild) {
-      mainEl.focus({ preventScroll: true });
+    if (focused === navClose || (desktopCollapsed && sidebar.contains(focused))) {
+      navToggle.focus({ preventScroll: true });
     } else if (displayControls.contains(focused)) {
       focused.focus({ preventScroll: true });
     }
   }
 }
 
-navToggle.addEventListener('click', () => { if (compact.matches) setMenu(true); });
+navToggle.addEventListener('click', () => {
+  if (compact.matches) setMenu(!sidebar.classList.contains('open'));
+  else {
+    desktopCollapsed = !desktopCollapsed;
+    try { localStorage.setItem(sidebarPreference, String(desktopCollapsed)); } catch {}
+    setMenu(false);
+  }
+});
 navClose.addEventListener('click', closeMenu);
 backdrop.addEventListener('click', closeMenu);
 compact.addEventListener('change', updateMenuLayout);
