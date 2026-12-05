@@ -17,30 +17,49 @@
     <select id="person" resultType="map">
         SELECT * FROM PERSON_MSTR WHERE PERSON_ID=#{personId} <include refid="lock"/>
     </select>
+    <sql id="relatedSheet">
+        (S.PERSON_ID=#{personId}<if test="sheetIds != null and !sheetIds.isEmpty()"> OR S.SHEET_ID IN
+        <foreach collection="sheetIds" item="sheetId" open="(" close=")" separator=",">#{sheetId}</foreach></if>)
+    </sql>
+    <select id="unlinkedSheets" resultType="map">
+        SELECT S.* FROM CALLING_SHEET S JOIN PERSON_MSTR P ON P.PERSON_ID=#{personId}
+        WHERE S.PERSON_ID IS NULL AND S.APPLICATION_ID IS NULL
+          AND S.ORG_MSTR_CODE=P.INTRO_ORG_MSTR_CODE AND S.ORG_CODE=P.INTRO_ORG_CODE
+          AND TRIM(S.PERSON_NAME)=TRIM(P.NAME) AND TRIM(S.EMPL_NAME_HAN)=TRIM(P.INTRO_EMPL_NAME)
+          AND S.FIND_DATE=P.FIND_DATE AND S.PHONE_LAST4=P.PHONE_LAST4
+          AND COALESCE(JSON_VALUE(S.SOURCE_ENC,'$.f._dailyDeletion.status'),'') != 'APPROVED'
+        ORDER BY S.SHEET_ID <include refid="lock"/>
+    </select>
+    <update id="archiveUnlinkedSheets">
+        UPDATE CALLING_SHEET S SET SOURCE_ENC=JSON_SET(COALESCE(S.SOURCE_ENC,'{&quot;v&quot;:1,&quot;f&quot;:{}}'),
+            '$.f._dailyDeletion',JSON_OBJECT('status','APPROVED','personId',CAST(#{personId} AS CHAR))),
+            ROW_VERSION=ROW_VERSION+1,SYS_MUSR_ID=#{stamp.userId},SYS_MUSR_IP=#{stamp.ip},SYS_MUSR_DTTM=#{stamp.utcNow}
+        WHERE S.PERSON_ID IS NULL AND S.APPLICATION_ID IS NULL AND <include refid="relatedSheet"/>
+    </update>
     <select id="sheets" resultType="map">
-        SELECT * FROM CALLING_SHEET WHERE PERSON_ID=#{personId} ORDER BY SHEET_ID <include refid="lock"/>
+        SELECT S.* FROM CALLING_SHEET S WHERE <include refid="relatedSheet"/> ORDER BY S.SHEET_ID <include refid="lock"/>
     </select>
     <sql id="relatedCall">
         C.PERSON_ID=#{personId} OR EXISTS (SELECT 1 FROM CALLING_SHEET_CALL L JOIN CALLING_SHEET S ON S.SHEET_ID=L.SHEET_ID
-            WHERE L.CALL_ID=C.CALL_ID AND S.PERSON_ID=#{personId})
+            WHERE L.CALL_ID=C.CALL_ID AND <include refid="relatedSheet"/>)
     </sql>
     <select id="calls" resultType="map">
         SELECT C.* FROM CALLING C WHERE <include refid="relatedCall"/> ORDER BY C.CALL_ID <include refid="lock"/>
     </select>
     <select id="assignments" resultType="map">
         SELECT A.* FROM CALLING_ASSIGN A JOIN CALLING_SHEET S ON S.SHEET_ID=A.SHEET_ID
-        WHERE S.PERSON_ID=#{personId} ORDER BY A.SHEET_ID,A.CALL_SEQ <include refid="lock"/>
+        WHERE <include refid="relatedSheet"/> ORDER BY A.SHEET_ID,A.CALL_SEQ <include refid="lock"/>
     </select>
     <select id="callOwners" resultType="map">
         SELECT L.CALL_ID AS callId,S.SHEET_ID AS sheetId,S.PERSON_ID AS personId
         FROM CALLING_SHEET_CALL L JOIN CALLING C ON C.CALL_ID=L.CALL_ID
         LEFT JOIN CALLING_SHEET S ON S.SHEET_ID=L.SHEET_ID
-        WHERE C.PERSON_ID=#{personId} OR S.PERSON_ID=#{personId}
+        WHERE C.PERSON_ID=#{personId} OR <include refid="relatedSheet"/>
         ORDER BY L.CALL_ID <include refid="lock"/>
     </select>
     <select id="sheetCalls" resultType="map">
         SELECT L.* FROM CALLING_SHEET_CALL L JOIN CALLING_SHEET S ON S.SHEET_ID=L.SHEET_ID
-        WHERE S.PERSON_ID=#{personId} ORDER BY L.CALL_ID <include refid="lock"/>
+        WHERE <include refid="relatedSheet"/> ORDER BY L.CALL_ID <include refid="lock"/>
     </select>
     <select id="events" resultType="map">
         SELECT * FROM DAILY_EVANGELISM_TARGET_LOG WHERE PERSON_ID=#{personId} ORDER BY LOG_ID <include refid="lock"/>
@@ -67,13 +86,13 @@
         <foreach collection="callIds" item="callId" open="(" close=")" separator=",">#{callId}</foreach>
     </delete>
     <delete id="deleteSheetCalls">
-        DELETE L FROM CALLING_SHEET_CALL L LEFT JOIN CALLING_SHEET S ON S.SHEET_ID=L.SHEET_ID WHERE S.PERSON_ID=#{personId}
+        DELETE L FROM CALLING_SHEET_CALL L LEFT JOIN CALLING_SHEET S ON S.SHEET_ID=L.SHEET_ID WHERE <include refid="relatedSheet"/>
         <if test="callIds != null and !callIds.isEmpty()"> OR L.CALL_ID IN
             <foreach collection="callIds" item="callId" open="(" close=")" separator=",">#{callId}</foreach>
         </if>
     </delete>
     <delete id="deleteAssignments">
-        DELETE A FROM CALLING_ASSIGN A JOIN CALLING_SHEET S ON S.SHEET_ID=A.SHEET_ID WHERE S.PERSON_ID=#{personId}
+        DELETE A FROM CALLING_ASSIGN A JOIN CALLING_SHEET S ON S.SHEET_ID=A.SHEET_ID WHERE <include refid="relatedSheet"/>
     </delete>
     <delete id="deleteSheets">DELETE FROM CALLING_SHEET WHERE PERSON_ID=#{personId}</delete>
     <delete id="deleteEvents">DELETE FROM DAILY_EVANGELISM_TARGET_LOG WHERE PERSON_ID=#{personId}</delete>

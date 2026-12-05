@@ -36,9 +36,11 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
     private final String compatibilityKey;
     private final com.smoa.module.mapper.RecordsMapper recordMapper;
     private final DailyDeletionMapper deletionMapper;
+    private final com.smoa.crypto.ContactVault vault;
 
     MyBatisDailyEvangelismRepository(DailyEvangelismMapper mapper, LibraryContext library, ReferenceRepository reference,
-            com.smoa.module.mapper.RecordsMapper recordMapper, DailyDeletionMapper deletionMapper) {
+            com.smoa.module.mapper.RecordsMapper recordMapper, DailyDeletionMapper deletionMapper,com.smoa.crypto.ContactVault vault) {
+        this.vault=vault;
         this.mapper = mapper;
         this.recordMapper = recordMapper;
         this.deletionMapper = deletionMapper;
@@ -58,7 +60,12 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
     private Map<String,Object> deletionQuery(long id) {
         var query=new HashMap<String,Object>(); query.put("storageKey",compatibilityKey); query.put("personId",id);
         query.put("lock",!org.springframework.transaction.support.TransactionSynchronizationManager.isCurrentTransactionReadOnly());
-        query.put("stamp",AuditStamp.current()); return query;
+        query.put("stamp",AuditStamp.current());
+        if (id>0) {
+            var person=deletionMapper.person(query);
+            if (!person.isEmpty()) query.put("sheetIds",DailyDeletionLinks.resolve(vault,"SYSTEM",person.getFirst(),deletionMapper.unlinkedSheets(query)));
+        }
+        return query;
     }
     @Override public List<DailyDeletionData.Request> deletionRequests() {
         return deletionMapper.requests(Map.of("storageKey",compatibilityKey)).stream().map(value -> {
@@ -86,7 +93,8 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         var events=deletionMapper.events(query);
         var owners=deletionMapper.callOwners(query);
         if(owners.stream().anyMatch(row -> row.get("sheetId")!=null && (row.get("personId")==null
-                || Long.parseLong(row.get("personId").toString())!=id)))
+                ? !((java.util.List<?>)query.getOrDefault("sheetIds",java.util.List.of())).contains(Long.parseLong(row.get("sheetId").toString()))
+                : Long.parseLong(row.get("personId").toString())!=id)))
             throw ApiException.conflict("DELETE_LINK_CONFLICT","콜링이 다른 콜링시트에 연결되어 있어 삭제할 수 없습니다.");
         if(events.stream().anyMatch(row -> !"NEW".equals(row.get("EVENT_KIND")) || !"CB".equals(row.get("TO_STAGE"))))
             throw ApiException.conflict("ONLY_NEW_FIND_B","단계 변경·탈락·복귀 이력이 있는 대상자는 찾B 신규 삭제를 할 수 없습니다.");
@@ -128,6 +136,7 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         deletionMapper.deleteSheetCalls(query);
         if(!callIds.isEmpty()) deletionMapper.deleteCalls(query);
         deletionMapper.deleteAssignments(query);
+        if (!((java.util.List<?>)query.getOrDefault("sheetIds",java.util.List.of())).isEmpty()) deletionMapper.archiveUnlinkedSheets(query);
         deletionMapper.deleteSheets(query); deletionMapper.deleteEvents(query);
         if(deletionMapper.deletePerson(query)!=1) throw DailyEvangelismService.stale();
     }

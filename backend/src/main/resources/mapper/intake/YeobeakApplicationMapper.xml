@@ -2,7 +2,7 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.smoa.intake.persistence.YeobeakApplicationMapper">
     <sql id="summaryColumns">
-        A.APPLICATION_ID AS applicationId, CAST(S.PERSON_ID AS CHAR) AS personId,
+        A.APPLICATION_ID AS applicationId, CAST(S.PERSON_ID AS CHAR) AS personId, A.PHONE_ENC AS phoneEnvelope,
         DATE_FORMAT(A.APPLIED_DTTM, '%Y-%m-%dT%H:%i:%s.%fZ') AS submittedAt,
         COALESCE(S.PERSON_NAME,C.TARGET_NAME) AS name, COALESCE(S.PHONE_LAST4,JSON_VALUE(R.CONFIG_VALUE,'$.phoneLast4')) AS phoneLast4,
         CASE A.SEX_CODE WHEN 'MM' THEN '남' WHEN 'FM' THEN '여' END AS gender,

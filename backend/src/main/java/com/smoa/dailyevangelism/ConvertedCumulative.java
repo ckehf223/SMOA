@@ -36,6 +36,7 @@ final class ConvertedCumulative {
 
     private static String stage(Entry row) {
         String stage=DailySheets.FIND.equals(row.sheet()) && row.get("단계").isBlank() ? "찾B" : row.get("단계");
+        stage=DailyEvangelismWorkbook.canonicalStage(stage);
         return DailySheets.FIND.equals(row.sheet()) && "찾B".equals(stage) && !row.get("만픽").isBlank()
                 && row.get("탈락").isBlank() ? "만픽" : stage;
     }

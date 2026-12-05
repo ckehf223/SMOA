@@ -330,6 +330,18 @@ public class CallingSheetService {
         }));
     }
 
+    /** Assignment screen may only change a round's caller; normal batch validation remains authoritative. */
+    public List<SheetRow> assignmentBatch(AccessGrant grant,List<Map<String,Object>> items) {
+        requireAction(grant,ProgramAction.WRITE);
+        if (items==null || items.isEmpty() || items.size()>MAX_BATCH)
+            throw ApiException.badRequest("INVALID_BATCH","한 번에 1~100건까지 배분할 수 있습니다.");
+        for (var item:items) {
+            if (item==null || !Set.of("id","rowVersion","rounds").containsAll(item.keySet()) || !item.containsKey("rounds"))
+                throw ApiException.badRequest("INVALID_ASSIGNMENT_BATCH","배분 항목을 확인해 주세요.");
+        }
+        return batch(grant,items);
+    }
+
     public SheetRow delete(AccessGrant grant, long id, Long rowVersion) {
         return setDeleted(grant, id, rowVersion, true);
     }

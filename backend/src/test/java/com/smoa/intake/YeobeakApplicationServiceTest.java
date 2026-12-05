@@ -85,6 +85,21 @@ class YeobeakApplicationServiceTest {
     }
 
     @Test
+    void authorizedApplicationReadsRevealOnlyItsDedicatedPhoneAndKeepItOutOfToString() {
+        var data=row();
+        data.put("phoneEnvelope",vault.sealText("01000001234",YeobeakIntakeService.aad(ID,"PHONE_ENC")));
+        data.put("applicationDetail",vault.sealText("{}",YeobeakIntakeService.aad(ID,"APPLICATION_DETAIL_ENC")));
+        when(reference.activeDistricts()).thenReturn(Set.of());
+        when(mapper.count(any(),eq(true),eq(List.of()),eq("SYSTEM"))).thenReturn(1L);
+        when(mapper.page(any(),eq(true),eq(List.of()),eq("SYSTEM"))).thenReturn(List.of(data));
+        when(mapper.detail(ID,true,List.of(),"SYSTEM")).thenReturn(data);
+        var page=service.page(grant(DataScope.all()),Map.of());
+        assertThat(page.items().getFirst().phone()).isEqualTo("01000001234");
+        assertThat(service.detail(grant(DataScope.all()),ID).summary().phone()).isEqualTo("01000001234");
+        assertThat(page.items().getFirst().toString()).doesNotContain("01000001234");
+    }
+
+    @Test
     void emptyScopeCannotLookUpAnApplication() {
         assertThat(service.page(grant(DataScope.none()), Map.of()).items()).isEmpty();
         assertThatThrownBy(() -> service.detail(grant(DataScope.none()), ID)).isInstanceOfSatisfying(ApiException.class,
@@ -186,7 +201,8 @@ class YeobeakApplicationServiceTest {
             assertThat(sql).contains("S.APPLICATION_ID = A.APPLICATION_ID AND S.PERSON_ID = A.PERSON_ID",
                     "COALESCE(S.ORG_MSTR_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.regionCode')) = ?",
                     "COALESCE(S.ORG_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.districtCode')) = ?", "R.LIB_ID=?")
-                    .doesNotContain("PHONE_ENC", "S.ORG_MSTR_CODE IS NULL");
+                    .doesNotContain("S.ORG_MSTR_CODE IS NULL");
+            if (!"count".equals(statement)) assertThat(sql).contains("A.PHONE_ENC AS phoneEnvelope");
             if ("detail".equals(statement)) {
                 assertThat(sql).contains("WHERE A.APPLICATION_ID = ?", "A.APPLICATION_DETAIL_ENC");
             } else {

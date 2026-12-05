@@ -55,7 +55,10 @@ public class YeobeakApplicationService {
 
     public record Summary(String applicationId, String submittedAt, String name, String phoneLast4, String gender,
             String birthDate, String location, String regionCode, String districtCode, String districtName,
-            boolean assigned, String personId, boolean findingCancelled) { }
+            boolean assigned, String personId, boolean findingCancelled,
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String phone) {
+        @Override public String toString() { return "Summary[applicationId=" + applicationId + ", contact=redacted]"; }
+    }
 
     public record Page(List<Summary> items, long total, int page, int size) { }
 
@@ -135,7 +138,7 @@ public class YeobeakApplicationService {
                 "보관된 신청서 내용을 확인할 수 없습니다. 관리자에게 문의해 주세요.");
     }
 
-    private static Summary summary(Map<String, Object> row, String name) {
+    private Summary summary(Map<String, Object> row, String name) {
         String region = value(row, "regionCode");
         String district = value(row, "districtCode");
         String last4 = value(row, "phoneLast4");
@@ -143,7 +146,16 @@ public class YeobeakApplicationService {
                 last4 != null && last4.matches("[0-9]{4}") ? last4 : null, value(row, "gender"), value(row, "birthDate"),
                 masked(value(row, "location")), masked(region), masked(district), masked(value(row, "districtName")),
                 region != null && district != null && value(row,"personId") != null, value(row, "personId"),
-                List.of("1","true").contains(Objects.toString(row.get("findingCancelled"),"")));
+                List.of("1","true").contains(Objects.toString(row.get("findingCancelled"),"")), phone(row));
+    }
+
+    private String phone(Map<String,Object> row) {
+        String envelope=value(row,"phoneEnvelope");
+        if (envelope==null || envelope.isBlank()) return null;
+        try { return vault.openText(envelope,YeobeakIntakeService.aad(value(row,"applicationId"),"PHONE_ENC")); }
+        catch (ContactCryptoException ex) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,"APPLICATION_PHONE_UNAVAILABLE","신청서 연락처를 확인할 수 없습니다.");
+        }
     }
 
     private static String masked(String text) {

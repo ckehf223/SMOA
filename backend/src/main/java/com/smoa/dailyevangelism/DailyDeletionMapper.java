@@ -10,6 +10,8 @@ public interface DailyDeletionMapper {
     int insertRequest(Map<String,Object> query);
     int updateRequest(Map<String,Object> query);
     List<Map<String,Object>> person(Map<String,Object> query);
+    List<Map<String,Object>> unlinkedSheets(Map<String,Object> query);
+    int archiveUnlinkedSheets(Map<String,Object> query);
     List<Map<String,Object>> sheets(Map<String,Object> query);
     List<Map<String,Object>> calls(Map<String,Object> query);
     List<Map<String,Object>> callOwners(Map<String,Object> query);

@@ -246,7 +246,7 @@ final class DailyEvangelismWorkbook {
             boolean isReturn = returning(change);
             boolean metadataOnly = "DETAIL".equals(change.action());
             String stage = isDrop || isReturn ? current : next;
-            if (FINDING_STAGES.contains(normalized(current)) && !isDrop && TEACHER_STAGES.contains(normalized(next))) {
+            if (FINDING_STAGES.contains(header(current)) && !isDrop && TEACHER_STAGES.contains(header(next))) {
                 promote(finding, teacher, district, change, current, next, warnings, newWorkbook);
                 if(details.containsKey(change)) {
                     var matched=targetMatches(teacher,district,change);
@@ -255,11 +255,11 @@ final class DailyEvangelismWorkbook {
                 }
                 continue;
             }
-            if (!FINDING_STAGES.contains(normalized(stage)) && !TEACHER_STAGES.contains(normalized(stage))) {
+            if (!FINDING_STAGES.contains(header(stage)) && !TEACHER_STAGES.contains(header(stage))) {
                 warn(warnings, change, "반영할 현재 단계를 확인해 주세요.");
                 continue;
             }
-            Table selected = TEACHER_STAGES.contains(normalized(stage)) ? teacher : finding;
+            Table selected = TEACHER_STAGES.contains(header(stage)) ? teacher : finding;
             List<Row> matches = targetMatches(selected, district, change);
             if (matches.size() > 1) {
                 warn(warnings, change, "대상자 행이 여러 개 일치합니다.");
@@ -331,6 +331,15 @@ final class DailyEvangelismWorkbook {
         }
         String phone=fields.getOrDefault("연락처","");
         if(!phone.isBlank()) table.putIfBlank(row,"연락처",safe(phone));
+        if (finalized && "v1".equals(fields.get("_stageDates"))) {
+            for (String stage:List.of("만픽","찾A","합B","합A","영따","복음방","신카접수","센터등록")) {
+                if (!fields.containsKey(stage)) continue;
+                var value=DailyEvangelismRules.storedDate(fields.get(stage).replace("-",""));
+                if (value==null && !fields.get(stage).isBlank()) throw invalidWorkbook();
+                if (value==null) table.clear(row,stage);
+                else table.put(row,stage,value);
+            }
+        }
     }
 
     private static void promote(Table finding, Table teacher, DistrictOption district, Change change, String current,
@@ -391,7 +400,8 @@ final class DailyEvangelismWorkbook {
     private static void recordStage(Table table, Row row, Change change, String stage) {
         if (!table.hasLaterMilestone(row, change.date())) table.put(row, "현재단계", stage);
         table.putIfBlank(row, "찾B", change.findDate());
-        table.putIfBlank(row, stage, "찾B".equals(stage) && change.findDate() != null ? change.findDate() : change.date());
+        // Confirmed changes carry the authoritative milestone, including date corrections.
+        table.put(row, stage, "찾B".equals(stage) && change.findDate() != null ? change.findDate() : change.date());
     }
 
     private static void warn(List<String> warnings, Change change, String reason) {
@@ -632,6 +642,15 @@ final class DailyEvangelismWorkbook {
 
     static boolean blankCell(String value) {
         return value.isBlank() || List.of("-", "–", "—", "0").contains(value);
+    }
+
+    static String canonicalStage(String value) {
+        return switch (header(value)) {
+            case "찾b" -> "찾B"; case "찾a" -> "찾A";
+            case "합b" -> "합B"; case "합a" -> "합A";
+            case "복음방" -> "복음방"; case "신카접수" -> "신카접수";
+            default -> value;
+        };
     }
 
     private static String header(String label) {

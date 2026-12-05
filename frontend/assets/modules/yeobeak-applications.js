@@ -44,7 +44,7 @@ function applicationDetails(row) {
   const choices = Array.isArray(row.plans?.selected) ? row.plans.selected.filter((value) => typeof value === 'string' && value) : [];
   return [
     detailGroup('신청자 정보', [
-      ['이름', row.name], ['전화번호', contact(row.phoneLast4)], ['성별', gender(row.gender)],
+      ['이름', row.name], ['전화번호', row.phone || contact(row.phoneLast4)], ['성별', gender(row.gender)],
       ['생년월일·나이 응답', row.originalBirthDate ?? dateText(row.birthDate)],
       ['접수 당시 나이', row.age], ['거주지', row.residence, true],
     ]),
@@ -183,7 +183,7 @@ export async function mount(ctx) {
         onclick: (event) => openDetail(row, event.currentTarget) }, display(row.name), h('span', { 'aria-hidden': 'true', text: '›' })) },
       { label: '접수 일시', render: (row) => submitted(row.submittedAt) },
       { label: '선호 장소', render: (row) => display(row.location) },
-      { label: '연락처', render: (row) => contact(row.phoneLast4) },
+      { label: '연락처', render: (row) => row.phone || contact(row.phoneLast4) },
       { label: '배정 구역', render: assignment },
     ], items), 0);
     grid.classList.add('ya-table');

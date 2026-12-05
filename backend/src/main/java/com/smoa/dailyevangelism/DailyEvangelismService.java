@@ -121,8 +121,22 @@ public class DailyEvangelismService {
                         "찾기시간","foundTime","상담사","teacher").forEach((label,field) -> {
                     var value = java.util.Objects.toString(fields.get(field),"");
                     if (field.equals("foundTime") && value.matches("[0-9]{4}")) value = value.substring(0,2)+":"+value.substring(2);
-                    if (!value.isBlank()) meta.put(label,safe(value));
+                    meta.put(label,safe(value));
                 });
+                if (editedForms.contains(id)) {
+                meta.put("_stageDates","v1");
+                Map.of("만픽","manpikDate","찾A","findADate","합B","habBDate","합A","habADate",
+                        "영따","youngTtaDate","복음방","bokshinDate","신카접수","cardReceivedDate","센터등록","centerRegisteredDate")
+                        .forEach((label,field) -> {
+                            var value=DailyEvangelismRules.storedDate(java.util.Objects.toString(fields.get(field),"").replace("-",""));
+                            meta.put(label,value==null?"":value.toString());
+                        });
+                for (var event:changes) {
+                    if (!event.personId().equals(id) || !List.of("NEW","STAGE").contains(event.action()) || event.toStage()==null) continue;
+                    String label=DailyEvangelismWorkbook.canonicalStage(DailyEvangelismRules.displayStage(event.toStage()));
+                    if (meta.containsKey(label) && meta.get(label).isBlank()) meta.put(label,event.date().toString());
+                }
+                }
                 details.put(id,Map.copyOf(meta));
             }
             var snapshot=new DailyEvangelismData.Snapshot(current.members(),current.targets(),records.activity(key,day,day),

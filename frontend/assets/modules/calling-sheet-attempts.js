@@ -113,7 +113,7 @@ export function createRoundAttempts({ ctx, opts, root, hasDraft, reload }) {
 
   function resultCell(row) {
     const latest = row.latestAttempt;
-    return h('div', { class: 'calling-sheet-latest-result' }, h('strong', { text: row.callResult || '결과 미입력' }),
+    return h('div', { class: 'calling-sheet-latest-result', title: latest ? `${row.callResult || '결과 미입력'} · ${latest.roundLabel} · ${stamp(latest)}` : row.callResult || '결과 미입력' }, h('strong', { text: row.callResult || '결과 미입력' }),
       latest ? h('small', { class: 'muted', text: `${latest.roundLabel} · ${stamp(latest)}` })
         : row.callResult ? h('small', { class: 'muted', text: '기존 결과 · 차수 이력 없음' }) : null,
       button(`이력 ${row.attemptCount || 0}건`, event => history(row, event.currentTarget), 'btn small calling-sheet-history-button'));

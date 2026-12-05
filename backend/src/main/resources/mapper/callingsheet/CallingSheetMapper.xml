@@ -53,6 +53,7 @@
     </sql>
 
     <sql id="scope">
+        AND COALESCE(JSON_VALUE(S.SOURCE_ENC,'$.f._dailyDeletion.status'),'') != 'APPROVED'
         AND (1 = 0
         <if test="scopeUnassigned"> OR (S.ORG_MSTR_CODE IS NULL AND S.ORG_CODE IS NULL) </if>
         <foreach collection="districts" item="district">

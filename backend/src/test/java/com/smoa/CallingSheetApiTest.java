@@ -40,6 +40,24 @@ class CallingSheetApiTest extends ApiTestBase {
     }
 
     @Test
+    void allocationBatchesAreScopedAtomicAndAcceptOnlyAssignmentFields() throws Exception {
+        var admin=loggedInAdmin();String first=create(admin,"R1","배분 첫행").path("id").asText(),second=create(admin,"R1","배분 둘째행").path("id").asText();
+        var one=Map.of("id",first,"rowVersion",1,"rounds",List.of(Map.of("code","0","callerEmployeeId","E-VIRT-1")));
+        var stale=Map.of("id",second,"rowVersion",99,"rounds",List.of(Map.of("code","0","callerEmployeeId","E-VIRT-2")));
+        admin.post(BASE+"/assignments/batch",Map.of("items",List.of(one,stale))).andExpect(status().isConflict());
+        admin.get(ITEMS+"/"+first).andExpect(jsonPath("$.rowVersion").value(1));
+        admin.post(BASE+"/assignments/batch",Map.of("items",List.of(Map.of("id",first,"rowVersion",1,"targetName","금지","rounds",List.of())))).andExpect(status().isBadRequest());
+        var two=Map.of("id",second,"rowVersion",1,"rounds",List.of(Map.of("code","0","callerEmployeeId","E-VIRT-2")));
+        admin.post(BASE+"/assignments/batch",Map.of("items",List.of(one,two))).andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(2));
+        admin.get(ITEMS+"/"+first).andExpect(jsonPath("$.rounds[0].callerEmployeeId").value("E-VIRT-1"));
+        var reader=loggedIn(createAccount(createPackage("배분읽기",perms("callingSheet",ro()),org("R1","D1"))));
+        reader.post(BASE+"/assignments/batch",Map.of("items",List.of(one))).andExpect(status().isForbidden());
+        var restricted=loggedIn(createAccount(createPackage("배분관리",perms("callingSheet",full()),org("R1","D1"))));
+        String outside=create(admin,"R2","구역밖 배분").path("id").asText();
+        restricted.post(BASE+"/assignments/batch",Map.of("items",List.of(Map.of("id",outside,"rowVersion",1,"rounds",List.of(Map.of("code","0","callerEmployeeId","E-VIRT-1")))))).andExpect(status().isNotFound());
+    }
+
+    @Test
     void 차수결과_미리보기는_별도_프로파일_없이는_열리지_않는다() throws Exception {
         var admin = loggedInAdmin();
         admin.get(BASE + "/options").andExpect(status().isOk())

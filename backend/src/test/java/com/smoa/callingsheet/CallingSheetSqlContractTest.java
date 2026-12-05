@@ -49,8 +49,10 @@ class CallingSheetSqlContractTest {
             assertThat(normalized(bound)).contains("FROM CALLING_SHEET S", "FROM CALLING_ASSIGN R",
                     "OR (S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?)", "NOT EXISTS", "S.PHONE_LAST4 = ?", "ESCAPE '!'",
                     "S.MANPIK_DATE IS NOT NULL", "END) LIKE ? ESCAPE '!'", "FROM CALLING_SHEET_CALL L JOIN CALLING C",
-                    "RPAD(NULLIF(C.CALL_TIME, ''), 6, '0') DESC, C.CALL_ID DESC").doesNotContain("LIB_ID", "PHONE_ENC", "SOURCE_ENC",
+                    "RPAD(NULLIF(C.CALL_TIME, ''), 6, '0') DESC, C.CALL_ID DESC").doesNotContain("LIB_ID", "PHONE_ENC",
                     "APPLICATION_DETAIL_ENC", "2468", "%literal");
+            assertThat(normalized(bound)).contains("JSON_VALUE(S.SOURCE_ENC,'$.f._dailyDeletion.status')");
+            assertThat(normalized(bound).split("FROM CALLING_SHEET S")[0]).doesNotContain("SOURCE_ENC");
             assertThat(parameters(bound)).contains("f.roundCode", "f.phoneLast4", "f.qLike", "f.callResultLike");
         }
         assertThat(normalized(sql("selectSheets", params))).contains(

@@ -146,6 +146,11 @@ public class CallingSheetController {
         return Map.of("items", rows);
     }
 
+    @PostMapping("/assignments/batch")
+    public Map<String,Object> assignments(@RequestBody BatchBody body) {
+        return Map.of("items",service.assignmentBatch(grant(),body.items()).stream().map(CallingSheetService::view).toList());
+    }
+
     @DeleteMapping("/items/{id:\\d{1,18}}")
     public Map<String, Object> delete(@PathVariable long id, @RequestParam(required = false) Long rowVersion) {
         return CallingSheetService.view(service.delete(grant(), id, rowVersion));
