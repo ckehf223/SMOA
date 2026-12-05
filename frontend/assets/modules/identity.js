@@ -52,6 +52,7 @@ function managementList({ rows, fields, columns, state, entity, add, groupOption
     { 'aria-label': '패키지 필터' }) : null;
   const count = h('p', { class: 'muted identity-search-count', role: 'status' });
   const list = h('div');
+  let currentGrid;
   function renderList() {
     state.search = search.value;
     state.active = active.value;
@@ -67,16 +68,24 @@ function managementList({ rows, fields, columns, state, entity, add, groupOption
     const grid = table(columns, found, rows.length ? '검색 조건에 해당하는 항목이 없습니다.' : `등록된 ${entity}이 없습니다.`);
     grid.classList.add('identity-list');
     mobileRecordList(grid, 0);
-    clear(list).append(grid);
+    if (currentGrid) {
+      // Keep the header grid and paging controller mounted across list changes.
+      currentGrid.querySelector('tbody').replaceChildren(...grid.querySelector('tbody').childNodes);
+    } else {
+      currentGrid = grid;
+      list.append(grid);
+    }
   }
   search.addEventListener('input', renderList);
   active.addEventListener('change', renderList);
   group?.addEventListener('change', renderList);
   renderList();
-  return h('section', { class: 'identity-directory', 'aria-label': entity + ' 목록' },
+  const directory = h('section', { class: 'identity-directory', 'aria-label': entity + ' 목록' },
     h('div', { class: 'panel identity-search', role: 'search', 'aria-label': entity + ' 목록 검색' },
       field(searchLabel, search), field('상태', active), group ? field('권한 패키지', group) : null, add),
     count, list);
+  directory.updateRows = (next) => { rows = next; renderList(); };
+  return directory;
 }
 
 function managementDialog(ctx, trigger, { title, controls, submitLabel = '저장', task, success, done }) {
@@ -248,7 +257,7 @@ async function mountAccounts(ctx) {
     const assignable = packages.filter((p) => p.active);
     const groups = new Map(packages.map((item) => [item.packageId, item.name]));
     for (const account of accounts) if (!groups.has(account.packageId)) groups.set(account.packageId, account.packageName);
-    clear(root).append(managementList({ entity: '계정', rows: accounts, state: listState,
+    const directory = managementList({ entity: '계정', rows: accounts, state: listState,
       fields: (a) => [a.username, a.displayName, a.packageName],
       groupOptions: [...groups],
       add: h('button', { class: 'btn primary identity-add', type: 'button', text: '계정 추가',
@@ -274,7 +283,8 @@ async function mountAccounts(ctx) {
               onclick: (event) => issueOtpKey(a, event.currentTarget),
             })
             : null) },
-      ] }));
+      ] });
+    clear(root).append(directory);
 
     async function removeAccount(account, trigger) {
       if (pendingDelete.has(account.id) || !confirmAction(`${account.username} (${account.displayName}) 계정을 삭제할까요?\n로그인과 기존 세션이 종료되며, 작성한 업무 기록은 보존됩니다.`)) return;
@@ -283,7 +293,10 @@ async function mountAccounts(ctx) {
       try {
         await ctx.api.del(`/api/admin/accounts/${encodeURIComponent(account.id)}`);
         ctx.toast('계정을 삭제했습니다.', 'ok');
-        await afterSave();
+        const index = accounts.findIndex((item) => item.id === account.id);
+        if (index !== -1) accounts.splice(index, 1);
+        directory.updateRows(accounts);
+        root.querySelector('input[type="search"]')?.focus({ preventScroll: true });
       } catch (error) {
         ctx.toast(errorMessage(error), 'error');
       } finally {

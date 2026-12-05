@@ -70,6 +70,7 @@
   max-inline-size: 100%;
   max-block-size: min(57dvh, 32rem);
   overflow: auto;
+  scrollbar-gutter: stable;
   overscroll-behavior-inline: contain;
 }
 
