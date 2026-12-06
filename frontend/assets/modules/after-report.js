@@ -3,7 +3,7 @@ import { mobileRecordList } from './mobile-record-list.js';
 import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
 import { clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
-import { calendarPeriod } from './report-view.js';
+import { calendarPeriod, weekNavigation } from './report-view.js';
 
 const LABELS = { ORGANIZER: '주관자', PARTICIPANT: '활동자' };
 const SCORES = [['1', '1 아니다'], ['2', '2 때때로'], ['3', '3 그렇다']];
@@ -194,7 +194,8 @@ export async function mount(ctx) {
   h('button', { type: 'submit', class: 'btn primary' }, icon('search'), '조회'),
   action('초기화', () => { filters.reset(); apply(); }),
   h('div', { class: 'actions after-report-periods', 'aria-label': '빠른 기간 선택' },
-    [['yesterday', '어제'], ['today', '오늘'], ['lastWeek', '지난주'], ['week', '금주']].map(([period, label]) =>
+    ...weekNavigation(from, to, { weekStart }, apply),
+    [['yesterday', '어제'], ['today', '오늘'], ['week', '금주'], ['month', '금월']].map(([period, label]) =>
     action(label, () => { [from.value, to.value] = calendarPeriod(period, weekStart); apply(); }, 'small'))));
   if (canWrite) {
     const add = action('보고 등록', (event) => {

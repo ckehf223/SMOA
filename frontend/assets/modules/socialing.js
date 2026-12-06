@@ -1,7 +1,7 @@
 import { badge, clear, field, h, select, table } from '../js/ui.js';
 import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
 import { column, districtKey, districtSelect, input, mountData } from './business-ui.js';
-import { calendarPeriod, reportCards, reportNumber, reportTable, useReportLayout } from './report-view.js';
+import { calendarPeriod, reportCards, reportNumber, reportTable, useReportLayout, weekNavigation } from './report-view.js';
 import { mobileRecordList } from './mobile-record-list.js';
 
 const rate = (row) => row.total ? `${(100 * row.converted / row.total).toFixed(1)}%` : '—';
@@ -34,7 +34,8 @@ function socialPeriod(values, weekStart) {
     h('legend', { text: '조회 기간' }),
     h('div', { class: 'report-date-pair' }, field('시작일', from), field('종료일', to)),
     h('div', { class: 'report-presets' },
-      preset('오늘', 'to'), preset('지난주', 'lastWeek'), preset('금주', 'week'), preset('금월', 'month'), preset('전체', '')));
+      ...weekNavigation(from, to, { weekStart }),
+      preset('오늘', 'to'), preset('금주', 'week'), preset('금월', 'month'), preset('전체', '')));
 }
 
 function summary(data) {

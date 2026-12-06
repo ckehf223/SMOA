@@ -287,8 +287,6 @@ export async function mount(ctx) {
   const district = select([['', '권한 내 모든 구역'], ...districts], districts.has(remembered?.district) ? remembered.district : '',
     { 'aria-label': '구역' });
   const read = h('button', { type: 'submit', class: 'btn primary', text: '조회' });
-  const prior = h('button', { type: 'button', class: 'btn ghost', text: mode === 'month' ? '지난달' : '지난주',
-    onclick: () => setPeriod(seoulToday(), -1) });
   const today = h('button', { type: 'button', class: 'btn ghost dashboard-current-period',
     text: mode === 'month' ? '이번 달' : '이번 주', onclick: () => setPeriod(seoulToday()) });
   const caption = h('strong', { text: start + ' — ' + end });
@@ -475,7 +473,7 @@ export async function mount(ctx) {
     h('button', { type: 'button', class: 'btn icon', 'aria-label': '이전 기간', onclick: () => setPeriod(from.value, -1) }, icon('back')),
     h('label', { class: 'dashboard-anchor' }, anchorLabel, anchor),
     h('button', { type: 'button', class: 'btn icon', 'aria-label': '다음 기간', onclick: () => setPeriod(from.value, 1) }, icon('chevron')),
-    prior, today);
+    today);
   const dateInputs = h('div', { class: 'dashboard-period-navigation dashboard-custom-period', hidden: mode !== 'custom' },
     field('시작일', from), field('종료일', to));
   const modeButtons = modes.map(([key, label]) => h('button', {
@@ -491,7 +489,6 @@ export async function mount(ctx) {
       const label = mode === 'month' ? '조회월' : '주 기준일';
       anchorLabel.textContent = label;
       anchor.setAttribute('aria-label', label);
-      prior.textContent = mode === 'month' ? '지난달' : '지난주';
       today.textContent = mode === 'month' ? '이번 달' : '이번 주';
       if (mode !== 'custom') setPeriod(from.value || seoulToday());
     },

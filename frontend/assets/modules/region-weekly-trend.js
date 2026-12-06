@@ -1,7 +1,7 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { districtKey } from './business-ui.js';
-import { reportGrid } from './report-view.js';
+import { calendarPeriod, reportGrid } from './report-view.js';
 import { districtTrendCard } from './region-trend-chart.js';
 
 const METRICS = [['count', '신규 건수'], ['rate', '기간 실적 비율'], ['stock', '주차 말 보유 건수']];
@@ -108,11 +108,24 @@ export function weeklyTrend(ctx, state) {
   } }, icon('download'), '조회 엑셀') : null;
   const status = h('div');
   const results = h('div', { class: 'region-trend-results' });
+  const shiftWeek = (direction) => {
+    const date = new Date((anchor.value || today) + 'T00:00:00Z');
+    date.setUTCDate(date.getUTCDate() + direction * 7);
+    anchor.value = date.toISOString().slice(0, 10);
+    if (anchor.value > today) anchor.value = today;
+    void load();
+  };
+  const nextWeek = h('button', { type: 'button', class: 'btn small', text: '다음 주', disabled: true,
+    onclick: () => shiftWeek(1) });
   const filters = h('form', { class: 'panel region-trend-filters', 'aria-label': '8주 추이 조회 조건',
     onsubmit: (event) => { event.preventDefault(); void load(); } },
   field('조회 기준일', anchor), field('조회 범위', window), field('지역', region), field('구역', district),
   field('비교 구역', compare), field('단계', stage), field('지표', metric),
-  h('div', { class: 'region-trend-actions' }, submit, download));
+  h('div', { class: 'region-trend-actions' },
+    h('button', { type: 'button', class: 'btn small', text: '이전 주', onclick: () => shiftWeek(-1) }),
+    nextWeek,
+    h('button', { type: 'button', class: 'btn small', text: '금주', onclick: () => { anchor.value = today; void load(); } }),
+    submit, download));
   const root = h('section', { class: 'region-weekly-trend', 'aria-label': '구역별 8주 추이' }, filters, status, results);
   let data;
   let loadId = 0;
@@ -153,6 +166,8 @@ export function weeklyTrend(ctx, state) {
       const next = await ctx.api.get('/api/programs/' + program + '/data/weekly-trend?' + query);
       if (id !== loadId || !root.isConnected) return;
       data = next;
+      nextWeek.disabled = calendarPeriod('week', data.weekStart, applied.anchor)[0]
+        >= calendarPeriod('week', data.weekStart, today)[0];
       Object.assign(state, applied);
       const regions = [...new Map(data.districts.map((option) => [option.regionCode, option.regionName]))];
       options(region, [['', '전체 지역'], ...regions], state.region);

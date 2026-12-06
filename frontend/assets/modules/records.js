@@ -10,7 +10,7 @@ import { mobileRecordList } from './mobile-record-list.js';
 import { icon } from '../js/icons.js';
 import { openTargetEditor } from './target-editor.js';
 import { editActivityTime } from './activity-time-editor.js';
-import { calendarPeriod } from './report-view.js';
+import { adjacentWeek, calendarPeriod } from './report-view.js';
 
 const STATUS_LABEL = { active: '진행', dropped: '탈락' };
 const HISTORY_LABEL = {
@@ -196,17 +196,19 @@ function dateShortcuts(ctx, from, to) {
   const change = () => { revision++; mark(''); };
   from.addEventListener('input', change);
   to.addEventListener('input', change);
-  const presets = [['today', '오늘'], ['yesterday', '전일'], ['lastWeek', '지난주'], ['week', '금주'], ['month', '금월'], ['all', '전체']];
+  const presets = [['previousWeek', '이전 주'], ['nextWeek', '다음 주'], ['today', '오늘'], ['yesterday', '전일'], ['week', '금주'], ['month', '금월'], ['all', '전체']];
   for (const [key, label] of presets) {
     controls.set(key, action(label, run(ctx, async () => {
       const request = ++revision;
       const day = today();
       const yesterday = new Date(Date.parse(day + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10);
-      const weekStart = ['week', 'lastWeek'].includes(key) ? (await ctx.api.get('/api/auth/calendar')).weekStart : 0;
+      const moving = key === 'previousWeek' || key === 'nextWeek';
+      const weekStart = moving || key === 'week' ? (await ctx.api.get('/api/auth/calendar')).weekStart : 0;
       if (request !== revision || !from.isConnected) return;
-      [from.value, to.value] = key === 'today' ? [day, day] : key === 'yesterday' ? [yesterday, yesterday] : calendarPeriod(key, weekStart, day);
+      [from.value, to.value] = moving ? adjacentWeek(from.value, to.value, key === 'previousWeek' ? -1 : 1, weekStart, day)
+        : key === 'today' ? [day, day] : key === 'yesterday' ? [yesterday, yesterday] : calendarPeriod(key, weekStart, day);
       for (const input of [from, to]) input.dispatchEvent(new Event('input', { bubbles: true }));
-      mark(key);
+      mark(moving ? '' : key);
       from.form.requestSubmit();
     }), 'small', { 'aria-pressed': String(key === selected) }));
   }

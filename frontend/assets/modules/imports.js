@@ -133,7 +133,9 @@ export async function mount(ctx) {
     return mountDailyWorkbooks(ctx);
   }
   useReportLayout(ctx.container);
-  const entries = await ctx.api.get('/api/programs/reports/templates');
+  const [entries, calendar] = await Promise.all([
+    ctx.api.get('/api/programs/reports/templates'), ctx.api.get('/api/auth/calendar'),
+  ]);
   const available = new Set(entries.map(({ id }) => id));
   const canTemplate = ctx.permissions.export && [...PC_TEMPLATES, ...WEB_TEMPLATES].some(([id]) => available.has(id));
   const canDaily = permitted(ctx, 'daily');
@@ -142,7 +144,7 @@ export async function mount(ctx) {
   const reports = ctx.permissions.export ? availableReports(ctx) : [];
   const picker = () => chooseTemplate(ctx, available);
   if (canTemplate && ctx.pageActions) ctx.pageActions.append(button('입력 템플릿', picker, true, 'download'));
-  const filters = reportFilters();
+  const filters = reportFilters(calendar);
   const cleanLink = () => pageLink('daily', '일보 정리본 가져오기', { import: 'clean' }, false, 'upload');
   const importPicker = () => dialog(ctx, '엑셀 가져오기', [
     h('p', { text: '가져올 파일의 종류를 선택하세요.' }), actions(cleanLink(),

@@ -2,7 +2,7 @@ import { clear, confirmAction, errorMessage, field, h, notice, select, table } f
 import { ApiError, refreshCsrf } from '../js/api.js';
 import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
 import { mobileRecordList } from './mobile-record-list.js';
-import { calendarPeriod } from './report-view.js';
+import { calendarPeriod, weekNavigation } from './report-view.js';
 import { icon } from '../js/icons.js';
 
 const manage = '/api/programs/callingManage';
@@ -147,7 +147,7 @@ function buildFilters(options, isStats, submit) {
     ageTo.setCustomValidity('');
   } }) : null;
   let active = 'all';
-  const periods = [['today', '오늘'], ['lastWeek', '지난주'], ['week', '금주'], ['month', '금월'], ['all', '전체']];
+  const periods = [['today', '오늘'], ['week', '금주'], ['month', '금월'], ['all', '전체']];
   const submitFilters = () => {
     to.setCustomValidity(from.value && to.value && from.value > to.value ? '종료일은 시작일과 같거나 이후여야 합니다.' : '');
     if (ageTo) ageTo.setCustomValidity(ageFrom.value !== '' && ageTo.value !== '' && Number(ageFrom.value) > Number(ageTo.value)
@@ -166,6 +166,7 @@ function buildFilters(options, isStats, submit) {
       setPeriod(key);
       submitFilters();
     }, 'small', { 'data-period': key, 'aria-pressed': String(key === active) })));
+  presets.prepend(...weekNavigation(from, to, options, () => { setPeriod(''); submitFilters(); }));
   for (const el of [from, to]) el.addEventListener('change', () => {
     setPeriod('');
     to.setCustomValidity('');

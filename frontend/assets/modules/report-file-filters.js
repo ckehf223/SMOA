@@ -1,8 +1,8 @@
 import { field, h, select } from '../js/ui.js';
 import { icon } from '../js/icons.js';
-import { calendarPeriod } from './report-view.js';
+import { calendarPeriod, weekNavigation } from './report-view.js';
 
-export function reportFilters() {
+export function reportFilters(calendar = {}) {
   const now = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
   const search = h('input', { type: 'search', 'aria-label': '통합 검색', placeholder: '대상자 이름, 인도자 검색' });
   const basis = select([['registered', '등록일 기준'], ['activity', '활동일 기준'], ['transition', '단계 변경일']], 'registered', { 'aria-label': '기간 기준' });
@@ -25,16 +25,17 @@ export function reportFilters() {
     if (label === '조건 초기화') {
       search.value = classification.value = status.value = className.value = employment.value = '';
       basis.value = 'registered';
-      dates(...calendarPeriod('week',0,now));
+      dates(...calendarPeriod('week',calendar.weekStart,now));
     } else if (label === '오늘') dates(now,now);
     else if (label === '전일') dates(yesterday,yesterday);
-    else dates(...calendarPeriod(({ 금주:'week',금월:'month',전체:'all' })[label],0,now));
+    else dates(...calendarPeriod(({ 금주:'week',금월:'month',전체:'all' })[label],calendar.weekStart,now));
   }
   preset('조건 초기화');
   const element = h('section', { class:'file-filter-panel', 'aria-label':'검색 조건' },
     h('div', { class:'file-filter-main' }, search, basis,
       h('div', { class:'file-filter-dates' }, from, h('span', { 'aria-hidden':'true',text:'—' }), to), field('분류2', classification), toggle),
-    more, h('div', {class:'file-filter-foot'}, ...['오늘','전일','금주','금월','전체','조건 초기화'].map(label =>
+    more, h('div', {class:'file-filter-foot'}, ...weekNavigation(from, to, calendar, () => dates(from.value, to.value)),
+      ...['오늘','전일','금주','금월','전체','조건 초기화'].map(label =>
       h('button',{type:'button',class:'btn',text:label,onclick:()=>preset(label)})),hint));
   return { element, value: () => ({from:from.value,to:to.value,basis:basis.value,classification2:classification.value,
     q:search.value.trim(),status:status.value,className:className.value.trim(),employment:employment.value.trim()}) };

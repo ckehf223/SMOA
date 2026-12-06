@@ -1,5 +1,5 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
-import { calendarPeriod, reportCards, reportExport, reportGrid, useReportLayout } from './report-view.js';
+import { calendarPeriod, reportCards, reportExport, reportGrid, useReportLayout, weekNavigation } from './report-view.js';
 import { findingChart } from './finding-chart.js';
 
 const BASE = '/api/programs/findingStats';
@@ -219,7 +219,8 @@ export async function mount(ctx) {
   } }, h('div', { class: 'detail-date-fields' }, field('찾은 날짜 시작', from), field('찾은 날짜 종료', to)),
   h('div', { class: 'detail-select-fields' }, field('구역', district), field('주관자 직업구분', job)),
   h('div', { class: 'detail-presets', role: 'group', 'aria-label': '빠른 기간 선택' },
-    button('지난주', () => preset('lastWeek')), button('금주', () => preset('week')), button('금월', () => preset('month')), button('전체', () => preset('all'))),
+    ...weekNavigation(from, to, calendar, () => { dateBounds(); void load(); }),
+    button('금주', () => preset('week')), button('금월', () => preset('month')), button('오늘', () => preset('today')), button('전체', () => preset('all'))),
   h('div', { class: 'detail-actions' }, submit, reportExport(ctx, download, '통계 엑셀'))), status, detail, content);
   await load();
 }

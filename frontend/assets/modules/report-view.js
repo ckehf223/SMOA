@@ -45,6 +45,39 @@ export function calendarPeriod(kind, weekStart = 0, day = new Date(Date.now() + 
   return [start, end].map(date => date.toISOString().slice(0, 10));
 }
 
+// A quick preset chooses a period relative to today; navigation moves from the selected week.
+export function adjacentWeek(from, to, direction, weekStart = 0, today) {
+  const [first] = calendarPeriod('week', weekStart, from || to || today);
+  const start = new Date(first + 'T00:00:00Z');
+  start.setUTCDate(start.getUTCDate() + direction * 7);
+  return calendarPeriod('week', weekStart, start.toISOString().slice(0, 10));
+}
+
+export function weekNavigation(from, to, options = {}, changed = () => from.form.requestSubmit()) {
+  const directions = [[-1, '이전 주'], [1, '다음 주']];
+  const buttons = directions.map(([direction, label]) => h('button', {
+    type: 'button', class: 'btn small', text: label, 'data-week-offset': direction,
+    onclick: () => {
+      const range = adjacentWeek(from.value, to.value, direction, options.weekStart, options.today);
+      if (options.maxDate && range[0] > options.maxDate) return;
+      [from.value, to.value] = range;
+      if (options.maxDate && to.value > options.maxDate) to.value = options.maxDate;
+      for (const input of [from, to]) input.dispatchEvent(new Event('input', { bubbles: true }));
+      changed();
+    },
+  }));
+  if (options.maxDate) {
+    const update = () => buttons.forEach((button, index) => {
+      const [start] = adjacentWeek(from.value, to.value, directions[index][0], options.weekStart, options.today);
+      button.disabled = start > options.maxDate;
+    });
+    from.addEventListener('input', update);
+    to.addEventListener('input', update);
+    update();
+  }
+  return buttons;
+}
+
 export function reportPeriod(from, to, options = {}) {
   const update = () => {
     from.max = to.value;
@@ -63,7 +96,8 @@ export function reportPeriod(from, to, options = {}) {
   return h('fieldset', { class: 'report-period' }, h('legend', { text: '조회 기간' }),
     h('div', { class: 'report-date-pair' }, field('시작일', from), field('종료일', to)),
     h('div', { class: 'report-presets', 'aria-label': '빠른 기간 선택' },
-      preset('지난주', 'lastWeek'), preset('금주', 'week'), preset('금월', 'month'), options.all ? preset('전체', 'all') : null));
+      ...weekNavigation(from, to, options), preset('금주', 'week'), preset('금월', 'month'),
+      preset('오늘', 'today'), options.all ? preset('전체', 'all') : null));
 }
 
 export function reportCards(values, label) {

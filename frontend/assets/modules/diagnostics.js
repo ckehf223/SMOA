@@ -141,10 +141,6 @@ export async function mount(ctx) {
     anchor.value = (day > now ? now : day).slice(0, month ? 7 : 10);
     void load();
   }
-  const priorPeriod = button('지난주', () => {
-    anchor.value = now.slice(0, kind.value === 'month' ? 7 : 10);
-    shift(-1);
-  });
   const currentPeriod = button('이번 주', () => shift(0));
   const shiftButton = (glyph, name, direction) => h('button', {
     class: 'btn diagnostic-shift', type: 'button', 'aria-label': name, onclick: () => shift(direction),
@@ -166,7 +162,6 @@ export async function mount(ctx) {
     anchor.max = now.slice(0, month ? 7 : 10);
     anchor.value = month ? value.slice(0, 7) : lastDay.startsWith(value) ? lastDay : value.slice(0, 7) + '-01';
     anchorField.querySelector('.field-label').textContent = month ? '조회월' : '주 기준일';
-    priorPeriod.textContent = month ? '지난달' : '지난주';
     currentPeriod.textContent = month ? '이번 달' : '이번 주';
     displayUnit();
     void load();
@@ -176,7 +171,7 @@ export async function mount(ctx) {
     event.preventDefault(); void load();
   } }, h('div', { class: 'diagnostic-period-group' },
     h('div', { class: 'diagnostic-period-unit', role: 'group', 'aria-label': '기간 단위' }, unitButtons),
-    h('div', { class: 'diagnostic-anchor-row' }, shiftButton('back', '이전 기간', -1), anchorField, nextPeriod, priorPeriod, currentPeriod)),
+    h('div', { class: 'diagnostic-anchor-row' }, shiftButton('back', '이전 기간', -1), anchorField, nextPeriod, currentPeriod)),
     h('div', { class: 'diagnostic-period-scope' }, field('구역', district), h('div', { class: 'detail-actions' }, submit, download))), status, content);
   await load();
 }

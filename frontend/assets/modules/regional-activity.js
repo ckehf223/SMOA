@@ -1,6 +1,6 @@
 import { confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { action, column, districtKey, input, saveRow } from './business-ui.js';
-import { calendarPeriod } from './report-view.js';
+import { calendarPeriod, weekNavigation } from './report-view.js';
 import { prepareReportGrid } from './report-grid.js';
 import { icon } from '../js/icons.js';
 
@@ -492,7 +492,7 @@ export async function mount(ctx) {
   const canWrite = Boolean(ctx.permissions?.write);
   const canViewRules = ctx.me?.dataScope?.type === 'ALL';
   const initial = ctx.initialQuery;
-  const calendar = ctx.api.get('/api/auth/calendar').catch(() => ({ weekStart: 0 }));
+  const calendar = await ctx.api.get('/api/auth/calendar').catch(() => ({ weekStart: 0 }));
   const defaultDay = todayInKorea();
   let state = {
     mode: MODES.some(([key]) => key === initial?.get('mode')) ? initial.get('mode') : 'month',
@@ -636,7 +636,14 @@ export async function mount(ctx) {
           document.activeElement?.closest('.field')?.querySelector('[data-regional-control]')?.dataset.regionalControl || 'range-submit');
       } },
       field('시작일', from), field('종료일', to), field('구역', scope), field('활동 상태', status),
-      h('button', { class: 'btn primary', type: 'submit', text: '조회', 'data-regional-control': 'range-submit' }));
+      h('button', { class: 'btn primary', type: 'submit', text: '조회', 'data-regional-control': 'range-submit' }),
+      h('div', { class: 'actions', 'aria-label': '빠른 기간 선택' },
+        ...weekNavigation(from, to, calendar),
+        ...[['week', '금주'], ['month', '금월'], ['today', '오늘']].map(([kind, label]) =>
+          pageButton(label, '', () => {
+            [from.value, to.value] = calendarPeriod(kind, calendar.weekStart, data.today);
+            form.requestSubmit();
+          }, 'small'))));
       form.addEventListener('change', () => form.requestSubmit());
       filters.replaceChildren(bar, form);
       result.replaceChildren(...periodView(data, (label, report) => showReport(ctx, label, report)).filter(Boolean));

@@ -1,6 +1,6 @@
 import { badge, clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
-import { calendarPeriod, reportGrid, useReportLayout } from './report-view.js';
+import { calendarPeriod, reportGrid, useReportLayout, weekNavigation } from './report-view.js';
 import { dimensionSelects, introducerSelect, reportQuery } from './performance-filters.js';
 
 const number = new Intl.NumberFormat('ko-KR');
@@ -52,14 +52,16 @@ export async function mountStageFlow(ctx, districts) {
     to.min = from.value;
     to.setCustomValidity('');
   };
-  const periods = [['오늘', 'today'], ['전일', 'yesterday'], ['지난주', 'lastWeek'], ['금주', 'week'], ['금월', 'month'], ['전체', 'all']];
+  const periods = [['오늘', 'today'], ['전일', 'yesterday'], ['금주', 'week'], ['금월', 'month'], ['전체', 'all']];
   const shortcuts = h('div', { class: 'report-presets', role: 'group', 'aria-label': '빠른 기간 선택' },
+    ...weekNavigation(from, to, { ...options, today, maxDate: today }),
     periods.map(([label, key]) => h('button', { type: 'button', class: 'btn small', text: label, onclick: () => {
       const yesterday = new Date(Date.parse(today + 'T00:00:00Z') - 86400000).toISOString().slice(0, 10);
       let range = key === 'today' ? [today, today] : key === 'yesterday' ? [yesterday, yesterday] : calendarPeriod(key, options.weekStart, today);
       from.value = range[0];
       to.value = range[1] > today ? today : range[1];
       updateLimits();
+      for (const input of [from, to]) input.dispatchEvent(new Event('input', { bubbles: true }));
       form.requestSubmit();
     } })));
   const more = h('details', { class: 'stage-flow-more' }, h('summary', {}, icon('filter'), '상세 조건'),
@@ -81,6 +83,7 @@ export async function mountStageFlow(ctx, districts) {
       to.value = today;
       introducer.refresh('');
       updateLimits();
+      for (const input of [from, to]) input.dispatchEvent(new Event('input', { bubbles: true }));
       form.requestSubmit();
     } }), ctx.pageActions ? null : download));
   root.append(form, status, output);
