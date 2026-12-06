@@ -158,6 +158,7 @@ class YeobeakIntakeService {
 
     private String applicationDetail(YeobeakIntakeRequest.Answers answers,String referral) {
         Map<String, Object> values = new LinkedHashMap<>();
+        values.put("source", ApplicationSource.YEOBAEK);
         values.put("name", answers.name());
         values.put("birthDate", answers.birthDate());
         values.put("residence", answers.residence());

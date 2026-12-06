@@ -1,6 +1,6 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { reportCards, reportExport, reportNumber, reportPeriod, reportTable, useReportLayout } from './report-view.js';
-import { cohortTable, currentWeek, dimensionSelects, initialScope, introducerSelect, periodLabel, reportQuery, reportSelection, resetConditions } from './performance-filters.js';
+import { ageFilters, cohortTable, currentWeek, dimensionSelects, initialScope, introducerSelect, periodLabel, reportQuery, reportSelection, resetConditions } from './performance-filters.js';
 import { mountFindingDetail, mountFullTime } from './member-history.js';
 
 const countText = (value) => Number.isFinite(value) ? `${reportNumber(value)}건` : '—';
@@ -268,7 +268,9 @@ async function mountOverview(ctx) {
   const to = h('input', { type: 'date', value: selection.to ?? dates.to });
   const district = select([['', '전체 구역'], ...districts.map((d) => [JSON.stringify([d.regionCode, d.districtCode]), d.name])],
     selection.district, { 'aria-label': '구역' });
-  const controls = { ...dimensionSelects(choices, selection), from, to, district };
+  const ages = ageFilters(selection);
+  const controls = { ...dimensionSelects(choices, selection), from, to, district,
+    ageFrom: ages.ageFrom, ageTo: ages.ageTo, ageUnknown: ages.ageUnknown };
   const { classification, className, employment } = controls;
   const introducer = ctx.programId === 'memberData' ? introducerSelect(choices, districts, controls, selection.member) : null;
   if (introducer) controls.member = introducer.member;
@@ -291,7 +293,7 @@ async function mountOverview(ctx) {
     onsubmit: (event) => { event.preventDefault(); void load(); } },
     period, h('div', { class: 'performance-scope-filters' },
       field('구역', district), field('반', className), field('직업구분', employment), field('분류2', classification),
-      introducer ? field('인도자', introducer.member) : null),
+      introducer ? field('인도자', introducer.member) : null, ages.element),
     h('div', { class: 'report-filter-actions' }, period.querySelector('.report-presets'), resetConditions(controls, introducer, load),
       submit, reportExport(ctx, download, '데이터 엑셀')));
   for (const control of Object.values(controls)) control.addEventListener?.('change', () => {

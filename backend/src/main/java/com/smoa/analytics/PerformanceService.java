@@ -23,7 +23,12 @@ public class PerformanceService {
 
     public record Filter(String from, String to, String regionCode, String districtCode, String className,
             String classification, String mode, String employment,
-            @com.fasterxml.jackson.annotation.JsonIgnore List<ClassReportScope.ClassKey> classScope) {
+            @com.fasterxml.jackson.annotation.JsonIgnore List<ClassReportScope.ClassKey> classScope,
+            Integer ageFrom, Integer ageTo, boolean ageUnknown) {
+        public Filter(String from, String to, String regionCode, String districtCode, String className,
+                String classification, String mode, String employment, List<ClassReportScope.ClassKey> classScope) {
+            this(from, to, regionCode, districtCode, className, classification, mode, employment, classScope, null, null, false);
+        }
         public Filter(String from, String to, String regionCode, String districtCode, String className,
                 String classification, String mode, String employment) {
             this(from, to, regionCode, districtCode, className, classification, mode, employment, null);
@@ -80,6 +85,15 @@ public class PerformanceService {
     @org.springframework.transaction.annotation.Transactional(readOnly = true)
     public Overview overview(AccessGrant grant, String program, String from, String to, String region, String district,
             String className, String classification, String employment, String member, boolean allPeriod) {
+        return overview(grant, program, from, to, region, district, className, classification, employment, member,
+                allPeriod, null, null, false);
+    }
+
+    @org.springframework.transaction.annotation.Transactional(readOnly = true)
+    public Overview overview(AccessGrant grant, String program, String from, String to, String region, String district,
+            String className, String classification, String employment, String member, boolean allPeriod,
+            Integer ageFrom, Integer ageTo, boolean ageUnknown) {
+        var ages = new TargetAgeFilter(ageFrom, ageTo, ageUnknown);
         var query = reportPeriod(from, to, region, district, allPeriod);
         String mode = switch (program) {
             case "memberData" -> "MEMBER";
@@ -90,7 +104,8 @@ public class PerformanceService {
         var access = classScopes.resolve(grant, program);
         String selectedClass = access.classFilter(optional(className, 60));
         Filter filter = new Filter(query.from(), query.to(), query.regionCode(), query.districtCode(),
-                selectedClass, optional(classification, 60), mode, optional(employment, 60), access.classes());
+                selectedClass, optional(classification, 60), mode, optional(employment, 60), access.classes(),
+                ages.from(), ages.to(), ages.unknown());
         boolean stageView = "STAGE".equals(mode);
         List<Metric> metrics = stageView ? STAGES : ALL_METRICS;
         var scope = access.scope();

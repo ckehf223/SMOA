@@ -195,7 +195,7 @@ smoa:
       module: records
       sort-order: 120
     - program-id: yeobeakApplications
-      name: "여백 신청서"
+      name: "신청서"
       group: "기록관리"
       category: BUSINESS
       actions: [read]

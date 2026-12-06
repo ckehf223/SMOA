@@ -345,6 +345,28 @@ class BusinessServiceTest {
         assertThat(result.hours().get(10).minutes()).isEqualTo(30);
     }
 
+    @Test
+    void targetAgeRangeKeepsRosterAndActivityWhileFilteringCurrentAndPreviousFindings() {
+        when(reference.activeDistricts()).thenReturn(Set.of(DISTRICT));
+        var analysis=mock(DatabaseAnalysis.class);
+        when(analysis.districtMembers(any(),any(),any())).thenReturn(List.of(new AnalysisData.Member("known","활동자","R1","D1")));
+        var findings=new java.util.ArrayList<AnalysisData.Finding>();
+        for(var day:List.of(LocalDate.of(2026,11,13),LocalDate.of(2026,11,12))) {
+            for(Integer age:new Integer[]{20,29,30,null}) findings.add(new AnalysisData.Finding(day,java.time.LocalTime.of(10,0),
+                    "R1","D1",null,"노방",null,null,"known","활동자",null,null,age,null,null));
+        }
+        when(analysis.read(any(),any(),eq(LocalDate.of(2026,11,12)),eq(true))).thenReturn(new AnalysisData.Rows(findings,
+                List.of(activity("09:00","11:00","노방"))));
+        var region=new RegionDataService(service,analysis,new ScopeEnforcer(reference));
+        for(boolean unknown:List.of(false,true)) {
+            var result=region.overview(grant(),new RegionDataService.Query("2026-11-13","2026-11-13",null,null,"노방",null,null,
+                    false,unknown?null:20,unknown?null:29,unknown));
+            assertThat(result.total().members()).isEqualTo(1);assertThat(result.total().minutes()).isEqualTo(120);
+            assertThat(result.total().matched()).isEqualTo(unknown?1:2);assertThat(result.total().findings()).isEqualTo(unknown?1:2);
+            assertThat(result.total().previous()).isEqualTo(unknown?1:2);
+        }
+    }
+
     private static AnalysisData.Activity activity(String start, String end, String classification) {
         return new AnalysisData.Activity(LocalDate.of(2026, 11, 13), LocalTime.parse(start), LocalTime.parse(end),
                 "R1", "D1", "known", null, "활동자", null, null, null, classification, false);

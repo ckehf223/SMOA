@@ -53,6 +53,7 @@
           )
           </if>
          WHERE <include refid="scopedPair"><property name="a" value="R"/></include>
+           <include refid="com.smoa.module.mapper.AnalyticsMapper.targetAge"/>
     </select>
 
     <sql id="classReportScope">
@@ -88,6 +89,7 @@
                 WHERE c.PATTERN_ID = 'PS02' AND c.BASE_CODE = #{f.className} AND c.CODE_NAME_HAN = R.FIND_BAN_CODE))</otherwise></choose>
         </if>
                <include refid="com.smoa.module.mapper.AnalyticsMapper.performanceDimensions"/>
+               <include refid="com.smoa.module.mapper.AnalyticsMapper.targetAge"/>
         )
         SELECT regionCode, districtCode, memberKey, MAX(memberName) AS memberName, className,
                day, age, weekday, place, hourOfDay, COUNT(*) AS amount, SUM(findA) AS findA, SUM(habB) AS habB

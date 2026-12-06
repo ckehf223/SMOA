@@ -236,7 +236,10 @@ class YeobeakIntakeServiceTest {
         var json = new ObjectMapper();
         var detail = json.readTree(vault.openForVerification((String) row.get("applicationDetail"), List.of(
                 YeobeakIntakeService.aad(ID, "APPLICATION_DETAIL_ENC"))));
-        assertThat(detail.size()).isEqualTo(10);
+        assertThat(detail.size()).isEqualTo(11);
+        assertThat(detail.path("source").path("brandCode").asText()).isEqualTo("YEOBAEK");
+        assertThat(detail.path("source").path("formCode").asText()).isEqualTo("EXPERIENCE");
+        assertThat(detail.path("source").path("formVersion").asInt()).isEqualTo(1);
         assertThat(detail.path("name").asText()).isEqualTo(answers.name());
         assertThat(detail.path("birthDate").asText()).isEqualTo(answers.birthDate());
         assertThat(detail.path("residence").asText()).isEqualTo(answers.residence());

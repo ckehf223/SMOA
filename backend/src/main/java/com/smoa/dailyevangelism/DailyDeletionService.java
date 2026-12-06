@@ -77,7 +77,7 @@ public class DailyDeletionService {
             try {
                 var target=candidate(grant,key(r),r.date(),r.personId());
                 current=r.fingerprint().equals(fingerprint(key(r),r.date(),target));
-                message=current ? "승인하면 전도일보 신규 등록·대상자·콜링시트와 연결 콜링 기록을 제거하고 여백 신청서 원본·동의는 보관합니다."
+                message=current ? "승인하면 전도일보 신규 등록·대상자·콜링시트와 연결 콜링 기록을 제거하고 신청서 원본·동의는 보관합니다."
                         : "상신 후 대상자 또는 연결 기록이 변경됐습니다. 반려 후 다시 상신해 주세요.";
             } catch (ApiException e) { message=e.getMessage(); }
         }

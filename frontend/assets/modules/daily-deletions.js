@@ -11,7 +11,7 @@ export function submitDeletion(ctx,scope,target,refresh) {
   reason.classList.add('target-editor-full');
   editor(ctx,'찾B 신규 삭제 상신',[
     h('div',{class:'target-editor-full'},h('p',{text:`${scope.date} · ${target.name} · 인도자 ${target.introducer || '미지정'}`}),
-      notice('info','상신만으로 데이터가 삭제되지 않습니다. 최종 관리자 admin이 검토·승인한 뒤 전도일보·대상자·콜링시트에서 제거하며 여백 신청서 원본은 보관합니다.')),
+      notice('info','상신만으로 데이터가 삭제되지 않습니다. 최종 관리자 admin이 검토·승인한 뒤 전도일보·대상자·콜링시트에서 제거하며 신청서 원본은 보관합니다.')),
     reason,
   ],({reason})=>ctx.api.post(`${BASE}/targets/${encodeURIComponent(target.personId)}/deletion-requests`,{...scope,reason}),refresh,
   {submitText:'삭제 상신',framed:true});
@@ -39,11 +39,11 @@ export async function openDeletion(ctx,id,refresh) {
     async function review(decision) {
       if(busy)return;
       if(decision==='REJECT'&&!note.value.trim()) {feedback.replaceChildren(notice('error','반려 사유를 입력해 주세요.'));note.focus();return;}
-      if(!confirmAction(decision==='APPROVE'?`${r.name}의 찾B 신규 등록과 대상자·콜링시트·연결 콜링 기록을 삭제할까요? 여백 신청서 원본은 보관됩니다.`:'이 삭제 상신을 반려할까요?'))return;
+      if(!confirmAction(decision==='APPROVE'?`${r.name}의 찾B 신규 등록과 대상자·콜링시트·연결 콜링 기록을 삭제할까요? 신청서 원본은 보관됩니다.`:'이 삭제 상신을 반려할까요?'))return;
       busy=true;buttons.forEach(b=>b.disabled=true);dialog.setAttribute('aria-busy','true');
       try {
         await ctx.api.post(`${BASE}/deletion-requests/${encodeURIComponent(id)}/review`,{decision,note:note.value.trim()});
-        dialog.close();ctx.toast(decision==='APPROVE'?'승인하여 삭제했습니다. 여백 신청서 원본은 보관됩니다.':'삭제 상신을 반려했습니다.','ok');
+        dialog.close();ctx.toast(decision==='APPROVE'?'승인하여 삭제했습니다. 신청서 원본은 보관됩니다.':'삭제 상신을 반려했습니다.','ok');
         await refresh();
       }catch(error){feedback.replaceChildren(notice('error',errorMessage(error)));}
       finally{busy=false;buttons.forEach(b=>b.disabled=false);dialog.removeAttribute('aria-busy');}

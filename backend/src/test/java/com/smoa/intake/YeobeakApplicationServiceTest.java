@@ -122,6 +122,7 @@ class YeobeakApplicationServiceTest {
         when(mapper.detail(ID, true, List.of(),"SYSTEM")).thenReturn(row);
 
         var detail = service.detail(grant(DataScope.all()), ID);
+        assertThat(detail.source()).isEqualTo(ApplicationSource.YEOBAEK);
         var response = json.valueToTree(detail);
         assertThat(response.path("name").asText()).isEqualTo("가상 신청자 ***-****-1234");
         assertThat(response.path("phoneLast4").asText()).isEqualTo("1234");

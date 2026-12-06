@@ -45,9 +45,11 @@ public class PerformanceController {
             @RequestParam(required = false) String to, @RequestParam(required = false) String regionCode,
             @RequestParam(required = false) String districtCode, @RequestParam(required = false) String className,
             @RequestParam(required = false) String classification, @RequestParam(required = false) String employment,
-            @RequestParam(required = false) String member, @RequestParam(defaultValue = "false") boolean allPeriod) {
+            @RequestParam(required = false) String member, @RequestParam(defaultValue = "false") boolean allPeriod,
+            @RequestParam(required = false) Integer ageFrom, @RequestParam(required = false) Integer ageTo,
+            @RequestParam(defaultValue = "false") boolean ageUnknown) {
         return performance.overview(CurrentAccount.require(), program, from, to, regionCode, districtCode, className,
-                classification, employment, member, allPeriod);
+                classification, employment, member, allPeriod, ageFrom, ageTo, ageUnknown);
     }
 
     @GetMapping("/export/summary.xlsx")
@@ -55,8 +57,11 @@ public class PerformanceController {
             @RequestParam(required = false) String to, @RequestParam(required = false) String regionCode,
             @RequestParam(required = false) String districtCode, @RequestParam(required = false) String className,
             @RequestParam(required = false) String classification, @RequestParam(required = false) String employment,
-            @RequestParam(required = false) String member, @RequestParam(defaultValue = "false") boolean allPeriod) throws IOException {
-        var overview = summary(program, from, to, regionCode, districtCode, className, classification, employment, member, allPeriod);
+            @RequestParam(required = false) String member, @RequestParam(defaultValue = "false") boolean allPeriod,
+            @RequestParam(required = false) Integer ageFrom, @RequestParam(required = false) Integer ageTo,
+            @RequestParam(defaultValue = "false") boolean ageUnknown) throws IOException {
+        var overview = summary(program, from, to, regionCode, districtCode, className, classification, employment, member,
+                allPeriod, ageFrom, ageTo, ageUnknown);
         try (var book = new XSSFWorkbook(); var bytes = new ByteArrayOutputStream()) {
             var sheet = book.createSheet("기간별 실적");
             boolean grouped = !program.equals("stagePerformance");

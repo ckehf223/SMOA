@@ -48,7 +48,7 @@ function applicationDetails(row) {
       ['생년월일·나이 응답', row.originalBirthDate ?? dateText(row.birthDate)],
       ['접수 당시 나이', row.age], ['거주지', row.residence, true],
     ]),
-    detailGroup('체험 신청 응답', [
+    detailGroup('신청 응답', [
       ['필요한 디렉팅', row.directing], ['선호 장소', row.location], ['직종', row.occupation], ['공부·종사 분야', row.field],
       ['1–2년 이내 계획', choices.length ? h('ul', { class: 'ya-plan-list' },
         choices.map((value) => h('li', { text: value }))) : null, true],
@@ -56,7 +56,7 @@ function applicationDetails(row) {
       ['체험 가능 일정·퇴근시간', row.availability, true], ['추천인 코드', row.referral, true], ['비고', row.notes, true],
     ]),
     detailGroup('접수·개인정보 동의', [
-      ['접수번호', row.applicationId, true], ['접수 일시', submitted(row.submittedAt)],
+      ['접수번호', row.applicationId, true], ['신청 브랜드', row.source?.brandName || '여백'], ['접수 일시', submitted(row.submittedAt)],
       ['배정 구역', assignment(row)], ['개인정보 수집·이용', row.consented == null ? '—' : row.consented ? '동의' : '미동의'],
       ['동의 문구 버전', row.consentVersion], ['동의 일시', submitted(row.consentedAt)],
       ['대상자 정보', row.personId ? '연결됨' : '미연결'],
@@ -113,7 +113,7 @@ export async function mount(ctx) {
     void load(1, queryValues());
   });
 
-  const form = h('form', { class: 'panel ya-filters', 'aria-label': '여백 신청서 조회 조건',
+  const form = h('form', { class: 'panel ya-filters', 'aria-label': '신청서 조회 조건',
     onsubmit: (event) => { event.preventDefault(); void load(1, queryValues()); } },
   h('div', { class: 'ya-filter-pair' }, field('접수 시작일', from), field('접수 종료일', to)),
   field('신청서 검색', search),
@@ -195,7 +195,7 @@ export async function mount(ctx) {
   }
 
   function openDetail(row, trigger) {
-    const title = h('h3', { id: 'yeobeak-application-title', text: '여백 신청서 · ' + display(row.name) });
+    const title = h('h3', { id: 'yeobeak-application-title', text: '신청서 · ' + display(row.name) });
     const content = h('div', { class: 'ya-dialog-content' });
     const dialog = h('dialog', { class: 'panel ya-dialog', 'aria-labelledby': title.id, onclose: () => {
       clear(content);

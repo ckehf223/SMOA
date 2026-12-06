@@ -2,7 +2,7 @@ import { clear, field, h, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { column, districtKey, districtSelect, input, mountData } from './business-ui.js';
 import { reportGrid, reportNumber, reportPeriod, reportTable, useReportLayout } from './report-view.js';
-import { cohortTable, currentWeek, dimensionSelects, initialScope, periodLabel } from './performance-filters.js';
+import { ageFilters, cohortTable, currentWeek, dimensionSelects, initialScope, periodLabel } from './performance-filters.js';
 import { weeklyTrend } from './region-weekly-trend.js';
 
 const percent = (count, total) => Number.isFinite(count) && total > 0 ? `${(100 * count / total).toFixed(1)}%` : '—';
@@ -229,7 +229,7 @@ function mountOverview(ctx, overview, trend, trendState, options, routed, export
         event.formData.set('allPeriod', String(!from.value || !to.value));
       }));
       return [period, field('구역', districtSelect(data.districts, 'scope', districtKey(values))),
-        field('반', className), field('직업구분', employment), field('분류2', classification), presets,
+        field('반', className), field('직업구분', employment), field('분류2', classification), ageFilters(values).element, presets,
       ];
     },
     render(data, values) {
@@ -261,6 +261,8 @@ function mountOverview(ctx, overview, trend, trendState, options, routed, export
       const filterSummary = [`찾기·단계 분류2 ${classification}`];
       if (values.className) filterSummary.push(`반 ${dimension(values.className, options.classes)}`);
       if (values.employment) filterSummary.push(`직업구분 ${dimension(values.employment, options.employments)}`);
+      if (values.ageUnknown === 'true') filterSummary.push('대상자 나이 미상');
+      else if (values.ageFrom || values.ageTo) filterSummary.push(`대상자 나이 ${values.ageFrom || '제한 없음'}~${values.ageTo || '제한 없음'}세`);
       const views = [
         ['찾기 증감', () => findingSummary(data, districtColumn(ctx.container, scope, available, data.total, districtLabel), districtLabel)],
         ['참여 현황', () => [reportTable('구역별 노방·소셜링 참여 구성', [

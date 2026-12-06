@@ -82,6 +82,24 @@ class PerformanceParticipationTest {
         assertThat(grant.scope().districts()).containsExactly(first);
     }
 
+    @Test
+    void ageSelectionFiltersMatchedFindingsAndKeepsActivityTime() {
+        var db=mock(DatabaseAnalysis.class);var ref=mock(ReferenceRepository.class);
+        var key=new DistrictKey("R1","D1");var scope=DataScope.org(Set.of(key));var day=LocalDate.parse("2026-12-06");
+        var findings=new java.util.ArrayList<AnalysisData.Finding>();
+        for(Integer age:new Integer[]{20,29,30,null}) findings.add(new AnalysisData.Finding(day,LocalTime.of(9,30),
+                "R1","D1","장소","노방",null,null,"1","가상","1반",null,age,null,null));
+        when(db.read(eq(scope),any(),eq(day),eq(true))).thenReturn(new AnalysisData.Rows(findings,
+                List.of(activity(day,"09:00","10:00","R1",null))));
+        var service=new PerformanceParticipation(db,mock(BusinessService.class),ref);
+        for(boolean unknown:List.of(false,true)) {
+            var result=service.read(mock(AccessGrant.class),scope,new Filter(day.toString(),day.toString(),null,null,null,null,
+                    "MEMBER",null,null,unknown?null:20,unknown?null:29,unknown),null,Map.of(key,"가상 구역"));
+            assertThat(result.counts()).singleElement().satisfies(row->assertThat(row).containsEntry("minutes",60L)
+                    .containsEntry("activities",1L).containsEntry("matched",unknown?1L:2L));
+            assertThat(result.intervalCount()).isEqualTo(1);
+        }
+    }
     private static Map<String,Object> goal(LocalDate day,String region,String cls,long target) {
         return Map.of("goalType","BAN","from",day.toString(),"to",day.toString(),"className",cls,"regionCode",region,
                 "districtCode","D1","stageName","찾B","actual",2L,"target",target);

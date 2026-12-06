@@ -53,6 +53,23 @@ class ClassReportSqlTest {
         assertThat(scoped).contains("AND s.TYPE = 'BAN'", "s.ORG_MSTR_CODE IS NULL AND s.ORG_CODE IS NULL", "s.BAN_CODE IN (?, ?, ?)")
                 .doesNotContain("1B", "1반");
     }
+    @Test
+    void targetAgesAreBoundInBothReportsAndFindingDetailsWithoutChangingActivities() {
+        for(boolean unknown:List.of(false,true)) {
+            Integer lower=unknown?null:20, upper=unknown?null:29;
+            var summary=new PerformanceService.Filter(null,null,null,null,null,null,"CLASS",null,null,lower,upper,unknown);
+            var detail=new MemberHistoryService.Criteria(null,null,null,null,null,null,null,null,lower,upper,unknown);
+            for(var bound:List.of(sql("com.smoa.module.mapper.AnalyticsMapper.selectPerformancePeople",summary),
+                    sql("com.smoa.memberhistory.MemberHistoryMapper.findingGroups",detail))) {
+                if(unknown) assertThat(text(bound)).contains("AND R.AGE IS NULL").doesNotContain("AND R.AGE >=", "AND R.AGE <=");
+                else {
+                    assertThat(text(bound)).contains("AND R.AGE >= ?", "AND R.AGE <= ?");
+                    assertThat(bound.getParameterMappings()).extracting(org.apache.ibatis.mapping.ParameterMapping::getProperty)
+                            .contains("f.ageFrom","f.ageTo");
+                }
+            }
+        }
+    }
     private static BoundSql sql(String id,Object filter) {
         return CONFIG.getMappedStatement(id).getBoundSql(Map.of("f",filter,"schema",Map.of(),"unassigned",false,
                 "districts",List.of(new DistrictKey("R1","D1"),new DistrictKey("R1","D3"))));

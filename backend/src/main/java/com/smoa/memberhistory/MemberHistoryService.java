@@ -24,6 +24,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.smoa.access.AccessGrant;
 import com.smoa.analytics.ClassReportScope;
+import com.smoa.analytics.TargetAgeFilter;
 import com.smoa.callingsheet.PhoneMasker;
 import com.smoa.common.ApiException;
 import com.smoa.module.mapper.AnalyticsMapper;
@@ -67,7 +68,12 @@ public class MemberHistoryService {
 
     public record Criteria(String from, String to, String regionCode, String districtCode, String className,
             String classification, String employment,
-            @com.fasterxml.jackson.annotation.JsonIgnore List<ClassReportScope.ClassKey> classScope) {
+            @com.fasterxml.jackson.annotation.JsonIgnore List<ClassReportScope.ClassKey> classScope,
+            Integer ageFrom, Integer ageTo, boolean ageUnknown) {
+        public Criteria(String from, String to, String regionCode, String districtCode, String className,
+                String classification, String employment, List<ClassReportScope.ClassKey> classScope) {
+            this(from, to, regionCode, districtCode, className, classification, employment, classScope, null, null, false);
+        }
         public Criteria(String from, String to, String regionCode, String districtCode, String className,
                 String classification, String employment) {
             this(from, to, regionCode, districtCode, className, classification, employment, null);
@@ -95,11 +101,22 @@ public class MemberHistoryService {
 
     @Transactional(readOnly = true)
     public FullTime fullTime(AccessGrant grant, String anchor, String region, String district, String search) {
-        return fullTimeAt(grant, anchor, region, district, search, LocalDate.now(KOREA));
+        return fullTime(grant, anchor, region, district, search, null, null, false);
+    }
+
+    @Transactional(readOnly = true)
+    public FullTime fullTime(AccessGrant grant, String anchor, String region, String district, String search,
+            Integer ageFrom, Integer ageTo, boolean ageUnknown) {
+        return fullTimeAt(grant, anchor, region, district, search, LocalDate.now(KOREA), new TargetAgeFilter(ageFrom, ageTo, ageUnknown));
     }
 
     FullTime fullTimeAt(AccessGrant grant, String rawAnchor, String region, String district, String rawSearch,
             LocalDate asOf) {
+        return fullTimeAt(grant, rawAnchor, region, district, rawSearch, asOf, new TargetAgeFilter(null, null, false));
+    }
+
+    private FullTime fullTimeAt(AccessGrant grant, String rawAnchor, String region, String district, String rawSearch,
+            LocalDate asOf, TargetAgeFilter ages) {
         requireRead(grant, MEMBER);
         DataScope allowed = scope.effectiveScope(grant);
         DistrictKey selected = selectedDistrict(allowed, region, district);
@@ -131,7 +148,7 @@ public class MemberHistoryService {
             groups.computeIfAbsent(pair, ignored -> new ArrayList<>()).add(member);
         }
         if (!members.isEmpty()) {
-            var filter = new Criteria(previous.from().toString(), current.to().toString(), null, null, null, null, null);
+            var filter = new Criteria(previous.from().toString(), current.to().toString(), null, null, null, null, null, null, ages.from(), ages.to(), ages.unknown());
             var people = mapper.holdingPeople(analytics.dashboardSchema(), filter, anchor.format(BASIC),
                     mapper.hasTargetJournal(), pairs, unassigned);
             for (var row : people) {
@@ -167,6 +184,15 @@ public class MemberHistoryService {
     @Transactional(readOnly = true)
     public FindingDetail findingDetail(AccessGrant grant, String program, String rawFrom, String rawTo, String region,
             String district, String className, String classification, String requestedGroup, String employment, boolean allPeriod) {
+        return findingDetail(grant, program, rawFrom, rawTo, region, district, className, classification, requestedGroup,
+                employment, allPeriod, null, null, false);
+    }
+
+    @Transactional(readOnly = true)
+    public FindingDetail findingDetail(AccessGrant grant, String program, String rawFrom, String rawTo, String region,
+            String district, String className, String classification, String requestedGroup, String employment, boolean allPeriod,
+            Integer ageFrom, Integer ageTo, boolean ageUnknown) {
+        var ages = new TargetAgeFilter(ageFrom, ageTo, ageUnknown);
         if (!Set.of(MEMBER, CLASS).contains(program)) throw ApiException.notFound("찾기 상세 메뉴를 찾을 수 없습니다.");
         requireRead(grant, program);
         var access = classScopes.resolve(grant, program);
@@ -178,7 +204,7 @@ public class MemberHistoryService {
                 requested.to() == null ? null : LocalDate.parse(requested.to()));
         List<Map<String, Object>> facts = allowed.isEmptyAssignment() ? List.of() : mapper.findingGroups(
                 analytics.dashboardSchema(), new Criteria(requested.from(), requested.to(), region, district,
-                        classFilter, optional(classification, 60), optional(employment, 60), access.classes()), allowed.districts().stream().sorted().toList(),
+                        classFilter, optional(classification, 60), optional(employment, 60), access.classes(), ages.from(), ages.to(), ages.unknown()), allowed.districts().stream().sorted().toList(),
                 allowed.type() == ScopeType.ALL);
         if (access.classes() != null) facts = facts.stream().filter(row -> allowed.covers(rowDistrict(row))
                 && access.includes(text(row, "regionCode"), text(row, "className"))).toList();

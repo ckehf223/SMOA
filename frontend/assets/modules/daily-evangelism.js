@@ -287,7 +287,7 @@ export async function mount(ctx) {
     const assign = (target) => {
       const assignee = select([['', '인도자 선택'], ...context.members.map(({ employeeId, name, className }) =>
         [employeeId, [name, className].filter(Boolean).join(' · ')])], '', { name: 'employeeId', required: true });
-      editor(ctx, '여백 신청 배정', [
+      editor(ctx, '신청서 배정', [
         h('p', { class: 'muted', text: `${target.name} · ${districtName}` }),
         field('인도자', assignee),
       ], ({ employeeId }) => ctx.api.put(API + '/data/targets/' + encodeURIComponent(target.personId) + '/intake-assignment', {
@@ -328,7 +328,7 @@ export async function mount(ctx) {
             await load(scope,{keepDraft:true});
           } catch (error) { ctx.toast(errorMessage(error),'error'); }
         },'small') : null) : null;
-      const source = target.source === 'YEOBEAK' ? h('span', { class: 'badge', text: '여백 신청' }) : null;
+      const source = target.source === 'YEOBEAK' ? h('span', { class: 'badge', text: '신청서' }) : null;
       const stage = target.stageName ? badge(target.stageName, 'workflow-stage stage-tone-' +
         (Math.max(0, context.stages.findIndex(({ code }) => code === target.stageCode)) % 5)) : null;
       const drop = dropped ? h('span', { class: 'badge error', text: '탈락' }) : null;

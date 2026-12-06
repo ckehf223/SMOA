@@ -58,7 +58,7 @@ class ClassReportServiceTest {
         var controller=new PerformanceController(analytics,service,scopes);
         try(var account=mockStatic(CurrentAccount.class)){
             account.when(CurrentAccount::require).thenReturn(grant);
-            byte[] bytes=controller.export("classData","2026-11-01","2026-11-30",null,null,null,null,null,null,false).getBody();
+            byte[] bytes=controller.export("classData","2026-11-01","2026-11-30",null,null,null,null,null,null,false,null,null,false).getBody();
             try(var book=new XSSFWorkbook(new ByteArrayInputStream(bytes))){
                 assertThat(book.getSheet("기간별 실적").getPhysicalNumberOfRows()).isEqualTo(2);
                 assertThat(book.getSheet("기간별 실적").getRow(1).getCell(2).getNumericCellValue()).isEqualTo(5);

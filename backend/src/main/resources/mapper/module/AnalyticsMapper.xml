@@ -327,7 +327,7 @@
     <select id="selectPerformancePeople" resultType="map">
         <bind name="scopeAll" value="false"/>
         WITH <include refid="dashboardPeopleSource"/>, stages(idx) AS (SELECT 0 UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8), events AS (
-            SELECT P.ORG_MSTR_CODE, P.ORG_CODE, P.EMPL_ID, P.EMPL_NAME, P.JOB_CODE, P.CLASS2_CODE, g.idx,
+            SELECT P.ORG_MSTR_CODE, P.ORG_CODE, P.EMPL_ID, P.EMPL_NAME, P.JOB_CODE, P.CLASS2_CODE, P.AGE, g.idx,
                    CASE WHEN g.idx = 0 THEN P.FIND_BAN_CODE ELSE P.BAN_CODE END AS BAN_CODE,
                    CASE g.idx WHEN 0 THEN P.FIND_DATE WHEN 1 THEN P.MP_DATE WHEN 2 THEN P.CA_DATE WHEN 3 THEN P.HB_DATE WHEN 4 THEN P.HA_DATE WHEN 5 THEN P.YD_DATE WHEN 6 THEN P.BS_DATE WHEN 7 THEN P.SC_DATE WHEN 8 THEN P.SD_DATE END AS sourceDate,
                    CASE g.idx WHEN 0 THEN P.MP_DATE WHEN 1 THEN P.CA_DATE WHEN 2 THEN P.HB_DATE WHEN 3 THEN P.HA_DATE WHEN 4 THEN P.YD_DATE WHEN 5 THEN P.BS_DATE WHEN 6 THEN P.SC_DATE WHEN 7 THEN P.SD_DATE END AS nextDate, P.CA_DATE AS findADate
@@ -363,8 +363,18 @@
           FROM events R
          WHERE R.sourceDate <include refid="period"/>
            <include refid="performanceFilter"/>
+           <include refid="targetAge"/>
          <include refid="performanceGroup"/>
     </select>
 
 
+    <sql id="targetAge">
+        <choose>
+               <when test="f.ageUnknown">AND R.AGE IS NULL</when>
+               <otherwise>
+                   <if test="f.ageFrom != null">AND R.AGE &gt;= #{f.ageFrom}</if>
+                   <if test="f.ageTo != null">AND R.AGE &lt;= #{f.ageTo}</if>
+               </otherwise>
+           </choose>
+    </sql>
 </mapper>

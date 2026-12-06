@@ -66,14 +66,14 @@ public class YeobeakApplicationService {
 
     public record Detail(@JsonUnwrapped Summary summary, String originalBirthDate, String age, String residence, String directing, Plans plans,
             String occupation, String field, String availability, String referral, String notes,
-            boolean consented, String consentVersion, String consentedAt) { }
+            boolean consented, String consentVersion, String consentedAt, ApplicationSource source) { }
 
     public record Filter(String qLike, String phoneLast4, LocalDateTime from, LocalDateTime until,
             String assignment, String place, int page, int size, long offset) { }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
     private record OriginalAnswers(String name, String birthDate, String residence, String directing, Plans plans, String occupation,
-            String field, String availability, String referral, String notes) {
+            String field, String availability, String referral, String notes, ApplicationSource source) {
         @Override
         public String toString() {
             return "OriginalAnswers[redacted]";
@@ -112,7 +112,7 @@ public class YeobeakApplicationService {
                 masked(answers.residence()), masked(answers.directing()),
                 new Plans(selected, plans == null ? null : masked(plans.other())), masked(answers.occupation()),
                 masked(answers.field()), masked(answers.availability()), masked(answers.referral()), masked(answers.notes()),
-                "Y".equals(value(row, "consentInd")), masked(value(row, "consentVersion")), value(row, "consentedAt"));
+                "Y".equals(value(row, "consentInd")), masked(value(row, "consentVersion")), value(row, "consentedAt"), answers.source() == null ? ApplicationSource.YEOBAEK : answers.source());
     }
 
     private static String submittedAge(String answer, String submittedAt) {
@@ -230,7 +230,7 @@ public class YeobeakApplicationService {
 
     private static void requireRead(AccessGrant grant) {
         if (!grant.canAll(PROGRAM, ProgramAction.ACCESS, ProgramAction.READ)) {
-            throw ApiException.forbidden("APPLICATION_ACCESS_DENIED", "여백 신청서 조회 권한을 확인해 주세요.");
+            throw ApiException.forbidden("APPLICATION_ACCESS_DENIED", "신청서 조회 권한을 확인해 주세요.");
         }
     }
 

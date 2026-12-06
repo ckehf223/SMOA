@@ -1,7 +1,7 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { reportCards, reportExport, reportNumber, reportPeriod, reportTable } from './report-view.js';
 
-import { currentWeek, dimensionSelects, introducerSelect, periodLabel, reportQuery, reportSelection, resetConditions } from './performance-filters.js';
+import { ageFilters, currentWeek, dimensionSelects, introducerSelect, periodLabel, reportQuery, reportSelection, resetConditions } from './performance-filters.js';
 
 const todayInKorea = () => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
 const dateRange = periodLabel;
@@ -41,6 +41,7 @@ export async function mountFullTime(ctx, container) {
   const district = districtSelect(await ctx.api.get(base + '/options'));
   const anchor = h('input', { type: 'date', value: today, max: today, required: true });
   const search = h('input', { type: 'search', placeholder: '이름 검색', maxlength: 100 });
+  const ages = ageFilters(ctx.performanceSelection);
   const submit = h('button', { type: 'submit', class: 'btn primary', text: '조회' });
   const status = h('p', { class: 'performance-status', role: 'status' });
   const results = h('div', { class: 'performance-results' });
@@ -49,7 +50,7 @@ export async function mountFullTime(ctx, container) {
   let loadedAnchor = today;
   const form = h('form', { class: 'panel performance-filters performance-history-filters', 'aria-label': '전일자 전도현황 조회 조건',
     onsubmit: (event) => { event.preventDefault(); void load(); } },
-  h('div', { class: 'performance-scope-filters' }, field('기준일', anchor), field('구역', district), field('이름', search)),
+  h('div', { class: 'performance-scope-filters' }, field('기준일', anchor), field('구역', district), field('이름', search), ages.element),
   h('div', { class: 'report-filter-actions' }, submit, reportExport(ctx, download, '현황 엑셀')));
   download.addEventListener('click', async () => {
     try {
@@ -61,6 +62,8 @@ export async function mountFullTime(ctx, container) {
 
   async function load() {
     const filters = new URLSearchParams({ anchor: anchor.value });
+    const ageQuery = reportQuery({ from: { value: '' }, to: { value: '' }, district: { value: '' }, ...ages });
+    for (const key of ['ageFrom', 'ageTo', 'ageUnknown']) if (ageQuery.has(key)) filters.set(key, ageQuery.get(key));
     appendDistrict(filters, district);
     if (search.value.trim()) filters.set('search', search.value.trim());
     await showResults(submit, results, status, () => ctx.api.get(base + '/data/full-time?' + filters), (data) => {
@@ -113,7 +116,9 @@ export async function mountFindingDetail(ctx, container) {
   district.value = selection.district || '';
   const from = h('input', { type: 'date', value: selection.from ?? period.from });
   const to = h('input', { type: 'date', value: selection.to ?? period.to });
-  const controls = { ...dimensionSelects(choices, selection), district, from, to };
+  const ages = ageFilters(selection);
+  const controls = { ...dimensionSelects(choices, selection), district, from, to,
+    ageFrom: ages.ageFrom, ageTo: ages.ageTo, ageUnknown: ages.ageUnknown };
   const { classification, className, employment } = controls;
   const introducer = ctx.programId === 'memberData' ? introducerSelect(choices, districts, controls, selection.member) : null;
   if (introducer) controls.member = introducer.member;
@@ -131,7 +136,7 @@ export async function mountFindingDetail(ctx, container) {
     onsubmit: (event) => { event.preventDefault(); void load(); } },
   dates, h('div', { class: 'finding-detail-lookup' }, submit), h('div', { class: 'performance-scope-filters' },
     field('구역', district), field('반', className), field('직업구분', employment), field('분류2', classification),
-    introducer ? field('인도자', introducer.member) : null),
+    introducer ? field('인도자', introducer.member) : null, ages.element),
   h('div', { class: 'report-filter-actions' }, dates.querySelector('.report-presets'),
     resetConditions(controls, introducer, load), reportExport(ctx, download, '찾기 상세 엑셀')));
   for (const control of Object.values(controls)) control.addEventListener?.('change', () => {

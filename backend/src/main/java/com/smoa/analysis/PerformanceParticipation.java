@@ -67,6 +67,7 @@ public class PerformanceParticipation {
         var filter = new AnalysisData.Filter(request.from() == null ? null : LocalDate.parse(request.from()),
                 request.to() == null ? null : LocalDate.parse(request.to()), request.regionCode(), request.districtCode(), false);
         var data = database.read(scope, filter, filter.from(), true);
+        var ages = new com.smoa.analytics.TargetAgeFilter(request.ageFrom(), request.ageTo(), request.ageUnknown());
         var roster = database.districtMembers(scope, filter, LocalDate.now(ZoneId.of("Asia/Seoul")));
         var classes = reference.displayCodes("PS02");
         var jobs = reference.displayCodes("PS03");
@@ -123,6 +124,7 @@ public class PerformanceParticipation {
             tally.get(entry.getKey()).minutes = merged.stream().mapToLong(FindingAnalysis.Span::minutes).sum();
         }
         for (var row : data.findings()) {
+            if (!ages.includes(row.age())) continue;
             if (!classVisible(request, scope, row.district(), row.className())) continue;
             if (row.district() == null || !filter.includes(row.date()) || row.time() == null || !"노방".equals(row.classification())
                     || !dimension(request.classification(), row.classification(), kinds)

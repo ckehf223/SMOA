@@ -57,7 +57,11 @@ public class RegionDataService {
     }
 
     public record Query(String from, String to, String regionCode, String districtCode, String classification2,
-            String className, String employment, Boolean allPeriod) {
+            String className, String employment, Boolean allPeriod, Integer ageFrom, Integer ageTo, Boolean ageUnknown) {
+        public Query(String from, String to, String regionCode, String districtCode, String classification2,
+                String className, String employment, Boolean allPeriod) {
+            this(from, to, regionCode, districtCode, classification2, className, employment, allPeriod, null, null, false);
+        }
         public Query(String from, String to, String regionCode, String districtCode, String classification2) {
             this(from, to, regionCode, districtCode, classification2, null, null, false);
         }
@@ -86,6 +90,7 @@ public class RegionDataService {
     }
 
     public Result overview(AccessGrant grant, Query request) {
+        var ages = new com.smoa.analytics.TargetAgeFilter(request.ageFrom(), request.ageTo(), Boolean.TRUE.equals(request.ageUnknown()));
         boolean open = Boolean.TRUE.equals(request.allPeriod());
         LocalDate to = date(request.to());
         LocalDate from = date(request.from());
@@ -181,6 +186,7 @@ public class RegionDataService {
 
         var classifications = new java.util.TreeSet<String>();
         for (var row : rows.findings()) {
+            if (!ages.includes(row.age())) continue;
             var district = row.district();
             if (!isSelected.test(district) || !dimension(selectedClass, row.className(), classes)
                     || !employment(job, row.jobCode(), jobs)) continue;
@@ -249,7 +255,7 @@ public class RegionDataService {
                 total.weekdays.stream().map(Time::row).toList(),
                 List.copyOf(classifications), districts, performance == null ? null : performance.overview(grant,
                         "regionData", request.from(), request.to(), regionCode, districtCode, selectedClass,
-                        selectedClassification, job, null, open));
+                        selectedClassification, job, null, open, ages.from(), ages.to(), ages.unknown()));
     }
 
     private static boolean dimension(String selected, String recorded, Map<String, String> codes) {
