@@ -331,15 +331,5 @@
 .calling-sheet-grid .calling-sheet-round-result > .calling-sheet-round-owner { flex: 0 1 42%; }
 .calling-sheet-round-preview .calling-sheet-grid > thead > tr > [data-width="round"] { --grid-default-width: 214; }
 .calling-sheet-grid .calling-sheet-round-result > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.calling-allocation { margin: 0 12px 12px; padding: 14px; }
-.calling-allocation-controls, .calling-allocation-picker { display: flex; flex-wrap: wrap; align-items: end; gap: 10px 16px; margin-bottom: 12px; }
-.calling-allocation-controls > label { display: flex; align-items: center; gap: 6px; }
-.calling-allocation-picker > .field { flex: 1 1 14rem; min-width: 0; margin: 0; }
-.calling-allocation-callers { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-.calling-allocation-preview { display: grid; gap: 12px; margin-top: 12px; }
-.calling-allocation-name { display: flex; align-items: center; gap: 8px; }
-.calling-allocation-name > input { flex: none; width: 18px; height: 18px; }
-.calling-allocation-name > button { min-width: 0; }
-@media(max-width:600px){ .calling-allocation {margin-inline:8px;padding:10px;} .calling-allocation-controls > label:not(.field){min-height:44px;} }
 .calling-sheet-module .calling-sheet-grid tbody .calling-sheet-round-result > .btn,
 .calling-sheet-module .calling-sheet-grid tbody .calling-sheet-latest-result > .btn { white-space: nowrap; }

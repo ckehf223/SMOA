@@ -2,7 +2,6 @@ import { clear, confirmAction, errorMessage, field, h, notice, select, table } f
 import { icon } from '../js/icons.js';
 import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
 import { createRoundAttempts } from './calling-sheet-attempts.js';
-import { createSheetAllocation } from './calling-sheet-allocation.js';
 
 const BASE = '/api/programs/callingSheet';
 const REMARKS_LABEL = '비고(수정 불가)';
@@ -491,12 +490,9 @@ export async function mount(ctx) {
     return edit;
   }
 
-  const allocation=opts.canWrite ? createSheetAllocation({ctx,opts,lookup,hasDraft:()=>drafts.size>0,
-    onToggle:()=>{if(visibleResult){cardView=false;renderList(visibleResult);}},reload:()=>load()}) : null;
-
   function renderList(result, focusTarget, scroll) {
     visibleResult = result;
-    const columns = [...primary, ...extra].map(col=>allocation?.active&&col.key==='targetName'?{...col,render:row=>allocation.nameCell(row,col.render(row))}:col);
+    const columns = [...primary, ...extra];
     const pageCount = Math.max(1, Math.ceil(result.total / result.size));
     const narrowed = Object.entries(applied).some(([key, value]) => key !== 'sort' && key !== 'dir' && Boolean(value));
     const emptyText = applied.trash ? '휴지통에서 조회 조건에 맞는 항목이 없습니다.'
@@ -529,7 +525,6 @@ export async function mount(ctx) {
           cardView = cards;
           renderList(visibleResult, key);
         }, 'btn small');
-        control.disabled=Boolean(allocation?.active && cards);
         control.dataset.presentation = key;
         control.setAttribute('aria-pressed', String(cardView === cards));
         return control;
@@ -539,9 +534,8 @@ export async function mount(ctx) {
     clear(listHost).append(h('section', { class: 'panel calling-sheet-results', 'aria-label': '콜링시트 결과' },
       h('div', { class: 'list-summary calling-sheet-list-summary' },
         h('p', { role: 'status', text: `${resultLabel} · ${result.total.toLocaleString('ko-KR')}건${resultRange} · ${sortLabel}` }),
-        h('div', { class: 'row calling-sheet-list-actions' }, allocation?.toggle, presentation, sizeControl)),
-      allocation?.active && !applied.trash ? allocation.panel(result.items) : null,
-      opts.canWrite && !applied.trash && !allocation?.active ? h('div', { class: 'row calling-sheet-grid-actions' }, saveChanges, discardChanges, register) : null,
+        h('div', { class: 'row calling-sheet-list-actions' }, presentation, sizeControl)),
+      opts.canWrite && !applied.trash ? h('div', { class: 'row calling-sheet-grid-actions' }, saveChanges, discardChanges, register) : null,
       !cardView && result.items.length ? h('p', { class: 'calling-sheet-scroll-hint muted', text: '표를 좌우로 밀면 더 많은 열을 볼 수 있습니다.' }) : null,
       grid, pager,
       narrowed && !result.items.length ? h('div', { class: 'calling-sheet-retry' }, button('조회 조건 초기화', () => activate(mainViews[0]))) : null));
