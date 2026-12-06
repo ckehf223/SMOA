@@ -162,6 +162,17 @@ public class CallingSheetService {
     public record SheetPage(List<SheetRow> items, long total, int page, int size, String sort, boolean desc) {
     }
 
+    public Map<String,Object> columnValues(AccessGrant grant, Map<String,String> params) {
+        requireAction(grant,ProgramAction.READ);
+        var column = SheetColumnFilter.column(params.get("column"));
+        var query = parseQuery(grant,params,false);
+        query = query.withColumns(query.columns().stream().filter(c -> !c.key().equals(column.key())).toList());
+        String search = trimOrNull(params.get("valueSearch"),100);
+        var values = repository.columnValues(query,ScopeSpec.of(grant,reference),column,search,201);
+        return Map.of("items",values.stream().limit(200).map(c -> Map.of("value",c.key(),"count",c.count())).toList(),
+                "truncated",values.size()>200);
+    }
+
     /** Dedicated worksheet response. Other screens, write responses and exports retain their masked projections. */
     public Map<String, Object> worksheet(AccessGrant grant, Map<String, String> params) {
         var page = list(grant, params);
@@ -887,7 +898,8 @@ public class CallingSheetService {
                 date(params.get("createdFrom")), trimOrNull(params.get("assignedUserId"), 50),
                 enumParam(params.get("assigned")), enumParam(params.get("manpik")), roundCode,
                 roundCode == null ? null : "none".equals(params.get("roundState")) ? "none" : "has", last4, trash,
-                sort == null ? "foundDate" : sort, desc, paged ? (int) offset : 0, paged ? size : 0);
+                sort == null ? "foundDate" : sort, desc, paged ? (int) offset : 0, paged ? size : 0)
+                .withColumns(SheetColumnFilter.parse(params.get("columns")));
     }
 
     private static String enumParam(String value) {

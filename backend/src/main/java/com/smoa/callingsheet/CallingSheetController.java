@@ -89,6 +89,11 @@ public class CallingSheetController {
         return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(page);
     }
 
+    @GetMapping("/column-values")
+    public ResponseEntity<Map<String,Object>> columnValues(@RequestParam Map<String,String> params) {
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(service.columnValues(grant(),params));
+    }
+
     /** 같은 필터 전체 집합의 정확한 집계(차트용). 페이지 크기·번호는 무시한다. */
     @GetMapping("/stats")
     public Map<String, Object> stats(@RequestParam Map<String, String> params) {

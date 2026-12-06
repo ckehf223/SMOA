@@ -62,6 +62,29 @@
         )
     </sql>
 
+    <!-- Column keys are an allow-list; all selected values and round codes are bound parameters. -->
+    <sql id="columnValue">
+        COALESCE(<choose>
+            <when test="column.key == 'targetName'">S.PERSON_NAME</when>
+            <when test="column.key == 'phone'">S.PHONE_LAST4</when>
+            <when test="column.key == 'callStatus'">CASE WHEN <include refid="currentStatus"/> IN ('NEW','신규','0차') THEN 'NEW' ELSE <include refid="currentStatus"/> END</when>
+            <when test="column.key == 'callResult'"><include refid="currentResult"/></when>
+            <when test="column.key == 'district'">CONCAT(S.ORG_MSTR_CODE, CHAR(31), S.ORG_CODE)</when>
+            <when test="column.key == 'introducerName'">S.EMPL_NAME_HAN</when>
+            <when test="column.key == 'foundDate'">DATE_FORMAT(STR_TO_DATE(S.FIND_DATE,'%Y%m%d'),'%Y-%m-%d')</when>
+            <when test="column.key == 'manpikConfirmedAt'">DATE_FORMAT(STR_TO_DATE(S.MANPIK_DATE,'%Y%m%d'),'%Y-%m-%d')</when>
+            <when test="column.key == 'assignedUserName'">U.USER_NAME_HAN</when>
+            <when test="column.key == 'sexCode'">CASE S.SEX_CODE WHEN 'MM' THEN '남' WHEN 'FM' THEN '여' ELSE S.SEX_CODE END</when>
+            <when test="column.key == 'ageText'">COALESCE(NULLIF(TRIM(S.AGE),''),
+                CASE WHEN S.BIRTH_DATE BETWEEN '19000101' AND DATE_FORMAT(UTC_TIMESTAMP()+INTERVAL 9 HOUR,'%Y%m%d')
+                    THEN TIMESTAMPDIFF(YEAR,STR_TO_DATE(S.BIRTH_DATE,'%Y%m%d'),COALESCE(S.APPLIED_DTTM,UTC_TIMESTAMP())+INTERVAL 9 HOUR) END)</when>
+            <when test="column.key == 'residence'">S.RESIDENCE</when>
+            <when test="column.key == 'preferredPlace'">S.PREFERRED_PLACE</when>
+            <when test="column.roundCode != null">(SELECT R.CALL_USER_NAME FROM CALLING_ASSIGN R WHERE R.SHEET_ID=S.SHEET_ID AND R.CALL_SEQ=#{column.roundCode} LIMIT 1)</when>
+            <otherwise>NULL</otherwise>
+        </choose>, '')
+    </sql>
+
     <sql id="filters">
         WHERE 1 = 1
         <include refid="scope"/>
@@ -93,6 +116,15 @@
             )
         </if>
         <if test="f.phoneLast4 != null"> AND S.PHONE_LAST4 = #{f.phoneLast4} </if>
+        <foreach collection="f.columns" item="column" nullable="true">
+            <choose>
+                <when test="!column.choices.isEmpty()">
+                    AND BINARY <include refid="columnValue"/> <if test="column.exclude">NOT</if> IN
+                    <foreach collection="column.choices" item="value" open="(" separator="," close=")">BINARY #{value}</foreach>
+                </when>
+                <when test="!column.exclude">AND 1 = 0</when>
+            </choose>
+        </foreach>
         <if test="f.qLike != null">
             AND (
                 S.PERSON_NAME LIKE #{f.qLike} ESCAPE '!'
@@ -145,6 +177,14 @@
 
     <select id="countSheets" resultType="long">
         SELECT COUNT(*) <include refid="fromSheets"/> <include refid="filters"/>
+    </select>
+
+    <select id="selectColumnValues" resultType="map">
+        SELECT <include refid="columnValue"/> COLLATE utf8mb4_bin AS value, COUNT(*) AS cnt
+        <include refid="fromSheets"/>
+        <include refid="filters"/>
+        <if test="valueSearch != null">AND <include refid="columnValue"/> LIKE #{valueSearch} ESCAPE '!'</if>
+        GROUP BY value ORDER BY value LIMIT #{limit}
     </select>
 
     <select id="selectSheetById" resultType="map">

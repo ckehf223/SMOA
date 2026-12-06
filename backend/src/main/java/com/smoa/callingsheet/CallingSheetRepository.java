@@ -97,6 +97,8 @@ public interface CallingSheetRepository {
 
     Stats stats(SheetQuery query, ScopeSpec scope);
 
+    List<Count> columnValues(SheetQuery query, ScopeSpec scope, SheetColumnFilter column, String search, int limit);
+
     /** 범위 안 단건. includeDeleted=false 이면 삭제된 행은 없는 것으로 본다. */
     Optional<SheetRow> find(long id, ScopeSpec scope, boolean includeDeleted);
 

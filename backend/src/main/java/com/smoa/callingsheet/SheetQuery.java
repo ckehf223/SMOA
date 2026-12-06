@@ -29,7 +29,21 @@ public record SheetQuery(
         String sort,
         boolean desc,
         int offset,
-        int size) {
+        int size,
+        java.util.List<SheetColumnFilter> columns) {
+
+    public SheetQuery(String q, String regionCode, String districtCode, String callStatus, String callResult,
+            LocalDate foundFrom, LocalDate foundTo, LocalDate createdFrom, String assignedUserId, String assigned,
+            String manpik, String roundCode, String roundState, String phoneLast4, boolean trash, String sort,
+            boolean desc, int offset, int size) {
+        this(q,regionCode,districtCode,callStatus,callResult,foundFrom,foundTo,createdFrom,assignedUserId,assigned,
+                manpik,roundCode,roundState,phoneLast4,trash,sort,desc,offset,size,java.util.List.of());
+    }
+
+    public SheetQuery withColumns(java.util.List<SheetColumnFilter> value) {
+        return new SheetQuery(q,regionCode,districtCode,callStatus,callResult,foundFrom,foundTo,createdFrom,assignedUserId,
+                assigned,manpik,roundCode,roundState,phoneLast4,trash,sort,desc,offset,size,value);
+    }
 
     public static final Set<String> SORT_KEYS = Set.of("id", "foundDate", "callStatus", "callResult", "targetName",
             "introducerName", "district", "manpikConfirmedAt", "assignedUserName", "createdAt", "updatedAt");
@@ -45,6 +59,6 @@ public record SheetQuery(
     public SheetQuery withPage(int newOffset, int newSize) {
         return new SheetQuery(q, regionCode, districtCode, callStatus, callResult, foundFrom, foundTo, createdFrom,
                 assignedUserId, assigned, manpik, roundCode, roundState, phoneLast4, trash, sort, desc, newOffset,
-                newSize);
+                newSize, columns);
     }
 }

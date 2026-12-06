@@ -68,7 +68,7 @@ public final class SheetMatcher {
         if (f.q() != null && !matchesText(r, f.q())) {
             return false;
         }
-        return true;
+        return f.columns().stream().allMatch(column -> column.matches(r));
     }
 
     private static boolean matchesStatus(String actual, String requested) {

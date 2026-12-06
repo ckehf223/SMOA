@@ -122,6 +122,13 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
     }
 
     @Override
+    public synchronized List<Count> columnValues(SheetQuery q, ScopeSpec scope, com.smoa.callingsheet.SheetColumnFilter column, String search, int limit) {
+        return filtered(q,scope).map(column::value).filter(value -> search == null || value.toLowerCase(Locale.ROOT).contains(search.toLowerCase(Locale.ROOT)))
+                .collect(Collectors.groupingBy(Function.identity(), Collectors.counting())).entrySet().stream()
+                .sorted(Map.Entry.comparingByKey()).limit(limit).map(e -> new Count(e.getKey(),e.getValue())).toList();
+    }
+
+    @Override
     public synchronized Stats stats(SheetQuery q, ScopeSpec scope) {
         List<SheetRow> list = filtered(q, scope).toList();
         long unassigned = list.stream().filter(r -> r.assignedUserId() == null && r.assignedUserName().isEmpty()).count();

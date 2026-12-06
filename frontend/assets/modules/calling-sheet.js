@@ -2,6 +2,7 @@ import { clear, confirmAction, errorMessage, field, h, notice, select, table } f
 import { icon } from '../js/icons.js';
 import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
 import { createRoundAttempts } from './calling-sheet-attempts.js';
+import { createColumnFilters } from './calling-sheet-filters.js';
 
 const BASE = '/api/programs/callingSheet';
 const REMARKS_LABEL = '비고(수정 불가)';
@@ -53,14 +54,16 @@ function choice(values, empty, current = '') {
   return select([['', empty], ...values], current);
 }
 
-function sheetTable(columns, rows, emptyText, sortKeys, applied, sort) {
+function sheetTable(columns, rows, emptyText, sortKeys, applied, sort, headerFilters) {
   const head = h('thead', {}, h('tr', {}, columns.map(({ key, label, width }) => {
     const active = applied.sort === key && key;
     return h('th', { scope: 'col', 'data-grid-column-key': key,
       'data-width': width, 'data-calling-target': key === 'targetName' ? '' : null,
       'aria-sort': active ? (applied.dir === 'desc' ? 'descending' : 'ascending') : null },
-      sortKeys.includes(key) ? h('button', { type: 'button', class: 'grid-sort-button', 'data-sort-key': key,
-        text: label, 'aria-label': label + ' 정렬', onclick: () => sort(key) }) : label);
+      h('div', { class:'calling-sheet-column-head' },
+        sortKeys.includes(key) ? h('button', { type: 'button', class: 'grid-sort-button', 'data-sort-key': key,
+          text: label, title:label, 'aria-label': label + ' 정렬', onclick: () => sort(key) }) : h('span',{text:label,title:label}),
+        headerFilters.button(key,label)));
   })));
   const body = h('tbody');
   for (const row of rows) {
@@ -139,6 +142,14 @@ export async function mount(ctx) {
   let pageSize = readTablePageSize(pageSizeKey);
   let request = 0;
   let applied = {};
+  const headerFilters=createColumnFilters({ctx,root,getQuery:()=>applied,
+    labelValue:(key,value)=>!value ? '(빈칸)' : key==='district' ? districtNames.get(value)||value.replace(DISTRICT_SEPARATOR,' · ')
+      : key==='callStatus' ? statusLabel(value) : key==='phone' ? '끝 '+value : value,
+    onChange:key=>{
+      delete applied.columns;
+      applied={...applied,...headerFilters.params()};page=1;
+      void load(key?'filter:'+key:undefined,keepGridColumn());
+    }});
 
   function readFilters() {
     const values = {};
@@ -150,7 +161,7 @@ export async function mount(ctx) {
     if (districtCode) Object.assign(values, { regionCode, districtCode });
     if (!values.roundCode) delete values.roundState;
     values.callStatus = statusValue(values.callStatus);
-    return values;
+    return {...values,...headerFilters.params()};
   }
 
   function apply() {
@@ -174,6 +185,7 @@ export async function mount(ctx) {
     } else {
       activeView = view;
       if (!view.mode) {
+        headerFilters.reset();
         filters.reset();
         controls.sort.value = 'foundDate';
         const values = typeof view.values === 'function' ? view.values() : view.values || {};
@@ -315,15 +327,15 @@ export async function mount(ctx) {
   async function load(focusTarget, scroll) {
     const token = ++request;
     const chart = activeView.mode === 'chart';
-    const preserveList = Boolean(focusTarget === 'sort' && !chart && visibleResult);
+    const preserveList = Boolean((focusTarget === 'sort' || focusTarget?.startsWith('filter:')) && !chart && visibleResult);
     const summary = preserveList ? listHost.querySelector('.calling-sheet-list-summary p[role="status"]') : null;
-    const previousSummary = summary?.textContent.replace(/ · 정렬 중…$/, '');
+    const previousSummary = summary?.textContent.replace(/ · (정렬|필터 적용) 중…$/, '');
     listHost.querySelector('[data-calling-refresh-error]')?.remove();
     const query = parameters(chart ? applied : { ...applied, page, size: pageSize });
     if (exportResults) exportResults.disabled = true;
     listHost.setAttribute('aria-busy', 'true');
     if (preserveList) {
-      if (summary) summary.textContent = previousSummary + ' · 정렬 중…';
+      if (summary) summary.textContent = previousSummary + (focusTarget==='sort' ? ' · 정렬 중…' : ' · 필터 적용 중…');
     } else {
       visibleResult = null;
       clear(listHost).append(h('div', { role: 'status' }, notice('info', '콜링시트를 조회하고 있습니다.')));
@@ -516,7 +528,7 @@ export async function mount(ctx) {
       applied = { ...applied, sort: key, dir };
       page = 1;
       void load('sort', gridPosition());
-    });
+    }, headerFilters);
     grid.id = ctx.programId + '-sheet-rows';
     const presentation = h('div', { class: 'calling-sheet-presentation', role: 'group', 'aria-label': '콜링시트 표시 방식' },
       ...[['표 보기', false, 'table'], ['카드 보기', true, 'cards']].map(([label, cards, key]) => {
@@ -535,6 +547,7 @@ export async function mount(ctx) {
       h('div', { class: 'list-summary calling-sheet-list-summary' },
         h('p', { role: 'status', text: `${resultLabel} · ${result.total.toLocaleString('ko-KR')}건${resultRange} · ${sortLabel}` }),
         h('div', { class: 'row calling-sheet-list-actions' }, presentation, sizeControl)),
+      headerFilters.summary(),
       opts.canWrite && !applied.trash ? h('div', { class: 'row calling-sheet-grid-actions' }, saveChanges, discardChanges, register) : null,
       !cardView && result.items.length ? h('p', { class: 'calling-sheet-scroll-hint muted', text: '표를 좌우로 밀면 더 많은 열을 볼 수 있습니다.' }) : null,
       grid, pager,
@@ -546,7 +559,8 @@ export async function mount(ctx) {
       const pageButton = focusTarget === 'page' && !pager.hidden && pager.querySelector('[aria-current="page"]');
       const sortButton = focusTarget === 'sort' && [...grid.querySelectorAll('[data-sort-key]')].find(el => el.dataset.sortKey === applied.sort);
       const viewButton = [...presentation.children].find(el => el.dataset.presentation === focusTarget);
-      (pageButton || sortButton || viewButton || sizeControl.querySelector('select')).focus({ preventScroll: true });
+      const filterButton = focusTarget.startsWith('filter:') && [...grid.querySelectorAll('[data-column-filter-key]')].find(el=>el.dataset.columnFilterKey===focusTarget.slice(7));
+      (pageButton || sortButton || viewButton || filterButton || sizeControl.querySelector('select')).focus({ preventScroll: true });
     }
   }
 

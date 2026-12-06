@@ -155,6 +155,24 @@ class CallingSheetSqlContractTest {
         assertThat(parameters(exact)).contains("f.callStatus");
     }
 
+    @Test
+    void 헤더필터와_값목록은_허용열만_선택하고_전체범위와_값을_바인딩한다() {
+        var columns=SheetColumnFilter.parse("{\"round-1\":{\"values\":[\"가상 담당\"],\"exclude\":false},\"callResult\":{\"values\":[\"\",\"완료%_!\"],\"exclude\":true}}");
+        var params=new HashMap<String,Object>();params.put("scopeUnassigned",false);
+        params.put("districts",List.of(Map.of("regionCode","R1","districtCode","D1")));
+        params.put("f",Map.of("columns",columns.stream().map(SheetColumnFilter::sql).toList()));
+        params.put("column",SheetColumnFilter.column("targetName").sql());params.put("limit",201);params.put("offset",0);
+        for(String name:List.of("selectSheets","countSheets","selectStatsSummary","selectStatsByResult","selectColumnValues")) {
+            var bound=sql(name,params);
+            assertThat(normalized(bound)).contains("R.CALL_SEQ=?", "BINARY COALESCE", "NOT IN", "OR (S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?)")
+                    .doesNotContain("가상 담당","완료%_!","PHONE_ENC");
+        }
+        for(String key:List.of("targetName","phone","callStatus","callResult","district","introducerName","foundDate","manpikConfirmedAt","assignedUserName","sexCode","ageText","residence","preferredPlace","round-0")) {
+            params.put("column",SheetColumnFilter.column(key).sql());
+            assertThat(normalized(sql("selectColumnValues",params))).contains("GROUP BY value ORDER BY value LIMIT ?");
+        }
+    }
+
     private static BoundSql sql(String name, Map<String, Object> args) {
         return CONFIG.getMappedStatement(NAMESPACE + name).getBoundSql(args);
     }

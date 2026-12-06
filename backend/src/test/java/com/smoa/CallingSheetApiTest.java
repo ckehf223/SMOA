@@ -223,6 +223,58 @@ class CallingSheetApiTest extends ApiTestBase {
         }
     }
 
+    @Test
+    void 헤더필터는_페이지밖값과_빈칸을_포함하고_여러열을_목록집계엑셀에_함께적용한다() throws Exception {
+        var admin=loggedInAdmin();
+        for (String result:List.of("완료","부재","")) admin.post(ITEMS,Map.of("targetName","필터 가상 "+result,
+                "regionCode","R1","districtCode","D1","callResult",result,"callStatus","신규"))
+                .andExpect(status().isCreated());
+        admin.post(ITEMS,Map.of("targetName","권한밖 가상","regionCode","R2","districtCode","D1","callResult","비공개"))
+                .andExpect(status().isCreated());
+        var client=loggedIn(createAccount(createPackage("열필터",perms("callingSheet",full()),org("R1","D1"))));
+        client.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(BASE+"/column-values")
+                .param("column","callResult").param("size","1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(3))
+                .andExpect(jsonPath("$.items[0].value").value(""))
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header().string("Cache-Control","no-store"));
+        String selected=new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(Map.of(
+                "callStatus",Map.of("values",List.of("신규"),"exclude",false),
+                "callResult",Map.of("values",List.of("완료",""),"exclude",false)));
+        for (String endpoint:List.of(ITEMS,BASE+"/worksheet",BASE+"/stats")) client.perform(
+                org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(endpoint).param("columns",selected).param("size","1"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(2));
+        client.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(BASE+"/column-values")
+                .param("column","callResult").param("columns",selected))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items.length()").value(3));
+        byte[] exported=client.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(BASE+"/export/items.xlsx")
+                .param("columns",selected)).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        try(var book=new XSSFWorkbook(new ByteArrayInputStream(exported))){assertThat(book.getSheet("콜링시트").getPhysicalNumberOfRows()).isEqualTo(3);}
+        String excluded="{\"callResult\":{\"values\":[\"완료\",\"부재\"],\"exclude\":true}}";
+        client.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(ITEMS).param("columns",excluded))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
+        client.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(ITEMS)
+                .param("columns","{\"callResult\":{\"values\":[],\"exclude\":false}}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+    }
+
+    @Test
+    void 열값조회는_읽기권한으로_가능하고_차수담당과_비정상필터를_검증한다() throws Exception {
+        var admin=loggedInAdmin();create(admin,"R1","차수 필터 가상");create(admin,"R2","범위밖 차수");
+        var reader=loggedIn(createAccount(createPackage("열값읽기",perms("callingSheet",ro()),org("R1","D1"))));
+        reader.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(BASE+"/column-values")
+                .param("column","round-1").param("valueSearch","가상"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].value").value("가상 담당자"))
+                .andExpect(jsonPath("$.items[0].count").value(1));
+        reader.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(ITEMS)
+                .param("columns","{\"round-1\":{\"values\":[\"가상 담당자\"],\"exclude\":false}}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
+        for(String bad:List.of("not-json","[]","{\"PHONE_ENC\":{\"values\":[],\"exclude\":true}}",
+                "{\"callResult\":{\"values\":[3],\"exclude\":false}}")) reader.perform(
+                org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(ITEMS).param("columns",bad)).andExpect(status().isBadRequest());
+        reader.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(BASE+"/column-values")
+                .param("column","SOURCE_ENC")).andExpect(status().isBadRequest());
+    }
+
     private static JsonNode create(TestClient client, String region, String name) throws Exception {
         Map<String, Object> values = new LinkedHashMap<>();
         values.put("targetName", name);

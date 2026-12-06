@@ -99,6 +99,13 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<Count> columnValues(SheetQuery query, ScopeSpec scope, com.smoa.callingsheet.SheetColumnFilter column, String search, int limit) {
+        return mapper.selectColumnValues(filters(query),scope.unassigned(),scope.districtPairs(),column.sql(),like(search),limit)
+                .stream().map(r -> new Count(str(r,"value"),num(r.get("cnt")))).toList();
+    }
+
+    @Override
     public Result update(long id, Update update, long expectedVersion, ScopeSpec scope, AuditStamp stamp) {
         if (update.phoneChange() || update.changes().keySet().stream()
                 .anyMatch(field -> field != SheetField.ASSIGNED_USER_ID && field != SheetField.NOTES
@@ -272,6 +279,7 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
         filters.put("phoneLast4", q.phoneLast4());
         filters.put("sort", q.sort());
         filters.put("desc", q.desc());
+        filters.put("columns", q.columns().stream().map(com.smoa.callingsheet.SheetColumnFilter::sql).toList());
         return filters;
     }
 
