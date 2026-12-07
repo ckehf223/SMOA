@@ -1,0 +1,12 @@
+.qualification-settings { margin-top: 18px; }
+.qualification-settings form,.qualification-profile-dialog form { display: grid; gap: 12px; }
+.qualification-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); gap: 10px; }
+.qualification-settings .field,.qualification-profile-dialog .field { min-width: 0; margin: 0; }
+.qualification-settings :is(input:not([type=checkbox]),textarea,select),.qualification-profile-dialog input,.qualification-profile-dialog textarea { width: 100%; min-width: 0; }
+.qualification-settings input[type=checkbox] { width: auto; margin-right: 6px; }
+.qualification-settings details { padding: 10px 0; }
+.qualification-settings summary { cursor: pointer; font-weight: 650; }
+.qualification-settings .actions,.qualification-profile-dialog .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.qualification-profile-dialog { width: min(720px,calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow-y: auto; padding: 20px; box-sizing: border-box; }
+.qualification-profile-dialog::backdrop { background: #0008; }
+.qualification-settings .btn,.qualification-profile-dialog .btn { min-height: 44px; }

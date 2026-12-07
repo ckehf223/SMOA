@@ -115,6 +115,8 @@
             ':', COALESCE(p.FAIL_DATE, '')) AS revision,
         CASE
             <if test="intakeAvailable">
+            WHEN EXISTS (SELECT 1 FROM CALLING_SHEET QS JOIN SYSCFG QC ON QC.LIB_ID=#{storageKey} AND QC.CONFIG_CODE=CONCAT('QAPP_',QS.APPLICATION_ID)
+                WHERE QS.PERSON_ID=p.PERSON_ID AND JSON_VALUE(QC.CONFIG_VALUE,'$.status')='PENDING') THEN 'APPLICATION_REVIEW'
             WHEN EXISTS (
                 SELECT 1 FROM CALLING_SHEET s WHERE s.PERSON_ID = p.PERSON_ID AND s.APPLICATION_ID IS NOT NULL
             ) THEN 'YEOBEAK'
@@ -207,6 +209,8 @@
     </select>
 
     <sql id="pendingScope">
+        NOT EXISTS(SELECT 1 FROM CALLING_SHEET QS JOIN SYSCFG QC ON QC.LIB_ID=#{storageKey} AND QC.CONFIG_CODE=CONCAT('QAPP_',QS.APPLICATION_ID)
+            WHERE QS.PERSON_ID=p.PERSON_ID AND JSON_VALUE(QC.CONFIG_VALUE,'$.status')='CANCELLED') AND
         p.EMPL_ID IS NULL AND p.STATUS_CODE = 'NEW' AND COALESCE(p.FAIL_DATE, '') = ''
         AND EXISTS (
             SELECT 1 FROM CALLING_SHEET s
@@ -224,6 +228,8 @@
     <select id="lockPendingIntake" resultType="map">
         SELECT <include refid="targetColumns"/> FROM PERSON_MSTR p LEFT JOIN PSMSTR r ON 1 = 0
          WHERE p.PERSON_ID = #{personId} AND <include refid="pendingScope"/>
+         AND NOT EXISTS(SELECT 1 FROM CALLING_SHEET QS JOIN SYSCFG QC ON QC.LIB_ID=#{storageKey} AND QC.CONFIG_CODE=CONCAT('QAPP_',QS.APPLICATION_ID)
+             WHERE QS.PERSON_ID=p.PERSON_ID AND JSON_VALUE(QC.CONFIG_VALUE,'$.status')='PENDING')
          FOR UPDATE
     </select>
 

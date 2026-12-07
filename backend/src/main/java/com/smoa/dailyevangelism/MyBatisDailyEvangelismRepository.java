@@ -287,7 +287,7 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
     @Override
     public List<Person> pendingIntake() {
         if (!mapper.intakeAvailable()) return List.of();
-        return mapper.pendingIntake(Map.of("intakeAvailable", true, "journalAvailable", false)).stream()
+        return mapper.pendingIntake(Map.of("intakeAvailable", true, "journalAvailable", false,"storageKey",compatibilityKey)).stream()
                 .map(MyBatisDailyEvangelismRepository::person).toList();
     }
 
@@ -499,8 +499,9 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         }
     }
 
-    private static Map<String, Object> query(DistrictKey district, LocalDate from, LocalDate to) {
+    private Map<String, Object> query(DistrictKey district, LocalDate from, LocalDate to) {
         Map<String, Object> values = new HashMap<>();
+        values.put("storageKey",compatibilityKey);
         values.put("regionCode", district.regionCode());
         values.put("districtCode", district.districtCode());
         values.put("from", databaseDate(from));

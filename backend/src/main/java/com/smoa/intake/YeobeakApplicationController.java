@@ -15,7 +15,7 @@ import com.smoa.security.CurrentAccount;
 
 @RestController
 @Profile({"local", "prod"})
-@RequestMapping("/api/programs/" + YeobeakApplicationService.PROGRAM)
+@RequestMapping("/api/programs/{program:yeobeakApplications|applicationReview}")
 public class YeobeakApplicationController {
     private final YeobeakApplicationService applications;
 
@@ -24,14 +24,14 @@ public class YeobeakApplicationController {
     }
 
     @GetMapping("/page")
-    public ResponseEntity<YeobeakApplicationService.Page> page(@RequestParam Map<String, String> filters) {
+    public ResponseEntity<YeobeakApplicationService.Page> page(@PathVariable String program, @RequestParam Map<String, String> filters) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(applications.page(CurrentAccount.require(), filters));
+                .body(applications.page(CurrentAccount.require(), program, filters));
     }
 
     @GetMapping("/items/{applicationId}")
-    public ResponseEntity<YeobeakApplicationService.Detail> detail(@PathVariable String applicationId) {
+    public ResponseEntity<YeobeakApplicationService.Detail> detail(@PathVariable String program, @PathVariable String applicationId) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
-                .body(applications.detail(CurrentAccount.require(), applicationId));
+                .body(applications.detail(CurrentAccount.require(), program, applicationId));
     }
 }

@@ -56,7 +56,7 @@ public class YeobeakApplicationService {
     public record Summary(String applicationId, String submittedAt, String name, String phoneLast4, String gender,
             String birthDate, String location, String regionCode, String districtCode, String districtName,
             boolean assigned, String personId, boolean findingCancelled,
-            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String phone) {
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String phone, String qualificationStatus, String qualificationDecision) {
         @Override public String toString() { return "Summary[applicationId=" + applicationId + ", contact=redacted]"; }
     }
 
@@ -81,10 +81,13 @@ public class YeobeakApplicationService {
     }
 
     @Transactional(readOnly = true)
-    public Page page(AccessGrant grant, Map<String, String> filters) {
-        requireRead(grant);
+    public Page page(AccessGrant grant, Map<String, String> filters) { return page(grant, PROGRAM, filters); }
+
+    @Transactional(readOnly = true)
+    public Page page(AccessGrant grant, String program, Map<String, String> filters) {
+        requireRead(grant,program);
         Filter filter = parse(filters);
-        var scope = ScopeSpec.of(grant, reference);
+        var scope = scope(grant, program);
         if (scope.isEmpty()) return new Page(List.of(), 0, filter.page(), filter.size());
 
         var districts = scope.districtPairs();
@@ -95,10 +98,13 @@ public class YeobeakApplicationService {
     }
 
     @Transactional(readOnly = true)
-    public Detail detail(AccessGrant grant, String applicationId) {
-        requireRead(grant);
+    public Detail detail(AccessGrant grant, String applicationId) { return detail(grant,PROGRAM,applicationId); }
+
+    @Transactional(readOnly = true)
+    public Detail detail(AccessGrant grant, String program, String applicationId) {
+        requireRead(grant,program);
         String id = canonicalId(applicationId);
-        var scope = ScopeSpec.of(grant, reference);
+        var scope = scope(grant, program);
         if (scope.isEmpty()) throw notFound();
         var row = mapper.detail(id, scope.unassigned(), scope.districtPairs(), libraryId);
         if (row == null || row.isEmpty()) throw notFound();
@@ -146,7 +152,7 @@ public class YeobeakApplicationService {
                 last4 != null && last4.matches("[0-9]{4}") ? last4 : null, value(row, "gender"), value(row, "birthDate"),
                 masked(value(row, "location")), masked(region), masked(district), masked(value(row, "districtName")),
                 region != null && district != null && value(row,"personId") != null, value(row, "personId"),
-                List.of("1","true").contains(Objects.toString(row.get("findingCancelled"),"")), phone(row));
+                List.of("1","true").contains(Objects.toString(row.get("findingCancelled"),"")), phone(row), value(row,"qualificationStatus"), value(row,"qualificationDecision"));
     }
 
     private String phone(Map<String,Object> row) {
@@ -228,8 +234,13 @@ public class YeobeakApplicationService {
         throw notFound();
     }
 
-    private static void requireRead(AccessGrant grant) {
-        if (!grant.canAll(PROGRAM, ProgramAction.ACCESS, ProgramAction.READ)) {
+    private ScopeSpec scope(AccessGrant grant,String program) {
+        var original=ScopeSpec.of(grant,reference);
+        return "applicationReview".equals(program) ? new ScopeSpec(true,original.districts()) : original;
+    }
+
+    private static void requireRead(AccessGrant grant,String program) {
+        if (!java.util.Set.of(PROGRAM,"applicationReview").contains(program) || !grant.canAll(program, ProgramAction.ACCESS, ProgramAction.READ)) {
             throw ApiException.forbidden("APPLICATION_ACCESS_DENIED", "신청서 조회 권한을 확인해 주세요.");
         }
     }

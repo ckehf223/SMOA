@@ -291,3 +291,16 @@
     padding-inline: 11px;
   }
 }
+
+.qualification-review { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
+.qualification-review form { display: grid; gap: 10px; margin-top: 12px; }
+.qualification-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); gap: 10px; }
+.qualification-grid .field { margin: 0; min-width: 0; }
+.qualification-review :is(input,textarea,select) { width: 100%; min-width: 0; }
+.qualification-checks { display: grid; gap: 8px; padding-left: 18px; }
+.qualification-checks p { margin: 4px 0; overflow-wrap: anywhere; }
+.qualification-checks [data-verdict="FAIL"] > strong { color: var(--danger,#a43131); }
+.qualification-evidence > summary { cursor: pointer; padding: 10px 0; }
+.qualification-assignment { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
+.qualification-review .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.qualification-review .actions .btn { min-height: 44px; }

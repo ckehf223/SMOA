@@ -246,6 +246,7 @@
 
     <sql id="canonicalPeopleScope">
          WHERE (<include refid="scopeCond"><property name="a" value="T"/></include>)
+         <if test="shape.intakeContact">AND NOT EXISTS (SELECT 1 FROM CALLING_SHEET QS JOIN SYSCFG QC ON QC.LIB_ID=#{libraryId} AND QC.CONFIG_CODE=CONCAT('QAPP_',QS.APPLICATION_ID) WHERE QS.PERSON_ID=T.id AND JSON_VALUE(QC.CONFIG_VALUE,'$.status') IN ('PENDING','CANCELLED'))</if>
     </sql>
 
     <sql id="canonicalPeopleFilters">

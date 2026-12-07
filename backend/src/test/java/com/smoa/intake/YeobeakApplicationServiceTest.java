@@ -55,6 +55,16 @@ class YeobeakApplicationServiceTest {
     }
 
     @Test
+    void explicitReviewPermissionIncludesTheUnassignedQueueButKeepsAssignedDistrictScope() {
+        when(reference.activeDistricts()).thenReturn(Set.of(ALLOWED,OTHER));
+        var reviewer=new AccessGrant(null,"review","review",true,false,
+            Map.of("applicationReview",new ActionPermission(true,true,true,false)),Map.of(),DataScope.org(Set.of(ALLOWED)));
+        service.page(reviewer,"applicationReview",Map.of("assignment","unassigned"));
+        verify(mapper).count(any(),eq(true),eq(DISTRICTS),eq("SYSTEM"));
+        assertThatThrownBy(()->service.page(reviewer,Map.of())).isInstanceOf(ApiException.class);
+    }
+
+    @Test
     void bothReadsRequireTheProgramAccessAndReadFlagsBeforeTouchingStorage() {
         var noRead = grant(DataScope.all(), new ActionPermission(true, false, false, false));
         var noAccess = grant(DataScope.all(), new ActionPermission(false, true, false, false));

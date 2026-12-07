@@ -294,10 +294,13 @@ export async function mount(ctx) {
         ...scope, employeeId, revision: target.revision,
       }), () => load(scope, { keepDraft: true }));
     };
-    return h('section', { class: 'panel' }, heading('여백 미배정 신청', h('p', { class: 'muted', text: `${count(pending.length)}명` })),
+    return h('section', { class: 'panel' }, heading('미배정 신청서', h('p', { class: 'muted', text: `${count(pending.length)}명` })),
       canWrite && !available ? h('p', { class: 'muted', text: '인도자를 지정할 수 있는 구역과 일자를 조회하세요.' }) : null,
       h('ul', { class: 'daily-report-list' }, pending.map((target) => h('li', {}, h('div', {}, h('strong', { text: target.name })),
-        available ? action('인도자 배정', () => assign(target), 'small') : null))));
+        target.source === 'APPLICATION_REVIEW' ? (ctx.me?.permissions?.applicationReview?.read
+          ? action('검토·배정', () => ctx.navigate('applicationReview'), 'small')
+          : h('span', { class: 'muted', text: '신청서 검토 권한자의 확인이 필요합니다.' }))
+          : available ? action('인도자 배정', () => assign(target), 'small') : null))));
   }
 
   function renderTargets() {

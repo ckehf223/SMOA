@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smoa.intake.persistence.QualificationMapper">
+ <select id="read" resultType="string">SELECT CONFIG_VALUE FROM SYSCFG WHERE LIB_ID=#{libraryId} AND CONFIG_CODE=#{code}</select>
+ <select id="lock" resultType="string">SELECT CONFIG_VALUE FROM SYSCFG WHERE LIB_ID=#{libraryId} AND CONFIG_CODE=#{code} FOR UPDATE</select>
+ <insert id="save">
+  INSERT INTO SYSCFG(LIB_ID,CONFIG_CODE,CONFIG_NAME,CONFIG_VALUE,SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
+  VALUES(#{libraryId},#{code},'신청서 판별·검토',#{value},#{stamp.userId},#{stamp.ip},#{stamp.utcNow},#{stamp.userId},#{stamp.ip},#{stamp.utcNow})
+  ON DUPLICATE KEY UPDATE CONFIG_VALUE=VALUES(CONFIG_VALUE),SYS_MUSR_ID=VALUES(SYS_MUSR_ID),SYS_MUSR_IP=VALUES(SYS_MUSR_IP),SYS_MUSR_DTTM=VALUES(SYS_MUSR_DTTM)
+ </insert>
+ <sql id="sourceColumns">A.APPLICATION_ID AS applicationId,A.PERSON_ID AS personId,A.APPLIED_DTTM AS appliedAt,
+   A.APPLICATION_DETAIL_ENC AS detail,A.SEX_CODE AS gender,S.EMPL_ID AS employeeId,
+   S.ORG_MSTR_CODE AS regionCode,S.ORG_CODE AS districtCode,S.PERSON_NAME AS name,
+   P.FIND_TIME AS foundTime,P.TYPE1 AS type1,P.TYPE2 AS type2
+ </sql>
+ <sql id="sourceTables">FROM YEOBEAK_APPLICATION A JOIN CALLING_SHEET S ON S.APPLICATION_ID=A.APPLICATION_ID AND S.PERSON_ID=A.PERSON_ID
+   JOIN PERSON_MSTR P ON P.PERSON_ID=A.PERSON_ID WHERE A.APPLICATION_ID=#{id} AND S.SYS_RUSR_ID='YEOBEAK'</sql>
+ <select id="source" resultType="map">SELECT <include refid="sourceColumns"/> <include refid="sourceTables"/></select>
+ <select id="lockPending" resultType="map">
+  SELECT <include refid="sourceColumns"/> <include refid="sourceTables"/>
+   AND P.EMPL_ID IS NULL AND P.STATUS_CODE='NEW' AND COALESCE(P.FAIL_DATE,'')=''
+   AND S.EMPL_ID IS NULL AND S.ORG_MSTR_CODE IS NULL AND S.ORG_CODE IS NULL AND S.CALL_STATUS='NEW'
+   AND NOT EXISTS(SELECT 1 FROM DAILY_EVANGELISM_TARGET_LOG L WHERE L.PERSON_ID=P.PERSON_ID) FOR UPDATE
+ </select>
+ <update id="assignPerson">
+  UPDATE PERSON_MSTR SET EMPL_ID=#{employeeId},FIND_DATE=#{date},STATUS_CODE='CB',SEX_CODE=#{gender},
+   INTRO_ORG_MSTR_CODE=#{regionCode},INTRO_ORG_CODE=#{districtCode},INTRO_ORG_NAME=#{regionName},
+   INTRO_DISTRICT_NAME=#{districtName},INTRO_EMPL_NAME=#{employeeName},INTRO_CLASS_NAME=#{className},
+   SYS_MUSR_ID=#{stamp.userId},SYS_MUSR_IP=#{stamp.ip},SYS_MUSR_DTTM=GREATEST(#{stamp.utcNow},DATE_ADD(SYS_MUSR_DTTM,INTERVAL 1 SECOND))
+   WHERE PERSON_ID=#{personId} AND EMPL_ID IS NULL AND STATUS_CODE='NEW'
+ </update>
+ <update id="assignSheet">
+  UPDATE CALLING_SHEET SET EMPL_ID=#{employeeId},EMPL_NAME_HAN=#{employeeName},ORG_MSTR_CODE=#{regionCode},ORG_CODE=#{districtCode},
+   FIND_DATE=#{date},ROW_VERSION=ROW_VERSION+1,SYS_MUSR_ID=#{stamp.userId},SYS_MUSR_IP=#{stamp.ip},SYS_MUSR_DTTM=#{stamp.utcNow}
+   WHERE APPLICATION_ID=#{id} AND PERSON_ID=#{personId} AND EMPL_ID IS NULL AND ORG_MSTR_CODE IS NULL AND ORG_CODE IS NULL
+ </update>
+ <insert id="insertFinding">
+  INSERT INTO DAILY_EVANGELISM_TARGET_LOG(PERSON_ID,BASE_DATE,ORG_MSTR_CODE,ORG_CODE,EVENT_KIND,PERSON_NAME,EMPL_NAME_HAN,BAN_CODE,
+   FIND_DATE,TYPE1,TYPE2,TO_STAGE,SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
+  SELECT P.PERSON_ID,#{date},#{regionCode},#{districtCode},'NEW',P.NAME,#{employeeName},#{className},#{date},P.TYPE1,P.TYPE2,'CB',
+   #{stamp.userId},#{stamp.ip},#{stamp.utcNow},#{stamp.userId},#{stamp.ip},#{stamp.utcNow} FROM PERSON_MSTR P WHERE P.PERSON_ID=#{personId}
+   AND NOT EXISTS(SELECT 1 FROM DAILY_EVANGELISM_TARGET_LOG L WHERE L.PERSON_ID=P.PERSON_ID AND L.EVENT_KIND='NEW')
+ </insert>
+</mapper>

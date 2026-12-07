@@ -1,9 +1,10 @@
+import { mountQualificationReview } from './qualification-review.js';
 import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
 import { badge, clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { mobileRecordList } from './mobile-record-list.js';
 
-const BASE = '/api/programs/yeobeakApplications';
+
 const PLACES = ['잠실', '건대', '군자', '천호'];
 const ASSIGNMENTS = [['all', '전체'], ['assigned', '배정됨'], ['unassigned', '미배정'], ['cancelled', '신규 취소·원본 보관']];
 const dateTimeFormat = new Intl.DateTimeFormat('ko-KR', {
@@ -28,6 +29,7 @@ function dateText(value) {
 }
 
 function assignment(row) {
+  if (row.qualificationStatus === 'CANCELLED') return badge('신청 취소 · 원본 보관', 'warn');
   if (row.findingCancelled) return badge(`원본 보관 · ${display(row.districtName || row.districtCode)}`, 'warn');
   const label = row.assigned ? display(row.districtName || row.districtCode) : '미배정';
   return row.assigned ? label : badge(label, 'warn');
@@ -65,6 +67,7 @@ function applicationDetails(row) {
 }
 
 export async function mount(ctx) {
+  const BASE = '/api/programs/'+ctx.programId;
   const root = ctx.container;
   if (!document.querySelector('link[href="/assets/css/yeobeak-applications.css"]')) {
     document.head.append(h('link', { rel: 'stylesheet', href: '/assets/css/yeobeak-applications.css' }));
@@ -75,7 +78,7 @@ export async function mount(ctx) {
   const to = h('input', { type: 'date', 'aria-label': '접수 종료일' });
   const search = h('input', { type: 'search', maxlength: 100, autocomplete: 'off',
     placeholder: '이름, 접수번호, 전화 끝 4자리', 'aria-label': '신청서 검색' });
-  const assigned = select(ASSIGNMENTS, 'all', { 'aria-label': '배정 상태' });
+  const assigned = select(ASSIGNMENTS, ctx.programId === 'applicationReview' ? 'unassigned' : 'all', { 'aria-label': '배정 상태' });
   const place = select([['', '전체'], ...PLACES], '', { 'aria-label': '선호 장소' });
   const submit = h('button', { class: 'btn primary', type: 'submit' }, icon('search'), '조회');
   const status = h('div', { class: 'ya-status' });
@@ -185,6 +188,7 @@ export async function mount(ctx) {
       { label: '선호 장소', render: (row) => display(row.location) },
       { label: '연락처', render: (row) => row.phone || contact(row.phoneLast4) },
       { label: '배정 구역', render: assignment },
+      { label: '합자 판별', render: row => ({O:'합자 O',X:'비합 X',REVIEW:'검토 필요'}[row.qualificationDecision] || '기존·미판별') },
     ], items), 0);
     grid.classList.add('ya-table');
     grid.dataset.tablePaging = 'external';
@@ -214,7 +218,10 @@ export async function mount(ctx) {
       content.setAttribute('aria-busy', 'true');
       try {
         const data = await ctx.api.get(BASE + '/items/' + encodeURIComponent(row.applicationId));
-        if (dialog.open && dialog.isConnected) clear(content).append(...applicationDetails(data));
+        if (dialog.open && dialog.isConnected) {
+          clear(content).append(...applicationDetails(data));
+          await mountQualificationReview(ctx, content, data, async () => { await load(1,activeCriteria || queryValues()); });
+        }
       } catch (error) {
         if (dialog.open && dialog.isConnected) clear(content).append(notice('error', errorMessage(error)),
           h('div', {}, button('다시 불러오기', () => void fetchDetail())));

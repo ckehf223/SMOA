@@ -63,7 +63,7 @@ public class ModulesConfig {
 
     @Bean
     ProgramModule yeobeakApplicationsModule() {
-        Set<String> programs = Set.of("yeobeakApplications");
+        Set<String> programs = Set.of("yeobeakApplications", "applicationReview");
         return new BasicProgramModule("yeobeakApplications", "신청서", programs,
                 databaseBacked ? programs : Set.of(), "com.smoa.intake.persistence.YeobeakApplicationMapper",
                 "/assets/modules/yeobeak-applications.js");

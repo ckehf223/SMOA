@@ -202,6 +202,14 @@ smoa:
       page: /pages/yeobeakApplications.html
       module: yeobeakApplications
       sort-order: 125
+    - program-id: applicationReview
+      name: "신청서 검토·배정"
+      group: "기록관리"
+      category: BUSINESS
+      actions: [read, write]
+      page: /pages/applicationReview.html
+      module: yeobeakApplications
+      sort-order: 126
     - program-id: activities
       name: "활동 기록"
       group: "기록관리 / 활동"

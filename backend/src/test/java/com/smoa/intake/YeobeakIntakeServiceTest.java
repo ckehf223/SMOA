@@ -195,6 +195,36 @@ class YeobeakIntakeServiceTest {
         verify(mapper,never()).archiveApplication(ID);
     }
 
+    @ParameterizedTest
+    @CsvSource({"O,true,true", "X,true,false", "REVIEW,true,false", "O,false,false"})
+    void qualificationGatesReferralAssignmentAndArchivesItsAssessment(String decision,boolean enabled,boolean assigned) {
+        allowWrites();
+        var q=mock(com.smoa.intake.qualification.QualificationService.class);
+        var result=new com.smoa.intake.qualification.QualificationRules.Result(decision,27,List.of(),List.of(),"test",LocalDate.of(2026,11,29));
+        var assessment=new com.smoa.intake.qualification.QualificationService.Assessment(enabled,result);
+        when(q.assess(any(),any())).thenReturn(assessment);
+        service=new YeobeakIntakeService(mapper,new MemoryUnitOfWork(),vault,new ObjectMapper(),daily,q);
+        when(mapper.members("20261129")).thenReturn(List.of(member(request(VERSION).answers().referral(),"Y")));
+        service.accept(request(VERSION),"");
+        assertThat(stored.get()).containsEntry("autoAssigned",assigned).containsEntry("personAge","27").containsEntry("callingAge","27");
+        if(assigned)verify(mapper).insertFinding(anyMap());else {verify(mapper,never()).insertFinding(anyMap());verifyNoInteractions(daily);}
+        verify(q).lockWrites();verify(q).saveInitial(eqId(),any(),org.mockito.ArgumentMatchers.eq(assessment),org.mockito.ArgumentMatchers.eq(assigned));
+    }
+
+    @Test
+    void qualifiedButUnresolvedReferralStaysInTheReviewQueue() {
+        allowWrites();var q=mock(com.smoa.intake.qualification.QualificationService.class);
+        var assessment=new com.smoa.intake.qualification.QualificationService.Assessment(true,
+            new com.smoa.intake.qualification.QualificationRules.Result("O",27,List.of(),List.of(),"test",LocalDate.of(2026,11,29)));
+        when(q.assess(any(),any())).thenReturn(assessment);
+        service=new YeobeakIntakeService(mapper,new MemoryUnitOfWork(),vault,new ObjectMapper(),daily,q);
+        service.accept(request(VERSION),"");
+        assertThat(stored.get()).containsEntry("autoAssigned",false).doesNotContainKeys("employeeId","findDate");
+        verify(q).saveInitial(eqId(),any(),org.mockito.ArgumentMatchers.eq(assessment),org.mockito.ArgumentMatchers.eq(false));
+        verifyNoInteractions(daily);verify(mapper,never()).insertFinding(anyMap());
+    }
+
+    private static String eqId(){return org.mockito.ArgumentMatchers.eq(ID);}
     private static Map<String,Object> member(String name,String assignable) {
         return Map.of("memberId",88L,"name",name,"regionCode","R1","districtCode","D3","className","B2",
                 "regionName","가상 지역","districtName","가상 구역","assignable",assignable);

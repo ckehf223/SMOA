@@ -68,7 +68,7 @@ class PersistenceWiringTest {
         while (yaml("application.yml", "smoa.seed-programs[" + count + "].program-id") != null) {
             count++;
         }
-        assertThat(count).isEqualTo(32);
+        assertThat(count).isEqualTo(33);
         // local 은 HTTP 로컬이라 명시적으로 secure=false, prod 는 true 유지
         assertThat(yaml("application-local.yml", "server.servlet.session.cookie.secure")).isEqualTo(false);
         assertThat(yaml("application-local.yml", "server.address")).isEqualTo("127.0.0.1");

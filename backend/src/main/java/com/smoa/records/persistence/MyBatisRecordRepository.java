@@ -106,9 +106,10 @@ public class MyBatisRecordRepository implements RecordRepository {
         return shape != null && bool(shape.get("canonical")) && !bool(shape.get("legacy"));
     }
 
-    private static Map<String, Object> peopleReadQuery(Map<String, Object> shape, DataScope scope, Map<String, Object> filters) {
+    private Map<String, Object> peopleReadQuery(Map<String, Object> shape, DataScope scope, Map<String, Object> filters) {
         var result = new HashMap<String, Object>();
         result.put("shape", shape);
+        result.put("libraryId", library.id());
         result.put("f", filters);
         result.put("scopeAll", scopeAll(scope));
         result.put("districts", districts(scope));

@@ -48,9 +48,17 @@ class YeobeakIntakeService {
     private final ContactVault vault;
     private final ObjectMapper json;
     private final DailyEvangelismService daily;
+    private final com.smoa.intake.qualification.QualificationService qualification;
 
     YeobeakIntakeService(YeobeakIntakeMapper mapper, UnitOfWork transaction, ContactVault vault, ObjectMapper json,
             DailyEvangelismService daily) {
+        this(mapper,transaction,vault,json,daily,null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    YeobeakIntakeService(YeobeakIntakeMapper mapper, UnitOfWork transaction, ContactVault vault, ObjectMapper json,
+            DailyEvangelismService daily, com.smoa.intake.qualification.QualificationService qualification) {
+        this.qualification = qualification;
         this.mapper = mapper;
         this.transaction = transaction;
         this.vault = vault;
@@ -83,9 +91,14 @@ class YeobeakIntakeService {
                     "등록된 개인정보 수집·이용 동의 문구를 확인해 주세요.");
         }
 
+        if (qualification != null) qualification.lockWrites();
         var answers = request.answers();
         var submittedInKorea = request.submittedAt().atOffset(ZoneOffset.ofHours(9));
         LocalDate day = submittedInKorea.toLocalDate();
+        var facts = new com.smoa.intake.qualification.QualificationRules.Facts(answers.birthDate(),answers.occupation(),
+                answers.field(),answers.availability(),answers.residence(),java.util.Map.of(),null);
+        var assessment = qualification == null ? null : qualification.assess(facts,day);
+        boolean qualifies = assessment == null || assessment.enabled() && "O".equals(assessment.result().decision());
         String referral = answers.referral();
         Map<String,Object> introducer = null;
         if (referral != null && !referral.isBlank()) {
@@ -102,7 +115,7 @@ class YeobeakIntakeService {
         row.put("type2", "노방");
         row.put("tool", "여백");
         row.put("autoAssigned",false);
-        if (assignable(introducer) && daily.lockUnconfirmedDay(new DistrictKey(
+        if (qualifies && assignable(introducer) && daily.lockUnconfirmedDay(new DistrictKey(
                 (String)introducer.get("regionCode"),(String)introducer.get("districtCode")),day)) {
             row.put("autoAssigned",true);
             row.put("employeeId",introducer.get("memberId"));
@@ -120,8 +133,9 @@ class YeobeakIntakeService {
         row.put("gender", "남".equals(answers.gender()) ? "MM" : "FM");
         var age = YeobeakAge.parse(answers.birthDate(), request.submittedAt());
         row.put("birthDate", age.birthDate());
-        row.put("personAge", age.personAge());
-        row.put("callingAge", age.displayAge());
+        Integer koreanAge = assessment == null || assessment.result() == null ? null : assessment.result().koreanAge();
+        row.put("personAge", koreanAge == null ? age.personAge() : koreanAge.toString());
+        row.put("callingAge", koreanAge == null ? age.displayAge() : koreanAge.toString());
         row.put("residence", PhoneMasker.mask(answers.residence()).text());
         row.put("place", answers.location());
         row.put("consultTopic", answers.directing());
@@ -139,6 +153,7 @@ class YeobeakIntakeService {
         if (Boolean.TRUE.equals(row.get("autoAssigned"))) saved(mapper.insertFinding(row));
         saved(mapper.insertConsent(row));
         saved(mapper.archiveApplication(applicationId));
+        if (qualification != null) qualification.saveInitial(applicationId,facts,assessment,Boolean.TRUE.equals(row.get("autoAssigned")));
         return new Accepted(applicationId, true);
     }
 

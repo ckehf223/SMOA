@@ -1,0 +1,140 @@
+package com.smoa.intake.qualification;
+
+import static org.assertj.core.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+import java.time.*;
+import java.util.*;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.mock.env.MockEnvironment;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.smoa.access.AccessGrant;
+import com.smoa.account.memory.MemoryUnitOfWork;
+import com.smoa.common.ApiException;
+import com.smoa.config.*;
+import com.smoa.crypto.ContactVault;
+import com.smoa.dailyevangelism.DailyEvangelismService;
+import com.smoa.intake.*;
+import com.smoa.intake.persistence.*;
+import com.smoa.module.mapper.RecordsMapper;
+import com.smoa.permission.*;
+import com.smoa.reference.ReferenceRepository;
+import com.smoa.intake.qualification.QualificationRules.*;
+import com.smoa.intake.qualification.QualificationService.*;
+
+class QualificationServiceTest {
+    static final String ID="9c3187bd-60ff-44fb-82dd-d0286a7610bd",KEY="QAPP_"+ID;
+    static final DistrictKey DISTRICT=new DistrictKey("R1","D1");
+    final QualificationMapper store=mock(QualificationMapper.class);
+    final RecordsMapper locks=mock(RecordsMapper.class);
+    final YeobeakApplicationService apps=mock(YeobeakApplicationService.class);
+    final ReferenceRepository refs=mock(ReferenceRepository.class);
+    final DailyEvangelismService daily=mock(DailyEvangelismService.class);
+    final YeobeakIntakeMapper intake=mock(YeobeakIntakeMapper.class);
+    final ObjectMapper json=new ObjectMapper().findAndRegisterModules();
+    final Map<String,String> values=new HashMap<>();
+    QualificationService service;ContactVault vault;
+    static AccessGrant grant(boolean write,DataScope scope) {
+        return new AccessGrant(null,"test","test",true,false,Map.of("applicationReview",new ActionPermission(true,true,write,false),"settings",new ActionPermission(true,true,write,false)),Map.of(),scope);
+    }
+    static Facts facts(){return QualificationEngineTest.facts("2000","경영학",QualificationEngineTest.mixed());}
+    @BeforeEach void setup() {
+        var env=new MockEnvironment();env.setActiveProfiles("local-memory");
+        vault=new ContactVault(new SmoaProperties(null,null,null,null,new SmoaProperties.Contact("")),env);
+        var lib=mock(LibraryContext.class);when(lib.id()).thenReturn("SYSTEM");
+        service=new QualificationService(store,locks,lib,json,vault,new MemoryUnitOfWork(),apps,refs,daily,intake);
+        when(store.read(eq("SYSTEM"),anyString())).thenAnswer(c->values.get(c.getArgument(1)));
+        when(store.lock(eq("SYSTEM"),anyString())).thenAnswer(c->values.get(c.getArgument(1)));
+        when(store.save(eq("SYSTEM"),anyString(),anyString(),any())).thenAnswer(c->{values.put(c.getArgument(1),c.getArgument(2));return 1;});
+        when(apps.detail(any(),eq("applicationReview"),eq(ID))).thenReturn(detail(false,false));
+        when(refs.activeDistricts()).thenReturn(Set.of(DISTRICT));
+        when(store.lockPending(ID)).thenReturn(Map.of("personId",77L,"gender","FM"));
+        when(intake.members(anyString())).thenReturn(List.of(Map.of("memberId",88L,"name","가상 인도자","assignable","Y","regionCode","R1","districtCode","D1","regionName","가상 지역","districtName","가상 구역","className","1B")));
+        when(daily.lockUnconfirmedDay(any(),any())).thenReturn(true);
+        when(store.assignPerson(anyMap())).thenReturn(1);when(store.assignSheet(anyMap())).thenReturn(1);when(store.insertFinding(anyMap())).thenReturn(1);
+    }
+    static YeobeakApplicationService.Detail detail(boolean assigned,boolean cancelled) {
+        var s=new YeobeakApplicationService.Summary(ID,"2026-12-06T15:01:00Z","가상 신청자","1234","여",null,null,null,null,null,assigned,"77",cancelled,null,null,null);
+        return new YeobeakApplicationService.Detail(s,"2000",null,"가상역",null,null,"학생","경영학","월수금 가능",null,null,true,"test",null,ApplicationSource.YEOBAEK);
+    }
+    ReviewRequest request(String action,String revision,String region){return new ReviewRequest(action,revision,"전화로 일정 확인",LocalDate.now(ZoneId.of("Asia/Seoul")).toString(),region,"D1","88");}
+    @Test void readOnlyPermissionCannotMutateAndOrganizationScopeCannotEditGlobalSettings() {
+        assertThatThrownBy(()->service.review(grant(false,DataScope.all()),ID,request("ASSIGN","none","R1"))).isInstanceOf(ApiException.class);
+        assertThatThrownBy(()->service.saveSettings(grant(true,DataScope.org(Set.of(DISTRICT))),QualificationRules.defaults())).isInstanceOf(ApiException.class);
+        verifyNoInteractions(store,apps,locks);
+    }
+    @Test void manualOverrideLinksPersonSheetAndOneNewFindingWithTheSelectedDate() {
+        var g=grant(true,DataScope.org(Set.of(DISTRICT)));
+        var v=service.review(g,ID,request("ASSIGN","none","R1"));
+        assertThat(v.status()).isEqualTo("ASSIGNED");assertThat(v.finalDecision()).isEqualTo("O");
+        var order=inOrder(store);order.verify(store).lock("SYSTEM",KEY);order.verify(store).lockPending(ID);
+        order.verify(store).assignPerson(argThat(row->row.get("personId").equals(77L)&&row.get("employeeId").equals(88L)&&row.get("className").equals("1B")));
+        order.verify(store).assignSheet(anyMap());order.verify(store).insertFinding(anyMap());order.verify(store).save(eq("SYSTEM"),eq(KEY),anyString(),any());
+        assertThat(values.get(KEY)).doesNotContain("전화로 일정 확인","경영학","가상역");
+        var envelope=jsonValue(values.get(KEY),Envelope.class);
+        assertThat(vault.openText(envelope.detail(),"SMOA:v1:APPLICATION_QUALIFICATION:"+ID)).contains("전화로 일정 확인");
+    }
+    @Test void closedDayAndAnOutOfScopeDistrictCannotChangeBusinessRows() {
+        when(daily.lockUnconfirmedDay(any(),any())).thenReturn(false);
+        var g=grant(true,DataScope.org(Set.of(DISTRICT)));
+        assertThatThrownBy(()->service.review(g,ID,request("ASSIGN","none","R1"))).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("REPORT_CONFIRMED"));
+        assertThatThrownBy(()->service.review(g,ID,request("ASSIGN","none","R2"))).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.status().value()).isEqualTo(403));
+        verify(store,never()).assignPerson(anyMap());verify(store,never()).save(anyString(),anyString(),anyString(),any());
+    }
+    @Test void employeeMustBeAssignableInTheSelectedDistrictAndWritesMustAllSucceed() {
+        var g=grant(true,DataScope.all());when(intake.members(anyString())).thenReturn(List.of());
+        assertThatThrownBy(()->service.review(g,ID,request("ASSIGN","none","R1"))).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("INVALID_INTRODUCER"));
+        verify(store,never()).assignPerson(anyMap());
+    }
+    @Test void conflictingRevisionAndMissingReasonStopBeforeAssignment() {
+        var g=grant(true,DataScope.all());
+        assertThatThrownBy(()->service.review(g,ID,request("ASSIGN","stale","R1"))).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("QUALIFICATION_CHANGED"));
+        assertThatThrownBy(()->service.review(g,ID,new ReviewRequest("ASSIGN","none"," ",null,null,null,null))).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("REVIEW_REASON_REQUIRED"));
+        verify(store,never()).assignPerson(anyMap());
+    }
+    @Test void cancellationAndRestoreRetainOriginalEvidenceAndDoNotWriteBusinessRows() {
+        var g=grant(true,DataScope.all());
+        var cancelled=service.review(g,ID,request("CANCEL","none","R1"));
+        assertThat(cancelled.status()).isEqualTo("CANCELLED");assertThat(cancelled.finalDecision()).isEqualTo("X");
+        var restored=service.review(g,ID,request("RESTORE",cancelled.revision(),"R1"));
+        assertThat(restored.status()).isEqualTo("PENDING");assertThat(restored.finalDecision()).isNull();
+        assertThat(restored.history()).extracting(Event::action).containsExactly("CANCEL","RESTORE");
+        verify(store,never()).assignPerson(anyMap());verify(store,never()).assignSheet(anyMap());verify(store,never()).insertFinding(anyMap());
+    }
+    @Test void assignedAndPreviouslyDeletedApplicationsCannotBeReclassified() {
+        var g=grant(true,DataScope.all());
+        for(var d:List.of(detail(true,false),detail(false,true))) {
+            when(apps.detail(g,"applicationReview",ID)).thenReturn(d);
+            assertThatThrownBy(()->service.evaluate(g,ID,new EvaluateRequest(facts(),"none","확인"))).isInstanceOf(ApiException.class);
+            assertThatThrownBy(()->service.review(g,ID,request("ASSIGN","none","R1"))).isInstanceOf(ApiException.class);
+        }
+        verify(store,never()).save(anyString(),anyString(),anyString(),any());
+    }
+    @Test void disabledOrCorruptRulesKeepApplicationsInReview() throws Exception {
+        var d=QualificationRules.defaults();
+        var disabled=new QualificationRules(false,d.ages(),45,90,d.blockedStudentFields(),d.blockedJobs(),List.of(),List.of(),List.of(),d.revision());
+        values.put(QualificationService.CONFIG,json.writeValueAsString(disabled));
+        assertThat(service.assess(facts(),QualificationEngineTest.DAY).result().decision()).isEqualTo("REVIEW");
+        values.put(QualificationService.CONFIG,"broken");
+        assertThat(service.assess(facts(),QualificationEngineTest.DAY).result().decision()).isEqualTo("REVIEW");
+    }
+    @Test void reevaluationStoresEncryptedFactsWithAnOptimisticRevisionAndDoesNotAssign() {
+        var g=grant(true,DataScope.all());
+        var v=service.evaluate(g,ID,new EvaluateRequest(facts(),"none","수요일 저녁 가능 확인"));
+        assertThat(v.status()).isEqualTo("PENDING");assertThat(v.automatic().decision()).isEqualTo("REVIEW");
+        assertThat(v.automatic().referenceDate()).isEqualTo(LocalDate.of(2026,12,7));
+        var read=service.view(g,"applicationReview",ID);assertThat(read.evidence()).isEqualTo(facts());assertThat(read.revision()).isEqualTo(v.revision());
+        assertThatThrownBy(()->service.evaluate(g,ID,new EvaluateRequest(facts(),"none","재시도"))).isInstanceOf(ApiException.class);
+        verify(store,never()).assignPerson(anyMap());
+    }
+    @Test void settingsValidateMapOriginsAndRejectLostUpdates() {
+        var g=grant(true,DataScope.all());var d=QualificationRules.defaults();
+        var saved=service.saveSettings(g,d);assertThat(saved.rules().revision()).isNotEqualTo(d.revision());
+        assertThatThrownBy(()->service.saveSettings(g,d)).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("QUALIFICATION_CHANGED"));
+        var p=new TravelProfile("bad","위조 근거",List.of("가상역"),List.of(new TravelSample("MON_AM",30)),"https://naver.com.evil.invalid/",LocalDate.now(ZoneId.of("Asia/Seoul")));
+        var invalid=new QualificationRules(true,d.ages(),45,90,d.blockedStudentFields(),d.blockedJobs(),List.of(),List.of(),List.of(p),saved.rules().revision());
+        assertThatThrownBy(()->service.saveSettings(g,invalid)).isInstanceOf(ApiException.class);
+    }
+    <T>T jsonValue(String value,Class<T> type){try{return json.readValue(value,type);}catch(Exception e){throw new AssertionError(e);}}
+}

@@ -8,7 +8,9 @@
         CASE A.SEX_CODE WHEN 'MM' THEN '남' WHEN 'FM' THEN '여' END AS gender,
         DATE_FORMAT(STR_TO_DATE(NULLIF(A.BIRTH_DATE, ''), '%Y%m%d'), '%Y-%m-%d') AS birthDate,
         A.PREFERRED_PLACE AS location, <include refid="region"/> AS regionCode, <include refid="district"/> AS districtCode,
-        O.ORG_NAME_HAN AS districtName, (R.CONFIG_CODE IS NOT NULL AND S.SHEET_ID IS NULL) AS findingCancelled
+        O.ORG_NAME_HAN AS districtName, ((R.CONFIG_CODE IS NOT NULL AND S.SHEET_ID IS NULL) OR JSON_VALUE(Q.CONFIG_VALUE,'$.status')='CANCELLED') AS findingCancelled,
+        JSON_VALUE(Q.CONFIG_VALUE,'$.status') AS qualificationStatus,
+        COALESCE(JSON_VALUE(Q.CONFIG_VALUE,'$.finalDecision'),JSON_VALUE(Q.CONFIG_VALUE,'$.automaticDecision')) AS qualificationDecision
     </sql>
     <sql id="region">COALESCE(S.ORG_MSTR_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.regionCode'))</sql>
     <sql id="district">COALESCE(S.ORG_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.districtCode'))</sql>
@@ -19,6 +21,7 @@
             AND S.SYS_RUSR_ID = 'YEOBEAK'
         LEFT JOIN CONSENTLOG C ON C.CONSENT_ID=A.CONSENT_ID AND C.APPLICATION_ID=A.APPLICATION_ID
         LEFT JOIN SYSCFG R ON R.LIB_ID=#{libraryId} AND R.CONFIG_CODE=CONCAT('YAR1_',A.APPLICATION_ID)
+        LEFT JOIN SYSCFG Q ON Q.LIB_ID=#{libraryId} AND Q.CONFIG_CODE=CONCAT('QAPP_',A.APPLICATION_ID)
     </sql>
 
     <sql id="districtNames">
@@ -46,8 +49,8 @@
         <if test="f.until != null"> AND A.APPLIED_DTTM &lt; #{f.until} </if>
         <if test="f.place != null"> AND A.PREFERRED_PLACE = #{f.place} </if>
         <if test="f.assignment == 'assigned'"> AND S.ORG_MSTR_CODE IS NOT NULL AND S.ORG_CODE IS NOT NULL </if>
-        <if test="f.assignment == 'unassigned'"> AND S.ORG_MSTR_CODE IS NULL AND S.ORG_CODE IS NULL AND R.CONFIG_CODE IS NULL </if>
-        <if test="f.assignment == 'cancelled'"> AND R.CONFIG_CODE IS NOT NULL AND S.SHEET_ID IS NULL </if>
+        <if test="f.assignment == 'unassigned'"> AND S.ORG_MSTR_CODE IS NULL AND S.ORG_CODE IS NULL AND R.CONFIG_CODE IS NULL AND COALESCE(JSON_VALUE(Q.CONFIG_VALUE,'$.status'),'') != 'CANCELLED' </if>
+        <if test="f.assignment == 'cancelled'"> AND ((R.CONFIG_CODE IS NOT NULL AND S.SHEET_ID IS NULL) OR JSON_VALUE(Q.CONFIG_VALUE,'$.status')='CANCELLED') </if>
     </sql>
 
     <select id="page" resultType="map">

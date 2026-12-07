@@ -1,3 +1,4 @@
+import { mountQualificationSettings } from './qualification-settings.js';
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { programLinkAttrs } from '../js/app-route.js';
@@ -56,4 +57,5 @@ export async function mount(ctx) {
   }
 
   await load();
+  await mountQualificationSettings(ctx, ctx.container);
 }
