@@ -210,6 +210,12 @@ class YeobeakIntakeServiceTest {
         if(assigned)verify(mapper).insertFinding(anyMap());else {verify(mapper,never()).insertFinding(anyMap());verifyNoInteractions(daily);}
         verify(q).lockWrites();verify(q).saveInitial(eqId(),any(),org.mockito.ArgumentMatchers.eq(assessment),org.mockito.ArgumentMatchers.eq(assigned));
     }
+    @Test void intakeDoesNotRequirePersonalAvailabilityForThreeFactorQualification() throws Exception {
+        allowWrites();var json=new ObjectMapper().findAndRegisterModules();
+        var tree=json.valueToTree(request(VERSION));((com.fasterxml.jackson.databind.node.ObjectNode)tree.get("answers")).putNull("availability");
+        var input=json.treeToValue(tree,YeobeakIntakeRequest.class);
+        assertThat(service.accept(input,"").created()).isTrue();
+    }
 
     @Test
     void qualifiedButUnresolvedReferralStaysInTheReviewQueue() {
@@ -285,6 +291,10 @@ class YeobeakIntakeServiceTest {
     @ParameterizedTest
     @CsvSource(value = {
         "07.08.12, 20070812, 20070812, 19세",
+        "070812, 20070812, 20070812, 19세",
+        "06/08/09, 20060809, 20060809, 20세",
+        "00, NULL, 2000년생, 약 26세",
+        "02년생, NULL, 2002년생, 약 24세",
         "07.12.12, 20071212, 20071212, 18세",
         "2007, NULL, 2007년생, 약 19세",
         "2007년생, NULL, 2007년생, 약 19세",

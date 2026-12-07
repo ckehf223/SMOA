@@ -45,7 +45,7 @@ public class QualificationService {
     public record Stored(String status,Result automatic,Facts evidence,String finalDecision,List<Event> history) {}
     public record Envelope(String status,String automaticDecision,String finalDecision,String revision,String detail) {}
     public record View(String status,String revision,Result automatic,Facts evidence,String finalDecision,List<Event> history,
-            List<TravelProfile> travelProfiles,boolean writable) {}
+            List<TravelProfile> travelProfiles,boolean writable,Result currentAssessment) {}
     public record EvaluateRequest(Facts facts,String revision,String reason) {}
     public record ReviewRequest(String action,String revision,String reason,String date,String regionCode,String districtCode,String employeeId) {}
     public record AssignmentOption(String regionCode,String districtCode,String name) {}
@@ -58,7 +58,7 @@ public class QualificationService {
         return tx.execute(()->{lockWrites();var before=rules();if(!before.revision().equals(input.revision()))throw stale();
             var next=new QualificationRules(input.enabled(),List.copyOf(input.ages()),input.maxTravelMinutes(),input.travelValidityDays(),
                 List.copyOf(input.blockedStudentFields()),List.copyOf(input.blockedJobs()),List.copyOf(input.allowedStudentFields()),
-                List.copyOf(input.allowedJobs()),List.copyOf(input.travelProfiles()),UUID.randomUUID().toString());
+                List.copyOf(input.allowedJobs()),List.copyOf(input.travelProfiles()),UUID.randomUUID().toString(),List.copyOf(input.fieldProfiles()));
             if(store.save(library,CONFIG,encode(next),AuditStamp.current())<1)throw unavailable();return new Settings(next,true,"RULES_NO_API");});
     }
     public QualificationRules rules() {
@@ -80,7 +80,8 @@ public class QualificationService {
     public View view(AccessGrant grant,String program,String id) {
         var data=applications.detail(grant,program,id);var envelope=envelope(store.read(library,key(id)));
         Stored current=envelope==null?new Stored(data.summary().findingCancelled()?"LEGACY_CANCELLED":data.summary().assigned()?"LEGACY_ASSIGNED":"UNASSESSED",null,original(data),null,List.of()):open(id,envelope);
-        return view(current,envelope==null?"none":envelope.revision(),grant);
+        return view(current,envelope==null?"none":envelope.revision(),grant,
+                LocalDate.ofInstant(Instant.parse(data.summary().submittedAt()),KOREA));
     }
     public View evaluate(AccessGrant grant,String id,EvaluateRequest request) {
         require(grant,REVIEW_PROGRAM,ProgramAction.WRITE);validateFacts(request.facts());reason(request.reason());
@@ -141,8 +142,12 @@ public class QualificationService {
         if(!ScopeSpec.of(grant,reference).covers(region,district))throw ApiException.forbidden("OUT_OF_SCOPE","배정 권한이 있는 구역을 선택해 주세요.");return key;
     }
     private View view(Stored stored,String revision,AccessGrant grant) {
+        return view(stored,revision,grant,stored.automatic()!=null?stored.automatic().referenceDate():LocalDate.now(KOREA));
+    }
+    private View view(Stored stored,String revision,AccessGrant grant,LocalDate referenceDay) {
+        Result preview=Set.of("PENDING","UNASSESSED").contains(stored.status())?assess(stored.evidence(),referenceDay).result():null;
         return new View(stored.status(),revision,stored.automatic(),stored.evidence(),stored.finalDecision(),stored.history(),
-                rules().travelProfiles(),grant.canAll(REVIEW_PROGRAM,ProgramAction.ACCESS,ProgramAction.READ,ProgramAction.WRITE));
+                rules().travelProfiles(),grant.canAll(REVIEW_PROGRAM,ProgramAction.ACCESS,ProgramAction.READ,ProgramAction.WRITE),preview);
     }
     private static Facts original(YeobeakApplicationService.Detail data) {
         return new Facts(data.originalBirthDate(),data.occupation(),data.field(),data.availability(),data.residence(),Map.of(),null);
@@ -175,6 +180,17 @@ public class QualificationService {
         var years=new HashSet<Integer>();for(var age:r.ages())if(age==null||age.year()<2000||age.year()>2200||age.minimum()<0||age.maximum()>120||age.minimum()>age.maximum()||!years.add(age.year()))throw invalid();
         for(var words:Arrays.asList(r.blockedStudentFields(),r.blockedJobs(),r.allowedStudentFields(),r.allowedJobs())) {
             if(words==null||words.size()>200)throw invalid();for(String word:words)if(word==null||word.isBlank()||word.length()>60)throw invalid();
+        }
+        if(r.fieldProfiles()==null||r.fieldProfiles().size()>1000)throw invalid();var fieldIds=new HashSet<String>();
+        for(var p:r.fieldProfiles()){
+            if(p==null||p.id()==null||p.id().isBlank()||p.id().length()>60||!fieldIds.add(p.id())
+                ||!Set.of("ANY","STUDENT","WORKER").contains(Objects.toString(p.kind(),""))
+                ||!Set.of("MORNING","EVENING","FLEXIBLE","DIFFICULT","REVIEW","EXCLUDE").contains(Objects.toString(p.tendency(),""))
+                ||p.label()==null||p.label().isBlank()||p.label().length()>120||p.priority()<0||p.priority()>1000
+                ||p.reason()==null||p.reason().isBlank()||p.reason().length()>1000||p.aliases()==null||p.aliases().isEmpty()||p.aliases().size()>50
+                ||p.sourceUrls()==null||p.sourceUrls().size()>10)throw invalid();
+            for(String alias:p.aliases())if(alias==null||QualificationEngine.normalize(alias).length()<2||alias.length()>120)throw invalid();
+            for(String source:p.sourceUrls())try{var u=URI.create(source);if(!"https".equals(u.getScheme())||u.getHost()==null||u.getRawUserInfo()!=null)throw invalid();}catch(RuntimeException e){throw invalid();}
         }
         if(r.travelProfiles()==null||r.travelProfiles().size()>2000)throw invalid();var ids=new HashSet<String>();
         for(var profile:r.travelProfiles()) {

@@ -140,8 +140,22 @@ class QualificationServiceTest {
         var d=QualificationRules.defaults();
         var input=new QualificationRules(d.enabled(),d.ages(),45,90,d.blockedStudentFields(),d.blockedJobs(),List.of(),List.of(),TravelBaselineTest.profiles(),d.revision());
         var saved=service.saveSettings(grant(true,DataScope.all()),input);
-        assertThat(saved.rules().travelProfiles()).hasSize(1048);
+        assertThat(saved.rules().travelProfiles()).hasSize(977);
+        assertThat(saved.rules().fieldProfiles()).hasSize(361);
         assertThat(service.rules()).isEqualTo(saved.rules());
+    }
+    @Test void pendingReadShowsCurrentThreeFactorPreviewWithoutChangingStoredHistoryOrAssignments() throws Exception {
+        var g=grant(true,DataScope.all());var d=QualificationRules.defaults();
+        var rules=new QualificationRules(true,d.ages(),45,90,d.blockedStudentFields(),d.blockedJobs(),List.of(),List.of(),
+                List.of(QualificationEngineTest.route("near","가상역",30,LocalDate.now(ZoneId.of("Asia/Seoul")))),"new-rules");
+        values.put(QualificationService.CONFIG,json.writeValueAsString(rules));
+        var previous=new Result("REVIEW",27,List.of(new Check("MON","UNKNOWN","월요일 참여·이동","시간 미확인")),List.of(),"old-rules",LocalDate.of(2026,12,7));
+        service.saveInitial(ID,facts(),new Assessment(true,previous),false);String original=values.get(KEY);clearInvocations(store);
+        var view=service.view(g,"applicationReview",ID);
+        assertThat(view.automatic()).isEqualTo(previous);assertThat(view.currentAssessment().decision()).isEqualTo("O");
+        assertThat(view.currentAssessment().checks()).extracting(Check::code).containsExactly("AGE","FIELD","TRAVEL");
+        assertThat(values.get(KEY)).isEqualTo(original);verify(store,never()).save(anyString(),anyString(),anyString(),any());
+        verify(store,never()).assignPerson(anyMap());verify(store,never()).insertFinding(anyMap());
     }
     <T>T jsonValue(String value,Class<T> type){try{return json.readValue(value,type);}catch(Exception e){throw new AssertionError(e);}}
 }

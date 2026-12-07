@@ -22,6 +22,10 @@ record YeobeakAge(String birthDate, String personAge, String displayAge) {
         String text = Normalizer.normalize(answer, Normalizer.Form.NFKC).strip();
         LocalDate received = LocalDate.ofInstant(submittedAt, KOREA);
 
+        var interpreted=AgeAnswer.parse(answer,received);
+        if(interpreted.birthDate()!=null)return fromBirthDate(interpreted.birthDate(),received);
+        if(interpreted.birthYear()!=null){int born=interpreted.birthYear();return new YeobeakAge(null,born+"년생","약 "+(received.getYear()-born)+"세");}
+
         try {
             if (text.matches("[0-9]{8}")) {
                 return fromBirthDate(LocalDate.parse(text, DateTimeFormatter.BASIC_ISO_DATE), received);

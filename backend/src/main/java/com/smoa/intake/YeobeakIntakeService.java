@@ -219,7 +219,7 @@ class YeobeakIntakeService {
         text(answers.name(), 80, true);
         text(answers.residence(), 120, true);
         text(answers.field(), 200, true);
-        text(answers.availability(), 400, true);
+        text(answers.availability(), 400, false);
         text(answers.referral(), 100, false);
         text(answers.notes(), 2000, false);
         text(answers.birthDate(), MAX_FREE_FORMAT_LENGTH, true);

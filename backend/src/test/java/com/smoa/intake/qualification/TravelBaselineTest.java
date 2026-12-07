@@ -19,8 +19,8 @@ class TravelBaselineTest {
     static Facts facts(String residence,Map<String,Boolean> slots) {return new Facts("2000","학생","경영학","",residence,slots,null);}
     static Result evaluate(String place,Map<String,Boolean> slots) throws Exception {return QualificationEngine.evaluate(rules(),facts(place,slots),DAY);}
     @Test void catalogueSeparatesPolicyApprovalsFromTraceableRoughEstimates() throws Exception {
-        var p=profiles();assertThat(p).hasSize(1048);assertThat(p.stream().map(TravelProfile::id).distinct().count()).isEqualTo(1048);
-        assertThat(p.stream().filter(TravelProfile::approved)).hasSize(184).allSatisfy(t->{
+        var p=profiles();assertThat(p).hasSize(977);assertThat(p.stream().map(TravelProfile::id).distinct().count()).isEqualTo(977);
+        assertThat(p.stream().filter(TravelProfile::approved)).hasSize(113).allSatisfy(t->{
             assertThat(t.samples()).isEmpty();assertThat(t.sourceUrl()).isEmpty();assertThat(t.basis().notes()).contains("실측 소요분을 뜻하지 않음");
         });
         assertThat(p.stream().filter(TravelProfile::estimated)).hasSize(864).allSatisfy(t->{
@@ -33,22 +33,22 @@ class TravelBaselineTest {
             var f=facts(place,QualificationEngineTest.mixed());var p=QualificationEngine.travelProfile(rules(),f);
             assertThat(p).as(place).isNotNull();assertThat(p.approved()).as(place).isTrue();
             var r=QualificationEngine.evaluate(rules(),f,DAY);assertThat(r.decision()).as(place).isEqualTo("O");
-            assertThat(r.checks()).anySatisfy(c->{assertThat(c.code()).isEqualTo("WED");assertThat(c.detail()).contains("지도 지정 이동 조건 통과");});
+            assertThat(r.checks()).anySatisfy(c->{assertThat(c.code()).isEqualTo("TRAVEL");assertThat(c.detail()).contains("지도 지정 이동 조건 통과");});
         }
     }
     @Test void coarseResidenceAnswersAndAdministrativeDongNumbersNeedNoManualRegistration() throws Exception {
         for(String place:List.of("천호동","천호 1동","서울 강동구 천호1동","송파구","서울 송파구","오금동","다산","남양주 다산","경기도 남양주시 다산동","별내","구리","하남","송파구 잠실 근처")) {
-            var f=facts(place,QualificationEngineTest.mixed());assertThat(QualificationEngine.travelProfile(rules(),f).approved()).as(place).isTrue();
+            var f=facts(place,Map.of());assertThat(QualificationEngine.travelProfile(rules(),f)).as(place).isNotNull();
             assertThat(evaluate(place,QualificationEngineTest.mixed()).decision()).as(place).isEqualTo("O");
             assertThat(f.residence()).isEqualTo(place);
         }
     }
     @Test void unmarkedPlacesUseRoughEstimatesIncludingDistrictOnlyInputs() throws Exception {
         for(String place:List.of("광화문역","중랑구")) {
-            assertThat(QualificationEngine.travelProfile(rules(),facts(place,Map.of())).estimated()).as(place).isTrue();
+            assertThat(QualificationEngine.travelProfile(rules(),facts(place,Map.of()))).as(place).isNotNull();
             assertThat(evaluate(place,QualificationEngineTest.mixed()).decision()).as(place).isEqualTo("O");
         }
-        for(String place:List.of("의정부역","은평구","서울대입구역","별내별가람역"))assertThat(evaluate(place,QualificationEngineTest.mixed()).decision()).as(place).isEqualTo("REVIEW");
+        for(String place:List.of("의정부역","은평구","별내별가람역"))assertThat(evaluate(place,Map.of()).decision()).as(place).isEqualTo("REVIEW");
     }
     @Test void acceptsColloquialResidenceSpellingsWithoutRequiringADongSuffix() throws Exception {
         for(String place:List.of("천호","천 호","천호동","천호 1동","천호 제1동","천호제일동","천호일동","천호역","천호근방","천호 부근","천호에 살아요","천호입니다",
@@ -60,7 +60,7 @@ class TravelBaselineTest {
             var p=QualificationEngine.travelProfile(rules(),facts(place,QualificationEngineTest.mixed()));
             assertThat(p==null||!p.approved()).as(place).isTrue();
         }
-        assertThat(QualificationEngine.travelProfile(rules(),facts("서울 송파구 신천동",Map.of())).approved()).isTrue();
+        assertThat(evaluate("서울 송파구 신천동",Map.of()).decision()).isEqualTo("O");
     }
     @Test void colloquialMatchingDoesNotGuessAnUnlistedExtensionOrAnUnrelatedLocality() throws Exception {
         for(String place:List.of("별내별가람","다산면","천안","고양 천호동","고양시 오금역","고양 오금역","부산 성내동","수원 장안","건대부속고등학교","천호역에서 버스 30분"))
@@ -77,14 +77,24 @@ class TravelBaselineTest {
         var uncertain=new Facts("2000","학생","경영학","","군자역",QualificationEngineTest.mixed(),"__unknown__");
         assertThat(QualificationEngine.evaluate(rules(),uncertain,DAY).decision()).isEqualTo("REVIEW");
     }
-    @Test void approvalNeverBypassesAgeFieldOrWeeklyAttendanceAndDoesNotExpireAsAnObservation() throws Exception {
+    @Test void approvalNeverBypassesAgeOrFieldAndDoesNotRequireWeeklyAttendanceOrExpireAsAnObservation() throws Exception {
         var r=rules();var yes=QualificationEngineTest.mixed();
         assertThat(QualificationEngine.evaluate(r,new Facts("1990","학생","경영학","","송파구",yes,null),DAY).decision()).isEqualTo("X");
         assertThat(QualificationEngine.evaluate(r,new Facts("2000","학생","의예과","","다산",yes,null),DAY).decision()).isEqualTo("X");
         var noFriday=new HashMap<>(yes);noFriday.put("FRI_AM",false);noFriday.put("FRI_PM",false);
-        assertThat(evaluate("하남검단산역",noFriday).decision()).isEqualTo("X");
-        assertThat(evaluate("송파구",Map.of("MON_AM",true)).decision()).isEqualTo("REVIEW");
+        assertThat(evaluate("하남검단산역",noFriday).decision()).isEqualTo("O");
+        assertThat(evaluate("송파구",Map.of()).decision()).isEqualTo("O");
         assertThat(QualificationEngine.evaluate(r,facts("모란역",yes),DAY,DAY.plusDays(180)).decision()).isEqualTo("O");
+    }
+    @Test void nearbyStationsAndCampusesUseStationOnlyTimesAndConsistentLooseNames() throws Exception {
+        for(var example:Map.of("약수",30,"옥수",40,"안암",40,"한성대입구",35,"성신여대",40,"운정그린캠퍼스",45).entrySet()){
+            var p=QualificationEngine.travelProfile(rules(),facts(example.getKey(),Map.of()));
+            assertThat(p).as(example.getKey()).isNotNull();assertThat(p.basis().upperMinutes()).isEqualTo(example.getValue());
+            assertThat(p.basis().notes()).contains("접근시간 0분");
+            assertThat(evaluate(example.getKey(),Map.of()).decision()).as(example.getKey()).isEqualTo("O");
+        }
+        for(String place:List.of("옥수","옥수동","옥수역","서울 성동구 옥수동","안암","안암동","안암역","한성대","성신여대수정캠퍼스","성신여대운정그린캠퍼스"))
+            assertThat(evaluate(place,Map.of()).decision()).as(place).isEqualTo("O");
     }
     @Test void directMapEvidenceStillOverridesAnUnmarkedEstimatedPlace() throws Exception {
         var p=new ArrayList<>(profiles());p.add(QualificationEngineTest.route("manual","광화문역",60,DAY));

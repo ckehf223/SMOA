@@ -1,0 +1,4754 @@
+{
+  "version": "field-schedule-20261207-v2",
+  "asOf": "2026-12-07",
+  "basis": "학과·직종 명칭에 대한 운영용 추정 규칙. 개인 일정·성향이나 실측 확률이 아님. 실제 요일별 참여 응답을 판별에 사용하지 않음.",
+  "tendencies": {
+    "MORNING": "오전 가능성",
+    "EVENING": "저녁 가능성",
+    "FLEXIBLE": "오전·저녁 조정 가능성",
+    "DIFFICULT": "고정 시간 확보 어려움 가능성 · 검토",
+    "REVIEW": "정보 부족·변동 가능성 · 검토",
+    "EXCLUDE": "사용자 지정 제외"
+  },
+  "profiles": [
+    {
+      "id": "field-ebfd74e3c89bfbc3",
+      "kind": "STUDENT",
+      "label": "국어국문학과",
+      "aliases": [
+        "국어국문학과",
+        "국어국문",
+        "국어국문학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 시간 확보 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-4ce5e2c1cd3f84b5",
+      "kind": "STUDENT",
+      "label": "영어영문학과",
+      "aliases": [
+        "영어영문학과",
+        "영어영문",
+        "영어영문학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 시간 확보 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-2b536f7ab0c3ffb0",
+      "kind": "STUDENT",
+      "label": "중어중문학과",
+      "aliases": [
+        "중어중문학과",
+        "중어중문",
+        "중어중문학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 시간 확보 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-91ff869f90b2702e",
+      "kind": "STUDENT",
+      "label": "일어일문학과",
+      "aliases": [
+        "일어일문학과",
+        "일어일문",
+        "일어일문학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 시간 확보 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-482af95536a8f435",
+      "kind": "STUDENT",
+      "label": "독어독문학과",
+      "aliases": [
+        "독어독문학과",
+        "독어독문",
+        "독어독문학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 시간 확보 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-2a28dd448a6a110a",
+      "kind": "STUDENT",
+      "label": "불어불문학과",
+      "aliases": [
+        "불어불문학과",
+        "불어불문",
+        "불어불문학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 시간 확보 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-6f6c60d421a6a027",
+      "kind": "STUDENT",
+      "label": "스페인어학과",
+      "aliases": [
+        "스페인어학과",
+        "스페인어",
+        "스페인어학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 시간 확보 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-cf55153d1e3a6f8c",
+      "kind": "STUDENT",
+      "label": "러시아어학과",
+      "aliases": [
+        "러시아어학과",
+        "러시아어",
+        "러시아어학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 시간 확보 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-ab8fae36fff5edd0",
+      "kind": "STUDENT",
+      "label": "언어학과",
+      "aliases": [
+        "언어학과",
+        "언어",
+        "언어학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 시간 확보 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-9d803cef77b659d7",
+      "kind": "STUDENT",
+      "label": "사학과",
+      "aliases": [
+        "사학과",
+        "사학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 시간 확보 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-94863ee62ecadada",
+      "kind": "STUDENT",
+      "label": "철학과",
+      "aliases": [
+        "철학과",
+        "철학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 시간 확보 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-703f1202208201ee",
+      "kind": "STUDENT",
+      "label": "고고학과",
+      "aliases": [
+        "고고학과",
+        "고고",
+        "고고학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 시간 확보 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-3fb23599652e6653",
+      "kind": "STUDENT",
+      "label": "문헌정보학과",
+      "aliases": [
+        "문헌정보학과",
+        "문헌정보",
+        "문헌정보학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 시간 확보 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-9e9e4408b01ffe8d",
+      "kind": "STUDENT",
+      "label": "문화인류학과",
+      "aliases": [
+        "문화인류학과",
+        "문화인류",
+        "문화인류학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 시간 확보 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-3e44eeed066b3680",
+      "kind": "STUDENT",
+      "label": "문화콘텐츠학과",
+      "aliases": [
+        "문화콘텐츠학과",
+        "문화콘텐츠",
+        "문화콘텐츠학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 시간 확보 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-bb7474196f61ee22",
+      "kind": "STUDENT",
+      "label": "경영학과",
+      "aliases": [
+        "경영학과",
+        "경영",
+        "경영학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 후보입니다. 실습·제작·수업 형태에 따라 달라질 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-80010f77a997a4f8",
+      "kind": "STUDENT",
+      "label": "경제학과",
+      "aliases": [
+        "경제학과",
+        "경제",
+        "경제학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 후보입니다. 실습·제작·수업 형태에 따라 달라질 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-729e7e24bbfd35f1",
+      "kind": "STUDENT",
+      "label": "회계학과",
+      "aliases": [
+        "회계학과",
+        "회계",
+        "회계학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 후보입니다. 실습·제작·수업 형태에 따라 달라질 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-680cb8360b8bb70e",
+      "kind": "STUDENT",
+      "label": "세무학과",
+      "aliases": [
+        "세무학과",
+        "세무",
+        "세무학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 후보입니다. 실습·제작·수업 형태에 따라 달라질 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-3fb5766a40c80be4",
+      "kind": "STUDENT",
+      "label": "무역학과",
+      "aliases": [
+        "무역학과",
+        "무역",
+        "무역학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 후보입니다. 실습·제작·수업 형태에 따라 달라질 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-b3c23cfc461d736d",
+      "kind": "STUDENT",
+      "label": "국제통상학과",
+      "aliases": [
+        "국제통상학과",
+        "국제통상",
+        "국제통상학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 후보입니다. 실습·제작·수업 형태에 따라 달라질 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-8b92118cb05b7aef",
+      "kind": "STUDENT",
+      "label": "금융학과",
+      "aliases": [
+        "금융학과",
+        "금융",
+        "금융학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 후보입니다. 실습·제작·수업 형태에 따라 달라질 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-9467552cc1687612",
+      "kind": "STUDENT",
+      "label": "행정학과",
+      "aliases": [
+        "행정학과",
+        "행정",
+        "행정학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 후보입니다. 실습·제작·수업 형태에 따라 달라질 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-6e7a7452dcd3a614",
+      "kind": "STUDENT",
+      "label": "정치외교학과",
+      "aliases": [
+        "정치외교학과",
+        "정치외교",
+        "정치외교학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 후보입니다. 실습·제작·수업 형태에 따라 달라질 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-9286bea12c9611da",
+      "kind": "STUDENT",
+      "label": "법학과",
+      "aliases": [
+        "법학과",
+        "법학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 후보입니다. 실습·제작·수업 형태에 따라 달라질 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-e43c7f3c78f266f6",
+      "kind": "STUDENT",
+      "label": "사회학과",
+      "aliases": [
+        "사회학과",
+        "사회",
+        "사회학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 후보입니다. 실습·제작·수업 형태에 따라 달라질 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-b7759017bac43747",
+      "kind": "STUDENT",
+      "label": "심리학과",
+      "aliases": [
+        "심리학과",
+        "심리",
+        "심리학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 후보입니다. 실습·제작·수업 형태에 따라 달라질 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-ebf6532b7d6b6137",
+      "kind": "STUDENT",
+      "label": "사회복지학과",
+      "aliases": [
+        "사회복지학과",
+        "사회복지",
+        "사회복지학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 후보입니다. 실습·제작·수업 형태에 따라 달라질 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-b8d9ccddd73c9834",
+      "kind": "STUDENT",
+      "label": "미디어커뮤니케이션학과",
+      "aliases": [
+        "미디어커뮤니케이션학과",
+        "미디어커뮤니케이션",
+        "미디어커뮤니케이션학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 후보입니다. 실습·제작·수업 형태에 따라 달라질 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-1d40eca194547e96",
+      "kind": "STUDENT",
+      "label": "광고홍보학과",
+      "aliases": [
+        "광고홍보학과",
+        "광고홍보",
+        "광고홍보학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 후보입니다. 실습·제작·수업 형태에 따라 달라질 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-4dfe8540640b2b94",
+      "kind": "STUDENT",
+      "label": "국제학과",
+      "aliases": [
+        "국제학과",
+        "국제",
+        "국제학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 후보입니다. 실습·제작·수업 형태에 따라 달라질 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-18e087ea45838503",
+      "kind": "STUDENT",
+      "label": "소비자학과",
+      "aliases": [
+        "소비자학과",
+        "소비자",
+        "소비자학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 후보입니다. 실습·제작·수업 형태에 따라 달라질 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-30d9de3c7b24a6cf",
+      "kind": "STUDENT",
+      "label": "도시사회학과",
+      "aliases": [
+        "도시사회학과",
+        "도시사회",
+        "도시사회학"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업을 가정하면 저녁 후보입니다. 실습·제작·수업 형태에 따라 달라질 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-cee5a84c72a29bb1",
+      "kind": "STUDENT",
+      "label": "컴퓨터공학과",
+      "aliases": [
+        "컴퓨터공학과",
+        "컴퓨터공",
+        "컴퓨터공학"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "프로젝트·캡스톤·팀 작업에 따른 시간 변동 가능성이 있어 보수적으로 검토합니다. 개발 직장인과 학부생은 별도 규칙입니다.",
+      "sourceUrls": [
+        "https://cs.sunmoon.ac.kr/cs/cm/cntnts/cntntsView.do?cntntsId=239020&mi=40276"
+      ]
+    },
+    {
+      "id": "field-4be5b2a58e6c08b5",
+      "kind": "STUDENT",
+      "label": "소프트웨어학과",
+      "aliases": [
+        "소프트웨어학과",
+        "소프트웨어",
+        "소프트웨어학"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "프로젝트·캡스톤·팀 작업에 따른 시간 변동 가능성이 있어 보수적으로 검토합니다. 개발 직장인과 학부생은 별도 규칙입니다.",
+      "sourceUrls": [
+        "https://cs.sunmoon.ac.kr/cs/cm/cntnts/cntntsView.do?cntntsId=239020&mi=40276"
+      ]
+    },
+    {
+      "id": "field-be52ece3db4f24d6",
+      "kind": "STUDENT",
+      "label": "인공지능학과",
+      "aliases": [
+        "인공지능학과",
+        "인공지능",
+        "인공지능학"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "프로젝트·캡스톤·팀 작업에 따른 시간 변동 가능성이 있어 보수적으로 검토합니다. 개발 직장인과 학부생은 별도 규칙입니다.",
+      "sourceUrls": [
+        "https://cs.sunmoon.ac.kr/cs/cm/cntnts/cntntsView.do?cntntsId=239020&mi=40276"
+      ]
+    },
+    {
+      "id": "field-4fcb0a75321410e2",
+      "kind": "STUDENT",
+      "label": "AI학과",
+      "aliases": [
+        "AI학과",
+        "AI",
+        "AI학"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "프로젝트·캡스톤·팀 작업에 따른 시간 변동 가능성이 있어 보수적으로 검토합니다. 개발 직장인과 학부생은 별도 규칙입니다.",
+      "sourceUrls": [
+        "https://cs.sunmoon.ac.kr/cs/cm/cntnts/cntntsView.do?cntntsId=239020&mi=40276"
+      ]
+    },
+    {
+      "id": "field-2d61183af6e2069c",
+      "kind": "STUDENT",
+      "label": "데이터사이언스학과",
+      "aliases": [
+        "데이터사이언스학과",
+        "데이터사이언스",
+        "데이터사이언스학"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "프로젝트·캡스톤·팀 작업에 따른 시간 변동 가능성이 있어 보수적으로 검토합니다. 개발 직장인과 학부생은 별도 규칙입니다.",
+      "sourceUrls": [
+        "https://cs.sunmoon.ac.kr/cs/cm/cntnts/cntntsView.do?cntntsId=239020&mi=40276"
+      ]
+    },
+    {
+      "id": "field-aa67dfa7bc96dbf1",
+      "kind": "STUDENT",
+      "label": "빅데이터학과",
+      "aliases": [
+        "빅데이터학과",
+        "빅데이터",
+        "빅데이터학"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "프로젝트·캡스톤·팀 작업에 따른 시간 변동 가능성이 있어 보수적으로 검토합니다. 개발 직장인과 학부생은 별도 규칙입니다.",
+      "sourceUrls": [
+        "https://cs.sunmoon.ac.kr/cs/cm/cntnts/cntntsView.do?cntntsId=239020&mi=40276"
+      ]
+    },
+    {
+      "id": "field-e70fab49a03f13dc",
+      "kind": "STUDENT",
+      "label": "정보보안학과",
+      "aliases": [
+        "정보보안학과",
+        "정보보안",
+        "정보보안학"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "프로젝트·캡스톤·팀 작업에 따른 시간 변동 가능성이 있어 보수적으로 검토합니다. 개발 직장인과 학부생은 별도 규칙입니다.",
+      "sourceUrls": [
+        "https://cs.sunmoon.ac.kr/cs/cm/cntnts/cntntsView.do?cntntsId=239020&mi=40276"
+      ]
+    },
+    {
+      "id": "field-975a502cd1fb4976",
+      "kind": "STUDENT",
+      "label": "사이버보안학과",
+      "aliases": [
+        "사이버보안학과",
+        "사이버보안",
+        "사이버보안학"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "프로젝트·캡스톤·팀 작업에 따른 시간 변동 가능성이 있어 보수적으로 검토합니다. 개발 직장인과 학부생은 별도 규칙입니다.",
+      "sourceUrls": [
+        "https://cs.sunmoon.ac.kr/cs/cm/cntnts/cntntsView.do?cntntsId=239020&mi=40276"
+      ]
+    },
+    {
+      "id": "field-e82102c26176ef6b",
+      "kind": "STUDENT",
+      "label": "정보통신공학과",
+      "aliases": [
+        "정보통신공학과",
+        "정보통신공",
+        "정보통신공학"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "프로젝트·캡스톤·팀 작업에 따른 시간 변동 가능성이 있어 보수적으로 검토합니다. 개발 직장인과 학부생은 별도 규칙입니다.",
+      "sourceUrls": [
+        "https://cs.sunmoon.ac.kr/cs/cm/cntnts/cntntsView.do?cntntsId=239020&mi=40276"
+      ]
+    },
+    {
+      "id": "field-6fea9fb7753e2017",
+      "kind": "STUDENT",
+      "label": "컴퓨터교육과",
+      "aliases": [
+        "컴퓨터교육과",
+        "컴퓨터교육"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "프로젝트·캡스톤·팀 작업에 따른 시간 변동 가능성이 있어 보수적으로 검토합니다. 개발 직장인과 학부생은 별도 규칙입니다.",
+      "sourceUrls": [
+        "https://cs.sunmoon.ac.kr/cs/cm/cntnts/cntntsView.do?cntntsId=239020&mi=40276"
+      ]
+    },
+    {
+      "id": "field-f8fe5c9ddcf01128",
+      "kind": "STUDENT",
+      "label": "디지털콘텐츠학과",
+      "aliases": [
+        "디지털콘텐츠학과",
+        "디지털콘텐츠",
+        "디지털콘텐츠학"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "프로젝트·캡스톤·팀 작업에 따른 시간 변동 가능성이 있어 보수적으로 검토합니다. 개발 직장인과 학부생은 별도 규칙입니다.",
+      "sourceUrls": [
+        "https://cs.sunmoon.ac.kr/cs/cm/cntnts/cntntsView.do?cntntsId=239020&mi=40276"
+      ]
+    },
+    {
+      "id": "field-001c0c6c671f0a15",
+      "kind": "STUDENT",
+      "label": "게임소프트웨어학과",
+      "aliases": [
+        "게임소프트웨어학과",
+        "게임소프트웨어",
+        "게임소프트웨어학"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "프로젝트·캡스톤·팀 작업에 따른 시간 변동 가능성이 있어 보수적으로 검토합니다. 개발 직장인과 학부생은 별도 규칙입니다.",
+      "sourceUrls": [
+        "https://cs.sunmoon.ac.kr/cs/cm/cntnts/cntntsView.do?cntntsId=239020&mi=40276"
+      ]
+    },
+    {
+      "id": "field-a9fca1639a5e4fe0",
+      "kind": "STUDENT",
+      "label": "수학과",
+      "aliases": [
+        "수학과",
+        "수학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실험·연구실·세미나의 운영 형태가 달라 학과명만으로 고정 시간 확보를 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-41a83313dd247b35",
+      "kind": "STUDENT",
+      "label": "통계학과",
+      "aliases": [
+        "통계학과",
+        "통계",
+        "통계학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실험·연구실·세미나의 운영 형태가 달라 학과명만으로 고정 시간 확보를 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-721fb48a83e60b3a",
+      "kind": "STUDENT",
+      "label": "물리학과",
+      "aliases": [
+        "물리학과",
+        "물리",
+        "물리학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실험·연구실·세미나의 운영 형태가 달라 학과명만으로 고정 시간 확보를 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-d0d56b79f86c00ca",
+      "kind": "STUDENT",
+      "label": "화학과",
+      "aliases": [
+        "화학과",
+        "화학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실험·연구실·세미나의 운영 형태가 달라 학과명만으로 고정 시간 확보를 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-893be7d9f4b1c99b",
+      "kind": "STUDENT",
+      "label": "생명과학과",
+      "aliases": [
+        "생명과학과",
+        "생명과",
+        "생명과학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실험·연구실·세미나의 운영 형태가 달라 학과명만으로 고정 시간 확보를 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-40f5893f550fa107",
+      "kind": "STUDENT",
+      "label": "생물학과",
+      "aliases": [
+        "생물학과",
+        "생물",
+        "생물학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실험·연구실·세미나의 운영 형태가 달라 학과명만으로 고정 시간 확보를 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-c6e5b28a3bb79af7",
+      "kind": "STUDENT",
+      "label": "미생물학과",
+      "aliases": [
+        "미생물학과",
+        "미생물",
+        "미생물학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실험·연구실·세미나의 운영 형태가 달라 학과명만으로 고정 시간 확보를 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-1f97e506eb57ee96",
+      "kind": "STUDENT",
+      "label": "생화학과",
+      "aliases": [
+        "생화학과",
+        "생화",
+        "생화학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실험·연구실·세미나의 운영 형태가 달라 학과명만으로 고정 시간 확보를 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-4e6fcc36e763c015",
+      "kind": "STUDENT",
+      "label": "지구환경과학과",
+      "aliases": [
+        "지구환경과학과",
+        "지구환경과",
+        "지구환경과학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실험·연구실·세미나의 운영 형태가 달라 학과명만으로 고정 시간 확보를 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-155c98dc404ba6c6",
+      "kind": "STUDENT",
+      "label": "천문학과",
+      "aliases": [
+        "천문학과",
+        "천문",
+        "천문학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실험·연구실·세미나의 운영 형태가 달라 학과명만으로 고정 시간 확보를 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-bf856369a5c1875f",
+      "kind": "STUDENT",
+      "label": "식품영양학과",
+      "aliases": [
+        "식품영양학과",
+        "식품영양",
+        "식품영양학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실험·연구실·세미나의 운영 형태가 달라 학과명만으로 고정 시간 확보를 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-cd8e4d2bb8b4c556",
+      "kind": "STUDENT",
+      "label": "환경과학과",
+      "aliases": [
+        "환경과학과",
+        "환경과",
+        "환경과학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실험·연구실·세미나의 운영 형태가 달라 학과명만으로 고정 시간 확보를 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-4942c5dfe40ffd24",
+      "kind": "STUDENT",
+      "label": "해양과학과",
+      "aliases": [
+        "해양과학과",
+        "해양과",
+        "해양과학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실험·연구실·세미나의 운영 형태가 달라 학과명만으로 고정 시간 확보를 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-3ed04b05d15014f3",
+      "kind": "STUDENT",
+      "label": "농생명과학과",
+      "aliases": [
+        "농생명과학과",
+        "농생명과",
+        "농생명과학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실험·연구실·세미나의 운영 형태가 달라 학과명만으로 고정 시간 확보를 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-486e68ceccb1d782",
+      "kind": "STUDENT",
+      "label": "기계공학과",
+      "aliases": [
+        "기계공학과",
+        "기계공",
+        "기계공학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "설계·실험·캡스톤·현장실습의 마감과 공동 작업으로 일정 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-7695b99975355e74",
+      "kind": "STUDENT",
+      "label": "전기공학과",
+      "aliases": [
+        "전기공학과",
+        "전기공",
+        "전기공학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "설계·실험·캡스톤·현장실습의 마감과 공동 작업으로 일정 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-334594274d539294",
+      "kind": "STUDENT",
+      "label": "전자공학과",
+      "aliases": [
+        "전자공학과",
+        "전자공",
+        "전자공학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "설계·실험·캡스톤·현장실습의 마감과 공동 작업으로 일정 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-6aab63ffefc6e3fa",
+      "kind": "STUDENT",
+      "label": "반도체공학과",
+      "aliases": [
+        "반도체공학과",
+        "반도체공",
+        "반도체공학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "설계·실험·캡스톤·현장실습의 마감과 공동 작업으로 일정 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-79949c6baa36b07a",
+      "kind": "STUDENT",
+      "label": "신소재공학과",
+      "aliases": [
+        "신소재공학과",
+        "신소재공",
+        "신소재공학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "설계·실험·캡스톤·현장실습의 마감과 공동 작업으로 일정 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-7be310ecf1dcde38",
+      "kind": "STUDENT",
+      "label": "화학공학과",
+      "aliases": [
+        "화학공학과",
+        "화학공",
+        "화학공학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "설계·실험·캡스톤·현장실습의 마감과 공동 작업으로 일정 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-9ee41e23a64194ec",
+      "kind": "STUDENT",
+      "label": "생명공학과",
+      "aliases": [
+        "생명공학과",
+        "생명공",
+        "생명공학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "설계·실험·캡스톤·현장실습의 마감과 공동 작업으로 일정 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-86a504366404580f",
+      "kind": "STUDENT",
+      "label": "산업공학과",
+      "aliases": [
+        "산업공학과",
+        "산업공",
+        "산업공학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "설계·실험·캡스톤·현장실습의 마감과 공동 작업으로 일정 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-919d28c72fc42eb9",
+      "kind": "STUDENT",
+      "label": "안전공학과",
+      "aliases": [
+        "안전공학과",
+        "안전공",
+        "안전공학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "설계·실험·캡스톤·현장실습의 마감과 공동 작업으로 일정 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-0ccddf2cecd1f87a",
+      "kind": "STUDENT",
+      "label": "토목공학과",
+      "aliases": [
+        "토목공학과",
+        "토목공",
+        "토목공학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "설계·실험·캡스톤·현장실습의 마감과 공동 작업으로 일정 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-ea254b5f826f84a5",
+      "kind": "STUDENT",
+      "label": "환경공학과",
+      "aliases": [
+        "환경공학과",
+        "환경공",
+        "환경공학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "설계·실험·캡스톤·현장실습의 마감과 공동 작업으로 일정 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-9981616b4dd36f3f",
+      "kind": "STUDENT",
+      "label": "건축공학과",
+      "aliases": [
+        "건축공학과",
+        "건축공",
+        "건축공학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "설계·실험·캡스톤·현장실습의 마감과 공동 작업으로 일정 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-bf7881b9a9215126",
+      "kind": "STUDENT",
+      "label": "건축학과",
+      "aliases": [
+        "건축학과",
+        "건축",
+        "건축학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "설계·실험·캡스톤·현장실습의 마감과 공동 작업으로 일정 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-50374f6728a9b286",
+      "kind": "STUDENT",
+      "label": "도시공학과",
+      "aliases": [
+        "도시공학과",
+        "도시공",
+        "도시공학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "설계·실험·캡스톤·현장실습의 마감과 공동 작업으로 일정 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-0920c9dddad03a45",
+      "kind": "STUDENT",
+      "label": "교통공학과",
+      "aliases": [
+        "교통공학과",
+        "교통공",
+        "교통공학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "설계·실험·캡스톤·현장실습의 마감과 공동 작업으로 일정 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-d36105e775870422",
+      "kind": "STUDENT",
+      "label": "항공우주공학과",
+      "aliases": [
+        "항공우주공학과",
+        "항공우주공",
+        "항공우주공학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "설계·실험·캡스톤·현장실습의 마감과 공동 작업으로 일정 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-68ea76b91a0f3b1d",
+      "kind": "STUDENT",
+      "label": "자동차공학과",
+      "aliases": [
+        "자동차공학과",
+        "자동차공",
+        "자동차공학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "설계·실험·캡스톤·현장실습의 마감과 공동 작업으로 일정 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-df24b928d3793033",
+      "kind": "STUDENT",
+      "label": "조선해양공학과",
+      "aliases": [
+        "조선해양공학과",
+        "조선해양공",
+        "조선해양공학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "설계·실험·캡스톤·현장실습의 마감과 공동 작업으로 일정 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-113cd783b1d78382",
+      "kind": "STUDENT",
+      "label": "로봇공학과",
+      "aliases": [
+        "로봇공학과",
+        "로봇공",
+        "로봇공학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "설계·실험·캡스톤·현장실습의 마감과 공동 작업으로 일정 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-62b52fcbc327f4c8",
+      "kind": "STUDENT",
+      "label": "에너지공학과",
+      "aliases": [
+        "에너지공학과",
+        "에너지공",
+        "에너지공학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "설계·실험·캡스톤·현장실습의 마감과 공동 작업으로 일정 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-91e3f9bcc049432c",
+      "kind": "STUDENT",
+      "label": "시각디자인학과",
+      "aliases": [
+        "시각디자인학과",
+        "시각디자인",
+        "시각디자인학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실기·전시·촬영·공동 작업과 마감 때문에 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-62f8fea4670b4225",
+      "kind": "STUDENT",
+      "label": "산업디자인학과",
+      "aliases": [
+        "산업디자인학과",
+        "산업디자인",
+        "산업디자인학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실기·전시·촬영·공동 작업과 마감 때문에 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-64cf85de0b918832",
+      "kind": "STUDENT",
+      "label": "제품디자인학과",
+      "aliases": [
+        "제품디자인학과",
+        "제품디자인",
+        "제품디자인학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실기·전시·촬영·공동 작업과 마감 때문에 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-b3bf9358dddb9d0f",
+      "kind": "STUDENT",
+      "label": "실내디자인학과",
+      "aliases": [
+        "실내디자인학과",
+        "실내디자인",
+        "실내디자인학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실기·전시·촬영·공동 작업과 마감 때문에 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-1003da837c94a3fe",
+      "kind": "STUDENT",
+      "label": "패션디자인학과",
+      "aliases": [
+        "패션디자인학과",
+        "패션디자인",
+        "패션디자인학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실기·전시·촬영·공동 작업과 마감 때문에 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-a9c8d070e9d38fe3",
+      "kind": "STUDENT",
+      "label": "의상학과",
+      "aliases": [
+        "의상학과",
+        "의상",
+        "의상학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실기·전시·촬영·공동 작업과 마감 때문에 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-757a13c946b55c61",
+      "kind": "STUDENT",
+      "label": "회화과",
+      "aliases": [
+        "회화과"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실기·전시·촬영·공동 작업과 마감 때문에 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-9d8bab5fd842698e",
+      "kind": "STUDENT",
+      "label": "서양화과",
+      "aliases": [
+        "서양화과",
+        "서양화"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실기·전시·촬영·공동 작업과 마감 때문에 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-8c86c5d7d8c2eddf",
+      "kind": "STUDENT",
+      "label": "동양화과",
+      "aliases": [
+        "동양화과",
+        "동양화"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실기·전시·촬영·공동 작업과 마감 때문에 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-a6e2be20e692283e",
+      "kind": "STUDENT",
+      "label": "조소과",
+      "aliases": [
+        "조소과"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실기·전시·촬영·공동 작업과 마감 때문에 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-ee804f0d8636397d",
+      "kind": "STUDENT",
+      "label": "공예과",
+      "aliases": [
+        "공예과"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실기·전시·촬영·공동 작업과 마감 때문에 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-381c805cf9f76fd3",
+      "kind": "STUDENT",
+      "label": "사진학과",
+      "aliases": [
+        "사진학과",
+        "사진",
+        "사진학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실기·전시·촬영·공동 작업과 마감 때문에 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-c413f25662804778",
+      "kind": "STUDENT",
+      "label": "애니메이션학과",
+      "aliases": [
+        "애니메이션학과",
+        "애니메이션",
+        "애니메이션학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실기·전시·촬영·공동 작업과 마감 때문에 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-95d01c8f23279ecb",
+      "kind": "STUDENT",
+      "label": "만화웹툰학과",
+      "aliases": [
+        "만화웹툰학과",
+        "만화웹툰",
+        "만화웹툰학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실기·전시·촬영·공동 작업과 마감 때문에 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-f3d83b5844e70c0a",
+      "kind": "STUDENT",
+      "label": "영상디자인학과",
+      "aliases": [
+        "영상디자인학과",
+        "영상디자인",
+        "영상디자인학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "실기·전시·촬영·공동 작업과 마감 때문에 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-528e718d40335f26",
+      "kind": "STUDENT",
+      "label": "교육학과",
+      "aliases": [
+        "교육학과",
+        "교육",
+        "교육학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업이면 저녁 후보이지만 교육·보육 실습과 방과후 활동 여부가 달라 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-ab3d6a38025b7661",
+      "kind": "STUDENT",
+      "label": "초등교육과",
+      "aliases": [
+        "초등교육과",
+        "초등교육"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업이면 저녁 후보이지만 교육·보육 실습과 방과후 활동 여부가 달라 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-8c558543d9d25f9f",
+      "kind": "STUDENT",
+      "label": "유아교육과",
+      "aliases": [
+        "유아교육과",
+        "유아교육"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업이면 저녁 후보이지만 교육·보육 실습과 방과후 활동 여부가 달라 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-bb24b5ae74e27be5",
+      "kind": "STUDENT",
+      "label": "특수교육과",
+      "aliases": [
+        "특수교육과",
+        "특수교육"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업이면 저녁 후보이지만 교육·보육 실습과 방과후 활동 여부가 달라 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-678c3130c09ed3c1",
+      "kind": "STUDENT",
+      "label": "국어교육과",
+      "aliases": [
+        "국어교육과",
+        "국어교육"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업이면 저녁 후보이지만 교육·보육 실습과 방과후 활동 여부가 달라 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-8ee2dd082d8a5286",
+      "kind": "STUDENT",
+      "label": "영어교육과",
+      "aliases": [
+        "영어교육과",
+        "영어교육"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업이면 저녁 후보이지만 교육·보육 실습과 방과후 활동 여부가 달라 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-b8d1144ab4248162",
+      "kind": "STUDENT",
+      "label": "수학교육과",
+      "aliases": [
+        "수학교육과",
+        "수학교육"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업이면 저녁 후보이지만 교육·보육 실습과 방과후 활동 여부가 달라 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-a0bec0cab1eaf69e",
+      "kind": "STUDENT",
+      "label": "사회교육과",
+      "aliases": [
+        "사회교육과",
+        "사회교육"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업이면 저녁 후보이지만 교육·보육 실습과 방과후 활동 여부가 달라 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-188f85951c66a348",
+      "kind": "STUDENT",
+      "label": "과학교육과",
+      "aliases": [
+        "과학교육과",
+        "과학교육"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업이면 저녁 후보이지만 교육·보육 실습과 방과후 활동 여부가 달라 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-34450d486cecf3d3",
+      "kind": "STUDENT",
+      "label": "역사교육과",
+      "aliases": [
+        "역사교육과",
+        "역사교육"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업이면 저녁 후보이지만 교육·보육 실습과 방과후 활동 여부가 달라 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-628a8b3b899e0066",
+      "kind": "STUDENT",
+      "label": "가정교육과",
+      "aliases": [
+        "가정교육과",
+        "가정교육"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업이면 저녁 후보이지만 교육·보육 실습과 방과후 활동 여부가 달라 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-2ed8a271d3a986de",
+      "kind": "STUDENT",
+      "label": "윤리교육과",
+      "aliases": [
+        "윤리교육과",
+        "윤리교육"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "일반 주간 학부 수업이면 저녁 후보이지만 교육·보육 실습과 방과후 활동 여부가 달라 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-365ea00981bbd2b2",
+      "kind": "STUDENT",
+      "label": "호텔경영학과",
+      "aliases": [
+        "호텔경영학과",
+        "호텔경영",
+        "호텔경영학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "현장·매장 실습과 서비스 근무 시간에 따라 오전·저녁 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-93de30e77ecb468a",
+      "kind": "STUDENT",
+      "label": "관광경영학과",
+      "aliases": [
+        "관광경영학과",
+        "관광경영",
+        "관광경영학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "현장·매장 실습과 서비스 근무 시간에 따라 오전·저녁 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-c7628fef9f749587",
+      "kind": "STUDENT",
+      "label": "외식경영학과",
+      "aliases": [
+        "외식경영학과",
+        "외식경영",
+        "외식경영학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "현장·매장 실습과 서비스 근무 시간에 따라 오전·저녁 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-b237304143cdec67",
+      "kind": "STUDENT",
+      "label": "항공서비스학과",
+      "aliases": [
+        "항공서비스학과",
+        "항공서비스",
+        "항공서비스학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "현장·매장 실습과 서비스 근무 시간에 따라 오전·저녁 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-36de5e068029ba73",
+      "kind": "STUDENT",
+      "label": "호텔조리학과",
+      "aliases": [
+        "호텔조리학과",
+        "호텔조리",
+        "호텔조리학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "현장·매장 실습과 서비스 근무 시간에 따라 오전·저녁 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-4c4b890afb76fcb8",
+      "kind": "STUDENT",
+      "label": "조리과",
+      "aliases": [
+        "조리과"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "현장·매장 실습과 서비스 근무 시간에 따라 오전·저녁 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-5670dead3b3954b7",
+      "kind": "STUDENT",
+      "label": "제과제빵학과",
+      "aliases": [
+        "제과제빵학과",
+        "제과제빵",
+        "제과제빵학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "현장·매장 실습과 서비스 근무 시간에 따라 오전·저녁 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-0cf5809d21633c9d",
+      "kind": "STUDENT",
+      "label": "미용학과",
+      "aliases": [
+        "미용학과",
+        "미용",
+        "미용학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "현장·매장 실습과 서비스 근무 시간에 따라 오전·저녁 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-14ad2c4466d2e4b3",
+      "kind": "STUDENT",
+      "label": "뷰티디자인학과",
+      "aliases": [
+        "뷰티디자인학과",
+        "뷰티디자인",
+        "뷰티디자인학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "현장·매장 실습과 서비스 근무 시간에 따라 오전·저녁 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-b1a5304d2d9882b8",
+      "kind": "STUDENT",
+      "label": "피부미용과",
+      "aliases": [
+        "피부미용과",
+        "피부미용"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "현장·매장 실습과 서비스 근무 시간에 따라 오전·저녁 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-16662569db10a5a8",
+      "kind": "STUDENT",
+      "label": "헤어디자인과",
+      "aliases": [
+        "헤어디자인과",
+        "헤어디자인"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "현장·매장 실습과 서비스 근무 시간에 따라 오전·저녁 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-54b3200f78925431",
+      "kind": "STUDENT",
+      "label": "반려동물학과",
+      "aliases": [
+        "반려동물학과",
+        "반려동물",
+        "반려동물학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "현장·매장 실습과 서비스 근무 시간에 따라 오전·저녁 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-314c4514c9eea9d6",
+      "kind": "STUDENT",
+      "label": "동물보건학과",
+      "aliases": [
+        "동물보건학과",
+        "동물보건",
+        "동물보건학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "현장·매장 실습과 서비스 근무 시간에 따라 오전·저녁 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-fa3af987e632d798",
+      "kind": "STUDENT",
+      "label": "체육학과",
+      "aliases": [
+        "체육학과",
+        "체육",
+        "체육학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "선수 여부·훈련·지도 활동이 달라 전공명만으로 고정 시간을 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-20fffe28191cdccc",
+      "kind": "STUDENT",
+      "label": "스포츠과학과",
+      "aliases": [
+        "스포츠과학과",
+        "스포츠과",
+        "스포츠과학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "선수 여부·훈련·지도 활동이 달라 전공명만으로 고정 시간을 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-17cd2b771f05966e",
+      "kind": "STUDENT",
+      "label": "스포츠경영학과",
+      "aliases": [
+        "스포츠경영학과",
+        "스포츠경영",
+        "스포츠경영학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "선수 여부·훈련·지도 활동이 달라 전공명만으로 고정 시간을 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-9c087ea6fa5c978b",
+      "kind": "STUDENT",
+      "label": "생활체육학과",
+      "aliases": [
+        "생활체육학과",
+        "생활체육",
+        "생활체육학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "선수 여부·훈련·지도 활동이 달라 전공명만으로 고정 시간을 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-bd56f4d31b6cf319",
+      "kind": "STUDENT",
+      "label": "스포츠재활학과",
+      "aliases": [
+        "스포츠재활학과",
+        "스포츠재활",
+        "스포츠재활학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "선수 여부·훈련·지도 활동이 달라 전공명만으로 고정 시간을 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-bea5d61a10618a81",
+      "kind": "STUDENT",
+      "label": "태권도학과",
+      "aliases": [
+        "태권도학과",
+        "태권도",
+        "태권도학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "선수 여부·훈련·지도 활동이 달라 전공명만으로 고정 시간을 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-e6d6367db96e2c81",
+      "kind": "STUDENT",
+      "label": "경호학과",
+      "aliases": [
+        "경호학과",
+        "경호",
+        "경호학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "선수 여부·훈련·지도 활동이 달라 전공명만으로 고정 시간을 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-26c62a5fa0ec42be",
+      "kind": "STUDENT",
+      "label": "레저스포츠학과",
+      "aliases": [
+        "레저스포츠학과",
+        "레저스포츠",
+        "레저스포츠학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "선수 여부·훈련·지도 활동이 달라 전공명만으로 고정 시간을 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-879e32579534204a",
+      "kind": "STUDENT",
+      "label": "운동선수 전공생",
+      "aliases": [
+        "운동선수 전공생"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-2ab6acd499ad58ca",
+      "kind": "STUDENT",
+      "label": "운동선수 체육특기자",
+      "aliases": [
+        "운동선수 체육특기자"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-4491907e3ad0234c",
+      "kind": "STUDENT",
+      "label": "기악과",
+      "aliases": [
+        "기악과"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": [
+        "https://www.uhs.ac.kr/uhs/435/subview.do"
+      ]
+    },
+    {
+      "id": "field-5e79d2e6d5368899",
+      "kind": "STUDENT",
+      "label": "관현악과",
+      "aliases": [
+        "관현악과",
+        "관현악"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": [
+        "https://www.uhs.ac.kr/uhs/435/subview.do"
+      ]
+    },
+    {
+      "id": "field-7fdae3bb478c9928",
+      "kind": "STUDENT",
+      "label": "피아노과",
+      "aliases": [
+        "피아노과",
+        "피아노"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": [
+        "https://www.uhs.ac.kr/uhs/435/subview.do"
+      ]
+    },
+    {
+      "id": "field-dea500a205f8d025",
+      "kind": "STUDENT",
+      "label": "바이올린 전공",
+      "aliases": [
+        "바이올린 전공",
+        "바이올린"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": [
+        "https://www.uhs.ac.kr/uhs/435/subview.do"
+      ]
+    },
+    {
+      "id": "field-3a8e036fc6e97c0d",
+      "kind": "STUDENT",
+      "label": "비올라 전공",
+      "aliases": [
+        "비올라 전공",
+        "비올라"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": [
+        "https://www.uhs.ac.kr/uhs/435/subview.do"
+      ]
+    },
+    {
+      "id": "field-392706ea4df858e5",
+      "kind": "STUDENT",
+      "label": "첼로 전공",
+      "aliases": [
+        "첼로 전공",
+        "첼로"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": [
+        "https://www.uhs.ac.kr/uhs/435/subview.do"
+      ]
+    },
+    {
+      "id": "field-5aa98bea96f3b549",
+      "kind": "STUDENT",
+      "label": "플루트 전공",
+      "aliases": [
+        "플루트 전공",
+        "플루트"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": [
+        "https://www.uhs.ac.kr/uhs/435/subview.do"
+      ]
+    },
+    {
+      "id": "field-c0a68b3a61052030",
+      "kind": "STUDENT",
+      "label": "클라리넷 전공",
+      "aliases": [
+        "클라리넷 전공",
+        "클라리넷"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": [
+        "https://www.uhs.ac.kr/uhs/435/subview.do"
+      ]
+    },
+    {
+      "id": "field-bccf0e71103b5bc7",
+      "kind": "STUDENT",
+      "label": "트럼펫 전공",
+      "aliases": [
+        "트럼펫 전공",
+        "트럼펫"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": [
+        "https://www.uhs.ac.kr/uhs/435/subview.do"
+      ]
+    },
+    {
+      "id": "field-61d5f6bde85cc5af",
+      "kind": "STUDENT",
+      "label": "트롬본 전공",
+      "aliases": [
+        "트롬본 전공",
+        "트롬본"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": [
+        "https://www.uhs.ac.kr/uhs/435/subview.do"
+      ]
+    },
+    {
+      "id": "field-b496890d79e10201",
+      "kind": "STUDENT",
+      "label": "타악 전공",
+      "aliases": [
+        "타악 전공",
+        "타악"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": [
+        "https://www.uhs.ac.kr/uhs/435/subview.do"
+      ]
+    },
+    {
+      "id": "field-ae68a9c551fde18e",
+      "kind": "STUDENT",
+      "label": "악기 전공",
+      "aliases": [
+        "악기 전공",
+        "악기"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": [
+        "https://www.uhs.ac.kr/uhs/435/subview.do"
+      ]
+    },
+    {
+      "id": "field-ba9eacb7fc4c4a0a",
+      "kind": "STUDENT",
+      "label": "작곡과",
+      "aliases": [
+        "작곡과"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-1eaabf99e065d8d1",
+      "kind": "STUDENT",
+      "label": "실용음악 작곡 전공",
+      "aliases": [
+        "실용음악 작곡 전공",
+        "실용음악 작곡"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-5604180258680675",
+      "kind": "STUDENT",
+      "label": "연기학과",
+      "aliases": [
+        "연기학과",
+        "연기",
+        "연기학"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-2f3c0cedd565a939",
+      "kind": "STUDENT",
+      "label": "연극영화 연기 전공",
+      "aliases": [
+        "연극영화 연기 전공",
+        "연극영화 연기"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-86709d39b46fb702",
+      "kind": "STUDENT",
+      "label": "뮤지컬 연기 전공",
+      "aliases": [
+        "뮤지컬 연기 전공",
+        "뮤지컬 연기"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-2669bfe1f3befc6e",
+      "kind": "STUDENT",
+      "label": "무용학과",
+      "aliases": [
+        "무용학과",
+        "무용",
+        "무용학"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-3c87c5ca2524b29b",
+      "kind": "STUDENT",
+      "label": "한국무용 전공",
+      "aliases": [
+        "한국무용 전공",
+        "한국무용"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-5af318bb3459ddbd",
+      "kind": "STUDENT",
+      "label": "현대무용 전공",
+      "aliases": [
+        "현대무용 전공",
+        "현대무용"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-4b6cad792c088de2",
+      "kind": "STUDENT",
+      "label": "발레 무용 전공",
+      "aliases": [
+        "발레 무용 전공",
+        "발레 무용"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-f292bdd260e2896c",
+      "kind": "STUDENT",
+      "label": "성악과",
+      "aliases": [
+        "성악과"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "공연·촬영·리허설의 변동과 마감 때문에 정기 주 3회 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-4ee4c133e75d5063",
+      "kind": "STUDENT",
+      "label": "보컬 전공",
+      "aliases": [
+        "보컬 전공",
+        "보컬"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "공연·촬영·리허설의 변동과 마감 때문에 정기 주 3회 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-fe643d5cb85382a2",
+      "kind": "STUDENT",
+      "label": "뮤지컬학과",
+      "aliases": [
+        "뮤지컬학과",
+        "뮤지컬",
+        "뮤지컬학"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "공연·촬영·리허설의 변동과 마감 때문에 정기 주 3회 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-a0958f2b06be8365",
+      "kind": "STUDENT",
+      "label": "연극영화 연출 전공",
+      "aliases": [
+        "연극영화 연출 전공",
+        "연극영화 연출"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "공연·촬영·리허설의 변동과 마감 때문에 정기 주 3회 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-9c514e82fa4b3d74",
+      "kind": "STUDENT",
+      "label": "영화제작학과",
+      "aliases": [
+        "영화제작학과",
+        "영화제작",
+        "영화제작학"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "공연·촬영·리허설의 변동과 마감 때문에 정기 주 3회 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-e364ed35facade3f",
+      "kind": "STUDENT",
+      "label": "방송영상학과",
+      "aliases": [
+        "방송영상학과",
+        "방송영상",
+        "방송영상학"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "공연·촬영·리허설의 변동과 마감 때문에 정기 주 3회 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-d13dacfcaf8e9d17",
+      "kind": "STUDENT",
+      "label": "무대미술과",
+      "aliases": [
+        "무대미술과",
+        "무대미술"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "공연·촬영·리허설의 변동과 마감 때문에 정기 주 3회 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-bed426917228f43d",
+      "kind": "STUDENT",
+      "label": "공연기획학과",
+      "aliases": [
+        "공연기획학과",
+        "공연기획",
+        "공연기획학"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "공연·촬영·리허설의 변동과 마감 때문에 정기 주 3회 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-05a2d5c07e75e1db",
+      "kind": "STUDENT",
+      "label": "실용음악과",
+      "aliases": [
+        "실용음악과",
+        "실용음악"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "공연·촬영·리허설의 변동과 마감 때문에 정기 주 3회 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-e2ccf7dc257c4cba",
+      "kind": "STUDENT",
+      "label": "의예과",
+      "aliases": [
+        "의예과"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-52676672fb163b69",
+      "kind": "STUDENT",
+      "label": "의학과",
+      "aliases": [
+        "의학과",
+        "의학"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-522536a99fd27be8",
+      "kind": "STUDENT",
+      "label": "치의예과",
+      "aliases": [
+        "치의예과",
+        "치의예"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-d630a71f59d6ff64",
+      "kind": "STUDENT",
+      "label": "치의학과",
+      "aliases": [
+        "치의학과",
+        "치의",
+        "치의학"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-5238c5356cc7a73f",
+      "kind": "STUDENT",
+      "label": "한의예과",
+      "aliases": [
+        "한의예과",
+        "한의예"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-075ba82462098a96",
+      "kind": "STUDENT",
+      "label": "한의학과",
+      "aliases": [
+        "한의학과",
+        "한의",
+        "한의학"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-539e11ed65a0ff86",
+      "kind": "STUDENT",
+      "label": "수의예과",
+      "aliases": [
+        "수의예과",
+        "수의예"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-cad70438bf24bf54",
+      "kind": "STUDENT",
+      "label": "수의학과",
+      "aliases": [
+        "수의학과",
+        "수의",
+        "수의학"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-f0635e2c079861e0",
+      "kind": "STUDENT",
+      "label": "간호학과",
+      "aliases": [
+        "간호학과",
+        "간호",
+        "간호학"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": [
+        "https://dept.kiwu.ac.kr/nursing/cms/FR_CON/index.do?MENU_ID=160"
+      ]
+    },
+    {
+      "id": "field-f8b3e917f73a5cda",
+      "kind": "STUDENT",
+      "label": "약학과",
+      "aliases": [
+        "약학과",
+        "약학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "학과·학년에 따른 임상 및 현장 실습 차이가 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-c24d0316d9cb28e9",
+      "kind": "STUDENT",
+      "label": "한약학과",
+      "aliases": [
+        "한약학과",
+        "한약",
+        "한약학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "학과·학년에 따른 임상 및 현장 실습 차이가 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-8ba05c37bf453bc8",
+      "kind": "STUDENT",
+      "label": "물리치료학과",
+      "aliases": [
+        "물리치료학과",
+        "물리치료",
+        "물리치료학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "학과·학년에 따른 임상 및 현장 실습 차이가 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-fc00ef48202f2414",
+      "kind": "STUDENT",
+      "label": "작업치료학과",
+      "aliases": [
+        "작업치료학과",
+        "작업치료",
+        "작업치료학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "학과·학년에 따른 임상 및 현장 실습 차이가 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-0d33428304a61380",
+      "kind": "STUDENT",
+      "label": "임상병리학과",
+      "aliases": [
+        "임상병리학과",
+        "임상병리",
+        "임상병리학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "학과·학년에 따른 임상 및 현장 실습 차이가 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-511de10c924f4e66",
+      "kind": "STUDENT",
+      "label": "방사선학과",
+      "aliases": [
+        "방사선학과",
+        "방사선",
+        "방사선학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "학과·학년에 따른 임상 및 현장 실습 차이가 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-b4724b9686c179e4",
+      "kind": "STUDENT",
+      "label": "치위생학과",
+      "aliases": [
+        "치위생학과",
+        "치위생",
+        "치위생학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "학과·학년에 따른 임상 및 현장 실습 차이가 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-cbc3ebe18af802d6",
+      "kind": "STUDENT",
+      "label": "치기공학과",
+      "aliases": [
+        "치기공학과",
+        "치기공",
+        "치기공학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "학과·학년에 따른 임상 및 현장 실습 차이가 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-2aab19247d9f5f52",
+      "kind": "STUDENT",
+      "label": "응급구조학과",
+      "aliases": [
+        "응급구조학과",
+        "응급구조",
+        "응급구조학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "학과·학년에 따른 임상 및 현장 실습 차이가 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-3d187d3a76e997f2",
+      "kind": "STUDENT",
+      "label": "언어치료학과",
+      "aliases": [
+        "언어치료학과",
+        "언어치료",
+        "언어치료학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "학과·학년에 따른 임상 및 현장 실습 차이가 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-47845142f8895b96",
+      "kind": "STUDENT",
+      "label": "보건행정학과",
+      "aliases": [
+        "보건행정학과",
+        "보건행정",
+        "보건행정학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "학과·학년에 따른 임상 및 현장 실습 차이가 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-1050d685816e2345",
+      "kind": "STUDENT",
+      "label": "의공학과",
+      "aliases": [
+        "의공학과",
+        "의공",
+        "의공학"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "학과·학년에 따른 임상 및 현장 실습 차이가 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-666a950e518227f7",
+      "kind": "STUDENT",
+      "label": "휴학생",
+      "aliases": [
+        "휴학생"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "휴학·졸업 등 학적만으로 직장·수업·연구 활동을 알 수 없어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-4ff8abd1bcb07803",
+      "kind": "STUDENT",
+      "label": "졸업생",
+      "aliases": [
+        "졸업생"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "휴학·졸업 등 학적만으로 직장·수업·연구 활동을 알 수 없어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-7c2f5ed99481189b",
+      "kind": "STUDENT",
+      "label": "사이버대학 재학생",
+      "aliases": [
+        "사이버대학 재학생"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "휴학·졸업 등 학적만으로 직장·수업·연구 활동을 알 수 없어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-a288671c6bfabf82",
+      "kind": "STUDENT",
+      "label": "방송통신대 재학생",
+      "aliases": [
+        "방송통신대 재학생"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "휴학·졸업 등 학적만으로 직장·수업·연구 활동을 알 수 없어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-b775fefbdd83712e",
+      "kind": "STUDENT",
+      "label": "야간대학 재학생",
+      "aliases": [
+        "야간대학 재학생"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "휴학·졸업 등 학적만으로 직장·수업·연구 활동을 알 수 없어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-90819ea3e6fd6991",
+      "kind": "STUDENT",
+      "label": "대학원 상주 연구생",
+      "aliases": [
+        "대학원 상주 연구생"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "휴학·졸업 등 학적만으로 직장·수업·연구 활동을 알 수 없어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-09f88a974d2363a3",
+      "kind": "STUDENT",
+      "label": "대학원 비상주 재학생",
+      "aliases": [
+        "대학원 비상주 재학생"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "휴학·졸업 등 학적만으로 직장·수업·연구 활동을 알 수 없어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-454cb87f1ad63d64",
+      "kind": "WORKER",
+      "label": "총무 사무원",
+      "aliases": [
+        "총무 사무원"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반적인 주간 사무 근무를 가정하면 저녁 확보 가능성이 있습니다. 야근 여부를 확인한 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-12ed03d41e1407c9",
+      "kind": "WORKER",
+      "label": "인사 사무원",
+      "aliases": [
+        "인사 사무원"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반적인 주간 사무 근무를 가정하면 저녁 확보 가능성이 있습니다. 야근 여부를 확인한 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-4e7c1524fa4ef707",
+      "kind": "WORKER",
+      "label": "급여 사무원",
+      "aliases": [
+        "급여 사무원"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반적인 주간 사무 근무를 가정하면 저녁 확보 가능성이 있습니다. 야근 여부를 확인한 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-74683f396c612746",
+      "kind": "WORKER",
+      "label": "회계 사무원",
+      "aliases": [
+        "회계 사무원"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반적인 주간 사무 근무를 가정하면 저녁 확보 가능성이 있습니다. 야근 여부를 확인한 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-41b9ff33cf79a4bc",
+      "kind": "WORKER",
+      "label": "경리 사무원",
+      "aliases": [
+        "경리 사무원"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반적인 주간 사무 근무를 가정하면 저녁 확보 가능성이 있습니다. 야근 여부를 확인한 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-a0af09ec47750e5d",
+      "kind": "WORKER",
+      "label": "세무 사무원",
+      "aliases": [
+        "세무 사무원"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반적인 주간 사무 근무를 가정하면 저녁 확보 가능성이 있습니다. 야근 여부를 확인한 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-e18f9fd3f8182f3b",
+      "kind": "WORKER",
+      "label": "구매 사무원",
+      "aliases": [
+        "구매 사무원"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반적인 주간 사무 근무를 가정하면 저녁 확보 가능성이 있습니다. 야근 여부를 확인한 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-cbfd44c7804eb5fe",
+      "kind": "WORKER",
+      "label": "무역 사무원",
+      "aliases": [
+        "무역 사무원"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반적인 주간 사무 근무를 가정하면 저녁 확보 가능성이 있습니다. 야근 여부를 확인한 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-d2292ba3782e078b",
+      "kind": "WORKER",
+      "label": "물류 사무원",
+      "aliases": [
+        "물류 사무원"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반적인 주간 사무 근무를 가정하면 저녁 확보 가능성이 있습니다. 야근 여부를 확인한 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-a5e662af5efd0c41",
+      "kind": "WORKER",
+      "label": "일반 행정 사무원",
+      "aliases": [
+        "일반 행정 사무원"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반적인 주간 사무 근무를 가정하면 저녁 확보 가능성이 있습니다. 야근 여부를 확인한 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-11bbc4c1bed578c9",
+      "kind": "WORKER",
+      "label": "공공기관 행정직",
+      "aliases": [
+        "공공기관 행정직"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반적인 주간 사무 근무를 가정하면 저녁 확보 가능성이 있습니다. 야근 여부를 확인한 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-68136bfe8dd7360b",
+      "kind": "WORKER",
+      "label": "대학 행정직",
+      "aliases": [
+        "대학 행정직"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반적인 주간 사무 근무를 가정하면 저녁 확보 가능성이 있습니다. 야근 여부를 확인한 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-b0c2e7d2e42723ce",
+      "kind": "WORKER",
+      "label": "학교 행정직",
+      "aliases": [
+        "학교 행정직"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반적인 주간 사무 근무를 가정하면 저녁 확보 가능성이 있습니다. 야근 여부를 확인한 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-761b439a1fe49dcf",
+      "kind": "WORKER",
+      "label": "법률 사무원",
+      "aliases": [
+        "법률 사무원"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반적인 주간 사무 근무를 가정하면 저녁 확보 가능성이 있습니다. 야근 여부를 확인한 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-7c2514312b4e2b54",
+      "kind": "WORKER",
+      "label": "특허 사무원",
+      "aliases": [
+        "특허 사무원"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반적인 주간 사무 근무를 가정하면 저녁 확보 가능성이 있습니다. 야근 여부를 확인한 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-eb5db1e6b806bd26",
+      "kind": "WORKER",
+      "label": "일반 사무보조",
+      "aliases": [
+        "일반 사무보조"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반적인 주간 사무 근무를 가정하면 저녁 확보 가능성이 있습니다. 야근 여부를 확인한 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-316d1a3d6047beae",
+      "kind": "WORKER",
+      "label": "전산 자료입력원",
+      "aliases": [
+        "전산 자료입력원"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반적인 주간 사무 근무를 가정하면 저녁 확보 가능성이 있습니다. 야근 여부를 확인한 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-804fd66edd32f345",
+      "kind": "WORKER",
+      "label": "서비스 기획자",
+      "aliases": [
+        "서비스 기획자"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "행사·캠페인·마감과 고객 대응에 따라 퇴근 시간이 달라질 수 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-bd0b14c154e3233a",
+      "kind": "WORKER",
+      "label": "웹 기획자",
+      "aliases": [
+        "웹 기획자"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "행사·캠페인·마감과 고객 대응에 따라 퇴근 시간이 달라질 수 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-3b3f6077d5336d8d",
+      "kind": "WORKER",
+      "label": "상품 기획자",
+      "aliases": [
+        "상품 기획자"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "행사·캠페인·마감과 고객 대응에 따라 퇴근 시간이 달라질 수 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-711b1c267a22398c",
+      "kind": "WORKER",
+      "label": "마케팅 담당자",
+      "aliases": [
+        "마케팅 담당자"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "행사·캠페인·마감과 고객 대응에 따라 퇴근 시간이 달라질 수 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-5fcd46c392fb39b4",
+      "kind": "WORKER",
+      "label": "홍보 담당자",
+      "aliases": [
+        "홍보 담당자"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "행사·캠페인·마감과 고객 대응에 따라 퇴근 시간이 달라질 수 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-36dc22ada632f535",
+      "kind": "WORKER",
+      "label": "콘텐츠 마케터",
+      "aliases": [
+        "콘텐츠 마케터"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "행사·캠페인·마감과 고객 대응에 따라 퇴근 시간이 달라질 수 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-c9ad679bddf18a4e",
+      "kind": "WORKER",
+      "label": "온라인 MD",
+      "aliases": [
+        "온라인 MD"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "행사·캠페인·마감과 고객 대응에 따라 퇴근 시간이 달라질 수 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-22f9ee106366f846",
+      "kind": "WORKER",
+      "label": "편집자",
+      "aliases": [
+        "편집자"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "행사·캠페인·마감과 고객 대응에 따라 퇴근 시간이 달라질 수 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-bf76c952e6fbda3a",
+      "kind": "WORKER",
+      "label": "번역가 사내직",
+      "aliases": [
+        "번역가 사내직"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "행사·캠페인·마감과 고객 대응에 따라 퇴근 시간이 달라질 수 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-f131af63333dd1b5",
+      "kind": "WORKER",
+      "label": "시장조사 담당자",
+      "aliases": [
+        "시장조사 담당자"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "행사·캠페인·마감과 고객 대응에 따라 퇴근 시간이 달라질 수 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-b86ec9dbe50d37fd",
+      "kind": "WORKER",
+      "label": "프론트엔드 개발자",
+      "aliases": [
+        "프론트엔드 개발자"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "개발·배포·장애 대응·프로젝트 마감의 변동 가능성이 있어 자동 통과에서 제외하고 검토합니다. 모든 IT 종사자가 야근한다는 뜻은 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-57f604bdd617cab5",
+      "kind": "WORKER",
+      "label": "백엔드 개발자",
+      "aliases": [
+        "백엔드 개발자"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "개발·배포·장애 대응·프로젝트 마감의 변동 가능성이 있어 자동 통과에서 제외하고 검토합니다. 모든 IT 종사자가 야근한다는 뜻은 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-3e704e6ed7ed91cd",
+      "kind": "WORKER",
+      "label": "모바일 개발자",
+      "aliases": [
+        "모바일 개발자"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "개발·배포·장애 대응·프로젝트 마감의 변동 가능성이 있어 자동 통과에서 제외하고 검토합니다. 모든 IT 종사자가 야근한다는 뜻은 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-ad7e550095026b1e",
+      "kind": "WORKER",
+      "label": "응용소프트웨어 개발자",
+      "aliases": [
+        "응용소프트웨어 개발자"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "개발·배포·장애 대응·프로젝트 마감의 변동 가능성이 있어 자동 통과에서 제외하고 검토합니다. 모든 IT 종사자가 야근한다는 뜻은 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-f68bd6124f87abb0",
+      "kind": "WORKER",
+      "label": "데이터 분석가",
+      "aliases": [
+        "데이터 분석가"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "개발·배포·장애 대응·프로젝트 마감의 변동 가능성이 있어 자동 통과에서 제외하고 검토합니다. 모든 IT 종사자가 야근한다는 뜻은 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-f131c7e571061259",
+      "kind": "WORKER",
+      "label": "데이터 엔지니어",
+      "aliases": [
+        "데이터 엔지니어"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "개발·배포·장애 대응·프로젝트 마감의 변동 가능성이 있어 자동 통과에서 제외하고 검토합니다. 모든 IT 종사자가 야근한다는 뜻은 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-76885177b9d658a0",
+      "kind": "WORKER",
+      "label": "AI 개발자",
+      "aliases": [
+        "AI 개발자"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "개발·배포·장애 대응·프로젝트 마감의 변동 가능성이 있어 자동 통과에서 제외하고 검토합니다. 모든 IT 종사자가 야근한다는 뜻은 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-a5c4bc9997f0336b",
+      "kind": "WORKER",
+      "label": "소프트웨어 QA 담당자",
+      "aliases": [
+        "소프트웨어 QA 담당자"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "개발·배포·장애 대응·프로젝트 마감의 변동 가능성이 있어 자동 통과에서 제외하고 검토합니다. 모든 IT 종사자가 야근한다는 뜻은 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-5dfd16be96b33b6f",
+      "kind": "WORKER",
+      "label": "기술문서 작성자",
+      "aliases": [
+        "기술문서 작성자"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "개발·배포·장애 대응·프로젝트 마감의 변동 가능성이 있어 자동 통과에서 제외하고 검토합니다. 모든 IT 종사자가 야근한다는 뜻은 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-e11ce0a5c6e0edd5",
+      "kind": "WORKER",
+      "label": "사내 IT 지원 담당자",
+      "aliases": [
+        "사내 IT 지원 담당자"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "개발·배포·장애 대응·프로젝트 마감의 변동 가능성이 있어 자동 통과에서 제외하고 검토합니다. 모든 IT 종사자가 야근한다는 뜻은 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-3738dd701bc3cf4e",
+      "kind": "WORKER",
+      "label": "그래픽 디자이너",
+      "aliases": [
+        "그래픽 디자이너"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "수정 대응·제작 마감·촬영 등으로 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-11bf3d7a265246de",
+      "kind": "WORKER",
+      "label": "웹 디자이너",
+      "aliases": [
+        "웹 디자이너"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "수정 대응·제작 마감·촬영 등으로 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-6635b51bff878569",
+      "kind": "WORKER",
+      "label": "UX 디자이너",
+      "aliases": [
+        "UX 디자이너"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "수정 대응·제작 마감·촬영 등으로 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-323dd582d02a41f1",
+      "kind": "WORKER",
+      "label": "UI 디자이너",
+      "aliases": [
+        "UI 디자이너"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "수정 대응·제작 마감·촬영 등으로 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-18036d4ff1b91ed2",
+      "kind": "WORKER",
+      "label": "편집 디자이너",
+      "aliases": [
+        "편집 디자이너"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "수정 대응·제작 마감·촬영 등으로 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-cacb1c82e83ecbf1",
+      "kind": "WORKER",
+      "label": "제품 디자이너",
+      "aliases": [
+        "제품 디자이너"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "수정 대응·제작 마감·촬영 등으로 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-9ad38525dff8b01b",
+      "kind": "WORKER",
+      "label": "영상 편집자",
+      "aliases": [
+        "영상 편집자"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "수정 대응·제작 마감·촬영 등으로 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-6c7531d67f096149",
+      "kind": "WORKER",
+      "label": "웹툰 작가",
+      "aliases": [
+        "웹툰 작가"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "수정 대응·제작 마감·촬영 등으로 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-576acaae07128ecf",
+      "kind": "WORKER",
+      "label": "일러스트레이터",
+      "aliases": [
+        "일러스트레이터"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "수정 대응·제작 마감·촬영 등으로 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-9b57604ce43496ba",
+      "kind": "WORKER",
+      "label": "사진 보정 담당자",
+      "aliases": [
+        "사진 보정 담당자"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "수정 대응·제작 마감·촬영 등으로 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-dcbd0a3fff9aaf73",
+      "kind": "WORKER",
+      "label": "초등학교 교사",
+      "aliases": [
+        "초등학교 교사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "일반 주간 수업이면 저녁 후보이나 돌봄·보충수업·당직 등의 변동 가능성이 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-5504b73d448a35a3",
+      "kind": "WORKER",
+      "label": "중학교 교사",
+      "aliases": [
+        "중학교 교사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "일반 주간 수업이면 저녁 후보이나 돌봄·보충수업·당직 등의 변동 가능성이 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-6afc74aafc1c2a9a",
+      "kind": "WORKER",
+      "label": "고등학교 교사",
+      "aliases": [
+        "고등학교 교사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "일반 주간 수업이면 저녁 후보이나 돌봄·보충수업·당직 등의 변동 가능성이 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-db2b93c2d42939b7",
+      "kind": "WORKER",
+      "label": "특수학교 교사",
+      "aliases": [
+        "특수학교 교사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "일반 주간 수업이면 저녁 후보이나 돌봄·보충수업·당직 등의 변동 가능성이 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-2a05f5025e3f585b",
+      "kind": "WORKER",
+      "label": "유치원 교사",
+      "aliases": [
+        "유치원 교사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "일반 주간 수업이면 저녁 후보이나 돌봄·보충수업·당직 등의 변동 가능성이 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-9916061a8ef05cc4",
+      "kind": "WORKER",
+      "label": "어린이집 교사",
+      "aliases": [
+        "어린이집 교사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "일반 주간 수업이면 저녁 후보이나 돌봄·보충수업·당직 등의 변동 가능성이 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-22f39974147229ca",
+      "kind": "WORKER",
+      "label": "공공기관 주간 강사",
+      "aliases": [
+        "공공기관 주간 강사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "일반 주간 수업이면 저녁 후보이나 돌봄·보충수업·당직 등의 변동 가능성이 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-e8842ac1ff5ae1d1",
+      "kind": "WORKER",
+      "label": "직업훈련 주간 강사",
+      "aliases": [
+        "직업훈련 주간 강사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "일반 주간 수업이면 저녁 후보이나 돌봄·보충수업·당직 등의 변동 가능성이 있어 검토합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-6a19cfa7b8ac37e8",
+      "kind": "WORKER",
+      "label": "입시학원 강사",
+      "aliases": [
+        "입시학원 강사"
+      ],
+      "tendency": "MORNING",
+      "priority": 10,
+      "reason": "오후·저녁 수업 중심 근무를 가정하면 오전 확보 가능성이 있습니다. 개인 근무표 확인 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-5021da8aa4c2204c",
+      "kind": "WORKER",
+      "label": "보습학원 강사",
+      "aliases": [
+        "보습학원 강사"
+      ],
+      "tendency": "MORNING",
+      "priority": 10,
+      "reason": "오후·저녁 수업 중심 근무를 가정하면 오전 확보 가능성이 있습니다. 개인 근무표 확인 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-ea60abad41d55f30",
+      "kind": "WORKER",
+      "label": "어학원 오후 강사",
+      "aliases": [
+        "어학원 오후 강사"
+      ],
+      "tendency": "MORNING",
+      "priority": 10,
+      "reason": "오후·저녁 수업 중심 근무를 가정하면 오전 확보 가능성이 있습니다. 개인 근무표 확인 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-b6d50aa639d5efae",
+      "kind": "WORKER",
+      "label": "학원 데스크 직원",
+      "aliases": [
+        "학원 데스크 직원"
+      ],
+      "tendency": "MORNING",
+      "priority": 10,
+      "reason": "오후·저녁 수업 중심 근무를 가정하면 오전 확보 가능성이 있습니다. 개인 근무표 확인 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-ce775f97ba1fbd92",
+      "kind": "WORKER",
+      "label": "학습지 방문교사",
+      "aliases": [
+        "학습지 방문교사"
+      ],
+      "tendency": "MORNING",
+      "priority": 10,
+      "reason": "오후·저녁 수업 중심 근무를 가정하면 오전 확보 가능성이 있습니다. 개인 근무표 확인 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-19cff53af1a1c347",
+      "kind": "WORKER",
+      "label": "방과후학교 강사",
+      "aliases": [
+        "방과후학교 강사"
+      ],
+      "tendency": "MORNING",
+      "priority": 10,
+      "reason": "오후·저녁 수업 중심 근무를 가정하면 오전 확보 가능성이 있습니다. 개인 근무표 확인 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-9b4bcfcd83008fef",
+      "kind": "WORKER",
+      "label": "과외 교사",
+      "aliases": [
+        "과외 교사"
+      ],
+      "tendency": "MORNING",
+      "priority": 10,
+      "reason": "오후·저녁 수업 중심 근무를 가정하면 오전 확보 가능성이 있습니다. 개인 근무표 확인 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-8a38312d7016a060",
+      "kind": "WORKER",
+      "label": "온라인 생방송 강사",
+      "aliases": [
+        "온라인 생방송 강사"
+      ],
+      "tendency": "MORNING",
+      "priority": 10,
+      "reason": "오후·저녁 수업 중심 근무를 가정하면 오전 확보 가능성이 있습니다. 개인 근무표 확인 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-f142073254a74a61",
+      "kind": "WORKER",
+      "label": "공장 주간 고정 생산직",
+      "aliases": [
+        "공장 주간 고정 생산직"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "주간 고정 근무라는 표현을 전제로 저녁 확보 가능성이 있습니다. 교대·잔업이면 다른 규칙을 적용합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-1c6e55c1c1600053",
+      "kind": "WORKER",
+      "label": "주간 고정 품질검사원",
+      "aliases": [
+        "주간 고정 품질검사원"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "주간 고정 근무라는 표현을 전제로 저녁 확보 가능성이 있습니다. 교대·잔업이면 다른 규칙을 적용합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-59d9bda4c2b51d90",
+      "kind": "WORKER",
+      "label": "주간 고정 창고관리원",
+      "aliases": [
+        "주간 고정 창고관리원"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "주간 고정 근무라는 표현을 전제로 저녁 확보 가능성이 있습니다. 교대·잔업이면 다른 규칙을 적용합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-ff87dcadf5521731",
+      "kind": "WORKER",
+      "label": "주간 고정 조립원",
+      "aliases": [
+        "주간 고정 조립원"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "주간 고정 근무라는 표현을 전제로 저녁 확보 가능성이 있습니다. 교대·잔업이면 다른 규칙을 적용합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-12616cf9791f21bc",
+      "kind": "WORKER",
+      "label": "주간 고정 미화원",
+      "aliases": [
+        "주간 고정 미화원"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "주간 고정 근무라는 표현을 전제로 저녁 확보 가능성이 있습니다. 교대·잔업이면 다른 규칙을 적용합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-5e7c6518c591c26c",
+      "kind": "WORKER",
+      "label": "주간 고정 시설행정직",
+      "aliases": [
+        "주간 고정 시설행정직"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "주간 고정 근무라는 표현을 전제로 저녁 확보 가능성이 있습니다. 교대·잔업이면 다른 규칙을 적용합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-5e34bcc96569a052",
+      "kind": "WORKER",
+      "label": "공장 교대 생산직",
+      "aliases": [
+        "공장 교대 생산직"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "순환 교대·당직·긴급 대응은 월수금 고정 시간 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-127ac9541031d9de",
+      "kind": "WORKER",
+      "label": "반도체 교대 오퍼레이터",
+      "aliases": [
+        "반도체 교대 오퍼레이터"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "순환 교대·당직·긴급 대응은 월수금 고정 시간 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-c1b632be84ba04b2",
+      "kind": "WORKER",
+      "label": "호텔 프런트 교대직",
+      "aliases": [
+        "호텔 프런트 교대직"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "순환 교대·당직·긴급 대응은 월수금 고정 시간 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-9c52d897cacdb501",
+      "kind": "WORKER",
+      "label": "공항 지상직 교대직",
+      "aliases": [
+        "공항 지상직 교대직"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "순환 교대·당직·긴급 대응은 월수금 고정 시간 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-aa32b4f37fc3a81d",
+      "kind": "WORKER",
+      "label": "철도 역무원 교대직",
+      "aliases": [
+        "철도 역무원 교대직"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "순환 교대·당직·긴급 대응은 월수금 고정 시간 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-a8425fb944cf5213",
+      "kind": "WORKER",
+      "label": "콜센터 교대직",
+      "aliases": [
+        "콜센터 교대직"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "순환 교대·당직·긴급 대응은 월수금 고정 시간 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-943f859ed35ba7d9",
+      "kind": "WORKER",
+      "label": "보안 관제원",
+      "aliases": [
+        "보안 관제원"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "순환 교대·당직·긴급 대응은 월수금 고정 시간 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-b982c903153cff3d",
+      "kind": "WORKER",
+      "label": "데이터센터 관제원",
+      "aliases": [
+        "데이터센터 관제원"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "순환 교대·당직·긴급 대응은 월수금 고정 시간 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-19e7a51b5e28c341",
+      "kind": "WORKER",
+      "label": "시설 교대기사",
+      "aliases": [
+        "시설 교대기사"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "순환 교대·당직·긴급 대응은 월수금 고정 시간 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-0b6f0e851ca745ba",
+      "kind": "WORKER",
+      "label": "소방관 교대직",
+      "aliases": [
+        "소방관 교대직"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "순환 교대·당직·긴급 대응은 월수금 고정 시간 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-e007e6dde7852951",
+      "kind": "WORKER",
+      "label": "경찰 교대직",
+      "aliases": [
+        "경찰 교대직"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "순환 교대·당직·긴급 대응은 월수금 고정 시간 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-74a83f5bc419eec2",
+      "kind": "WORKER",
+      "label": "응급상황 대응직",
+      "aliases": [
+        "응급상황 대응직"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "순환 교대·당직·긴급 대응은 월수금 고정 시간 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-b49839ea64412974",
+      "kind": "WORKER",
+      "label": "야간 고정 경비원",
+      "aliases": [
+        "야간 고정 경비원"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "야간 근무의 출퇴근과 휴식 시간이 달라 오전·저녁 가능성을 단정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-d8f3f2c368a06588",
+      "kind": "WORKER",
+      "label": "야간 고정 물류직",
+      "aliases": [
+        "야간 고정 물류직"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "야간 근무의 출퇴근과 휴식 시간이 달라 오전·저녁 가능성을 단정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-6b213bd661a9f588",
+      "kind": "WORKER",
+      "label": "야간 고정 편의점 직원",
+      "aliases": [
+        "야간 고정 편의점 직원"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "야간 근무의 출퇴근과 휴식 시간이 달라 오전·저녁 가능성을 단정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-c0bfc851e137cba2",
+      "kind": "WORKER",
+      "label": "야간 고정 관제원",
+      "aliases": [
+        "야간 고정 관제원"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "야간 근무의 출퇴근과 휴식 시간이 달라 오전·저녁 가능성을 단정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-3064b86a9e893468",
+      "kind": "WORKER",
+      "label": "카페 바리스타",
+      "aliases": [
+        "카페 바리스타"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "개점·마감·순환 근무와 예약에 따라 시간 확보 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-a94fc970f2ebd281",
+      "kind": "WORKER",
+      "label": "음식점 홀 직원",
+      "aliases": [
+        "음식점 홀 직원"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "개점·마감·순환 근무와 예약에 따라 시간 확보 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-5c6cd6dbcc8e45ef",
+      "kind": "WORKER",
+      "label": "조리사",
+      "aliases": [
+        "조리사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "개점·마감·순환 근무와 예약에 따라 시간 확보 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-8fab1fa49ead0d73",
+      "kind": "WORKER",
+      "label": "제과제빵사",
+      "aliases": [
+        "제과제빵사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "개점·마감·순환 근무와 예약에 따라 시간 확보 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-2ea016dc644e8a15",
+      "kind": "WORKER",
+      "label": "편의점 직원",
+      "aliases": [
+        "편의점 직원"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "개점·마감·순환 근무와 예약에 따라 시간 확보 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-2afcbcc01adfa819",
+      "kind": "WORKER",
+      "label": "마트 판매원",
+      "aliases": [
+        "마트 판매원"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "개점·마감·순환 근무와 예약에 따라 시간 확보 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-441e5829fdfe0e4e",
+      "kind": "WORKER",
+      "label": "백화점 판매원",
+      "aliases": [
+        "백화점 판매원"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "개점·마감·순환 근무와 예약에 따라 시간 확보 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-a789e41ecfb261fa",
+      "kind": "WORKER",
+      "label": "휴대전화 판매원",
+      "aliases": [
+        "휴대전화 판매원"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "개점·마감·순환 근무와 예약에 따라 시간 확보 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-dfa8847a97c1c047",
+      "kind": "WORKER",
+      "label": "미용사",
+      "aliases": [
+        "미용사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "개점·마감·순환 근무와 예약에 따라 시간 확보 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-bfd517706edee9e3",
+      "kind": "WORKER",
+      "label": "피부관리사",
+      "aliases": [
+        "피부관리사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "개점·마감·순환 근무와 예약에 따라 시간 확보 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-7210858ca7db83c1",
+      "kind": "WORKER",
+      "label": "네일아티스트",
+      "aliases": [
+        "네일아티스트"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "개점·마감·순환 근무와 예약에 따라 시간 확보 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-aa21859155a495d6",
+      "kind": "WORKER",
+      "label": "반려동물 미용사",
+      "aliases": [
+        "반려동물 미용사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "개점·마감·순환 근무와 예약에 따라 시간 확보 가능성이 달라집니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-8e1788a64e696bd2",
+      "kind": "WORKER",
+      "label": "일반 영업사원",
+      "aliases": [
+        "일반 영업사원"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "고객 상담·출장·현장 종료·긴급 출동의 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-459c056ec848c6cd",
+      "kind": "WORKER",
+      "label": "보험설계사",
+      "aliases": [
+        "보험설계사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "고객 상담·출장·현장 종료·긴급 출동의 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-46a4c8024255772b",
+      "kind": "WORKER",
+      "label": "부동산 중개업 종사자",
+      "aliases": [
+        "부동산 중개업 종사자"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "고객 상담·출장·현장 종료·긴급 출동의 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-4d121e5e77bfb68d",
+      "kind": "WORKER",
+      "label": "자동차 영업사원",
+      "aliases": [
+        "자동차 영업사원"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "고객 상담·출장·현장 종료·긴급 출동의 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-bf6ea68f3088fd8d",
+      "kind": "WORKER",
+      "label": "방문 판매원",
+      "aliases": [
+        "방문 판매원"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "고객 상담·출장·현장 종료·긴급 출동의 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-ef1056de8f756aea",
+      "kind": "WORKER",
+      "label": "영업관리자",
+      "aliases": [
+        "영업관리자"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "고객 상담·출장·현장 종료·긴급 출동의 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-a0ef078622a725de",
+      "kind": "WORKER",
+      "label": "현장 서비스 엔지니어",
+      "aliases": [
+        "현장 서비스 엔지니어"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "고객 상담·출장·현장 종료·긴급 출동의 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-1906c54a2ec9907a",
+      "kind": "WORKER",
+      "label": "수리 방문기사",
+      "aliases": [
+        "수리 방문기사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "고객 상담·출장·현장 종료·긴급 출동의 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-84f93e1a4b20c270",
+      "kind": "WORKER",
+      "label": "인테리어 현장 담당자",
+      "aliases": [
+        "인테리어 현장 담당자"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "고객 상담·출장·현장 종료·긴급 출동의 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-5778fb153fc8c640",
+      "kind": "WORKER",
+      "label": "건설 현장 근무자",
+      "aliases": [
+        "건설 현장 근무자"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "고객 상담·출장·현장 종료·긴급 출동의 변동 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-886dc63e7bfadbdb",
+      "kind": "WORKER",
+      "label": "택배 배송기사",
+      "aliases": [
+        "택배 배송기사"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "배차·운항·배송·외박 일정의 변동으로 고정 시간 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-c26c947ba7771434",
+      "kind": "WORKER",
+      "label": "배달 라이더",
+      "aliases": [
+        "배달 라이더"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "배차·운항·배송·외박 일정의 변동으로 고정 시간 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-988dec464fe18748",
+      "kind": "WORKER",
+      "label": "택시 기사",
+      "aliases": [
+        "택시 기사"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "배차·운항·배송·외박 일정의 변동으로 고정 시간 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-04a3163225b85737",
+      "kind": "WORKER",
+      "label": "버스 운전기사",
+      "aliases": [
+        "버스 운전기사"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "배차·운항·배송·외박 일정의 변동으로 고정 시간 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-60ba3257d39b9509",
+      "kind": "WORKER",
+      "label": "화물 운전기사",
+      "aliases": [
+        "화물 운전기사"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "배차·운항·배송·외박 일정의 변동으로 고정 시간 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-4efb8502db5d38b9",
+      "kind": "WORKER",
+      "label": "항공기 조종사",
+      "aliases": [
+        "항공기 조종사"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "배차·운항·배송·외박 일정의 변동으로 고정 시간 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": [
+        "https://m.work.go.kr/jobInfo/occuInfo/srchJobInfoDetail.do?jobNm=522101"
+      ]
+    },
+    {
+      "id": "field-4d13c7b38636b46d",
+      "kind": "WORKER",
+      "label": "항공기 객실승무원",
+      "aliases": [
+        "항공기 객실승무원"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "배차·운항·배송·외박 일정의 변동으로 고정 시간 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": [
+        "https://m.work.go.kr/jobInfo/occuInfo/srchJobInfoDetail.do?jobNm=522101"
+      ]
+    },
+    {
+      "id": "field-189a3e5d5d73be1f",
+      "kind": "WORKER",
+      "label": "여행 인솔자",
+      "aliases": [
+        "여행 인솔자"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "배차·운항·배송·외박 일정의 변동으로 고정 시간 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-7025efb0bf1435f4",
+      "kind": "WORKER",
+      "label": "관광통역 안내사",
+      "aliases": [
+        "관광통역 안내사"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 10,
+      "reason": "배차·운항·배송·외박 일정의 변동으로 고정 시간 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-ea1d9be7ceccb68f",
+      "kind": "WORKER",
+      "label": "의사",
+      "aliases": [
+        "의사"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-b0916bfed5999129",
+      "kind": "WORKER",
+      "label": "전문의",
+      "aliases": [
+        "전문의"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-951fd0f399771b91",
+      "kind": "WORKER",
+      "label": "전공의",
+      "aliases": [
+        "전공의"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-dd28c061b90f0980",
+      "kind": "WORKER",
+      "label": "간호사",
+      "aliases": [
+        "간호사"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": [
+        "https://www.mohw.go.kr/gallery.es?act=view&bid=0003&list_no=376080&mid=a10605040000"
+      ]
+    },
+    {
+      "id": "field-bd59b3e36e7b3311",
+      "kind": "WORKER",
+      "label": "간호조무사",
+      "aliases": [
+        "간호조무사"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": [
+        "https://www.mohw.go.kr/gallery.es?act=view&bid=0003&list_no=376080&mid=a10605040000"
+      ]
+    },
+    {
+      "id": "field-d61fa3cd0be71c7b",
+      "kind": "WORKER",
+      "label": "의료기사",
+      "aliases": [
+        "의료기사"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-69f783342a928b54",
+      "kind": "WORKER",
+      "label": "물리치료사",
+      "aliases": [
+        "물리치료사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "임상 의료·행정·고정 근무·교대 근무가 섞여 직무별 검토가 필요합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-fcb122e476b83dc2",
+      "kind": "WORKER",
+      "label": "작업치료사",
+      "aliases": [
+        "작업치료사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "임상 의료·행정·고정 근무·교대 근무가 섞여 직무별 검토가 필요합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-6163779ebf84b4d3",
+      "kind": "WORKER",
+      "label": "임상병리사",
+      "aliases": [
+        "임상병리사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "임상 의료·행정·고정 근무·교대 근무가 섞여 직무별 검토가 필요합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-65e092bf1170f03e",
+      "kind": "WORKER",
+      "label": "방사선사",
+      "aliases": [
+        "방사선사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "임상 의료·행정·고정 근무·교대 근무가 섞여 직무별 검토가 필요합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-2a88e459979d0b14",
+      "kind": "WORKER",
+      "label": "치과위생사",
+      "aliases": [
+        "치과위생사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "임상 의료·행정·고정 근무·교대 근무가 섞여 직무별 검토가 필요합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-3e4de261a6a3bdf4",
+      "kind": "WORKER",
+      "label": "약사",
+      "aliases": [
+        "약사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "임상 의료·행정·고정 근무·교대 근무가 섞여 직무별 검토가 필요합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-5c8eab79994dd05b",
+      "kind": "WORKER",
+      "label": "응급구조사",
+      "aliases": [
+        "응급구조사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "임상 의료·행정·고정 근무·교대 근무가 섞여 직무별 검토가 필요합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-0d488640a5e416e8",
+      "kind": "WORKER",
+      "label": "병원 원무행정 직원",
+      "aliases": [
+        "병원 원무행정 직원"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "임상 의료·행정·고정 근무·교대 근무가 섞여 직무별 검토가 필요합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-f025f68aa77c1937",
+      "kind": "WORKER",
+      "label": "병원 예약상담 직원",
+      "aliases": [
+        "병원 예약상담 직원"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "임상 의료·행정·고정 근무·교대 근무가 섞여 직무별 검토가 필요합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-327080733862f51f",
+      "kind": "WORKER",
+      "label": "의료기기 사무직",
+      "aliases": [
+        "의료기기 사무직"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "임상 의료·행정·고정 근무·교대 근무가 섞여 직무별 검토가 필요합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-27b98119ad2869a4",
+      "kind": "WORKER",
+      "label": "운동선수",
+      "aliases": [
+        "운동선수"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-fb63557e65df3842",
+      "kind": "WORKER",
+      "label": "피아노 연주자",
+      "aliases": [
+        "피아노 연주자"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-8d3b2c45add7f003",
+      "kind": "WORKER",
+      "label": "바이올린 연주자",
+      "aliases": [
+        "바이올린 연주자"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-4258a08679366722",
+      "kind": "WORKER",
+      "label": "첼로 연주자",
+      "aliases": [
+        "첼로 연주자"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-3026d90ce141f35b",
+      "kind": "WORKER",
+      "label": "악기 연주자",
+      "aliases": [
+        "악기 연주자"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-d59a4f72452c7475",
+      "kind": "WORKER",
+      "label": "배우",
+      "aliases": [
+        "배우"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-2544a5accabd12e5",
+      "kind": "WORKER",
+      "label": "연기자",
+      "aliases": [
+        "연기자"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-0ae6b6fc0919f7c6",
+      "kind": "WORKER",
+      "label": "작곡가",
+      "aliases": [
+        "작곡가"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-11b18648f83229d3",
+      "kind": "WORKER",
+      "label": "무용수",
+      "aliases": [
+        "무용수"
+      ],
+      "tendency": "EXCLUDE",
+      "priority": 10,
+      "reason": "사용자가 지정한 제외 범주에 해당합니다. 권한자는 사유를 남겨 예외 배정할 수 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-46ade58eac890e4f",
+      "kind": "WORKER",
+      "label": "성악가",
+      "aliases": [
+        "성악가"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "레슨·공연·촬영·대회 일정이 달라 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-0180c9b31b1db40e",
+      "kind": "WORKER",
+      "label": "보컬 가수",
+      "aliases": [
+        "보컬 가수"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "레슨·공연·촬영·대회 일정이 달라 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-bf527081af917ce1",
+      "kind": "WORKER",
+      "label": "댄서",
+      "aliases": [
+        "댄서"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "레슨·공연·촬영·대회 일정이 달라 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-01334608c1db5767",
+      "kind": "WORKER",
+      "label": "공연 스태프",
+      "aliases": [
+        "공연 스태프"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "레슨·공연·촬영·대회 일정이 달라 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-0a39561bd3ac39c0",
+      "kind": "WORKER",
+      "label": "무대 기술자",
+      "aliases": [
+        "무대 기술자"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "레슨·공연·촬영·대회 일정이 달라 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-1675894594d7d6d2",
+      "kind": "WORKER",
+      "label": "영상 촬영기사",
+      "aliases": [
+        "영상 촬영기사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "레슨·공연·촬영·대회 일정이 달라 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-809f703e4ed8f2aa",
+      "kind": "WORKER",
+      "label": "방송 제작 스태프",
+      "aliases": [
+        "방송 제작 스태프"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "레슨·공연·촬영·대회 일정이 달라 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-6e5ae0bbff2be5b2",
+      "kind": "WORKER",
+      "label": "이벤트 진행자",
+      "aliases": [
+        "이벤트 진행자"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "레슨·공연·촬영·대회 일정이 달라 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-eaa60fb22db89fbc",
+      "kind": "WORKER",
+      "label": "피트니스 트레이너",
+      "aliases": [
+        "피트니스 트레이너"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "레슨·공연·촬영·대회 일정이 달라 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-4bf8d69673ddc756",
+      "kind": "WORKER",
+      "label": "필라테스 강사",
+      "aliases": [
+        "필라테스 강사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "레슨·공연·촬영·대회 일정이 달라 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-15d88ff0fe553e4f",
+      "kind": "WORKER",
+      "label": "요가 강사",
+      "aliases": [
+        "요가 강사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "레슨·공연·촬영·대회 일정이 달라 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-31ea5bf4f6a57c0d",
+      "kind": "WORKER",
+      "label": "수영 강사",
+      "aliases": [
+        "수영 강사"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "레슨·공연·촬영·대회 일정이 달라 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-ae4a30233b5ca636",
+      "kind": "WORKER",
+      "label": "태권도 사범",
+      "aliases": [
+        "태권도 사범"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "레슨·공연·촬영·대회 일정이 달라 고정 시간 확보 가능성이 불명확합니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-716ca7ebab78fc36",
+      "kind": "WORKER",
+      "label": "프리랜서",
+      "aliases": [
+        "프리랜서"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "자율·재택·프리랜서라는 명칭만으로 고객 대응·출근 의무·준비 활동 시간을 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-e426f03fdadf8d15",
+      "kind": "WORKER",
+      "label": "자영업자",
+      "aliases": [
+        "자영업자"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "자율·재택·프리랜서라는 명칭만으로 고객 대응·출근 의무·준비 활동 시간을 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-509ca8b73a2891a3",
+      "kind": "WORKER",
+      "label": "사업 대표",
+      "aliases": [
+        "사업 대표"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "자율·재택·프리랜서라는 명칭만으로 고객 대응·출근 의무·준비 활동 시간을 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-b20c2766e578318f",
+      "kind": "WORKER",
+      "label": "재택근무자",
+      "aliases": [
+        "재택근무자"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "자율·재택·프리랜서라는 명칭만으로 고객 대응·출근 의무·준비 활동 시간을 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-5a77ec9752c3787b",
+      "kind": "WORKER",
+      "label": "유연근무자",
+      "aliases": [
+        "유연근무자"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "자율·재택·프리랜서라는 명칭만으로 고객 대응·출근 의무·준비 활동 시간을 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-6d9e25c600a35413",
+      "kind": "WORKER",
+      "label": "주말 전담 근무자",
+      "aliases": [
+        "주말 전담 근무자"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "자율·재택·프리랜서라는 명칭만으로 고객 대응·출근 의무·준비 활동 시간을 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-8f1f5c56ba719c24",
+      "kind": "WORKER",
+      "label": "오전 파트타이머",
+      "aliases": [
+        "오전 파트타이머"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "자율·재택·프리랜서라는 명칭만으로 고객 대응·출근 의무·준비 활동 시간을 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-9c6435c7be5174d2",
+      "kind": "WORKER",
+      "label": "오후 파트타이머",
+      "aliases": [
+        "오후 파트타이머"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "자율·재택·프리랜서라는 명칭만으로 고객 대응·출근 의무·준비 활동 시간을 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-0cc6e266eb5d749b",
+      "kind": "WORKER",
+      "label": "구직자",
+      "aliases": [
+        "구직자"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "자율·재택·프리랜서라는 명칭만으로 고객 대응·출근 의무·준비 활동 시간을 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-6ebc6eb7aca124c0",
+      "kind": "WORKER",
+      "label": "무직",
+      "aliases": [
+        "무직"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "자율·재택·프리랜서라는 명칭만으로 고객 대응·출근 의무·준비 활동 시간을 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-7a00576e6ccb0c6a",
+      "kind": "WORKER",
+      "label": "취업준비생",
+      "aliases": [
+        "취업준비생"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "자율·재택·프리랜서라는 명칭만으로 고객 대응·출근 의무·준비 활동 시간을 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-d61d061b10f4453b",
+      "kind": "WORKER",
+      "label": "인턴",
+      "aliases": [
+        "인턴"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "자율·재택·프리랜서라는 명칭만으로 고객 대응·출근 의무·준비 활동 시간을 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-e16118b6034a8829",
+      "kind": "WORKER",
+      "label": "군 복무자",
+      "aliases": [
+        "군 복무자"
+      ],
+      "tendency": "REVIEW",
+      "priority": 10,
+      "reason": "자율·재택·프리랜서라는 명칭만으로 고객 대응·출근 의무·준비 활동 시간을 추정하기 어렵습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-graduate",
+      "kind": "ANY",
+      "label": "대학원·연구실 활동",
+      "aliases": [
+        "대학원",
+        "석사",
+        "박사",
+        "석박사",
+        "연구실상주",
+        "연구조교",
+        "RA"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 300,
+      "reason": "연구·실험·조교 활동과 지도 체계에 따라 시간이 달라 정기 주 3회 확보가 어려울 가능성이 있습니다. 대학원생 전체를 비합으로 단정하지 않고 검토합니다.",
+      "sourceUrls": [
+        "https://rule.cju.ac.kr/lmxsrv/law/lawFullContent.srv?SEQ=249&SEQ_HISTORY=1922"
+      ]
+    },
+    {
+      "id": "field-developer",
+      "kind": "ANY",
+      "label": "개발·IT 직무",
+      "aliases": [
+        "개발자",
+        "앱개발",
+        "어플개발",
+        "애플리케이션개발",
+        "프론트엔드",
+        "백엔드",
+        "풀스택",
+        "프로그래머",
+        "IT종사자",
+        "IT업계",
+        "IT직군",
+        "IT",
+        "전산직",
+        "시스템엔지니어",
+        "데브옵스",
+        "DevOps",
+        "SRE"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 200,
+      "reason": "개발·배포·장애 대응·프로젝트 마감의 변동 가능성이 있어 자동 통과에서 제외하고 검토합니다. 모든 IT 종사자가 야근한다는 뜻은 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-work-pattern-risk",
+      "kind": "ANY",
+      "label": "교대·당직·온콜·잦은 야근",
+      "aliases": [
+        "교대근무",
+        "교대직",
+        "3교대",
+        "2교대",
+        "상시야근",
+        "잦은야근",
+        "당직",
+        "온콜",
+        "on-call"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 250,
+      "reason": "순환 교대·당직·긴급 대응은 월수금 고정 시간 확보가 어려울 가능성이 있습니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-office",
+      "kind": "WORKER",
+      "label": "일반 사무·행정",
+      "aliases": [
+        "사무직",
+        "사무원",
+        "일반사무",
+        "행정직",
+        "행정사무",
+        "회사원"
+      ],
+      "tendency": "EVENING",
+      "priority": 10,
+      "reason": "일반적인 주간 사무 근무를 가정하면 저녁 확보 가능성이 있습니다. 야근 여부를 확인한 결과는 아닙니다.",
+      "sourceUrls": []
+    },
+    {
+      "id": "field-academy",
+      "kind": "WORKER",
+      "label": "오후·저녁 학원 수업 직무",
+      "aliases": [
+        "학원강사",
+        "입시강사",
+        "보습강사",
+        "어학강사",
+        "학원데스크"
+      ],
+      "tendency": "MORNING",
+      "priority": 0,
+      "reason": "오후·저녁 수업 중심 근무를 가정하면 오전 확보 가능성이 있습니다. 개인 근무표 확인 결과는 아닙니다.",
+      "sourceUrls": [
+        "https://m.work24.go.kr/wk/a/b/1500/empDetailAuthView.do?infoTypeCd=VALIDATION&infoTypeGroup=tb_workinfoworknet&wantedAuthNo=K140112612030008"
+      ]
+    },
+    {
+      "id": "field-computing",
+      "kind": "STUDENT",
+      "label": "컴퓨터·정보 학부 계열",
+      "aliases": [
+        "컴공",
+        "컴퓨터공학",
+        "소프트웨어",
+        "정보보안",
+        "인공지능",
+        "AI학과"
+      ],
+      "tendency": "DIFFICULT",
+      "priority": 0,
+      "reason": "프로젝트·캡스톤·팀 작업에 따른 시간 변동 가능성이 있어 보수적으로 검토합니다. 개발 직장인과 학부생은 별도 규칙입니다.",
+      "sourceUrls": [
+        "https://cs.sunmoon.ac.kr/cs/cm/cntnts/cntntsView.do?cntntsId=239020&mi=40276"
+      ]
+    },
+    {
+      "id": "field-free-status",
+      "kind": "ANY",
+      "label": "휴학·구직·무직 상태",
+      "aliases": [
+        "휴학생",
+        "휴학중",
+        "무직",
+        "구직중",
+        "구직자",
+        "취업준비생",
+        "취준생"
+      ],
+      "tendency": "FLEXIBLE",
+      "priority": 20,
+      "reason": "현재 정규 수업·직장 근무가 명시되지 않은 상태라 오전 또는 저녁 확보 가능성을 높게 봅니다. 실제 개인 일정의 확인 결과는 아닙니다.",
+      "sourceUrls": []
+    }
+  ]
+}

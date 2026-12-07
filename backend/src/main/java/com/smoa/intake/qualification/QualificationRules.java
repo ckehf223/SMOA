@@ -6,7 +6,16 @@ import java.util.Map;
 
 public record QualificationRules(boolean enabled, List<AgeBand> ages, int maxTravelMinutes, int travelValidityDays,
         List<String> blockedStudentFields, List<String> blockedJobs, List<String> allowedStudentFields,
-        List<String> allowedJobs, List<TravelProfile> travelProfiles, String revision) {
+        List<String> allowedJobs, List<TravelProfile> travelProfiles, String revision, List<FieldProfile> fieldProfiles) {
+    public QualificationRules {
+        if(fieldProfiles==null)fieldProfiles=QualificationFields.defaults();
+    }
+    public QualificationRules(boolean enabled,List<AgeBand> ages,int maxTravelMinutes,int travelValidityDays,
+            List<String> blockedStudentFields,List<String> blockedJobs,List<String> allowedStudentFields,
+            List<String> allowedJobs,List<TravelProfile> travelProfiles,String revision) {
+        this(enabled,ages,maxTravelMinutes,travelValidityDays,blockedStudentFields,blockedJobs,allowedStudentFields,allowedJobs,travelProfiles,revision,null);
+    }
+    public record FieldProfile(String id,String kind,String label,List<String> aliases,String tendency,int priority,String reason,List<String> sourceUrls) {}
     public static final List<String> SLOTS=List.of("MON_AM","MON_PM","WED_AM","WED_PM","FRI_AM","FRI_PM");
     public record AgeBand(int year,int minimum,int maximum) {}
     public record TravelSample(String slot,int minutes) {}

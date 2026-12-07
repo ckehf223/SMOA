@@ -3,9 +3,7 @@ package com.smoa.intake.qualification;
 import java.text.Normalizer;
 import java.time.LocalDate;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
 import com.smoa.intake.qualification.QualificationRules.*;
@@ -23,66 +21,66 @@ public final class QualificationEngine {
         checks.add(new Check("AGE",band==null||age==null?"UNKNOWN":age>=band.minimum()&&age<=band.maximum()?"PASS":"FAIL",
                 "한국나이",band==null?"해당 연도의 나이 기준이 없습니다.":age==null?"생년 또는 한국나이를 확인해 주세요.":
                 "신청일 기준 한국나이 "+age+"세 · 기준 "+band.minimum()+"~"+band.maximum()+"세"));
-        String role=normalize(facts.occupation()),field=normalize(facts.field());
-        boolean student=role.contains("학생"),worker=role.contains("직장")||role.contains("회사원");
-        var blocked=student?rules.blockedStudentFields():worker?rules.blockedJobs():
-                java.util.stream.Stream.concat(rules.blockedStudentFields().stream(),rules.blockedJobs().stream()).distinct().toList();
-        String match=blocked.stream().filter(term->matches(field,normalize(term))).findFirst().orElse(null);
-        var allowed=student?rules.allowedStudentFields():rules.allowedJobs();
-        String profession=match!=null?"FAIL":field.isEmpty()||(!student&&!worker)?"UNKNOWN":
-                allowed.isEmpty()||allowed.stream().anyMatch(term->matches(field,normalize(term)))?"PASS":"UNKNOWN";
-        checks.add(new Check("FIELD",profession,student?"학생 전공":"직업·분야",match!=null?"제외 목록과 일치: "+match:
-                profession.equals("PASS")?"등록된 제외 조건에 해당하지 않습니다.":"직종과 전공·직업의 허용 여부를 확인해 주세요."));
-        Map<String,Boolean> available=availability(facts.availability());
-        if(facts.slots()!=null)for(var e:facts.slots().entrySet())if(QualificationRules.SLOTS.contains(e.getKey()))available.put(e.getKey(),e.getValue());
+        var fieldCheck=fieldCheck(rules,facts,sessions);checks.add(fieldCheck);
         TravelProfile travel=travelProfile(rules,facts);
         boolean estimated=travel!=null&&travel.estimated(),approved=travel!=null&&travel.approved();
         boolean fresh=travel!=null&&travel.checkedAt()!=null&&!travel.checkedAt().isAfter(evidenceDate)
                 &&(estimated||approved||!travel.checkedAt().plusDays(rules.travelValidityDays()).isBefore(evidenceDate));
-        checks.add(new Check("TRAVEL_SOURCE",fresh?"PASS":"UNKNOWN","이동시간 근거",
-                !fresh?"이동시간 기준 자료를 연결할 수 없습니다.":approved?
-                    "지도 지정 생활권 · 이동 조건 통과 · "+travel.label()+" · "+travel.basis().version()+" · "+travel.basis().path():estimated?
-                    "공개자료 기반 예상 · "+travel.label()+" · "+travel.basis().version()+" · 경로 "+travel.basis().path()+" · "+travel.basis().notes():
-                    "지도 확인 자료 · "+travel.label()+" · "+travel.checkedAt()));
-        for(var day:List.of("MON","WED","FRI")) {
-            String label=Map.of("MON","월요일","WED","수요일","FRI","금요일").get(day);
-            boolean pass=false,unknown=false;var detail=new ArrayList<String>();
-            for(var suffix:List.of("AM","PM")) {
-                String slot=day+"_"+suffix;Boolean yes=available.get(slot);
-                Integer minutes=fresh?travel.samples().stream().filter(s->slot.equals(s.slot())).map(TravelSample::minutes)
-                        .max(Integer::compareTo).orElse(null):null;
-                String session=suffix.equals("AM")?"오전 10:30~13:00":"저녁 19:30~21:00";
-                boolean over=minutes!=null&&minutes>rules.maxTravelMinutes();
-                boolean routeFails=over&&!estimated;
-                if(Boolean.TRUE.equals(yes)&&fresh&&(approved||minutes!=null&&!over)){pass=true;sessions.add(label+" "+session);}
-                else if(!Boolean.FALSE.equals(yes)&&!routeFails)unknown=true;
-                detail.add(session+": "+(yes==null?"시간 미확인":yes?"시간 가능":"시간 불가")+" / "+
-                        (fresh&&approved?"지도 지정 이동 조건 통과":minutes==null?"이동시간 미확인":estimated?"대략 예상 "+minutes+"분"+(over?" · 기준 초과 예상, 다른 교통편 확인 필요":""):minutes+"분"));
-            }
-            checks.add(new Check(day,pass?"PASS":unknown?"UNKNOWN":"FAIL",label+" 참여·이동",String.join(" · ",detail)));
-        }
+        Integer minutes=fresh?travel.samples().stream().map(TravelSample::minutes).max(Integer::compareTo).orElse(null):null;
+        String travelVerdict=!fresh?"UNKNOWN":approved?"PASS":minutes==null?"UNKNOWN":minutes<=rules.maxTravelMinutes()?"PASS":estimated?"UNKNOWN":"FAIL";
+        checks.add(new Check("TRAVEL",travelVerdict,"거주지 · 연결 역 → 강동역",
+            !fresh?"거주지를 연결할 수 없거나 이동시간 근거가 오래되었습니다. 관리자가 확인해 주세요.":approved?
+            "지도 지정 이동 조건 통과 · 연결 역 "+travel.basis().station()+"역 · "+travel.label():
+            (estimated?"공개자료 기반 대략 예상 ":"지도 확인 ")+minutes+"분 · 기준 "+rules.maxTravelMinutes()+"분 · "+travel.label()+
+            (travel.basis()!=null?" · 연결 역 "+travel.basis().station()+"역 · 경로 "+travel.basis().path():"")+" · 집에서 출발 역까지 도보·버스 접근시간 제외"+
+            (estimated&&minutes!=null&&minutes>rules.maxTravelMinutes()?" · 기준 초과 예상으로 관리자 검토":"")));
         String decision=checks.stream().anyMatch(c->c.verdict().equals("FAIL"))?"X":
                 checks.stream().anyMatch(c->c.verdict().equals("UNKNOWN"))?"REVIEW":"O";
         return new Result(decision,age,List.copyOf(checks),List.copyOf(sessions),rules.revision(),date);
     }
     public static Integer koreanAge(String raw,LocalDate date) {
-        String s=Normalizer.normalize(Objects.toString(raw,""),Normalizer.Form.NFKC).strip();
-        if(s.isEmpty()||s.contains("만"))return null;
-        var born=Pattern.compile("^(19[0-9]{2}|20[0-9]{2})(?:년(?:생)?)?$").matcher(s.replaceAll("\\s+",""));
-        if(born.matches()){int n=date.getYear()-Integer.parseInt(born.group(1))+1;return n>=1&&n<=120?n:null;}
-        var parts=Pattern.compile("^([0-9]{2}|[0-9]{4})[ ./년-]+([0-9]{1,2})[ ./월-]+([0-9]{1,2})[.일]?$").matcher(s);
-        try {
-            LocalDate birthday=null;
-            if(s.matches("[0-9]{8}"))birthday=LocalDate.parse(s,java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
-            else if(parts.matches()) {
-                int y=Integer.parseInt(parts.group(1));if(parts.group(1).length()==2){y+=2000;if(y>date.getYear())y-=100;}
-                birthday=LocalDate.of(y,Integer.parseInt(parts.group(2)),Integer.parseInt(parts.group(3)));
-            }
-            if(birthday!=null){int n=date.getYear()-birthday.getYear()+1;return !birthday.isAfter(date)&&n>=1&&n<=120?n:null;}
-        }catch(java.time.DateTimeException ignored){return null;}
-        var direct=Pattern.compile("^(?:한국\\s*나이\\s*)?([1-9][0-9]{1,2})\\s*[세살]?$").matcher(s);
-        if(direct.matches()){int n=Integer.parseInt(direct.group(1));return n<=120?n:null;}
-        return null;
+        return com.smoa.intake.AgeAnswer.parse(raw,date).koreanAge();
+    }
+    private static Check fieldCheck(QualificationRules rules,Facts facts,List<String> sessions) {
+        String role=normalize(facts.occupation()),field=normalize(facts.field()),both=role+" "+field;
+        boolean student=Pattern.compile("학생|대학|학부|재학|휴학|석사|박사").matcher(role).find();
+        var blocked=student?rules.blockedStudentFields():rules.blockedJobs();
+        String excluded=blocked.stream().filter(term->matches(field,normalize(term))||matches(role,normalize(term))).findFirst().orElse(null);
+        if(excluded!=null)return new Check("FIELD","FAIL","학과·직종 시간 확보 추정","제외 목록과 일치: "+excluded);
+        FieldProfile selected=null;int length=0;boolean conflict=false;
+        for(var p:rules.fieldProfiles()) {
+            if(!"ANY".equals(p.kind())&&!(student?"STUDENT":"WORKER").equals(p.kind()))continue;
+            int specificity=p.aliases().stream().filter(a->fieldAlias(facts.occupation(),a)||fieldAlias(facts.field(),a))
+                    .mapToInt(a->normalize(a).length()).max().orElse(0);
+            if(specificity==0)continue;
+            if(selected==null||p.priority()>selected.priority()||p.priority()==selected.priority()&&specificity>length){selected=p;length=specificity;conflict=false;}
+            else if(p.priority()==selected.priority()&&specificity==length&&!p.tendency().equals(selected.tendency()))
+                conflict=true;
+        }
+        if(conflict)return new Check("FIELD","UNKNOWN","학과·직종 시간 확보 추정","서로 다른 분야 기준이 일치하여 관리자 검토가 필요합니다.");
+        if(selected==null)return new Check("FIELD","UNKNOWN","학과·직종 시간 확보 추정","등록된 학과·직종 기준과 연결되지 않아 검토가 필요합니다.");
+        var allowed=student?rules.allowedStudentFields():rules.allowedJobs();
+        if(!allowed.isEmpty()&&allowed.stream().noneMatch(term->matches(both,normalize(term))))
+            return new Check("FIELD","UNKNOWN","학과·직종 시간 확보 추정","추가 허용 목록과 일치하지 않아 검토가 필요합니다.");
+        String tendency=selected.tendency(),label=switch(tendency){
+            case "MORNING"->"오전 10:30~13:00 확보 가능성";
+            case "EVENING"->"저녁 19:30~21:00 확보 가능성";
+            case "FLEXIBLE"->"오전·저녁 조정 가능성";
+            case "DIFFICULT"->"고정 시간 확보 어려움 가능성 · 검토";
+            case "EXCLUDE"->"지정 제외";
+            default->"시간 확보 불명확 · 검토";
+        };
+        boolean pass=List.of("MORNING","EVENING","FLEXIBLE").contains(tendency);
+        if(pass)sessions.add(label);
+        return new Check("FIELD",pass?"PASS":"EXCLUDE".equals(tendency)?"FAIL":"UNKNOWN","학과·직종 시간 확보 추정",
+            selected.label()+" · "+label+" · "+selected.reason()+" · 학과·직종에서 추정한 결과이며 개인 일정 확인 결과가 아닙니다.");
+    }
+    private static boolean fieldAlias(String raw,String alias){
+        String term=normalize(alias),value=normalize(raw);
+        if(term.equals("무직"))return value.matches("(?:현재|지금)?무직(?:상태|중|입니다|구직중|취준중)?");
+        if(term.matches("[a-z0-9]+"))return Pattern.compile("(?i)(?<![a-z0-9])"+Pattern.quote(term)+"(?![a-z0-9])")
+                .matcher(Objects.toString(raw,"")).find();
+        return matches(value,term);
     }
     static String normalize(String s) {return Normalizer.normalize(Objects.toString(s,""),Normalizer.Form.NFKC)
             .toLowerCase(java.util.Locale.ROOT).replaceAll("[\\s\\p{Punct}]","");}
@@ -91,26 +89,6 @@ public final class QualificationEngine {
         if(term.isEmpty())return false;
         if(term.equals("연기"))return value.equals(term)||value.matches(".*연기(?:과|학|전공|자|배우).*" );
         return value.contains(term);
-    }
-    static Map<String,Boolean> availability(String raw) {
-        var out=new HashMap<String,Boolean>();String text=Objects.toString(raw,"").replaceAll("\\s+","");
-        if(Pattern.compile("불가|불가능|어렵|어려|못|미정|조율|안됨|안돼|안되|않|확인필요|격주|제외|가끔|일부|주[12]회|중에서").matcher(text).find())return out;
-        var am=Pattern.compile("10[:시]30분?(?:~|-|부터)(?:13[:시]00분?|13시|오후1시)");
-        var pm=Pattern.compile("(?:19[:시]30분?|(?:저녁|오후)7[:시]30분?)(?:~|-|부터)(?:21[:시]00분?|21시|(?:저녁|오후)9시)");
-        var a=am.matcher(text);var p=pm.matcher(text);boolean hasA=a.find(),hasP=p.find();
-        int first=Math.min(hasA?a.start():Integer.MAX_VALUE,hasP?p.start():Integer.MAX_VALUE);
-        String prefix=first==Integer.MAX_VALUE?"":text.substring(0,first);
-        if(prefix.contains("월")&&prefix.contains("수")&&prefix.contains("금")
-                &&!Pattern.compile("[월화수목금토일]").matcher(text.substring(first)).find()) {
-            for(String day:List.of("MON","WED","FRI")){if(hasA)out.put(day+"_AM",true);if(hasP)out.put(day+"_PM",true);}
-            return out;
-        }
-        var chunks=Pattern.compile("([월수금])(?:요일)?([^월수금]*)").matcher(text);
-        while(chunks.find()) {
-            String day=Map.of("월","MON","수","WED","금","FRI").get(chunks.group(1)),part=chunks.group(2);
-            if(am.matcher(part).find())out.put(day+"_AM",true);if(pm.matcher(part).find())out.put(day+"_PM",true);
-        }
-        return out;
     }
     static TravelProfile travelProfile(QualificationRules rules,Facts facts) {
         // Map-approved living areas take precedence over calculated/observed times.
@@ -126,7 +104,15 @@ public final class QualificationEngine {
         }
         if(facts.travelProfileId()!=null&&!facts.travelProfileId().isBlank())return rules.travelProfiles().stream()
                 .filter(t->t.id().equals(facts.travelProfileId())).findFirst().orElse(null);
-        return matchProfile(rules.travelProfiles().stream().filter(p->!p.approved()).toList(),facts.residence());
+        var matched=matchProfile(rules.travelProfiles().stream().filter(p->!p.approved()).toList(),facts.residence());
+        if(matched!=null&&matched.estimated()) {
+            // Approve the connected physical station, never an entire district by its name alone.
+            var marked=rules.travelProfiles().stream().filter(TravelProfile::approved)
+                .filter(p->"STATION".equals(p.basis().scope())&&p.basis().station().equals(matched.basis().station())
+                    &&localityMatches(matched.basis().locality(),p.basis().locality())).findFirst().orElse(null);
+            if(marked!=null)return marked;
+        }
+        return matched;
     }
     private static TravelProfile matchProfile(List<TravelProfile> profiles,String raw) {
         String residence=normalize(raw).replaceFirst("^(?:(?:현재|지금|거주지(?:는|가)?|주소(?:는|가)?|사는곳(?:은)?|집(?:은|이)?))+","").replaceAll("제([0-9]+)동","$1동")
@@ -151,11 +137,18 @@ public final class QualificationEngine {
             else if(key.length()==best&&selected!=null&&!selected.id().equals(profile.id())) {
                 if(selected.approved()&&profile.approved())continue;
                 if(selected.estimated()&&!profile.estimated()){selected=profile;conflict=false;}
+                else if(selected.estimated()&&profile.estimated()&&sameStation(selected,profile)) {
+                    if("STATION".equals(profile.basis().scope()))selected=profile;
+                }
                 else if(selected.estimated()==profile.estimated())conflict=true;
             }
         }
         return conflict?null:selected;
     }
+    private static boolean sameStation(TravelProfile a,TravelProfile b){return !a.basis().station().isBlank()
+        &&a.basis().station().equals(b.basis().station())
+        &&a.basis().upperMinutes()==b.basis().upperMinutes()
+        &&(normalize(a.basis().locality()).startsWith(normalize(b.basis().locality()))||normalize(b.basis().locality()).startsWith(normalize(a.basis().locality())));}
     private static boolean looseAliasMatches(String residence,String key) {
         if(key.matches(".*[동시구역가읍면]$")||residence.endsWith(key))return true;
         return Pattern.compile(Pattern.quote(key)+"(?:동|역|근처|인근|부근|근방|주변|일대|쪽|거주|살|에살|에서살|이에요|이예요|에요|예요|입니다|[일이삼사오육칠팔구십]+동)")
