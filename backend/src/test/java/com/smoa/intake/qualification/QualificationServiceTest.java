@@ -110,8 +110,58 @@ class QualificationServiceTest {
             when(apps.detail(g,"applicationReview",ID)).thenReturn(d);
             assertThatThrownBy(()->service.evaluate(g,ID,new EvaluateRequest(facts(),"none","확인"))).isInstanceOf(ApiException.class);
             assertThatThrownBy(()->service.review(g,ID,request("ASSIGN","none","R1"))).isInstanceOf(ApiException.class);
+            assertThatThrownBy(()->service.review(g,ID,request("RESTORE","none","R1"))).isInstanceOf(ApiException.class);
         }
         verify(store,never()).save(anyString(),anyString(),anyString(),any());
+    }
+    private void restoreRules(boolean enabled) throws Exception {
+        var d=QualificationRules.defaults();
+        var r=new QualificationRules(enabled,d.ages(),45,90,d.blockedStudentFields(),d.blockedJobs(),List.of(),List.of(),
+                List.of(QualificationEngineTest.route("near","가상역",30,LocalDate.now(ZoneId.of("Asia/Seoul")))),"current-two-factor");
+        values.put(QualificationService.CONFIG,json.writeValueAsString(r));
+    }
+    private Stored cancelledSnapshot(String birth,String residence) throws Exception {
+        var evidence=new Facts(birth,"학생","의예과","원래 일정 응답",residence,Map.of(),null);
+        var oldResult=new Result("X",null,List.of(new Check("FIELD","FAIL","전공 제외","의예과")),List.of(),"old-field-policy",LocalDate.of(2026,12,7));
+        var stored=new Stored("CANCELLED",oldResult,evidence,"X",List.of(new Event("2026-12-07T00:00:00Z","test","CANCEL","기존 취소 사유")));
+        values.put(KEY,json.writeValueAsString(new Envelope("CANCELLED","X","X","cancelled-revision",vault.sealText(json.writeValueAsString(stored),"SMOA:v1:APPLICATION_QUALIFICATION:"+ID))));
+        return stored;
+    }
+    private void noRestoreAssignment(){
+        verify(store,never()).lockPending(anyString());verify(store,never()).assignPerson(anyMap());
+        verify(store,never()).assignSheet(anyMap());verify(store,never()).insertFinding(anyMap());verifyNoInteractions(daily);
+    }
+    @Test void restoreReassessesOldFieldFailureWithCurrentAgeAndTravelAndPreservesEvidenceAndHistory() throws Exception {
+        restoreRules(true);var before=cancelledSnapshot("2008","가상역");var g=grant(true,DataScope.all());String untouched=values.get(KEY);
+        assertThat(service.view(g,"applicationReview",ID).automatic()).isEqualTo(before.automatic());assertThat(values.get(KEY)).isEqualTo(untouched);
+        var restored=service.review(g,ID,request("RESTORE","cancelled-revision","R1"));
+        assertThat(restored.status()).isEqualTo("PENDING");assertThat(restored.finalDecision()).isNull();
+        assertThat(restored.automatic().decision()).isEqualTo("O");assertThat(restored.automatic().koreanAge()).isEqualTo(19);
+        assertThat(restored.automatic().referenceDate()).isEqualTo(LocalDate.of(2026,12,7));
+        assertThat(restored.automatic().checks()).anySatisfy(c->{assertThat(c.code()).isEqualTo("FIELD");assertThat(c.verdict()).isEqualTo("FAIL");});
+        assertThat(restored.evidence()).isEqualTo(before.evidence());assertThat(restored.history().subList(0,before.history().size())).isEqualTo(before.history());
+        assertThat(restored.history().getLast().action()).isEqualTo("RESTORE");
+        var envelope=jsonValue(values.get(KEY),Envelope.class);assertThat(envelope.automaticDecision()).isEqualTo("O");assertThat(envelope.finalDecision()).isNull();
+        noRestoreAssignment();
+    }
+    @Test void restoreStillRejectsAgeAndKeepsUnresolvedResidenceInReview() throws Exception {
+        restoreRules(true);var g=grant(true,DataScope.all());
+        for(var row:List.of(List.of("1990","가상역","X"),List.of("2008","불명역","REVIEW"))){
+            cancelledSnapshot(row.get(0),row.get(1));var restored=service.review(g,ID,request("RESTORE","cancelled-revision","R1"));
+            assertThat(restored.status()).isEqualTo("PENDING");assertThat(restored.automatic().decision()).isEqualTo(row.get(2));assertThat(restored.finalDecision()).isNull();
+        }
+        noRestoreAssignment();
+    }
+    @Test void restoreRemainsReviewWhenAutomaticRulesAreDisabledOrUnavailable() throws Exception {
+        var g=grant(true,DataScope.all());
+        for(String mode:List.of("disabled","unavailable")){
+            restoreRules(false);cancelledSnapshot("2008","가상역");if(mode.equals("unavailable"))values.put(QualificationService.CONFIG,"broken");
+            var restored=service.review(g,ID,request("RESTORE","cancelled-revision","R1"));
+            assertThat(restored.status()).isEqualTo("PENDING");assertThat(restored.automatic().decision()).isEqualTo("REVIEW");assertThat(restored.finalDecision()).isNull();
+            assertThat(restored.automatic().checks()).extracting(Check::code).containsExactly(mode.equals("disabled")?"DISABLED":"CONFIG");
+            if(mode.equals("unavailable"))assertThat(restored.travelProfiles()).isEmpty();
+        }
+        noRestoreAssignment();
     }
     @Test void disabledOrCorruptRulesKeepApplicationsInReview() throws Exception {
         var d=QualificationRules.defaults();

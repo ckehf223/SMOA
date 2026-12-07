@@ -106,7 +106,8 @@ public class QualificationService {
                 throw ApiException.conflict("APPLICATION_ALREADY_ASSIGNED","이미 배정된 신청서는 이 화면에서 변경할 수 없습니다.");
             if(request.action().equals("RESTORE")) {
                 if(!before.status().equals("CANCELLED"))throw stale();
-                var next=new Stored("PENDING",before.automatic(),before.evidence(),null,history(before,"RESTORE",why));
+                var assessment=assess(before.evidence(),LocalDate.ofInstant(Instant.parse(data.summary().submittedAt()),KOREA));
+                var next=new Stored("PENDING",assessment.result(),before.evidence(),null,history(before,"RESTORE",why));
                 return view(next,save(id,next,AuditStamp.current()),grant);
             }
             if(before.status().equals("CANCELLED"))throw ApiException.conflict("APPLICATION_CANCELLED","취소된 신청서는 먼저 검토 상태로 복원해 주세요.");
@@ -174,8 +175,10 @@ public class QualificationService {
     }
     private View view(Stored stored,String revision,AccessGrant grant,LocalDate referenceDay) {
         Result preview=Set.of("PENDING","UNASSESSED").contains(stored.status())?assess(stored.evidence(),referenceDay).result():null;
+        List<TravelProfile> profiles;
+        try{profiles=rules().travelProfiles();}catch(ApiException unavailable){profiles=List.of();}
         return new View(stored.status(),revision,stored.automatic(),stored.evidence(),stored.finalDecision(),stored.history(),
-                rules().travelProfiles(),grant.canAll(REVIEW_PROGRAM,ProgramAction.ACCESS,ProgramAction.READ,ProgramAction.WRITE),preview);
+                profiles,grant.canAll(REVIEW_PROGRAM,ProgramAction.ACCESS,ProgramAction.READ,ProgramAction.WRITE),preview);
     }
     private static Facts original(YeobeakApplicationService.Detail data) {
         return new Facts(data.originalBirthDate(),data.occupation(),data.field(),data.availability(),data.residence(),Map.of(),null);
