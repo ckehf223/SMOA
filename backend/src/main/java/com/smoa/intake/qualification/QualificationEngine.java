@@ -133,6 +133,11 @@ public final class QualificationEngine {
     }
     private static boolean localityMatches(String residence,String locality) {
         String area=normalize(locality);
+        String rest=residence.replaceFirst("^(?:서울(?:특별시|시)?|인천(?:광역시|시)?|경기(?:도)?)","");
+        var administrative=Pattern.compile("^([가-힣]{1,8}?(?:시|군|구))").matcher(rest);
+        if(administrative.find()&&!area.contains(administrative.group(1)))return false;
+        for(String city:List.of("고양","하남","구리","남양주","성남","수원","부천","광명","안양","용인","의정부","양주","과천","안산","시흥","김포","파주"))
+            if(rest.startsWith(city)&&!area.contains(city))return false;
         for(String province:List.of("서울","인천","경기","부산","대구","광주","대전","울산","세종","강원","충청","전라","경상","제주"))
             if(residence.startsWith(province)&&!area.startsWith(province))return false;
         for(String district:List.of("강동구","송파구","광진구","성동구","강남구","서초구","중랑구","동대문구","성북구","노원구","도봉구","강북구","마포구","종로구","서대문구","은평구","강서구","양천구","구로구","금천구","영등포구","동작구","관악구","용산구"))

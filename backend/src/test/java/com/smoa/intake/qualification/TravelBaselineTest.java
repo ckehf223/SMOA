@@ -35,7 +35,7 @@ class TravelBaselineTest {
         for(String place:List.of("강남역","광화문역","하남검단산역"))assertThat(evaluate(place,QualificationEngineTest.mixed()).decision()).isEqualTo("REVIEW");
     }
     @Test void cityOnlyAmbiguousStationsAndExplicitLongAccessAreNotGuessed() throws Exception {
-        for(String place:List.of("서울","송파구","양평역","부산 오금동","부산 군자역","잠실역에서 버스 30분"))
+        for(String place:List.of("서울","송파구","양평역","부산 오금동","부산 군자역","고양시 오금동","고양 오금동","잠실역에서 버스 30분"))
             assertThat(evaluate(place,QualificationEngineTest.mixed()).decision()).as(place).isEqualTo("REVIEW");
         var r=rules();assertThat(QualificationEngine.travelProfile(r,facts("5호선 양평역",Map.of()))).isNotNull();
     }
