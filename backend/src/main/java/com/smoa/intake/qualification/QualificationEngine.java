@@ -79,7 +79,7 @@ public final class QualificationEngine {
         String term=normalize(alias),value=normalize(raw);
         if(term.equals("무직"))return value.matches("(?:현재|지금)?무직(?:상태|중|입니다|구직중|취준중)?");
         if(term.matches("[a-z0-9]+"))return Pattern.compile("(?i)(?<![a-z0-9])"+Pattern.quote(term)+"(?![a-z0-9])")
-                .matcher(Objects.toString(raw,"")).find();
+                .matcher(Normalizer.normalize(Objects.toString(raw,""),Normalizer.Form.NFKC).replaceAll("[\\p{Punct}]","")).find();
         return matches(value,term);
     }
     static String normalize(String s) {return Normalizer.normalize(Objects.toString(s,""),Normalizer.Form.NFKC)

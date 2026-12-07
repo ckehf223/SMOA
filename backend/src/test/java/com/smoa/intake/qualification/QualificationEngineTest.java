@@ -68,7 +68,7 @@ class QualificationEngineTest {
         for(String field:List.of("경영학","연기금운용","의사소통학"))assertThat(result(facts("2000",field,mixed())).checks().get(1).verdict()).isNotEqualTo("FAIL");
     }
     @Test void professionHeuristicsSeparateLikelySessionsRiskAndUnmappedFields() {
-        for(String field:List.of("개발자","앱개발자","IT종사자","프론트엔드 개발","물류 교대근무","알수없는직종"))
+        for(String field:List.of("개발자","앱개발자","IT종사자","프론트엔드 개발","물류 교대근무","사무직 on-call","사무직 ＩＴ","알수없는직종"))
             assertThat(result(new Facts("2000","직장인",field,"월수금 전부 가능","가상역",mixed(),null)).decision()).as(field).isEqualTo("REVIEW");
         var graduate=result(new Facts("2000","대학원생","경영학","","가상역",Map.of(),null));
         assertThat(graduate.decision()).isEqualTo("REVIEW");assertThat(graduate.checks().get(1).detail()).contains("대학원");
