@@ -38,7 +38,17 @@ export async function mountQualificationReview(ctx,container,application,onChang
       f.slots?.[key]===true?'Y':f.slots?.[key]===false?'N':f.slots&&key in f.slots?'?':'',{'aria-label':label+' 참여 가능 여부'})]));
     const travel=select([['','거주지와 등록 지역 기준 자동 연결'],['__unknown__','이동시간 확인 필요'],...(current.travelProfiles||[]).map(t=>[t.id,t.label])],f.travelProfileId||'');
     const travelInfo=h('div',{class:'muted'});
-    function showTravel(){const t=current.travelProfiles.find(t=>t.id===travel.value);clear(travelInfo);if(t){const a=h('a',{href:t.sourceUrl,target:'_blank',rel:'noopener noreferrer',text:t.basis?'기준 자료 원본 보기':'지도 근거 보기'});travelInfo.append(a,' · '+(t.basis?'기준 작성일 ':'지도 확인일 ')+t.checkedAt,t.basis?h('p',{text:'공개자료 기준 예상 · 경로 '+t.basis.path+' · '+t.basis.notes}):null,h('p',{text:SLOTS.map(([key,label])=>{const values=t.samples.filter(x=>x.slot===key).map(x=>x.minutes);return label+' '+(values.length?Math.max(...values)+'분':'미확인');}).join(' / ')}));}else travelInfo.append('저장된 기준 자료를 거주지에 자동 연결합니다. 자료가 없거나 위치가 모호하면 검토 필요로 남깁니다.');}
+    function showTravel(){
+      const t=current.travelProfiles.find(t=>t.id===travel.value);clear(travelInfo);
+      if(!t){travelInfo.append('거주지의 지도 지정 생활권을 우선 적용하고, 그 밖은 대략 예상값을 연결합니다. 위치가 불명확하면 검토로 남깁니다.');return;}
+      if(t.basis?.type==='MAP_APPROVED'){
+        travelInfo.append(h('p',{text:'사용자 제공 강조 지도·생활권 · 이동 조건 통과'}),h('p',{text:t.basis.path+' · '+t.basis.notes}));return;
+      }
+      travelInfo.append(h('a',{href:t.sourceUrl,target:'_blank',rel:'noopener noreferrer',text:t.basis?'공개 기준 원본 보기':'지도 근거 보기'}),
+        ' · '+(t.basis?'기준 작성일 ':'지도 확인일 ')+t.checkedAt,
+        t.basis?h('p',{text:'대략 예상 · 경로 '+t.basis.path+' · '+t.basis.notes}):null,
+        h('p',{text:SLOTS.map(([key,label])=>{const values=t.samples.filter(x=>x.slot===key).map(x=>x.minutes);return label+' '+(values.length?Math.max(...values)+'분':'미확인');}).join(' / ')}));
+    }
     travel.addEventListener('change',showTravel);showTravel();
     return h('details',{class:'qualification-evidence'},h('summary',{text:'응답·근거 확인 후 다시 판별'}),
       h('form',{onsubmit:e=>{e.preventDefault();const confirmed={};for(const[key,input]of Object.entries(slots))if(input.value)confirmed[key]=input.value==='?'?null:input.value==='Y';

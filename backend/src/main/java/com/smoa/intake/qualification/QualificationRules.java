@@ -16,6 +16,7 @@ public record QualificationRules(boolean enabled, List<AgeBand> ages, int maxTra
             this(id,label,aliases,samples,sourceUrl,checkedAt,null);
         }
         public boolean estimated(){return basis!=null&&"BASELINE_ESTIMATE".equals(basis.type());}
+        public boolean approved(){return basis!=null&&"MAP_APPROVED".equals(basis.type());}
     }
     public record TravelBasis(String type,String version,String locality,String station,String path,
             int lowerMinutes,int upperMinutes,String notes,String scope) {}

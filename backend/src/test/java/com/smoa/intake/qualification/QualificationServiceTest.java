@@ -140,7 +140,7 @@ class QualificationServiceTest {
         var d=QualificationRules.defaults();
         var input=new QualificationRules(d.enabled(),d.ages(),45,90,d.blockedStudentFields(),d.blockedJobs(),List.of(),List.of(),TravelBaselineTest.profiles(),d.revision());
         var saved=service.saveSettings(grant(true,DataScope.all()),input);
-        assertThat(saved.rules().travelProfiles()).hasSize(835);
+        assertThat(saved.rules().travelProfiles()).hasSize(1048);
         assertThat(service.rules()).isEqualTo(saved.rules());
     }
     <T>T jsonValue(String value,Class<T> type){try{return json.readValue(value,type);}catch(Exception e){throw new AssertionError(e);}}

@@ -36,11 +36,12 @@ public final class QualificationEngine {
         Map<String,Boolean> available=availability(facts.availability());
         if(facts.slots()!=null)for(var e:facts.slots().entrySet())if(QualificationRules.SLOTS.contains(e.getKey()))available.put(e.getKey(),e.getValue());
         TravelProfile travel=travelProfile(rules,facts);
-        boolean estimated=travel!=null&&travel.estimated();
+        boolean estimated=travel!=null&&travel.estimated(),approved=travel!=null&&travel.approved();
         boolean fresh=travel!=null&&travel.checkedAt()!=null&&!travel.checkedAt().isAfter(evidenceDate)
-                &&(estimated||!travel.checkedAt().plusDays(rules.travelValidityDays()).isBefore(evidenceDate));
+                &&(estimated||approved||!travel.checkedAt().plusDays(rules.travelValidityDays()).isBefore(evidenceDate));
         checks.add(new Check("TRAVEL_SOURCE",fresh?"PASS":"UNKNOWN","이동시간 근거",
-                !fresh?"이동시간 기준 자료를 연결할 수 없습니다.":estimated?
+                !fresh?"이동시간 기준 자료를 연결할 수 없습니다.":approved?
+                    "지도 지정 생활권 · 이동 조건 통과 · "+travel.label()+" · "+travel.basis().version()+" · "+travel.basis().path():estimated?
                     "공개자료 기반 예상 · "+travel.label()+" · "+travel.basis().version()+" · 경로 "+travel.basis().path()+" · "+travel.basis().notes():
                     "지도 확인 자료 · "+travel.label()+" · "+travel.checkedAt()));
         for(var day:List.of("MON","WED","FRI")) {
@@ -53,10 +54,10 @@ public final class QualificationEngine {
                 String session=suffix.equals("AM")?"오전 10:30~13:00":"저녁 19:30~21:00";
                 boolean over=minutes!=null&&minutes>rules.maxTravelMinutes();
                 boolean routeFails=over&&!estimated;
-                if(Boolean.TRUE.equals(yes)&&minutes!=null&&!over){pass=true;sessions.add(label+" "+session);}
+                if(Boolean.TRUE.equals(yes)&&fresh&&(approved||minutes!=null&&!over)){pass=true;sessions.add(label+" "+session);}
                 else if(!Boolean.FALSE.equals(yes)&&!routeFails)unknown=true;
                 detail.add(session+": "+(yes==null?"시간 미확인":yes?"시간 가능":"시간 불가")+" / "+
-                        (minutes==null?"이동시간 미확인":estimated?"기준 예상 "+minutes+"분"+(over?" · 기준 초과 예상, 다른 교통편 확인 필요":""):minutes+"분"));
+                        (fresh&&approved?"지도 지정 이동 조건 통과":minutes==null?"이동시간 미확인":estimated?"대략 예상 "+minutes+"분"+(over?" · 기준 초과 예상, 다른 교통편 확인 필요":""):minutes+"분"));
             }
             checks.add(new Check(day,pass?"PASS":unknown?"UNKNOWN":"FAIL",label+" 참여·이동",String.join(" · ",detail)));
         }
@@ -112,19 +113,35 @@ public final class QualificationEngine {
         return out;
     }
     static TravelProfile travelProfile(QualificationRules rules,Facts facts) {
+        // Map-approved living areas take precedence over calculated/observed times.
+        // A reviewer can explicitly leave location unconfirmed.
+        if(!"__unknown__".equals(facts.travelProfileId())) {
+            var approved=matchProfile(rules.travelProfiles().stream().filter(TravelProfile::approved).toList(),facts.residence());
+            if(approved!=null)return approved;
+        }
         if(facts.travelProfileId()!=null&&!facts.travelProfileId().isBlank())return rules.travelProfiles().stream()
                 .filter(t->t.id().equals(facts.travelProfileId())).findFirst().orElse(null);
-        String residence=normalize(facts.residence()).replaceAll("([가-힣]+)[1-9]동","$1동");
+        return matchProfile(rules.travelProfiles().stream().filter(p->!p.approved()).toList(),facts.residence());
+    }
+    private static TravelProfile matchProfile(List<TravelProfile> profiles,String raw) {
+        String residence=normalize(raw).replaceAll("([가-힣]+)[1-9]동","$1동");
         boolean outsideCapital=Pattern.compile("^(부산|대구|광주|대전|울산|세종|강원|충청|전라|경상|제주)").matcher(residence).find();int best=0;TravelProfile selected=null;boolean conflict=false;
-        for(var profile:rules.travelProfiles())for(String alias:profile.aliases()) {
-            String key=normalize(alias);if(key.length()<2||!residence.contains(key)||outsideCapital&&profile.estimated())continue;
+        for(var profile:profiles)for(String alias:profile.aliases()) {
+            String key=normalize(alias);boolean automatic=profile.estimated()||profile.approved();
+            if(key.length()<2||!residence.contains(key)||outsideCapital&&automatic)continue;
+            String location=profile.approved()&&"STATION".equals(profile.basis().scope())
+                    ?residence.replace(normalize(profile.basis().station())+"역","").replace(normalize(profile.basis().station()),""):residence;
+            if(profile.approved()&&!localityMatches(location,profile.basis().locality()))continue;
+            if(profile.approved()&&!key.matches(".*[동시구역]$")&&!residence.endsWith(key)
+                    &&!Pattern.compile(Pattern.quote(key)+"(?:동|근처|인근|주변|쪽|거주|살)").matcher(residence).find())continue;
             if(profile.estimated()&&"STATION".equals(profile.basis().scope())&&!alias.endsWith("역")&&!residence.equals(key))continue;
             if(profile.estimated()&&"STATION".equals(profile.basis().scope())&&!alias.endsWith("역")
                     &&List.of("서울","인천","수원","부천","의정부","양평","광명","평택","천안","오산","안양").contains(key))continue;
-            if(profile.estimated()&&"DONG".equals(profile.basis().scope())&&!localityMatches(residence,profile.basis().locality()))continue;
-            if(profile.estimated()&&Pattern.compile("버스|차로|차량|택시|[0-9]+(?:분|km|킬로)").matcher(residence).find())continue;
+            if(profile.estimated()&&List.of("DONG","AREA").contains(profile.basis().scope())&&!localityMatches(residence,profile.basis().locality()))continue;
+            if(automatic&&Pattern.compile("버스|차로|차량|택시|[0-9]+(?:분|km|킬로)").matcher(residence).find())continue;
             if(key.length()>best){best=key.length();selected=profile;conflict=false;}
             else if(key.length()==best&&selected!=null&&!selected.id().equals(profile.id())) {
+                if(selected.approved()&&profile.approved())continue;
                 if(selected.estimated()&&!profile.estimated()){selected=profile;conflict=false;}
                 else if(selected.estimated()==profile.estimated())conflict=true;
             }
