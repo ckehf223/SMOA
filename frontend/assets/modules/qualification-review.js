@@ -199,7 +199,9 @@ function resubmissionTargetLink(ctx,result){
 }
 
 export async function mountApplicationResubmission(ctx,container,application,onChanged){
-  if(ctx.programId!=='applicationReview'||!ctx.permissions?.write)return;
+  if(!['applicationReview','yeobeakApplications'].includes(ctx.programId))return;
+  const permission=ctx.programId==='applicationReview'?ctx.permissions:ctx.me?.permissions?.applicationReview;
+  if(!permission?.access||!permission.read||!permission.write)return;
   const endpoint='/api/programs/applicationReview/items/'+encodeURIComponent(application.applicationId),
     section=h('section',{class:'ya-detail-group application-resubmission'}),body=h('div');
   section.append(h('h4',{text:'기존 내용으로 재상신'}),body);container.append(section);
@@ -207,7 +209,7 @@ export async function mountApplicationResubmission(ctx,container,application,onC
     clear(body).append(notice('info','재상신 가능 여부를 확인하고 있습니다.'));
     try{
       const data=await ctx.api.get(endpoint+'/resubmission');if(!section.isConnected)return;
-      clear(body).append(h('p',{class:'muted',text:data.reason||'보류되었거나 탈락한 기존 내용을 새 찾B로 상신할 수 있습니다.'}));
+      clear(body).append(h('p',{class:'muted',text:data.reason||'신청 취소·배정·대상자 단계와 관계없이 기존 신청 내용으로 새 찾B를 상신할 수 있습니다. 이전 대상자와 이력은 보존됩니다.'}));
       if(data.canResubmit)body.append(createResubmissionForm(ctx,{endpoint:endpoint+'/resubmit',optionsEndpoint:'/api/programs/applicationReview/assignment-options',
         applicationId:application.applicationId,revision:data.revision,onRefresh:load,onSuccess:result=>onChanged?.({resubmitted:result})}));
       if(data.history?.length)body.append(h('details',{},h('summary',{text:'재상신 이력 '+data.history.length+'건'}),

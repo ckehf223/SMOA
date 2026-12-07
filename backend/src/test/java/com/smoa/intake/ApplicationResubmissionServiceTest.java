@@ -93,17 +93,41 @@ class ApplicationResubmissionServiceTest {
         var changed=new Request(input.requestId(),input.revision(),input.date(),"R1","D1","88","다른 사유");
         assertCode(()->service.resubmit(grant(true),ID,changed),"RESUBMIT_REQUEST_REUSED");
     }
-    @Test void originalActiveOrLatestActiveCycleCannotBeSubmittedAgain(){
-        people.get(77L).put("stageCode","CB");people.get(77L).put("employeeId",88L);people.get(77L).remove("qualificationStatus");
-        var view=service.view(grant(true),ID);assertThat(view.canResubmit()).isFalse();assertCode(()->service.resubmit(grant(true),ID,request(view.revision())),"APPLICATION_NOT_RESUBMITTABLE");
-        people.get(77L).put("failDate",today.minusDays(1).toString().replace("-",""));
-        var first=service.resubmit(grant(true),ID,request(service.view(grant(true),ID).revision()));
-        var latest=service.view(grant(true),ID);assertThat(latest.canResubmit()).isFalse();
-        assertCode(()->service.resubmit(grant(true),ID,request(UUID.randomUUID().toString(),latest.revision())),"APPLICATION_NOT_RESUBMITTABLE");
-        people.get(Long.parseLong(first.personId())).put("failDate",today.toString().replace("-",""));
-        var second=service.resubmit(grant(true),ID,request(UUID.randomUUID().toString(),service.view(grant(true),ID).revision()));
-        assertThat(second.personId()).isNotEqualTo(first.personId());assertThat(people.get(Long.parseLong(first.personId()))).containsKey("failDate");
+    @Test void assignedProgressedAndLatestActiveApplicationsCanEachStartANewCycleWithoutChangingPriorPeople(){
+        people.get(77L).put("stageCode","HA");people.get(77L).put("employeeId",88L);people.get(77L).put("qualificationStatus","ASSIGNED");
+        var originalBefore=new HashMap<>(people.get(77L));var applicationBefore=new HashMap<>(original);
+        var view=service.view(grant(true),ID);assertThat(view.canResubmit()).isTrue();
+        var first=service.resubmit(grant(true),ID,request(view.revision()));
+        var firstPerson=people.get(Long.parseLong(first.personId()));firstPerson.put("stageCode","CA");
+        var firstBefore=new HashMap<>(firstPerson);var latest=service.view(grant(true),ID);assertThat(latest.canResubmit()).isTrue();
+        var second=service.resubmit(grant(true),ID,request(UUID.randomUUID().toString(),latest.revision()));
+        assertThat(second.personId()).isNotEqualTo(first.personId());assertThat(second.cycleId()).isNotEqualTo(first.cycleId());
+        assertThat(people.get(77L)).isEqualTo(originalBefore);assertThat(firstPerson).isEqualTo(firstBefore);assertThat(original).isEqualTo(applicationBefore);
+        verify(store,times(2)).insertPerson(anyMap());verify(store,times(2)).insertSheet(anyMap());verify(store,times(2)).insertFinding(anyMap());
         assertThat(service.view(grant(true),ID).history()).hasSize(2);
+    }
+    @Test void droppingAfterProgressAndReconnectingRepeatedlyKeepsEveryPreviousDrop(){
+        people.get(77L).put("stageCode","HA");people.get(77L).put("employeeId",88L);people.get(77L).put("qualificationStatus","ASSIGNED");
+        people.get(77L).put("failDate",today.minusDays(1).toString().replace("-",""));
+        var originalBefore=new HashMap<>(people.get(77L));
+        var first=service.resubmit(grant(true),ID,request(service.view(grant(true),ID).revision()));
+        people.get(Long.parseLong(first.personId())).put("stageCode","CA");
+        people.get(Long.parseLong(first.personId())).put("failDate",today.toString().replace("-",""));
+        var firstBefore=new HashMap<>(people.get(Long.parseLong(first.personId())));
+        var second=service.resubmit(grant(true),ID,request(UUID.randomUUID().toString(),service.view(grant(true),ID).revision()));
+        assertThat(second.personId()).isNotEqualTo(first.personId());assertThat(people.get(77L)).isEqualTo(originalBefore);
+        assertThat(people.get(Long.parseLong(first.personId()))).isEqualTo(firstBefore);
+        assertThat(service.view(grant(true),ID).history()).hasSize(2);
+    }
+    @Test void cancelledApplicationsCanStillStartANewCycle(){
+        people.get(77L).put("qualificationStatus","CANCELLED");var before=new HashMap<>(people.get(77L));
+        var view=service.view(grant(true),ID);assertThat(view.canResubmit()).isTrue();
+        service.resubmit(grant(true),ID,request(view.revision()));assertThat(people.get(77L)).isEqualTo(before);
+    }
+    @Test void distinctRequestsUsingTheSameRevisionCannotCreateTwoCycles(){
+        String revision=service.view(grant(true),ID).revision();service.resubmit(grant(true),ID,request(revision));
+        assertCode(()->service.resubmit(grant(true),ID,request(UUID.randomUUID().toString(),revision)),"RESUBMISSION_CHANGED");
+        verify(store,times(1)).insertPerson(anyMap());
     }
     @Test void staleConfirmedUnassignableAndPendingDeletionRequestsStopBeforeAnyInsert(){
         assertCode(()->service.resubmit(grant(true),ID,request("stale")),"RESUBMISSION_CHANGED");

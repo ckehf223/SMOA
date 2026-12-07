@@ -132,7 +132,7 @@ public class ApplicationResubmissionService {
         original=raw==null?null:person(raw.get("originPersonId"),true);
         latest=before==null?null:person(before.latestPersonId(),true);
         if(held==null&&!Objects.equals(input.revision(),revision(origin,original,latest,before)))throw stale();
-        String why=origin==null?latestReason(latest,before):unavailableReason(original,latest,before);
+        String why=origin==null?latestReason(latest,before,false):unavailableReason(original,latest,before);
         if(why!=null)throw ApiException.conflict("APPLICATION_NOT_RESUBMITTABLE",why);
         if(held==null){
             var inactive=before==null?original:latest;
@@ -263,14 +263,14 @@ public class ApplicationResubmissionService {
     private String unavailableReason(Map<String,Object> original,Map<String,Object> latest,Ledger ledger) {
         if(original==null)return "원대상자가 삭제되어 재상신할 수 없습니다.";
         if(truth(original,"deletionPending"))return "삭제 검토 중인 대상자는 재상신할 수 없습니다.";
-        if(ledger==null&&!inactive(original))return "이미 진행 중인 대상자는 보류하거나 탈락 처리한 뒤 재상신해 주세요.";
-        return latestReason(latest,ledger);
+        // An application can start another work cycle regardless of its current assignment or stage.
+        return latestReason(latest,ledger,true);
     }
-    private String latestReason(Map<String,Object> latest,Ledger ledger){
+    private String latestReason(Map<String,Object> latest,Ledger ledger,boolean allowActive){
         if(ledger==null)return null;
         if(latest==null)return "직전 재상신 대상자가 삭제되어 관리자 확인이 필요합니다.";
         if(truth(latest,"deletionPending"))return "직전 재상신 대상자가 삭제 검토 중입니다.";
-        return inactive(latest)?null:"직전 재상신 대상자가 진행 중이므로 다시 등록할 수 없습니다.";
+        return allowActive||inactive(latest)?null:"직전 재상신 대상자가 진행 중이므로 다시 등록할 수 없습니다.";
     }
     private static boolean inactive(Map<String,Object> p){return text(p,"failDate")!=null||Set.of("HELD","RESUBMITTED").contains(Objects.toString(p.get("holdState"),""))
             ||Set.of("PENDING","CANCELLED").contains(Objects.toString(p.get("qualificationStatus"),""))
