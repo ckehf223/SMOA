@@ -156,6 +156,7 @@ class YeobeakApplicationServiceTest {
         var original = service.detail(grant(DataScope.all()), ID);
         assertThat(original.summary().birthDate()).isNull();
         assertThat(original.originalBirthDate()).isEqualTo("90. 1. 2");
+        assertThat(original.age()).isEqualTo("37세");
 
         row.put("applicationDetail", vault.sealText("{\"birthDate\":\"010-0000-1234\"}",
                 YeobeakIntakeService.aad(ID, "APPLICATION_DETAIL_ENC")));

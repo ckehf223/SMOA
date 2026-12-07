@@ -138,6 +138,18 @@
 .performance-analysis .performance-results > .report-block { min-width: 0; padding: clamp(14px, 1.65vw, 22px); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
 .performance-analysis .performance-results > .report-block > p { color: var(--muted); font-size: 12px; line-height: 1.6; }
 .performance-overview-filters .report-filter-actions > .primary { margin-inline-start: auto; }
+.performance-analysis .performance-overview-filters > .report-age-filter {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(190px, 280px) max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 7px 14px;
+  padding-block-start: 10px;
+  border-block-start: 1px solid var(--line);
+}
+.performance-overview-filters > .report-age-filter legend { padding-block-start: 10px; }
+.performance-overview-filters > .report-age-filter > label { margin: 0; white-space: nowrap; }
+.performance-overview-filters > .report-age-filter > small { line-height: 1.5; }
 [data-program-id="stagePerformance"] .performance-history-tabs {
   gap: 5px;
   padding: 5px;
@@ -170,10 +182,13 @@
   .performance-analysis .performance-filters { grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 12px; }
   .performance-analysis .performance-scope-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .performance-analysis .performance-scope-filters > :first-child { grid-column: 1 / -1; }
+  .performance-overview-filters .performance-scope-filters:not(:has(> :nth-child(5))) > :first-child { grid-column: auto; }
   .performance-analysis .performance-insight { padding: 12px; }
   .performance-analysis .performance-insight-head:has(.performance-legend) { display: grid; }
   .performance-analysis .performance-legend { text-align: start; }
   .performance-analysis .performance-history-filters { grid-template-columns: minmax(0, 1fr); }
+  .performance-analysis .performance-overview-filters > .report-age-filter { grid-template-columns: minmax(0, 1fr) auto; }
+  .performance-overview-filters > .report-age-filter > small { grid-column: 1 / -1; }
   .member-history-panel { padding: 10px; }
   .member-history-weekday summary { grid-template-columns: 4.5rem minmax(0, 1fr) auto; }
   .performance-analysis .performance-bars li {

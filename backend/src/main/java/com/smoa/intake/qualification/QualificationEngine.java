@@ -3,6 +3,8 @@ package com.smoa.intake.qualification;
 import java.text.Normalizer;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
@@ -42,42 +44,67 @@ public final class QualificationEngine {
         return com.smoa.intake.AgeAnswer.parse(raw,date).koreanAge();
     }
     private static Check fieldCheck(QualificationRules rules,Facts facts,List<String> sessions) {
-        String role=normalize(facts.occupation()),field=normalize(facts.field()),both=role+" "+field;
-        boolean student=Pattern.compile("학생|대학|학부|재학|휴학|석사|박사").matcher(role).find();
-        var blocked=student?rules.blockedStudentFields():rules.blockedJobs();
-        String excluded=blocked.stream().filter(term->matches(field,normalize(term))||matches(role,normalize(term))).findFirst().orElse(null);
-        if(excluded!=null)return new Check("FIELD","FAIL","학과·직종 시간 확보 추정","제외 목록과 일치: "+excluded);
-        FieldProfile selected=null;int length=0;boolean conflict=false;
-        for(var p:rules.fieldProfiles()) {
-            if(!"ANY".equals(p.kind())&&!(student?"STUDENT":"WORKER").equals(p.kind()))continue;
-            int specificity=p.aliases().stream().filter(a->fieldAlias(facts.occupation(),a)||fieldAlias(facts.field(),a))
-                    .mapToInt(a->normalize(a).length()).max().orElse(0);
-            if(specificity==0)continue;
-            if(selected==null||p.priority()>selected.priority()||p.priority()==selected.priority()&&specificity>length){selected=p;length=specificity;conflict=false;}
-            else if(p.priority()==selected.priority()&&specificity==length&&!p.tendency().equals(selected.tendency()))
-                conflict=true;
+        var parts=QualificationFieldText.parts(facts.occupation(),facts.field());
+        boolean unknown=parts.isEmpty(),morning=true,evening=true,excluded=false;
+        var selected=new LinkedHashMap<String,FieldProfile>();var notes=new ArrayList<String>();
+        for(var part:parts) {
+            String compact=normalize(part.text());
+            var blocked=part.kind().equals("STUDENT")?rules.blockedStudentFields():part.kind().equals("WORKER")?rules.blockedJobs():
+                    java.util.stream.Stream.concat(rules.blockedStudentFields().stream(),rules.blockedJobs().stream()).distinct().toList();
+            String blockedWord=blocked.stream().filter(term->fieldAlias(part.text(),term)).findFirst().orElse(null);
+            if(blockedWord!=null){excluded=true;notes.add("제외 목록과 일치: "+blockedWord);continue;}
+            var candidates=new ArrayList<FieldMatch>();
+            for(var p:rules.fieldProfiles()) {
+                if(!part.kind().equals("ANY")&&!p.kind().equals("ANY")&&!p.kind().equals(part.kind()))continue;
+                for(String alias:p.aliases()) {
+                    if(!fieldAlias(part.text(),alias))continue;
+                    String key=normalize(alias);int at=compact.indexOf(key);if(at>=0)candidates.add(new FieldMatch(p,at,at+key.length()));
+                }
+            }
+            candidates.sort(Comparator.<FieldMatch>comparingInt(m->m.profile().priority()).reversed()
+                    .thenComparing(Comparator.comparingInt(FieldMatch::length).reversed()));
+            var winners=new ArrayList<FieldMatch>();boolean conflict=false;
+            for(var candidate:candidates) {
+                var overlaps=winners.stream().filter(candidate::overlaps).toList();
+                if(overlaps.isEmpty())winners.add(candidate);
+                else if(overlaps.stream().anyMatch(m->m.profile().priority()==candidate.profile().priority()&&m.length()==candidate.length()
+                        &&!m.profile().tendency().equals(candidate.profile().tendency())))conflict=true;
+            }
+            if(winners.isEmpty()||conflict){unknown=true;notes.add(conflict?"같은 표현에 서로 다른 판정이 연결되어 검토가 필요합니다.":"현재 분야 중 등록 기준과 연결되지 않는 표현이 있습니다.");}
+            var allowed=part.kind().equals("STUDENT")?rules.allowedStudentFields():rules.allowedJobs();
+            if(!allowed.isEmpty()&&allowed.stream().noneMatch(term->fieldAlias(part.text(),term))){unknown=true;notes.add("추가 허용 목록과 일치하지 않는 현재 분야가 있습니다.");}
+            for(var winner:winners) {
+                var profile=winner.profile();selected.putIfAbsent(profile.id(),profile);
+                switch(profile.tendency()) {
+                    case "MORNING" -> evening=false;
+                    case "EVENING" -> morning=false;
+                    case "FLEXIBLE" -> { }
+                    case "EXCLUDE" -> excluded=true;
+                    default -> unknown=true;
+                }
+            }
         }
-        if(conflict)return new Check("FIELD","UNKNOWN","학과·직종 시간 확보 추정","서로 다른 분야 기준이 일치하여 관리자 검토가 필요합니다.");
-        if(selected==null)return new Check("FIELD","UNKNOWN","학과·직종 시간 확보 추정","등록된 학과·직종 기준과 연결되지 않아 검토가 필요합니다.");
-        var allowed=student?rules.allowedStudentFields():rules.allowedJobs();
-        if(!allowed.isEmpty()&&allowed.stream().noneMatch(term->matches(both,normalize(term))))
-            return new Check("FIELD","UNKNOWN","학과·직종 시간 확보 추정","추가 허용 목록과 일치하지 않아 검토가 필요합니다.");
-        String tendency=selected.tendency(),label=switch(tendency){
-            case "MORNING"->"오전 10:30~13:00 확보 가능성";
-            case "EVENING"->"저녁 19:30~21:00 확보 가능성";
-            case "FLEXIBLE"->"오전·저녁 조정 가능성";
-            case "DIFFICULT"->"고정 시간 확보 어려움 가능성 · 검토";
-            case "EXCLUDE"->"지정 제외";
-            default->"시간 확보 불명확 · 검토";
-        };
-        boolean pass=List.of("MORNING","EVENING","FLEXIBLE").contains(tendency);
+        if(!morning&&!evening){unknown=true;notes.add("여러 현재 분야의 예상 가능 시간대가 달라 관리자 검토가 필요합니다.");}
+        boolean pass=!excluded&&!unknown;
+        String label=excluded?"지정 제외":pass?morning&&evening?"오전·저녁 조정 가능성":morning?"오전 10:30~13:00 확보 가능성":"저녁 19:30~21:00 확보 가능성":
+                selected.values().stream().anyMatch(p->p.tendency().equals("DIFFICULT"))?"고정 시간 확보 어려움 가능성 · 검토":"시간 확보 불명확 · 검토";
         if(pass)sessions.add(label);
-        return new Check("FIELD",pass?"PASS":"EXCLUDE".equals(tendency)?"FAIL":"UNKNOWN","학과·직종 시간 확보 추정",
-            selected.label()+" · "+label+" · "+selected.reason()+" · 학과·직종에서 추정한 결과이며 개인 일정 확인 결과가 아닙니다.");
+        var reasons=new ArrayList<String>();reasons.add(label);
+        selected.values().stream().limit(4).forEach(p->reasons.add(p.label()+": "+p.reason()));
+        if(selected.size()>4)reasons.add("그 밖의 현재 분야 "+(selected.size()-4)+"개도 함께 반영");
+        reasons.addAll(notes.stream().distinct().toList());
+        reasons.add("학과·직종에서 추정한 결과이며 개인 일정 확인 결과가 아닙니다.");
+        return new Check("FIELD",excluded?"FAIL":pass?"PASS":"UNKNOWN","학과·직종 시간 확보 추정",String.join(" · ",reasons));
+    }
+    private record FieldMatch(FieldProfile profile,int from,int to) {
+        int length(){return to-from;}
+        boolean overlaps(FieldMatch other){return from<other.to&&other.from<to;}
     }
     private static boolean fieldAlias(String raw,String alias){
         String term=normalize(alias),value=normalize(raw);
         if(term.equals("무직"))return value.matches("(?:현재|지금)?무직(?:상태|중|입니다|구직중|취준중)?");
+        if(term.equals("의사")&&Pattern.compile("(?:^|[\\s\\p{Punct}])의사(?:$|[\\s\\p{Punct}]|입니다|근무|직)")
+                .matcher(Objects.toString(raw,"")).find())return true;
         if(term.matches("[a-z0-9]+"))return Pattern.compile("(?i)(?<![a-z0-9])"+Pattern.quote(term)+"(?![a-z0-9])")
                 .matcher(Normalizer.normalize(Objects.toString(raw,""),Normalizer.Form.NFKC).replaceAll("[\\p{Punct}]","")).find();
         return matches(value,term);

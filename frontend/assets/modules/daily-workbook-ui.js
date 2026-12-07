@@ -27,7 +27,8 @@ export function review(ctx, panel, preview, options = {}) {
             const perPage=20, n=Math.max(1,Math.ceil(rows.length/perPage));
             const before=action('이전',()=>{page--;show();}), after=action('다음',()=>{page++;show();});
             before.disabled=page===0;after.disabled=page+1>=n;
-            outcomes.replaceChildren(h('h4',{text:sheet+' · '+key+' '+count+'건'}),rowTable(rows.slice(page*perPage,(page+1)*perPage)));
+            const grid=rowTable(rows.slice(page*perPage,(page+1)*perPage));grid.dataset.tablePaging='external';
+            outcomes.replaceChildren(h('h4',{text:sheet+' · '+key+' '+count+'건'}),grid);
             if (rows.length<count) outcomes.append(h('p',{class:'muted',text:'전체 미리보기 앞 '+result.rows.length+'행에 포함된 '+rows.length+'건을 표시합니다.'}));
             if(n>1)outcomes.append(h('div',{class:'daily-wb-row'},before,h('span',{text:(page+1)+' / '+n}),after));
           }

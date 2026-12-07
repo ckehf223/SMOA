@@ -262,7 +262,7 @@ class YeobeakIntakeServiceTest {
         Map<String, Object> row = stored.get();
         assertThat(row).containsEntry("personId", 77L).containsEntry("documentId", 4L)
                 .containsEntry("gender", "FM").containsEntry("birthDate", "20000101").containsEntry("phoneLast4", "1234")
-                .containsEntry("callingAge", "26세").containsEntry("personAge", "20000101")
+                .containsEntry("callingAge", "27").containsEntry("personAge", "27")
                 .containsEntry("consentedAt", LocalDateTime.parse("2026-11-29T02:00:01.123"))
                 .containsEntry("notes", "별도 연락처 ***-****-4321")
                 .doesNotContainKeys("phone", "emplId", "findDate", "orgCode");
@@ -290,16 +290,21 @@ class YeobeakIntakeServiceTest {
 
     @ParameterizedTest
     @CsvSource(value = {
-        "07.08.12, 20070812, 20070812, 19세",
-        "070812, 20070812, 20070812, 19세",
-        "06/08/09, 20060809, 20060809, 20세",
-        "00, NULL, 2000년생, 약 26세",
-        "02년생, NULL, 2002년생, 약 24세",
-        "07.12.12, 20071212, 20071212, 18세",
-        "2007, NULL, 2007년생, 약 19세",
-        "2007년생, NULL, 2007년생, 약 19세",
-        "만 24세, NULL, 24, 24세",
-        "24, NULL, 24, 24세",
+        "07.08.12, 20070812, 20, 20",
+        "070812, 20070812, 20, 20",
+        "2006-01-01, 20060101, 21, 21",
+        "2003.05.08, 20030508, 24, 24",
+        "06/08/09, 20060809, 21, 21",
+        "02.05.26, 20020526, 25, 25",
+        "00, NULL, 27, 27",
+        "02년생, NULL, 25, 25",
+        "07.12.12, 20071212, 20, 20",
+        "2007, NULL, 20, 20",
+        "2007년생, NULL, 20, 20",
+        "만 24세, NULL, NULL, NULL",
+        "24, NULL, 24, 24",
+        "21살, NULL, 21, 21",
+        "21세, NULL, 21, 21",
         "26.12.12, NULL, NULL, NULL",
         "1999.02.29, NULL, NULL, NULL",
         "입력하지 않음, NULL, NULL, NULL"
@@ -315,7 +320,7 @@ class YeobeakIntakeServiceTest {
     @Test
     void usesKoreanCalendarDayWhenCalculatingTheAgeOnTheApplicantsBirthday() {
         var age = YeobeakAge.parse("07.08.12", Instant.parse("2026-08-11T15:00:01Z"));
-        assertThat(age.displayAge()).isEqualTo("19세");
+        assertThat(age.displayAge()).isEqualTo("20세");
     }
 
     @ParameterizedTest

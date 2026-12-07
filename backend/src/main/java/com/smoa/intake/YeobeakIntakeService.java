@@ -133,9 +133,9 @@ class YeobeakIntakeService {
         row.put("gender", "남".equals(answers.gender()) ? "MM" : "FM");
         var age = YeobeakAge.parse(answers.birthDate(), request.submittedAt());
         row.put("birthDate", age.birthDate());
-        Integer koreanAge = assessment == null || assessment.result() == null ? null : assessment.result().koreanAge();
-        row.put("personAge", koreanAge == null ? age.personAge() : koreanAge.toString());
-        row.put("callingAge", koreanAge == null ? age.displayAge() : koreanAge.toString());
+        // Business age must not depend on enabled/available qualification settings.
+        row.put("personAge", age.personAge());
+        row.put("callingAge", age.personAge());
         row.put("residence", PhoneMasker.mask(answers.residence()).text());
         row.put("place", answers.location());
         row.put("consultTopic", answers.directing());

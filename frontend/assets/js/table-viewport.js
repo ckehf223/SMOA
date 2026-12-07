@@ -60,6 +60,12 @@ function tableTitle(table, viewport) {
   return (own || heading?.textContent || '자료 표').trim();
 }
 
+function tableHeading(table, viewport) {
+  const section=viewport.closest('section, article, dialog');
+  if(!section||section.querySelectorAll(TABLES).length!==1)return null;
+  return section.querySelector(':scope > :is(h2,h3,h4), :scope > header :is(h2,h3,h4), :scope > .calling-report-head :is(h2,h3,h4)');
+}
+
 function preferenceKey(table, viewport, title) {
   if (viewport.dataset.tableKey) return viewport.dataset.tableKey;
   const route = programPreferenceRoute();
@@ -101,7 +107,10 @@ function buildControls(table, viewport, title, key) {
   let page = 0;
   let size = readTablePageSize(key);
   let groups = [], rows = [];
-  const count = h('span', { class: 'table-view-count', 'aria-live': 'polite', 'aria-atomic': 'true' });
+  const count = h('span', { class: 'table-view-count table-title-count', 'aria-live': 'polite', 'aria-atomic': 'true' });
+  const heading=tableHeading(table,viewport);
+  const titleGroup=h('div',{class:'table-section-title'},h('strong',{text:title}),count);
+  if(heading){heading.classList.add('table-section-title');heading.append(count);}
   const sets = tablePageSizeSelect(key, size, (next) => {
     size = next;
     page = 0;
@@ -111,12 +120,13 @@ function buildControls(table, viewport, title, key) {
   let pager;
   let lastPage, lastPageCount;
   const toolbar = h('div', { class: 'table-view-controls', role: 'group', 'aria-label': title + ' 표시 설정' },
-    count, h('div', { class: 'table-view-actions' }, sets));
+    heading?null:titleGroup, h('div', { class: 'table-view-actions' }, sets));
 
   function draw(resetScroll) {
     const paging = rows.length > TABLE_PAGE_SIZES[0] && !rows.some((row) =>
       [...row.cells].some((cell) => cell.rowSpan !== 1));
-    toolbar.hidden = !paging;
+    toolbar.hidden = !!heading&&!paging;
+    sets.hidden=!paging;
     const pages = Math.max(1, Math.ceil(rows.length / size));
     page = Math.min(Math.max(0, page), pages - 1);
     const start = page * size;
@@ -138,9 +148,10 @@ function buildControls(table, viewport, title, key) {
       lastPage = page;
       lastPageCount = pageCount;
     }
-    if (!paging) return;
-    const countLabel = `전체 ${rows.length.toLocaleString('ko-KR')}행 · ${(start + 1).toLocaleString('ko-KR')}–${end.toLocaleString('ko-KR')}행`;
+    const countLabel = `${rows.length.toLocaleString('ko-KR')}건`;
     if (count.textContent !== countLabel) count.textContent = countLabel;
+    count.setAttribute('aria-label',countLabel+(paging?` · ${start+1}–${end}번째 표시`:''));
+    if(heading&&!heading.contains(count))heading.append(count);
     if (resetScroll) viewport.scrollTop = 0;
   }
 
@@ -158,6 +169,7 @@ function buildControls(table, viewport, title, key) {
   }
   function remove() {
     toolbar.remove();
+    count.remove();
     pager?.remove();
     for (const row of table.querySelectorAll('tr[' + PAGE_HIDDEN + ']')) row.removeAttribute(PAGE_HIDDEN);
   }

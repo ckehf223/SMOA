@@ -174,6 +174,14 @@ class CallingSheetSqlContractTest {
         }
     }
 
+    @Test
+    void 신청서_생년_대체계산은_목록과_필터에서_같은_한국나이를_사용한다() {
+        var params=new HashMap<String,Object>();params.put("scopeUnassigned",true);params.put("districts",List.of());
+        params.put("f",Map.of());params.put("limit",201);params.put("offset",0);params.put("column",SheetColumnFilter.column("ageText").sql());
+        for(String statement:List.of("selectSheets","selectColumnValues"))
+            assertThat(normalized(sql(statement,params))).contains("CASE WHEN S.APPLICATION_ID IS NOT NULL", "YEAR(COALESCE(S.APPLIED_DTTM, UTC_TIMESTAMP()) + INTERVAL 9 HOUR) - CAST(LEFT(S.BIRTH_DATE, 4) AS UNSIGNED) + 1", "ELSE TIMESTAMPDIFF");
+    }
+
     private static BoundSql sql(String name, Map<String, Object> args) {
         return CONFIG.getMappedStatement(NAMESPACE + name).getBoundSql(args);
     }

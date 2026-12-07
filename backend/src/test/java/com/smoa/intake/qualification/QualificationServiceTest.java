@@ -20,6 +20,7 @@ import com.smoa.intake.persistence.*;
 import com.smoa.module.mapper.RecordsMapper;
 import com.smoa.permission.*;
 import com.smoa.reference.ReferenceRepository;
+import com.smoa.reference.District;
 import com.smoa.intake.qualification.QualificationRules.*;
 import com.smoa.intake.qualification.QualificationService.*;
 
@@ -49,6 +50,7 @@ class QualificationServiceTest {
         when(store.save(eq("SYSTEM"),anyString(),anyString(),any())).thenAnswer(c->{values.put(c.getArgument(1),c.getArgument(2));return 1;});
         when(apps.detail(any(),eq("applicationReview"),eq(ID))).thenReturn(detail(false,false));
         when(refs.activeDistricts()).thenReturn(Set.of(DISTRICT));
+        when(refs.districts()).thenReturn(List.of(new District(DISTRICT,"가상 구역",true)));
         when(store.lockPending(ID)).thenReturn(Map.of("personId",77L,"gender","FM"));
         when(intake.members(anyString())).thenReturn(List.of(Map.of("memberId",88L,"name","가상 인도자","assignable","Y","regionCode","R1","districtCode","D1","regionName","가상 지역","districtName","가상 구역","className","1B")));
         when(daily.lockUnconfirmedDay(any(),any())).thenReturn(true);
@@ -69,8 +71,8 @@ class QualificationServiceTest {
         var v=service.review(g,ID,request("ASSIGN","none","R1"));
         assertThat(v.status()).isEqualTo("ASSIGNED");assertThat(v.finalDecision()).isEqualTo("O");
         var order=inOrder(store);order.verify(store).lock("SYSTEM",KEY);order.verify(store).lockPending(ID);
-        order.verify(store).assignPerson(argThat(row->row.get("personId").equals(77L)&&row.get("employeeId").equals(88L)&&row.get("className").equals("1B")));
-        order.verify(store).assignSheet(anyMap());order.verify(store).insertFinding(anyMap());order.verify(store).save(eq("SYSTEM"),eq(KEY),anyString(),any());
+        order.verify(store).assignPerson(argThat(row->row.get("personId").equals(77L)&&row.get("employeeId").equals(88L)&&row.get("className").equals("1B")&&row.get("age").equals("27")));
+        order.verify(store).assignSheet(argThat(row->row.get("age").equals("27")));order.verify(store).insertFinding(anyMap());order.verify(store).save(eq("SYSTEM"),eq(KEY),anyString(),any());
         assertThat(values.get(KEY)).doesNotContain("전화로 일정 확인","경영학","가상역");
         var envelope=jsonValue(values.get(KEY),Envelope.class);
         assertThat(vault.openText(envelope.detail(),"SMOA:v1:APPLICATION_QUALIFICATION:"+ID)).contains("전화로 일정 확인");
@@ -141,7 +143,7 @@ class QualificationServiceTest {
         var input=new QualificationRules(d.enabled(),d.ages(),45,90,d.blockedStudentFields(),d.blockedJobs(),List.of(),List.of(),TravelBaselineTest.profiles(),d.revision());
         var saved=service.saveSettings(grant(true,DataScope.all()),input);
         assertThat(saved.rules().travelProfiles()).hasSize(977);
-        assertThat(saved.rules().fieldProfiles()).hasSize(361);
+        assertThat(saved.rules().fieldProfiles()).hasSize(QualificationRules.defaults().fieldProfiles().size());
         assertThat(service.rules()).isEqualTo(saved.rules());
     }
     @Test void pendingReadShowsCurrentThreeFactorPreviewWithoutChangingStoredHistoryOrAssignments() throws Exception {
@@ -156,6 +158,45 @@ class QualificationServiceTest {
         assertThat(view.currentAssessment().checks()).extracting(Check::code).containsExactly("AGE","FIELD","TRAVEL");
         assertThat(values.get(KEY)).isEqualTo(original);verify(store,never()).save(anyString(),anyString(),anyString(),any());
         verify(store,never()).assignPerson(anyMap());verify(store,never()).insertFinding(anyMap());
+    }
+    private static YeobeakApplicationService.Detail withReferral(String referral){
+        var d=detail(false,false);return new YeobeakApplicationService.Detail(d.summary(),d.originalBirthDate(),d.age(),d.residence(),d.directing(),d.plans(),d.occupation(),d.field(),d.availability(),referral,d.notes(),d.consented(),d.consentVersion(),d.consentedAt(),d.source());
+    }
+    @Test void uniqueReferralDefaultsUseSelectedDayRosterAndAreReadOnly() {
+        var g=grant(true,DataScope.org(Set.of(DISTRICT)));when(apps.detail(g,"applicationReview",ID)).thenReturn(withReferral("가상 인도자"));
+        var options=service.options(g,null,null,"2026-12-07",ID);
+        assertThat(options.recommended()).isNotNull();assertThat(options.recommended().regionCode()).isEqualTo("R1");
+        assertThat(options.recommended().districtCode()).isEqualTo("D1");assertThat(options.recommended().employeeId()).isEqualTo("88");
+        assertThat(options.employees()).extracting(EmployeeOption::id).containsExactly("88");
+        verify(intake).members("20261207");verifyNoInteractions(store,daily,locks);
+    }
+    @Test void ambiguousInactiveMissingAndOutOfScopeReferralsNeverChooseAnIntroducer() {
+        var g=grant(true,DataScope.org(Set.of(DISTRICT)));when(apps.detail(g,"applicationReview",ID)).thenReturn(withReferral("가상 인도자"));
+        Map<String,Object> valid=Map.of("memberId",88L,"name","가상 인도자","assignable","Y","regionCode","R1","districtCode","D1");
+        var duplicate=new HashMap<String,Object>(valid);duplicate.put("memberId",89L);
+        var inactive=new HashMap<String,Object>(valid);inactive.put("assignable","N");
+        var outside=new HashMap<String,Object>(valid);outside.put("districtCode","D2");
+        for(var roster:List.<List<Map<String,Object>>>of(List.of(valid,duplicate),List.of(inactive),List.of(outside),List.of())){
+            when(intake.members("20261207")).thenReturn(roster);var options=service.options(g,null,null,"2026-12-07",ID);
+            assertThat(options.recommended()).isNull();assertThat(options.employees()).isEmpty();assertThat(options.recommendationMessage()).isNotBlank();
+        }
+        verifyNoInteractions(store,daily,locks);
+    }
+    @Test void recommendationDoesNotOverrideAnExplicitlySelectedOtherPermittedDistrict() {
+        var other=new DistrictKey("R1","D2");var g=grant(true,DataScope.all());when(refs.activeDistricts()).thenReturn(Set.of(DISTRICT,other));
+        when(apps.detail(g,"applicationReview",ID)).thenReturn(withReferral("가상 인도자"));
+        when(intake.members("20261207")).thenReturn(List.of(
+            Map.of("memberId",88L,"name","가상 인도자","assignable","Y","regionCode","R1","districtCode","D1"),
+            Map.of("memberId",99L,"name","다른 인도자","assignable","Y","regionCode","R1","districtCode","D2")));
+        var options=service.options(g,"R1","D2","2026-12-07",ID);
+        assertThat(options.recommended().employeeId()).isEqualTo("88");assertThat(options.employees()).extracting(EmployeeOption::id).containsExactly("99");
+        verifyNoInteractions(store,daily,locks);
+    }
+    @Test void referralLookupRequiresWriteAndApplicationReadScope() {
+        assertThatThrownBy(()->service.options(grant(false,DataScope.all()),null,null,"2026-12-07",ID)).isInstanceOf(ApiException.class);
+        var g=grant(true,DataScope.org(Set.of(DISTRICT)));when(apps.detail(g,"applicationReview",ID)).thenThrow(ApiException.forbidden("OUT_OF_SCOPE","범위 밖"));
+        assertThatThrownBy(()->service.options(g,null,null,"2026-12-07",ID)).isInstanceOf(ApiException.class);
+        verifyNoInteractions(store,daily,locks);
     }
     <T>T jsonValue(String value,Class<T> type){try{return json.readValue(value,type);}catch(Exception e){throw new AssertionError(e);}}
 }

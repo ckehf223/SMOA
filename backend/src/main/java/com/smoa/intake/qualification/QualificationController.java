@@ -17,5 +17,5 @@ public class QualificationController {
  @PutMapping("/api/programs/applicationReview/items/{id}/review")
  public QualificationService.View review(@PathVariable String id,@RequestBody QualificationService.ReviewRequest input){return service.review(CurrentAccount.require(),id,input);}
  @GetMapping("/api/programs/applicationReview/assignment-options")
- public QualificationService.AssignmentOptions options(@RequestParam(required=false) String regionCode,@RequestParam(required=false) String districtCode,@RequestParam(required=false) String date){return service.options(CurrentAccount.require(),regionCode,districtCode,date);}
+ public QualificationService.AssignmentOptions options(@RequestParam(required=false) String regionCode,@RequestParam(required=false) String districtCode,@RequestParam(required=false) String date,@RequestParam(required=false) String applicationId){return service.options(CurrentAccount.require(),regionCode,districtCode,date,applicationId);}
 }

@@ -57,6 +57,19 @@
   margin: 0;
 }
 
+.yeobeak-applications .ya-list-heading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.yeobeak-applications .ya-result-count {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
 .yeobeak-applications .ya-list-head p {
   color: var(--muted);
   font-size: 13px;
@@ -150,8 +163,8 @@
 
 .yeobeak-applications .ya-dialog {
   box-sizing: border-box;
-  width: min(calc(100% - 28px), 48rem);
-  max-height: min(88dvh, 840px);
+  width: min(calc(100% - 28px), 66rem);
+  max-height: min(92dvh, 920px);
   padding: 0;
   margin: auto;
   overflow: auto;
@@ -170,13 +183,16 @@
   justify-content: space-between;
   align-items: flex-start;
   gap: 12px;
-  padding: 14px 18px;
+  padding: 12px 18px;
+  border-top: 3px solid var(--primary);
   border-bottom: 1px solid var(--line);
-  background: var(--panel);
+  background: var(--design-table-head, var(--panel));
 }
 
 .yeobeak-applications .ya-dialog-head h3 {
   margin: 0;
+  font-size: 20px;
+  font-weight: 800;
   overflow-wrap: anywhere;
 }
 
@@ -193,9 +209,17 @@
 
 .yeobeak-applications .ya-dialog-content {
   display: grid;
-  gap: 14px;
+  gap: 10px;
   min-width: 0;
-  padding: 16px 18px 18px;
+  padding: 12px 18px 14px;
+}
+
+.yeobeak-applications .ya-detail-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  align-items: start;
+  gap: 10px;
+  min-width: 0;
 }
 
 .yeobeak-applications .ya-detail-group {
@@ -223,7 +247,7 @@
 
 .yeobeak-applications .ya-detail-fields > div {
   min-width: 0;
-  padding: 10px 12px;
+  padding: 7px 10px;
   background: var(--panel);
 }
 
@@ -238,10 +262,42 @@
 }
 
 .yeobeak-applications .ya-detail-fields dd {
-  margin: 4px 0 0;
+  margin: 3px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
+
+.yeobeak-applications .ya-detail-overview .ya-detail-group:first-child .ya-detail-fields > div:nth-child(1) dd,
+.yeobeak-applications .ya-detail-overview .ya-detail-group:first-child .ya-detail-fields > div:nth-child(3) dd,
+.yeobeak-applications .ya-detail-overview .ya-detail-group:last-child .ya-detail-fields > div:first-child dd {
+  font-weight: 750;
+  color: var(--primary);
+}
+.yeobeak-applications .ya-extra-responses {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.yeobeak-applications .ya-extra-responses > summary {
+  padding: 10px 12px;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.yeobeak-applications .ya-consent {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  padding: 8px 2px 0;
+  color: var(--muted);
+  font-size: 12px;
+  border-top: 1px solid var(--line);
+}
+.yeobeak-applications .ya-consent strong { font-size: 12px; font-weight: 650; }
 
 .yeobeak-applications .ya-plan-list {
   display: flex;
@@ -290,17 +346,77 @@
   .yeobeak-applications .ya-dialog-content {
     padding-inline: 11px;
   }
+  .yeobeak-applications .ya-dialog { width: calc(100% - 16px); max-height: 94dvh; }
+  .yeobeak-applications .ya-detail-overview { grid-template-columns: minmax(0, 1fr); }
+  .yeobeak-applications .ya-detail-fields > div { padding: 6px 9px; }
+  .yeobeak-applications .ya-detail-fields dd { font-size: 13px; }
+  .yeobeak-applications .ya-dialog-head h3 { font-size: 18px; }
 }
 
-.qualification-review { margin-top: 18px; border-top: 1px solid var(--line); padding-top: 14px; }
-.qualification-review form { display: grid; gap: 10px; margin-top: 12px; }
+.qualification-review { margin-top: 0; padding: 10px 12px; }
+.qualification-review form { display: grid; gap: 8px; margin-top: 10px; }
 .qualification-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,210px),1fr)); gap: 10px; }
 .qualification-grid .field { margin: 0; min-width: 0; }
 .qualification-review :is(input,textarea,select) { width: 100%; min-width: 0; }
-.qualification-checks { display: grid; gap: 8px; padding-left: 18px; }
-.qualification-checks p { margin: 4px 0; overflow-wrap: anywhere; }
-.qualification-checks [data-verdict="FAIL"] > strong { color: var(--danger,#a43131); }
-.qualification-evidence > summary { cursor: pointer; padding: 10px 0; }
-.qualification-assignment { margin-top: 18px; padding-top: 12px; border-top: 1px solid var(--line); }
+.qualification-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; }
+.qualification-title,.qualification-final { display: flex; align-items: center; gap: 8px; }
+.qualification-heading .muted,.qualification-final { font-size: 12px; }
+.yeobeak-applications .qualification-title h4 { margin: 0; padding: 0; border: 0; background: transparent; font-size: 15px; }
+.qualification-reference { margin: 6px 0 8px; font-size: 12px; }
+.qualification-checks { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; padding: 0; margin: 8px 0; list-style: none; }
+.qualification-checks > li { min-width: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--design-table-row,var(--panel)); }
+.qualification-checks [data-verdict="FAIL"] { border-color: #e4b7bb; }
+.qualification-checks [data-verdict="UNKNOWN"] { border-color: #dfcb93; }
+.qualification-check-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 5px; }
+.qualification-check-head > strong { font-size: 13px; }
+.qualification-checks .qualification-tag { min-height: 22px; font-size: 11px; padding: 2px 6px; }
+.qualification-checks p { margin: 5px 0; overflow-wrap: anywhere; line-height: 1.5; font-size: 12px; }
+.qualification-checks .qualification-age { font-size: 13px; font-weight: 700; }
+.qualification-checks details > summary { padding-top: 5px; color: var(--muted); cursor: pointer; font-size: 12px; }
+.qualification-checks > li:has(> details[open]) { grid-column: 1 / -1; }
+.qualification-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; font-size: 12px; background: var(--design-table-head,var(--panel)); }
+.qualification-preview .qualification-tag { min-height: 22px; padding: 2px 6px; font-size: 11px; }
+.qualification-evidence { margin-top: 4px; }
+.qualification-evidence > summary { cursor: pointer; padding: 8px 0; font-size: 13px; font-weight: 600; }
+.qualification-review .qualification-evidence .qualification-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.qualification-assignment { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--line); }
+.yeobeak-applications .qualification-assignment > h4 { padding: 0; border: 0; background: transparent; }
+.qualification-assignment .notice { margin: 7px 0; padding: 8px 10px; font-size: 12px; }
+.qualification-assignment .muted { margin: 0; font-size: 12px; }
+.qualification-assignment .qualification-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.qualification-assignment-note { line-height: 1.5; }
 .qualification-review .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .qualification-review .actions .btn { min-height: 44px; }
+.qualification-review > [role="status"]:empty { display: none; }
+@media (min-width: 900px) {
+  .qualification-review:has(> .qualification-assignment) {
+    display: grid;
+    grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
+    column-gap: 16px;
+    align-items: start;
+  }
+  .qualification-review:has(> .qualification-assignment) > * { grid-column: 1; }
+  .qualification-review:has(> .qualification-assignment) > .qualification-assignment {
+    grid-column: 2;
+    grid-row: 1 / span 8;
+    margin: 0;
+    padding: 0 0 0 16px;
+    border-top: 0;
+    border-left: 1px solid var(--line);
+  }
+}
+@media (max-width: 600px) {
+  .qualification-review { padding: 9px; }
+  .qualification-checks { gap: 5px; }
+  .qualification-checks > li { padding: 7px; }
+  .qualification-check-head { align-items: flex-start; flex-direction: column; }
+  .qualification-checks > li:has(> details[open]) .qualification-check-head { flex-direction: row; }
+  .qualification-check-head > strong { font-size: 12px; }
+  .qualification-checks .qualification-age { font-size: 12px; }
+  .qualification-checks details > summary { font-size: 11px; }
+  .qualification-review :is(input,textarea,select) { min-height: 44px; font-size: 16px; padding-inline: 6px; }
+  .qualification-assignment .qualification-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .qualification-assignment .qualification-grid > .field:first-child { grid-column: 1 / -1; }
+  .qualification-review .qualification-evidence .qualification-grid { grid-template-columns: minmax(0,1fr); }
+  .qualification-review .actions .btn { flex: 1; }
+}

@@ -84,4 +84,35 @@ class QualificationEngineTest {
         var changed=new QualificationRules(d.enabled(),d.ages(),45,90,d.blockedStudentFields(),d.blockedJobs(),List.of(),List.of(),d.travelProfiles(),"changed",profiles);
         assertThat(QualificationEngine.evaluate(changed,new Facts("2000","직장인","개발자",null,"가상역",Map.of(),null),DAY).decision()).isEqualTo("O");
     }
+    @ParameterizedTest
+    @CsvSource(delimiter='|',value={
+        "학생|xx대 컴공과|O", "학생|동의대컴공과|O", "학생|K대학교 전자과|O",
+        "학생|경영학과/컴퓨터공학과|O", "학생|국문과, 영문과 복수전공|O",
+        "학생|경영학과 + 의예과|X", "학생|의과대학|X", "학생|경영학과 및 알수없는분야|REVIEW",
+        "기타|메가커피 알바|O", "기타|메가MGC커피 아르바이트|O", "직장인|미용 디자이너|REVIEW", "직장인|헤어디자이너|REVIEW",
+        "기타|취준생 대기업 희망|O", "기타|취준생 개발자 희망|O", "기타|개발자 희망 취준생|O",
+        "기타|의예과 희망 취준생|O", "기타|희망직무 의사 / 취준생|O", "기타|희망직무 사무직|REVIEW",
+        "기타|희망직무 일반사무직|REVIEW", "기타|취준생 사무직 희망|O",
+        "기타|전직 개발자, 취준생|O", "직장인|컴공과 졸업 후 사무직|O", "학생|경영학과 (의예과 아님)|O",
+        "직장인|병원 의사|X", "직장인|개발자 + 카페 알바|REVIEW", "직장인|개발자, 사무직|REVIEW",
+        "학생|경영학과 + 대학원 연구조교|REVIEW", "직장인|사무직 / 학원강사|REVIEW"
+    })
+    void freeAnswersKeepCurrentFieldsAndDoNotConfuseSchoolsOrCareerAspirations(String occupation,String field,String expected) {
+        var r=result(new Facts("2000",occupation,field,"","가상역",Map.of(),null));
+        assertThat(r.decision()).as(occupation+" / "+field).isEqualTo(expected);
+        assertThat(r.checks()).extracting(Check::code).containsExactly("AGE","FIELD","TRAVEL");
+    }
+    @Test void anOfficeCareerAspirationKeepsTheCurrentJobSeekingStatusInItsExplanation() {
+        var r=result(new Facts("2000","기타","취준생 사무직 희망","","가상역",Map.of(),null));
+        assertThat(r.decision()).isEqualTo("O");
+        assertThat(r.checks().get(1).detail()).contains("휴학·구직·무직 상태").doesNotContain("일반 사무·행정");
+    }
+    @Test void multipleCurrentFieldsAreCombinedEvenWithoutASeparatorAndCannotHideExclusions() {
+        for(String text:List.of("경영학과 의예과","사무직 개발자","개발자 취준생")) {
+            var r=result(new Facts("2000","학생",text,"","가상역",Map.of(),null));
+            assertThat(r.decision()).as(text).isNotEqualTo("O");
+        }
+        var r=result(new Facts("2000","학생","경영학과 컴공과","","가상역",Map.of(),null));
+        assertThat(r.decision()).isEqualTo("O");assertThat(r.checks().get(1).detail()).contains("경영학과","컴퓨터공학과");
+    }
 }

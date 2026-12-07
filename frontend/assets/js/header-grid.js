@@ -28,9 +28,16 @@ export function attachHeaderGrid(table, key) {
   let active, suppressClick = false, observing = true;
   const viewport = table.parentElement;
   const collapsedBorder = getComputedStyle(table).borderCollapse === 'collapse' ? 1 : 0;
+  let resizeFrame=0,needsMeasure=false;
   const observer = new ResizeObserver(entries => {
-    if (entries.some(entry => entry.target !== viewport)) measure();
-    else layout();
+    needsMeasure ||= entries.some(entry => entry.target !== viewport);
+    if(resizeFrame)return;
+    resizeFrame=requestAnimationFrame(()=>{
+      resizeFrame=0;
+      if(!observing||!table.isConnected)return;
+      const refreshSizes=needsMeasure;needsMeasure=false;
+      if(refreshSizes)measure();else layout();
+    });
   });
 
   function save() {
@@ -312,6 +319,7 @@ export function attachHeaderGrid(table, key) {
   function suspend() {
     active?.cancel();
     observer.disconnect();
+    cancelAnimationFrame(resizeFrame);resizeFrame=0;needsMeasure=false;
     observing = false;
   }
   observer.observe(viewport);

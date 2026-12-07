@@ -24,6 +24,7 @@
  </select>
  <update id="assignPerson">
   UPDATE PERSON_MSTR SET EMPL_ID=#{employeeId},FIND_DATE=#{date},STATUS_CODE='CB',SEX_CODE=#{gender},
+   <if test="age != null">AGE=#{age},</if>
    INTRO_ORG_MSTR_CODE=#{regionCode},INTRO_ORG_CODE=#{districtCode},INTRO_ORG_NAME=#{regionName},
    INTRO_DISTRICT_NAME=#{districtName},INTRO_EMPL_NAME=#{employeeName},INTRO_CLASS_NAME=#{className},
    SYS_MUSR_ID=#{stamp.userId},SYS_MUSR_IP=#{stamp.ip},SYS_MUSR_DTTM=GREATEST(#{stamp.utcNow},DATE_ADD(SYS_MUSR_DTTM,INTERVAL 1 SECOND))
@@ -31,6 +32,7 @@
  </update>
  <update id="assignSheet">
   UPDATE CALLING_SHEET SET EMPL_ID=#{employeeId},EMPL_NAME_HAN=#{employeeName},ORG_MSTR_CODE=#{regionCode},ORG_CODE=#{districtCode},
+   <if test="age != null">AGE=#{age},</if>
    FIND_DATE=#{date},ROW_VERSION=ROW_VERSION+1,SYS_MUSR_ID=#{stamp.userId},SYS_MUSR_IP=#{stamp.ip},SYS_MUSR_DTTM=#{stamp.utcNow}
    WHERE APPLICATION_ID=#{id} AND PERSON_ID=#{personId} AND EMPL_ID IS NULL AND ORG_MSTR_CODE IS NULL AND ORG_CODE IS NULL
  </update>

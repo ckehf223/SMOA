@@ -51,6 +51,11 @@
   .table-view-pagination .table-page-extra { display: none; }
 }
 .table-view-count { font-variant-numeric: tabular-nums; }
+.table-section-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 9px; min-inline-size: 0; }
+.table-title-count { color: var(--muted); font-size: 12px; font-weight: 500; white-space: nowrap; }
+.table-section-title > :is(h2,h3,h4,p) { margin: 0; }
+.table-view-controls:has(> .table-view-actions:only-child) { justify-content: flex-end; }
+.table-page-size[hidden] { display: none; }
 .table-page-size { font-size: 13px; font-weight: 600; white-space: nowrap; }
 .table-page-size select {
   inline-size: auto;

@@ -1,4 +1,5 @@
 import { mountQualificationReview } from './qualification-review.js';
+import { qualificationBadge } from './qualification-badge.js';
 import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
 import { badge, clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
@@ -37,32 +38,39 @@ function assignment(row) {
 
 function detailGroup(title, values) {
   return h('section', { class: 'ya-detail-group' }, h('h4', { text: title }),
-    h('dl', { class: 'ya-detail-fields' }, values.map(([label, value, wide]) =>
+    detailFields(values));
+}
+
+function detailFields(values) {
+  return h('dl', { class: 'ya-detail-fields' }, values.map(([label, value, wide]) =>
       h('div', { class: wide ? 'ya-wide' : null },
-        h('dt', { text: label }), h('dd', {}, value instanceof Node ? value : display(value))))));
+        h('dt', { text: label }), h('dd', {}, value instanceof Node ? value : display(value)))));
 }
 
 function applicationDetails(row) {
   const choices = Array.isArray(row.plans?.selected) ? row.plans.selected.filter((value) => typeof value === 'string' && value) : [];
-  return [
+  const extras=[
+    ['1–2년 이내 계획',choices.length?h('ul',{class:'ya-plan-list'},choices.map(value=>h('li',{text:value}))):null,true],
+    ...(row.plans?.other?[['기타 계획',row.plans.other,true]]:[]),
+    ...(row.availability?[['가능 일정 원문',row.availability,true]]:[]),
+    ...(row.notes?[['비고',row.notes,true]]:[]),
+  ];
+  return [h('div',{class:'ya-detail-overview'},
     detailGroup('신청자 정보', [
-      ['이름', row.name], ['전화번호', row.phone || contact(row.phoneLast4)], ['성별', gender(row.gender)],
+      ['이름', row.name], ['성별', gender(row.gender)],
+      ['한국나이', row.age], ['연락처', row.phone || contact(row.phoneLast4)],
       ['생년월일·나이 응답', row.originalBirthDate ?? dateText(row.birthDate)],
-      ['접수 당시 나이', row.age], ['거주지', row.residence, true],
+      ['거주지', row.residence],
     ]),
     detailGroup('신청 응답', [
-      ['필요한 디렉팅', row.directing], ['선호 장소', row.location], ['직종', row.occupation], ['공부·종사 분야', row.field],
-      ['1–2년 이내 계획', choices.length ? h('ul', { class: 'ya-plan-list' },
-        choices.map((value) => h('li', { text: value }))) : null, true],
-      ...(row.plans?.other ? [['기타 계획', row.plans.other, true]] : []),
-      ['체험 가능 일정·퇴근시간', row.availability, true], ['추천인 코드', row.referral, true], ['비고', row.notes, true],
-    ]),
-    detailGroup('접수·개인정보 동의', [
-      ['접수번호', row.applicationId, true], ['신청 브랜드', row.source?.brandName || '여백'], ['접수 일시', submitted(row.submittedAt)],
-      ['배정 구역', assignment(row)], ['개인정보 수집·이용', row.consented == null ? '—' : row.consented ? '동의' : '미동의'],
-      ['동의 문구 버전', row.consentVersion], ['동의 일시', submitted(row.consentedAt)],
-      ['대상자 정보', row.personId ? '연결됨' : '미연결'],
-    ]),
+      ['공부·종사 분야', row.field, true], ['직종', row.occupation], ['선호 장소', row.location],
+      ['추천인', row.referral], ['배정 구역', assignment(row)], ['필요한 디렉팅', row.directing, true],
+    ])),
+    h('details',{class:'ya-extra-responses'},h('summary',{text:'계획·추가 응답 보기'}),detailFields(extras)),
+    h('section',{class:'ya-consent','aria-label':'개인정보 동의'},
+      h('strong',{text:'개인정보 수집·이용'}),
+      badge(row.consented==null?'확인 필요':row.consented?'동의':'미동의',row.consented?'ok':'warn'),
+      h('span',{class:'muted',text:'동의 일시 '+submitted(row.consentedAt)})),
   ];
 }
 
@@ -77,13 +85,13 @@ export async function mount(ctx) {
   const from = h('input', { type: 'date', 'aria-label': '접수 시작일' });
   const to = h('input', { type: 'date', 'aria-label': '접수 종료일' });
   const search = h('input', { type: 'search', maxlength: 100, autocomplete: 'off',
-    placeholder: '이름, 접수번호, 전화 끝 4자리', 'aria-label': '신청서 검색' });
+    placeholder: '이름, 전화번호 끝 4자리', 'aria-label': '신청서 검색' });
   const assigned = select(ASSIGNMENTS, ctx.programId === 'applicationReview' ? 'unassigned' : 'all', { 'aria-label': '배정 상태' });
   const place = select([['', '전체'], ...PLACES], '', { 'aria-label': '선호 장소' });
   const submit = h('button', { class: 'btn primary', type: 'submit' }, icon('search'), '조회');
   const status = h('div', { class: 'ya-status' });
   const heading = h('h3', { id: 'yeobeak-list-title', tabindex: -1, text: '접수 목록' });
-  const resultCount = h('p', { role: 'status' });
+  const resultCount = h('span', { class:'ya-result-count',role: 'status' });
   const criteriaLabel = h('p', { class: 'ya-applied-filter', hidden: true });
   const results = h('div', { class: 'ya-results' });
   let currentRequest = 0;
@@ -124,7 +132,7 @@ export async function mount(ctx) {
   h('div', { class: 'ya-filter-actions' }, submit, reset));
 
   root.append(form, status, h('section', { class: 'panel ya-list', 'aria-labelledby': heading.id },
-    h('header', { class: 'ya-list-head' }, heading, h('div', { class: 'actions' }, resultCount, sizeControl)), criteriaLabel, results));
+    h('header', { class: 'ya-list-head' }, h('div',{class:'ya-list-heading'},heading,resultCount), sizeControl), criteriaLabel, results));
   await load(1, queryValues());
 
   async function load(page, criteria, focusResults = false) {
@@ -161,9 +169,8 @@ export async function mount(ctx) {
 
   function render({ items, total, page, size }, pages, criteria) {
     const filtered = Boolean(criteria.from || criteria.to || criteria.q || criteria.place || criteria.assignment !== 'all');
-    const rangeEnd = Math.min((page - 1) * size + items.length, total);
-    resultCount.textContent = items.length && pages > 1
-      ? `${count((page - 1) * size + 1)}–${count(rangeEnd)} / ${count(total)}건` : `${count(total)}건`;
+    resultCount.textContent = `${count(total)}건`;
+    resultCount.setAttribute('aria-label',`접수 목록 전체 ${count(total)}건`);
     criteriaLabel.hidden = !filtered;
     criteriaLabel.textContent = [
       criteria.from || criteria.to ? `${criteria.from || '처음'} ~ ${criteria.to || '최근'}` : null,
@@ -188,7 +195,7 @@ export async function mount(ctx) {
       { label: '선호 장소', render: (row) => display(row.location) },
       { label: '연락처', render: (row) => row.phone || contact(row.phoneLast4) },
       { label: '배정 구역', render: assignment },
-      { label: '합자 판별', render: row => ({O:'합자 O',X:'비합 X',REVIEW:'검토 필요'}[row.qualificationDecision] || '기존·미판별') },
+      { label: '합자 판별', render: row => qualificationBadge(row.qualificationDecision) },
     ], items), 0);
     grid.classList.add('ya-table');
     grid.dataset.tablePaging = 'external';
@@ -199,7 +206,7 @@ export async function mount(ctx) {
   }
 
   function openDetail(row, trigger) {
-    const title = h('h3', { id: 'yeobeak-application-title', text: '신청서 · ' + display(row.name) });
+    const title = h('h3', { id: 'yeobeak-application-title', text: display(row.name)+' 신청서' });
     const content = h('div', { class: 'ya-dialog-content' });
     const dialog = h('dialog', { class: 'panel ya-dialog', 'aria-labelledby': title.id, onclose: () => {
       clear(content);
@@ -219,8 +226,10 @@ export async function mount(ctx) {
       try {
         const data = await ctx.api.get(BASE + '/items/' + encodeURIComponent(row.applicationId));
         if (dialog.open && dialog.isConnected) {
-          clear(content).append(...applicationDetails(data));
+          const [overview,...additional]=applicationDetails(data);
+          clear(content).append(overview);
           await mountQualificationReview(ctx, content, data, async () => { await load(1,activeCriteria || queryValues()); });
+          if(dialog.open&&dialog.isConnected)content.append(...additional);
         }
       } catch (error) {
         if (dialog.open && dialog.isConnected) clear(content).append(notice('error', errorMessage(error)),

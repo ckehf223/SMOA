@@ -20,6 +20,10 @@ class QualificationSqlContractTest {
         assertThat(sheet).contains("ROW_VERSION=ROW_VERSION+1","FIND_DATE=?","APPLICATION_ID=?","ORG_CODE IS NULL");
         assertThat(finding).contains("'NEW'","'CB'","NOT EXISTS","L.EVENT_KIND='NEW'");
         assertThat(sql(c,"save",params)).contains("LIB_ID,CONFIG_CODE","ON DUPLICATE KEY UPDATE");
+        assertThat(person).doesNotContain("AGE=?");assertThat(sheet).doesNotContain("AGE=?");
+        var ageParams=new HashMap<String,Object>(params);ageParams.put("age","27");
+        assertThat(sql(c,"assignPerson",ageParams)).contains("AGE=?").doesNotContain("AGE=27");
+        assertThat(sql(c,"assignSheet",ageParams)).contains("AGE=?").doesNotContain("AGE=27");
     }
     static String sql(Configuration c,String id,Map<String,Object> p){return c.getMappedStatement(QualificationMapper.class.getName()+'.'+id).getBoundSql(p).getSql().replaceAll("\\s+"," ").strip();}
 }

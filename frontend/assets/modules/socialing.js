@@ -86,8 +86,9 @@ function intakes(data) {
     pageSize = size;
     render(0);
   });
-  host.append(h('header', { class: 'list-summary' }, h('div', {}, h('h3', { text: '소셜링 명단' }),
-    h('p', { class: 'muted', text: '모임별 외부유입과 대상자 전환 여부를 확인하세요.' })), h('div', { class: 'actions' }, range, sizeControl)), content);
+  range.classList.add('table-title-count');
+  host.append(h('header', { class: 'list-summary' }, h('div', {},h('div',{class:'table-section-title'}, h('h3', { text: '소셜링 명단' }),range),
+    h('p', { class: 'muted', text: '모임별 외부유입과 대상자 전환 여부를 확인하세요.' })), h('div', { class: 'actions' }, sizeControl)), content);
   const headings = [
     column('name', '이름'), column('programName', '모임', programName),
     column('date', '유입일', (row) => row.date || '—'),
@@ -103,7 +104,8 @@ function intakes(data) {
     grid.dataset.tablePaging = 'external';
     grid.id = 'socialing-roster-results';
     const interval = rows.length ? ` · ${reportNumber(offset + 1)}–${reportNumber(offset + rows.length)}` : '';
-    range.textContent = `전체 ${reportNumber(data.total)}명${interval}`;
+    range.textContent = `${reportNumber(data.total)}명`;
+    range.setAttribute('aria-label',`전체 ${reportNumber(data.total)}명${interval}`);
     const pager = tablePagination({ page: Math.floor(offset / pageSize) + 1, pages: Math.ceil(data.items.length / pageSize),
       label: '소셜링 명단 페이지', controls: grid.id, onPage: (next) => render((next - 1) * pageSize) });
     clear(content).append(grid, pager);

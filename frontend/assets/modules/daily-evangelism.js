@@ -15,7 +15,8 @@ const count = (value) => value == null ? '—' : value.toLocaleString('ko-KR');
 const difference = (value) => value > 0 ? '+' + count(value) : count(value);
 
 function heading(title, ...content) {
-  return h('div', { class: 'daily-report-heading' }, h('h3', { text: title, tabindex: '-1' }), content);
+  const counts=content.filter(node=>node?.classList?.contains('table-title-count'));
+  return h('div', { class: 'daily-report-heading' }, h('div',{class:'table-section-title'},h('h3', { text: title, tabindex: '-1' }),counts), content.filter(node=>!counts.includes(node)));
 }
 
 function scopeQuery(scope) {
@@ -294,7 +295,7 @@ export async function mount(ctx) {
         ...scope, employeeId, revision: target.revision,
       }), () => load(scope, { keepDraft: true }));
     };
-    return h('section', { class: 'panel' }, heading('미배정 신청서', h('p', { class: 'muted', text: `${count(pending.length)}명` })),
+    return h('section', { class: 'panel' }, heading('미배정 신청서', h('span', { class: 'table-title-count', text: `${count(pending.length)}명` })),
       canWrite && !available ? h('p', { class: 'muted', text: '인도자를 지정할 수 있는 구역과 일자를 조회하세요.' }) : null,
       h('ul', { class: 'daily-report-list' }, pending.map((target) => h('li', {}, h('div', {}, h('strong', { text: target.name })),
         target.source === 'APPLICATION_REVIEW' ? (ctx.me?.permissions?.applicationReview?.read
@@ -306,7 +307,7 @@ export async function mount(ctx) {
   function renderTargets() {
     const search = input('q', targetSearch, { type: 'search', placeholder: '이름 또는 단계 검색', maxlength: 100 });
     const destination = h('div');
-    const resultCount = h('p', { class: 'muted', role: 'status' });
+    const resultCount = h('span', { class: 'table-title-count', role: 'status' });
     const addTarget = canWrite ? action('대상자 등록', () => editTarget('create'), 'primary') : null;
     if (addTarget) {
       addTarget.prepend(icon('plus'));

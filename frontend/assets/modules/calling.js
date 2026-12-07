@@ -250,7 +250,8 @@ function reportPanel(ctx, summary, usedQuery) {
     { emptyText: '조회 조건에 맞는 만픽 기록이 없습니다.' });
     grid.dataset.tablePaging = 'external';
     grid.id = 'calling-pair-results';
-    range.textContent = pageCount(offset, pairPageSize, connected.length);
+    range.textContent = number(connected.length)+'건';
+    range.setAttribute('aria-label',pageCount(offset,pairPageSize,connected.length));
     const pager = tablePagination({ page: Math.floor(offset / pairPageSize) + 1, pages: Math.ceil(connected.length / pairPageSize),
       label: '만픽 정보 페이지', controls: grid.id, onPage: (next) => pairs((next - 1) * pairPageSize) });
     clear(pairBox).append(grid, pager);
@@ -272,8 +273,8 @@ function reportPanel(ctx, summary, usedQuery) {
           ctx.api.download(manage + '/export/report.xlsx?' + usedQuery, 'SMOA-콜링-결과보고.xlsx')), 'small') : null)),
     h('div', { class: 'calling-report-grid' },
       h('section', {}, h('h3', { text: '차수별 연결 결과' }), callingTable(roundColumns(0), summary.byRound, '차수별 연결 결과')),
-      h('section', {}, h('div', { class: 'calling-report-head' }, h('h3', { text: '만픽 정보' }),
-        connected.length ? h('div', { class: 'actions' }, range, pairPageControl) : null), pairBox)));
+      h('section', {}, h('div', { class: 'calling-report-head' }, h('div',{class:'table-section-title'},h('h3', { text: '만픽 정보' }),range),
+        connected.length ? h('div', { class: 'actions' }, pairPageControl) : null), pairBox)));
 }
 
 function formMaker(ctx, options, host, record, afterSave) {
@@ -696,8 +697,9 @@ export async function mount(ctx) {
         label: '콜링 기록 페이지', controls: grid.id, onPage: (next) => load((next - 1) * page.limit, true) });
       clear(results).append(reportPanel(ctx, page.summary, params),
         h('section', { class: 'panel calling-panel calling-history' },
-          h('div', { class: 'calling-panel-head calling-report-head' }, h('h2', { text: '콜링 기록' }),
-            h('div', { class: 'actions' }, h('span', { class: 'muted', role: 'status', text: pageCount(page.offset, page.limit, page.total) }), sizeControl)),
+          h('div', { class: 'calling-panel-head calling-report-head' },h('div',{class:'table-section-title'}, h('h2', { text: '콜링 기록' }),
+            h('span', { class: 'table-title-count', role: 'status', text: number(page.total)+'건', 'aria-label':pageCount(page.offset,page.limit,page.total) })),
+            h('div', { class: 'actions' }, sizeControl)),
           grid, pager));
       if (keepSizeFocus && document.activeElement === document.body) {
         sizeControl.querySelector('select').focus({ preventScroll: true });

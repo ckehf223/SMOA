@@ -9,6 +9,15 @@
         CASE WHEN <include refid="unseparatedNotionRemarks"/> THEN S.CALLING_NOTE ELSE S.SHEET_MEMO END
     </sql>
 
+    <sql id="ageText">
+        COALESCE(NULLIF(TRIM(S.AGE), ''),
+            CASE WHEN S.BIRTH_DATE BETWEEN '19000101' AND DATE_FORMAT(UTC_TIMESTAMP() + INTERVAL 9 HOUR, '%Y%m%d')
+                 THEN CASE WHEN S.APPLICATION_ID IS NOT NULL
+                     THEN YEAR(COALESCE(S.APPLIED_DTTM, UTC_TIMESTAMP()) + INTERVAL 9 HOUR) - CAST(LEFT(S.BIRTH_DATE, 4) AS UNSIGNED) + 1
+                     ELSE TIMESTAMPDIFF(YEAR, STR_TO_DATE(S.BIRTH_DATE, '%Y%m%d'),
+                       COALESCE(S.APPLIED_DTTM, UTC_TIMESTAMP()) + INTERVAL 9 HOUR) END END, '')
+    </sql>
+
     <!-- Preserve legacy cells; use canonical linked CALLING values consistently for all read/filter/export paths. -->
     <sql id="currentResult">(CASE WHEN A.CALL_ID IS NULL THEN COALESCE(S.CALL_RESULT, '')
         ELSE COALESCE(NULLIF(A.CALL_RESULT_RAW, ''), A.CALL_RESULT, '') END)</sql>
@@ -26,10 +35,7 @@
         COALESCE(S.EMPL_NAME_HAN, '') AS introducerName, S.ORG_MSTR_CODE AS regionCode,
         S.ORG_CODE AS districtCode,
         CASE S.SEX_CODE WHEN 'MM' THEN '남' WHEN 'FM' THEN '여' ELSE COALESCE(S.SEX_CODE, '') END AS sexCode,
-        COALESCE(NULLIF(TRIM(S.AGE), ''),
-            CASE WHEN S.BIRTH_DATE BETWEEN '19000101' AND DATE_FORMAT(UTC_TIMESTAMP() + INTERVAL 9 HOUR, '%Y%m%d')
-                 THEN TIMESTAMPDIFF(YEAR, STR_TO_DATE(S.BIRTH_DATE, '%Y%m%d'),
-                   COALESCE(S.APPLIED_DTTM, UTC_TIMESTAMP()) + INTERVAL 9 HOUR) END, '') AS ageText,
+        <include refid="ageText"/> AS ageText,
         COALESCE(S.RESIDENCE, '') AS residence, COALESCE(S.PREFERRED_PLACE, '') AS preferredPlace,
         COALESCE(CASE WHEN <include refid="unseparatedNotionRemarks"/> THEN '' ELSE S.CALLING_NOTE END, '') AS notes,
         <include refid="remarks"/> AS applicationRemarks,
@@ -77,9 +83,7 @@
             <when test="column.key == 'manpikConfirmedAt'">DATE_FORMAT(STR_TO_DATE(S.MANPIK_DATE,'%Y%m%d'),'%Y-%m-%d')</when>
             <when test="column.key == 'assignedUserName'">U.USER_NAME_HAN</when>
             <when test="column.key == 'sexCode'">CASE S.SEX_CODE WHEN 'MM' THEN '남' WHEN 'FM' THEN '여' ELSE S.SEX_CODE END</when>
-            <when test="column.key == 'ageText'">COALESCE(NULLIF(TRIM(S.AGE),''),
-                CASE WHEN S.BIRTH_DATE BETWEEN '19000101' AND DATE_FORMAT(UTC_TIMESTAMP()+INTERVAL 9 HOUR,'%Y%m%d')
-                    THEN TIMESTAMPDIFF(YEAR,STR_TO_DATE(S.BIRTH_DATE,'%Y%m%d'),COALESCE(S.APPLIED_DTTM,UTC_TIMESTAMP())+INTERVAL 9 HOUR) END)</when>
+            <when test="column.key == 'ageText'"><include refid="ageText"/></when>
             <when test="column.key == 'residence'">S.RESIDENCE</when>
             <when test="column.key == 'preferredPlace'">S.PREFERRED_PLACE</when>
             <when test="column.roundCode != null">(SELECT R.CALL_USER_NAME FROM CALLING_ASSIGN R WHERE R.SHEET_ID=S.SHEET_ID AND R.CALL_SEQ=#{column.roundCode} LIMIT 1)</when>

@@ -16,6 +16,7 @@ import com.smoa.config.LibraryContext;
 import com.smoa.crypto.ContactVault;
 import com.smoa.dailyevangelism.DailyEvangelismService;
 import com.smoa.intake.YeobeakApplicationService;
+import com.smoa.intake.AgeAnswer;
 import com.smoa.intake.persistence.QualificationMapper;
 import com.smoa.intake.persistence.YeobeakIntakeMapper;
 import com.smoa.module.mapper.RecordsMapper;
@@ -23,6 +24,7 @@ import com.smoa.permission.DistrictKey;
 import com.smoa.permission.ScopeType;
 import com.smoa.program.ProgramAction;
 import com.smoa.reference.ReferenceRepository;
+import com.smoa.reference.MemberNames;
 import com.smoa.intake.qualification.QualificationRules.*;
 
 @Service @Profile({"local","prod"})
@@ -50,7 +52,9 @@ public class QualificationService {
     public record ReviewRequest(String action,String revision,String reason,String date,String regionCode,String districtCode,String employeeId) {}
     public record AssignmentOption(String regionCode,String districtCode,String name) {}
     public record EmployeeOption(String id,String name,String className) {}
-    public record AssignmentOptions(List<AssignmentOption> districts,List<EmployeeOption> employees) {}
+    public record RecommendedAssignment(String regionCode,String districtCode,String employeeId,String reason) {}
+    public record AssignmentOptions(List<AssignmentOption> districts,List<EmployeeOption> employees,
+            RecommendedAssignment recommended,String recommendationMessage) {}
     public Settings settings(AccessGrant grant) {require(grant,"settings",ProgramAction.READ);return new Settings(rules(),writableSettings(grant),"RULES_NO_API");}
     public Settings saveSettings(AccessGrant grant,QualificationRules input) {
         if(!writableSettings(grant))throw ApiException.forbidden("QUALIFICATION_SETTINGS_DENIED","전체 구역 범위와 설정 편집 권한이 필요합니다.");
@@ -107,24 +111,46 @@ public class QualificationService {
             }
             if(before.status().equals("CANCELLED"))throw ApiException.conflict("APPLICATION_CANCELLED","취소된 신청서는 먼저 검토 상태로 복원해 주세요.");
             var pending=store.lockPending(id);if(pending==null)throw ApiException.conflict("APPLICATION_NOT_PENDING","미배정 신청서 상태가 변경되었습니다.");
-            if(request.action().equals("ASSIGN"))assign(grant,id,request,pending);
+            if(request.action().equals("ASSIGN"))assign(grant,id,request,pending,before.evidence(),
+                    LocalDate.ofInstant(Instant.parse(data.summary().submittedAt()),KOREA));
             var next=new Stored(request.action().equals("ASSIGN")?"ASSIGNED":"CANCELLED",before.automatic(),before.evidence(),
                     request.action().equals("ASSIGN")?"O":"X",history(before,request.action(),why));
             return view(next,save(id,next,AuditStamp.current()),grant);
         });
     }
     public AssignmentOptions options(AccessGrant grant,String region,String district,String rawDate) {
+        return options(grant,region,district,rawDate,null);
+    }
+    public AssignmentOptions options(AccessGrant grant,String region,String district,String rawDate,String applicationId) {
         require(grant,REVIEW_PROGRAM,ProgramAction.WRITE);var visible=ScopeSpec.of(grant,reference);
         var choices=reference.districts().stream().filter(d->visible.covers(d.key().regionCode(),d.key().districtCode()))
                 .map(d->new AssignmentOption(d.key().regionCode(),d.key().districtCode(),d.name())).toList();
-        if(region==null&&district==null)return new AssignmentOptions(choices,List.of());
-        DistrictKey pair=allowed(grant,region,district);LocalDate day=day(rawDate);
-        var employees=intake.members(day.format(DateTimeFormatter.BASIC_ISO_DATE)).stream()
+        if(region==null&&district==null&&applicationId==null)return new AssignmentOptions(choices,List.of(),null,null);
+        LocalDate day=rawDate==null?LocalDate.now(KOREA):day(rawDate);
+        var application=applicationId==null?null:applications.detail(grant,REVIEW_PROGRAM,applicationId);
+        var roster=intake.members(day.format(DateTimeFormatter.BASIC_ISO_DATE));
+        RecommendedAssignment recommended=null;String message=null;
+        if(applicationId!=null) {
+            // Resolving a default is a read, with the same application and district scope as review.
+            var matches=MemberNames.matching(roster,application.referral(),m->Objects.toString(m.get("name"),""));
+            if(matches.isEmpty())message="추천인을 선택한 일자의 명부에서 확인할 수 없어 직접 선택해 주세요.";
+            else if(matches.size()!=1)message="추천인 이름이 여러 명과 일치하여 구역과 인도자를 직접 선택해 주세요.";
+            else {
+                var member=matches.getFirst();String r=Objects.toString(member.get("regionCode"),""),d=Objects.toString(member.get("districtCode"),"");
+                if(!"Y".equals(member.get("assignable"))||!DistrictKey.valid(r,d)||!(member.get("memberId") instanceof Number memberId)||memberId.longValue()<1)
+                    message="추천인이 선택한 일자의 배정 가능 명부에 없어 직접 선택해 주세요.";
+                else if(!visible.covers(r,d))message="추천인의 구역이 배정 권한 범위에 없어 허용 구역에서 직접 선택해 주세요.";
+                else {recommended=new RecommendedAssignment(r,d,Objects.toString(member.get("memberId")),"신청서 추천인과 선택 일자의 명부가 한 명으로 일치합니다.");message="추천인의 구역·인도자를 기본 선택합니다. 필요하면 변경할 수 있습니다.";}
+            }
+        }
+        DistrictKey pair=region==null&&district==null?(recommended==null?null:new DistrictKey(recommended.regionCode(),recommended.districtCode())):allowed(grant,region,district);
+        if(pair==null)return new AssignmentOptions(choices,List.of(),recommended,message);
+        var employees=roster.stream()
                 .filter(m->"Y".equals(m.get("assignable"))&&pair.regionCode().equals(m.get("regionCode"))&&pair.districtCode().equals(m.get("districtCode")))
                 .map(m->new EmployeeOption(Objects.toString(m.get("memberId")),Objects.toString(m.get("name"),""),Objects.toString(m.get("className"),""))).toList();
-        return new AssignmentOptions(choices,employees);
+        return new AssignmentOptions(choices,employees,recommended,message);
     }
-    private void assign(AccessGrant grant,String id,ReviewRequest input,Map<String,Object> pending) {
+    private void assign(AccessGrant grant,String id,ReviewRequest input,Map<String,Object> pending,Facts evidence,LocalDate submittedDay) {
         var pair=allowed(grant,input.regionCode(),input.districtCode());LocalDate day=day(input.date());
         var employee=intake.members(day.format(DateTimeFormatter.BASIC_ISO_DATE)).stream()
                 .filter(m->Objects.toString(m.get("memberId"),"").equals(input.employeeId())&&"Y".equals(m.get("assignable"))
@@ -134,6 +160,8 @@ public class QualificationService {
         var values=new HashMap<String,Object>(pending);values.put("id",id);values.put("date",day.format(DateTimeFormatter.BASIC_ISO_DATE));
         values.put("regionCode",pair.regionCode());values.put("districtCode",pair.districtCode());values.put("employeeId",employee.get("memberId"));
         values.put("employeeName",employee.get("name"));for(String k:List.of("regionName","districtName","className"))values.put(k,employee.get(k));
+        Integer age=AgeAnswer.parse(evidence==null?null:evidence.birthAnswer(),submittedDay).koreanAge();
+        values.put("age",age==null?null:age.toString());
         values.put("stamp",AuditStamp.current());
         if(store.assignPerson(values)!=1||store.assignSheet(values)!=1||store.insertFinding(values)!=1)throw stale();
     }

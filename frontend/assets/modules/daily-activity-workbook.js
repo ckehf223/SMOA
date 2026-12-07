@@ -55,7 +55,7 @@ function analysis(result) {
     if (complete) { total += (clock(row.종료시간) - clock(row.시작시간) + 1440) % 1440; known++; }
   }
   return h('section', { 'aria-label': '활동 기록 양식 미리보기' },
-    h('h3', { text: `활동 기록 양식 미리보기 · ${records.length}건` }),
+    h('h3', { text: '활동 기록 양식 미리보기' }),
     table([{ key: '_타임', label: '타임' }, ...HEADERS.filter(label=>label!=='회차ID')
       .map(label => ({ label, render: row => safeText(row[label]) }))], records),
     h('p', { class: 'muted', text: `같은 사람도 타임별로 별도 행을 저장합니다. 시작·종료가 모두 있는 ${known}개 구간의 활동시간 합계는 ${total.toLocaleString('ko-KR')}분입니다.` }));

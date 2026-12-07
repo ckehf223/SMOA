@@ -285,7 +285,8 @@ function pageList(ctx, host, query, unit, render, title, help) {
     const current = Math.floor(offset / pageLimit) + 1;
     const pager = tablePagination({ page: current, pages: pageCount, label: (title || '기록 목록') + ' 페이지',
       controls: targetId, onPage: (next) => load((next - 1) * pageLimit) });
-    countBadge.textContent = '전체 ' + total + unit + range;
+    countBadge.textContent = total + unit;
+    countBadge.setAttribute('aria-label','전체 '+total+unit+range);
     const grid = render(page.items);
     grid.id = targetId;
     grid.dataset.tablePaging = 'external';

@@ -1,11 +1,12 @@
 import {clear,errorMessage,field,h,notice,select} from '../js/ui.js';
-const decisions={O:'합자 O',X:'비합 X',REVIEW:'검토 필요'};
+import {qualificationBadge,qualificationCheckBadge} from './qualification-badge.js';
 const statuses={PENDING:'미배정 검토',ASSIGNED:'배정 완료',CANCELLED:'신청 취소 · 원본 보관',UNASSESSED:'판별 전',LEGACY_ASSIGNED:'기존 배정 자료',LEGACY_CANCELLED:'기존 취소 · 원본 보관'};
 const today=()=>new Date(Date.now()+9*3600000).toISOString().slice(0,10);
 export async function mountQualificationReview(ctx,container,application,onChanged) {
   const base='/api/programs/'+ctx.programId,endpoint=base+'/items/'+encodeURIComponent(application.applicationId);
   const root=h('section',{class:'qualification-review ya-detail-group'});container.append(root);
   let current,busy=false;
+  const assignmentDraft={date:today(),district:'',employee:'',reason:'',touched:false,recommendationAttempted:false};
   const feedback=h('div',{role:'status'});
   async function run(action){if(busy)return;busy=true;try{clear(feedback);current=await action();render();await onChanged?.();}catch(e){clear(feedback).append(notice('error',errorMessage(e)));}finally{busy=false;}}
   function render(){
@@ -14,14 +15,17 @@ export async function mountQualificationReview(ctx,container,application,onChang
     const assessment=current.currentAssessment||current.automatic;
     const preview=!!current.currentAssessment&&JSON.stringify(current.currentAssessment)!==JSON.stringify(current.automatic);
     const checks=(assessment?.checks||[]).filter(c=>['AGE','FIELD','TRAVEL','TRAVEL_SOURCE','CONFIG','DISABLED'].includes(c.code));
-    const heading=h('header',{},h('h4',{text:'합자 판별 · '+(decisions[assessment?.decision]||'판별 전')}),
-      h('p',{class:'muted',text:statuses[current.status]||current.status}),
-      current.finalDecision?h('p',{text:'최종 판정: '+(decisions[current.finalDecision]||current.finalDecision)}):null);
+    const heading=h('header',{class:'qualification-heading'},h('div',{class:'qualification-title'},h('h4',{text:'합자 판별'}),qualificationBadge(assessment?.decision)),
+      h('span',{class:'muted',text:statuses[current.status]||current.status}),
+      current.finalDecision?h('div',{class:'qualification-final'},h('span',{text:'최종 판정'}),qualificationBadge(current.finalDecision)):null);
     const details=h('ul',{class:'qualification-checks'},checks.map(c=>h('li',{'data-verdict':c.verdict},
-      h('strong',{text:c.label+' · '+({PASS:'충족',FAIL:'미충족',UNKNOWN:'확인 필요'}[c.verdict]||c.verdict)}),h('p',{text:c.detail}))));
-    clear(root).append(heading,assessment?h('p',{class:'muted',text:'신청일 '+assessment.referenceDate+' 기준 · 나이 / 학과·직종 추정 / 연결 역부터 강동역까지 이동'}):
+      h('div',{class:'qualification-check-head'},h('strong',{text:({AGE:'나이',FIELD:'학과·직종',TRAVEL:'거주지',TRAVEL_SOURCE:'거주지'}[c.code]||c.label)}),qualificationCheckBadge(c.verdict)),
+      c.code==='AGE'&&assessment?.koreanAge!=null?h('p',{class:'qualification-age',text:'한국나이 '+assessment.koreanAge+'세'}):null,
+      h('details',{},h('summary',{text:'판별 근거 보기'}),h('p',{text:c.detail})))));
+    clear(root).append(heading,assessment?h('p',{class:'qualification-reference muted',text:'신청일 '+assessment.referenceDate+' 기준 · 학과·직종은 시간 확보 가능성 추정'}):
       notice('info','자동 판별 기록이 없는 기존 신청입니다. 원본을 확인한 뒤 판별할 수 있습니다.'),details,feedback);
-    if(preview)details.before(notice('info','현재 기준 미리보기입니다. 저장된 판별: '+(decisions[current.automatic?.decision]||'판별 전')+'. 다시 판별하면 새 근거와 결과를 저장합니다. 배정은 별도로 처리합니다.'));
+    if(preview)details.before(h('div',{class:'qualification-preview'},h('strong',{text:'현재 기준 미리보기'}),
+      h('span',{text:'저장된 판별'}),qualificationBadge(current.automatic?.decision),h('span',{text:'다시 판별하면 결과를 저장합니다. 배정은 별도로 처리합니다.'})));
     if(writable&&pending)root.append(evidenceForm(),assignmentForm());
     if(writable&&current.status==='CANCELLED'){
       const why=h('input',{required:true,maxlength:1000,placeholder:'복원 사유'});
@@ -61,24 +65,52 @@ export async function mountQualificationReview(ctx,container,application,onChang
       field('확인·수정 사유',why),h('button',{type:'submit',class:'btn primary',text:'근거 저장·다시 판별'})));
   }
   function assignmentForm(){
-    const date=h('input',{type:'date',value:today(),max:today(),required:true}),district=select([['','구역 선택']],''),employee=select([['','인도자 선택']],''),
-      why=h('textarea',{required:true,maxlength:1000,rows:2,placeholder:'배정 또는 취소 사유'}),message=h('p',{class:'muted'});
-    let seq=0;
-    async function options(){const request=++seq;employee.replaceChildren(h('option',{value:'',text:'인도자 선택'}));const query=new URLSearchParams();
-      if(district.value){const[r,d]=JSON.parse(district.value);query.set('regionCode',r);query.set('districtCode',d);}query.set('date',date.value);
-      try{const data=await ctx.api.get(base+'/assignment-options?'+query);if(request!==seq||!root.isConnected)return;
-        if(district.options.length===1)for(const d of data.districts)district.append(h('option',{value:JSON.stringify([d.regionCode,d.districtCode]),text:d.name}));
-        for(const p of data.employees)employee.append(h('option',{value:p.id,text:p.name+(p.className?' · '+p.className:'')}));message.textContent='배정 권한이 있는 구역과 선택한 일자의 명부를 사용합니다.';
-      }catch(e){message.textContent=errorMessage(e);}}
-    district.addEventListener('change',()=>void options());date.addEventListener('change',()=>void options());queueMicrotask(()=>void options());
+    const date=h('input',{type:'date',value:assignmentDraft.date,max:today(),required:true}),district=select([['','구역 선택']],'',{required:true}),employee=select([['','인도자 선택']],'',{required:true}),
+      why=h('textarea',{required:true,maxlength:1000,rows:2,placeholder:'배정 또는 취소 사유'},assignmentDraft.reason),message=h('p',{class:'muted',role:'status'}),
+      section=h('section',{class:'qualification-assignment'}),assign=h('button',{type:'submit',class:'btn primary',text:'확인 후 배정',disabled:true});
+    let seq=0,validOptions=false;
+    const remember=()=>Object.assign(assignmentDraft,{date:date.value,district:district.value,employee:employee.value,reason:why.value});
+    async function options(){
+      const request=++seq,chosenDistrict=district.value||assignmentDraft.district,chosenEmployee=employee.value||assignmentDraft.employee;
+      validOptions=false;assign.disabled=true;employee.disabled=true;
+      if(!date.value){message.textContent='일보 등록일을 선택해 주세요.';employee.replaceChildren(h('option',{value:'',text:'인도자 선택'}));return;}
+      const query=new URLSearchParams({date:date.value,applicationId:application.applicationId});
+      if(chosenDistrict){const[r,d]=JSON.parse(chosenDistrict);query.set('regionCode',r);query.set('districtCode',d);}
+      message.textContent='추천인과 선택한 일자의 명부를 확인하고 있습니다.';
+      try{
+        const data=await ctx.api.get(base+'/assignment-options?'+query);
+        if(request!==seq||!section.isConnected)return;
+        const choices=new Set(data.districts.map(d=>JSON.stringify([d.regionCode,d.districtCode])));
+        district.replaceChildren(h('option',{value:'',text:'구역 선택'}),...data.districts.map(d=>h('option',{value:JSON.stringify([d.regionCode,d.districtCode]),text:d.name})));
+        district.value=choices.has(chosenDistrict)?chosenDistrict:'';
+        const recommended=data.recommended,recommendedDistrict=recommended?JSON.stringify([recommended.regionCode,recommended.districtCode]):'';
+        const firstDefault=!assignmentDraft.recommendationAttempted&&!assignmentDraft.touched&&!chosenDistrict&&!chosenEmployee;
+        if(firstDefault&&choices.has(recommendedDistrict))district.value=recommendedDistrict;
+        const employees=district.value?data.employees:[];
+        employee.replaceChildren(h('option',{value:'',text:'인도자 선택'}),...employees.map(p=>h('option',{value:p.id,text:p.name+(p.className?' · '+p.className:'')})));
+        const desired=firstDefault&&recommended&&district.value===recommendedDistrict?String(recommended.employeeId):String(chosenEmployee);
+        employee.value=employees.some(p=>String(p.id)===desired)?desired:'';
+        assignmentDraft.recommendationAttempted=true;remember();
+        const applied=recommended&&district.value===recommendedDistrict&&employee.value===String(recommended.employeeId)&&!assignmentDraft.touched;
+        message.textContent=applied?'추천인의 구역·인도자를 기본 선택했습니다. 관리자가 변경할 수 있습니다.':
+          chosenEmployee&&!employee.value?'선택한 일자의 명부에 기존 인도자가 없어 다시 선택해 주세요.':
+          data.recommendationMessage||'배정 권한이 있는 구역과 선택한 일자의 명부를 사용합니다.';
+        validOptions=true;assign.disabled=false;employee.disabled=false;
+      }catch(e){if(request!==seq||!section.isConnected)return;message.textContent=errorMessage(e);employee.replaceChildren(h('option',{value:'',text:'명부 확인 필요'}));}
+    }
+    district.addEventListener('change',()=>{assignmentDraft.touched=true;assignmentDraft.employee='';employee.replaceChildren(h('option',{value:'',text:'인도자 선택'}));remember();void options();});
+    employee.addEventListener('change',()=>{assignmentDraft.touched=true;remember();});
+    date.addEventListener('change',()=>{assignmentDraft.date=date.value;void options();});why.addEventListener('input',remember);
+    queueMicrotask(()=>void options());
     const cancel=h('button',{type:'button',class:'btn danger',text:'신청 취소',onclick:()=>{if(!why.reportValidity())return;void run(()=>ctx.api.put(endpoint+'/review',{action:'CANCEL',revision:current.revision,reason:why.value}));}});
-    return h('section',{class:'qualification-assignment'},h('h4',{text:'관리자 배정·취소'}),
+    section.append(h('h4',{text:'검토 및 배정'}),
       (current.currentAssessment||current.automatic)?.decision!=='O'?notice('warn','자동 O 판정이 아닙니다. 확인 후 배정하려면 사유를 남겨 주세요.'):null,
-      h('form',{onsubmit:e=>{e.preventDefault();if(!district.value||!employee.value){message.textContent='구역과 인도자를 선택해 주세요.';return;}const[regionCode,districtCode]=JSON.parse(district.value);
+      h('form',{onsubmit:e=>{e.preventDefault();if(!validOptions){message.textContent='선택한 일자의 명부를 먼저 확인해 주세요.';return;}if(!district.value||!employee.value){message.textContent='구역과 인도자를 선택해 주세요.';return;}const[regionCode,districtCode]=JSON.parse(district.value);
         void run(()=>ctx.api.put(endpoint+'/review',{action:'ASSIGN',revision:current.revision,reason:why.value,date:date.value,regionCode,districtCode,employeeId:employee.value}));}},
       h('div',{class:'qualification-grid'},field('일보 등록일',date),field('배정 구역',district),field('인도자',employee)),message,field('검토 사유',why),
-      h('p',{class:'muted',text:'배정하면 대상자·콜링시트·전도일보에 함께 반영합니다. 취소하면 업무 목록에서 제외하고 신청 원본과 검토 이력을 보관합니다.'}),
-      h('div',{class:'actions'},h('button',{type:'submit',class:'btn primary',text:'확인 후 배정'}),cancel)));
+      h('p',{class:'qualification-assignment-note muted',text:'배정 시 대상자·콜링시트·전도일보에 함께 반영합니다. 취소해도 신청 원본과 이력은 보관합니다.'}),
+      h('div',{class:'actions'},assign,cancel)));
+    return section;
   }
   try{current=await ctx.api.get(endpoint+'/qualification');render();}catch(e){root.append(notice('error',errorMessage(e)));}
 }

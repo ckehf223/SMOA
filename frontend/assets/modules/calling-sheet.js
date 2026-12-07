@@ -545,7 +545,8 @@ export async function mount(ctx) {
       onPage: value => { page = value; void load('page', keepGridColumn()); } });
     clear(listHost).append(h('section', { class: 'panel calling-sheet-results', 'aria-label': '콜링시트 결과' },
       h('div', { class: 'list-summary calling-sheet-list-summary' },
-        h('p', { role: 'status', text: `${resultLabel} · ${result.total.toLocaleString('ko-KR')}건${resultRange} · ${sortLabel}` }),
+        h('div',{},h('div',{class:'table-section-title'},h('h3',{text:resultLabel}),h('span',{class:'table-title-count',role:'status',text:result.total.toLocaleString('ko-KR')+'건'})),
+          h('small',{class:'muted',text:`${resultRange.replace(/^ · /,'')} ${sortLabel}`.trim()})),
         h('div', { class: 'row calling-sheet-list-actions' }, presentation, sizeControl)),
       headerFilters.summary(),
       opts.canWrite && !applied.trash ? h('div', { class: 'row calling-sheet-grid-actions' }, saveChanges, discardChanges, register) : null,
