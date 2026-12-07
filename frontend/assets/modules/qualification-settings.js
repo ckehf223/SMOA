@@ -3,7 +3,7 @@ const API='/api/programs/settings/data/qualification';
 const SLOTS=[['MON_AM','월 오전'],['MON_PM','월 저녁'],['WED_AM','수 오전'],['WED_PM','수 저녁'],['FRI_AM','금 오전'],['FRI_PM','금 저녁']];
 const today=()=>new Date(Date.now()+9*3600000).toISOString().slice(0,10);
 const words=value=>(value||'').split(/[\n,]+/).map(x=>x.trim()).filter(Boolean);
-const TENDENCIES=[['MORNING','오전 가능성 · 통과'],['EVENING','저녁 가능성 · 통과'],['FLEXIBLE','오전·저녁 조정 가능성 · 통과'],['DIFFICULT','확보 어려움 가능성 · 검토'],['REVIEW','불명확 · 검토'],['EXCLUDE','지정 제외 · X']];
+const TENDENCIES=[['MORNING','참고 · 오전 확보 가능성'],['EVENING','참고 · 저녁 확보 가능성'],['FLEXIBLE','참고 · 시간 조정 가능성'],['DIFFICULT','참고 · 확보 어려움 가능성'],['REVIEW','참고 · 판단 유보'],['EXCLUDE','참고 · 제외 분야']];
 export async function mountQualificationSettings(ctx,host){
   const panel=h('section',{class:'panel qualification-settings'});host.append(panel);let state,busy=false;
   async function load(){try{state=await ctx.api.get(API);render();}catch(e){clear(panel).append(notice('error',errorMessage(e)));}}
@@ -29,10 +29,10 @@ export async function mountQualificationSettings(ctx,host){
       h('h4',{text:'연도별 한국나이'}),ages,
       write?h('button',{type:'button',class:'btn',text:'연도 기준 추가',onclick:()=>{if(ageRows.length>=20)return;ageRows.push({year:h('input',{type:'number',value:Number(ageRows.at(-1)?.year.value||2027)+1,min:2000,max:2200,required:true}),minimum:h('input',{type:'number',min:0,max:120,value:20,required:true}),maximum:h('input',{type:'number',min:0,max:120,value:30,required:true})});ageFields();}}):null,
       h('div',{class:'qualification-grid'},field('출발 역 → 강동역 최대 시간(분)',max),field('직접 확인한 지도 자료 유효기간(일)',valid)),
-      h('p',{class:'muted',text:'판별은 한국나이·학과/직종·거주지 세 항목입니다. 학과·직종에서 월수금 오전 10:30~13:00 또는 저녁 19:30~21:00 확보 가능성을 추정합니다. 요일별 개인 일정 확인은 사용하지 않습니다.'}),
-      h('div',{class:'qualification-grid'},field('학생 전공 제외 목록',student,'쉼표 또는 줄바꿈으로 구분'),field('직장인 직업 제외 목록',job,'쉼표 또는 줄바꿈으로 구분')),
-      h('details',{},h('summary',{text:'허용 목록으로 추가 제한'}),h('p',{class:'muted',text:'분야별 추정 기준에 추가로 적용하는 제한입니다. 비워도 미등록 분야가 자동 통과하지는 않습니다. 목록을 입력하면 일치하지 않는 분야를 검토로 남깁니다.'}),
-        field('학생 전공 허용 목록',allowStudent),field('직장인 직업 허용 목록',allowJob)),
+      notice('info','최종 합자는 한국나이·거주지 두 항목만으로 판별합니다. 학과·직종 분석과 아래 분야별 기준은 참고 의견에만 사용하며, 최종 판정과 자동 배정 조건에는 반영하지 않습니다.'),
+      h('div',{class:'qualification-grid'},field('학생 전공 참고 제외 표현',student,'쉼표 또는 줄바꿈으로 구분'),field('직장·기타 참고 제외 표현',job,'쉼표 또는 줄바꿈으로 구분')),
+      h('details',{},h('summary',{text:'분야 참고 허용 목록'}),h('p',{class:'muted',text:'목록을 입력하면 일치하지 않는 분야를 참고 의견에서 판단 유보로 표시합니다. 나이·거주지에 따른 최종 합자 결과에는 영향을 주지 않습니다.'}),
+        field('학생 전공 참고 허용 목록',allowStudent),field('직장·기타 참고 허용 목록',allowJob)),
       write?h('button',{type:'submit',class:'btn primary',text:'합자 판별 기준 저장'}):null,feedback);
     clear(panel).append(h('h3',{text:'신청서 합자 판별 기준'}),form,h('hr'),fieldCatalogue(r,write,feedback),h('hr'),h('h4',{text:'강동역 이동시간 기준 자료'}),
       h('p',{class:'muted',text:'천호·천호동·천호1동·천호역, 대학명 등을 가까운 등록 역/대표역에 연결합니다. 출발 역부터 강동역까지의 대략 시간만 사용하며 집→역 도보·버스 접근시간은 제외합니다. 구 이름만 있으면 대표역임을 표시합니다. 강조 지도 지정 역은 이동 조건을 통과합니다. 위치가 불명확하면 검토로 남깁니다.'}),
@@ -60,8 +60,8 @@ export async function mountQualificationSettings(ctx,host){
   }
 
   function fieldCatalogue(r,write,feedback){
-    const section=h('section',{},h('h4',{text:'학과·직종별 시간 확보 추정 기준'}),
-      h('p',{class:'muted',text:'개인의 실제 시간표를 확인한 결과가 아닙니다. 개발·IT·대학원·교대 등은 일정 변동 가능성으로 검토합니다. 제외 키워드는 이 표보다 우선 적용합니다. 같은 우선순위에서는 더 구체적인 표현을 적용합니다.'}));
+    const section=h('section',{},h('h4',{text:'학과·직종별 참고 의견 기준'}),
+      h('p',{class:'muted',text:'최종 합자 판정에 반영하지 않는 시간 확보 가능성 참고 자료입니다. 개인의 실제 시간표를 확인한 결과가 아닙니다. 참고 제외 표현은 이 표보다 우선 적용하며, 같은 우선순위에서는 더 구체적인 표현을 적용합니다.'}));
     const search=h('input',{type:'search',maxlength:120,placeholder:'예: 개발자, 경영학, 대학원, 학원강사','aria-label':'학과·직종 기준 검색'}),
       list=h('div',{class:'qualification-catalogue'}),count=h('p',{class:'muted',role:'status'});
     function renderFields(){
@@ -69,7 +69,7 @@ export async function mountQualificationSettings(ctx,host){
       const matches=(r.fieldProfiles||[]).filter(p=>(p.label+' '+p.aliases.join(' ')).normalize('NFKC').replace(/\s/g,'').toLowerCase().includes(q));
       clear(list);count.textContent=matches.length+'개 중 '+Math.min(matches.length,30)+'개 표시'+(matches.length>30?' · 검색어를 좁혀 주세요.':'');
       for(const p of matches.slice(0,30)){
-        const tendency=select(TENDENCIES,p.tendency,{disabled:!write,'aria-label':p.label+' 판별 방식'});
+        const tendency=select(TENDENCIES,p.tendency,{disabled:!write,'aria-label':p.label+' 참고 의견 방식'});
         const kind=select([['ANY','공통'],['STUDENT','학생'],['WORKER','직장·기타']],p.kind,{disabled:!write}),
           priority=h('input',{type:'number',value:p.priority,min:0,max:1000,required:true,disabled:!write});
         const reason=h('textarea',{rows:3,required:true,maxlength:1000,disabled:!write},p.reason),
@@ -77,7 +77,7 @@ export async function mountQualificationSettings(ctx,host){
         list.append(h('details',{},h('summary',{text:p.label+' · '+(TENDENCIES.find(t=>t[0]===p.tendency)?.[1]||p.tendency)}),
           h('p',{class:'muted',text:({ANY:'공통',STUDENT:'학생',WORKER:'직장·기타'}[p.kind]||p.kind)+' · 우선순위 '+p.priority}),
           h('form',{onsubmit:e=>{e.preventDefault();void save({...r,fieldProfiles:r.fieldProfiles.map(v=>v.id===p.id?{...v,kind:kind.value,priority:Number(priority.value),tendency:tendency.value,reason:reason.value,aliases:words(aliases.value)}:v)},feedback);}},
-            h('div',{class:'qualification-grid'},field('적용 대상',kind),field('우선순위',priority),field('판별 방식',tendency)),field('적용 표현',aliases),field('추정 이유',reason),
+            h('div',{class:'qualification-grid'},field('적용 대상',kind),field('우선순위',priority),field('참고 의견 방식',tendency)),field('적용 표현',aliases),field('추정 이유',reason),
             ...p.sourceUrls.map((url,i)=>h('a',{href:url,target:'_blank',rel:'noopener noreferrer',text:'근거 자료 '+(i+1)})),
             write?h('button',{type:'submit',class:'btn',text:'이 분야 기준 저장'}):null)));
       }
@@ -92,8 +92,8 @@ export async function mountQualificationSettings(ctx,host){
         state=await ctx.api.put(API,{...state.rules,fieldProfiles:[...state.rules.fieldProfiles,profile]});dialog.close();render();ctx.toast('분야 기준을 저장했습니다.','ok');
       }catch(e){clear(message).append(notice('error',errorMessage(e)));}finally{busy=false;}}},h('h3',{text:'학과·직종 기준 추가'}),
         field('기준 이름',label),field('적용 표현',aliases,'쉼표 또는 줄바꿈으로 구분, 각 표현은 두 글자 이상'),
-        h('div',{class:'qualification-grid'},field('적용 대상',kind),field('우선순위',priority),field('판별 방식',tendency)),field('추정 이유',reason),
-        h('p',{class:'muted',text:'숫자가 높은 우선순위를 먼저 적용합니다. 기존 제외 키워드는 분야별 규칙보다 우선합니다.'}),message,
+        h('div',{class:'qualification-grid'},field('적용 대상',kind),field('우선순위',priority),field('참고 의견 방식',tendency)),field('추정 이유',reason),
+        h('p',{class:'muted',text:'참고 의견에만 사용하며 최종 합자 판정에는 반영하지 않습니다. 숫자가 높은 우선순위를 먼저 적용하고 참고 제외 표현은 분야별 규칙보다 우선합니다.'}),message,
         h('div',{class:'actions'},h('button',{type:'submit',class:'btn primary',text:'분야 기준 저장'}),h('button',{type:'button',class:'btn ghost',text:'닫기',onclick:()=>dialog.close()}))));
       dialog.addEventListener('close',()=>dialog.remove());document.body.append(dialog);dialog.showModal();
     }}));return section;

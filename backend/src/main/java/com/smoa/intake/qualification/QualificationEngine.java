@@ -10,7 +10,7 @@ import java.util.Objects;
 import java.util.regex.Pattern;
 import com.smoa.intake.qualification.QualificationRules.*;
 
-/** Deterministic recommendations only. Unknown evidence never silently passes. No network or AI calls. */
+/** Age and travel decide qualification. Field analysis is advisory. No network or AI calls. */
 public final class QualificationEngine {
     private QualificationEngine() {}
     public static Result evaluate(QualificationRules rules,Facts facts,LocalDate date) {
@@ -36,8 +36,10 @@ public final class QualificationEngine {
             (estimated?"공개자료 기반 대략 예상 ":"지도 확인 ")+minutes+"분 · 기준 "+rules.maxTravelMinutes()+"분 · "+travel.label()+
             (travel.basis()!=null?" · 연결 역 "+travel.basis().station()+"역 · 경로 "+travel.basis().path():"")+" · 집에서 출발 역까지 도보·버스 접근시간 제외"+
             (estimated&&minutes!=null&&minutes>rules.maxTravelMinutes()?" · 기준 초과 예상으로 관리자 검토":"")));
-        String decision=checks.stream().anyMatch(c->c.verdict().equals("FAIL"))?"X":
-                checks.stream().anyMatch(c->c.verdict().equals("UNKNOWN"))?"REVIEW":"O";
+        // Keep FIELD evidence for review, but never let its opinion gate O/X/REVIEW or assignment.
+        var deciding=checks.stream().filter(c->List.of("AGE","TRAVEL","CONFIG","DISABLED").contains(c.code())).toList();
+        String decision=deciding.stream().anyMatch(c->c.verdict().equals("FAIL"))?"X":
+                deciding.stream().anyMatch(c->c.verdict().equals("UNKNOWN"))?"REVIEW":"O";
         return new Result(decision,age,List.copyOf(checks),List.copyOf(sessions),rules.revision(),date);
     }
     public static Integer koreanAge(String raw,LocalDate date) {
@@ -94,7 +96,7 @@ public final class QualificationEngine {
         if(selected.size()>4)reasons.add("그 밖의 현재 분야 "+(selected.size()-4)+"개도 함께 반영");
         reasons.addAll(notes.stream().distinct().toList());
         reasons.add("학과·직종에서 추정한 결과이며 개인 일정 확인 결과가 아닙니다.");
-        return new Check("FIELD",excluded?"FAIL":pass?"PASS":"UNKNOWN","학과·직종 시간 확보 추정",String.join(" · ",reasons));
+        return new Check("FIELD",excluded?"FAIL":pass?"PASS":"UNKNOWN","학과·직종 참고 의견",String.join(" · ",reasons));
     }
     private record FieldMatch(FieldProfile profile,int from,int to) {
         int length(){return to-from;}

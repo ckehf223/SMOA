@@ -210,6 +210,29 @@ class YeobeakIntakeServiceTest {
         if(assigned)verify(mapper).insertFinding(anyMap());else {verify(mapper,never()).insertFinding(anyMap());verifyNoInteractions(daily);}
         verify(q).lockWrites();verify(q).saveInitial(eqId(),any(),org.mockito.ArgumentMatchers.eq(assessment),org.mockito.ArgumentMatchers.eq(assigned));
     }
+    @ParameterizedTest
+    @CsvSource({"의예과,FAIL","개발자,UNKNOWN","알수없는분야,UNKNOWN"})
+    void advisoryFieldOpinionsDoNotBlockAnAgeAndTravelQualifiedReferralAssignment(String field,String expectedOpinion) throws Exception {
+        allowWrites();var q=mock(com.smoa.intake.qualification.QualificationService.class);
+        var defaults=com.smoa.intake.qualification.QualificationRules.defaults();var day=LocalDate.of(2026,11,29);
+        var travel=new com.smoa.intake.qualification.QualificationRules.TravelProfile("test","가상 출발 역",List.of("테스트동"),
+                List.of(new com.smoa.intake.qualification.QualificationRules.TravelSample("MON_AM",30)),"https://map.naver.com/",day);
+        var rules=new com.smoa.intake.qualification.QualificationRules(true,defaults.ages(),45,90,defaults.blockedStudentFields(),defaults.blockedJobs(),List.of(),List.of(),List.of(travel),"age-travel-only");
+        when(q.assess(any(),any())).thenAnswer(call->{
+            var facts=(com.smoa.intake.qualification.QualificationRules.Facts)call.getArgument(0);
+            return new com.smoa.intake.qualification.QualificationService.Assessment(true,
+                    com.smoa.intake.qualification.QualificationEngine.evaluate(rules,facts,day));
+        });
+        service=new YeobeakIntakeService(mapper,new MemoryUnitOfWork(),vault,new ObjectMapper(),daily,q);
+        var json=new ObjectMapper().findAndRegisterModules();var tree=json.valueToTree(request(VERSION));
+        ((com.fasterxml.jackson.databind.node.ObjectNode)tree.get("answers")).put("field",field);
+        when(mapper.members("20261129")).thenReturn(List.of(member(request(VERSION).answers().referral(),"Y")));
+        assertThat(service.accept(json.treeToValue(tree,YeobeakIntakeRequest.class),"").created()).isTrue();
+        assertThat(stored.get()).containsEntry("autoAssigned",true).containsEntry("employeeId",88L);
+        verify(mapper).insertFinding(anyMap());
+        verify(q).saveInitial(eqId(),any(),org.mockito.ArgumentMatchers.argThat(a->a.result().decision().equals("O")
+                &&a.result().checks().stream().anyMatch(c->c.code().equals("FIELD")&&c.verdict().equals(expectedOpinion))),org.mockito.ArgumentMatchers.eq(true));
+    }
     @Test void intakeDoesNotRequirePersonalAvailabilityForThreeFactorQualification() throws Exception {
         allowWrites();var json=new ObjectMapper().findAndRegisterModules();
         var tree=json.valueToTree(request(VERSION));((com.fasterxml.jackson.databind.node.ObjectNode)tree.get("answers")).putNull("availability");

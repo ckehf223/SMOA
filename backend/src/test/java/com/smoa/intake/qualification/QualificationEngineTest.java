@@ -23,7 +23,7 @@ class QualificationEngineTest {
     static Map<String,Boolean> mixed() {return Map.of("MON_AM",true,"WED_PM",true,"FRI_AM",true);}
     static Result result(Facts f) {return QualificationEngine.evaluate(rules(List.of(route("r1","가상역",45,DAY))),f,DAY);}
 
-    @Test void exactlyThreeFactorsQualifyWithoutAnyPersonalScheduleAndFortyFiveMinutesIsIncluded() {
+    @Test void ageAndTravelQualifyWhileFieldAdviceAndPersonalScheduleRemainIndependent() {
         var r=result(facts("2008-12-31","경영학",Map.of()));
         assertThat(r.decision()).isEqualTo("O");assertThat(r.koreanAge()).isEqualTo(19);
         assertThat(r.checks()).extracting(Check::code).containsExactly("AGE","FIELD","TRAVEL");
@@ -63,26 +63,32 @@ class QualificationEngineTest {
         var r=QualificationEngine.evaluate(rules(List.of(route("a","가상역",30,DAY))),facts("2000","경영학",mixed()),DAY.minusDays(30),DAY);
         assertThat(r.decision()).isEqualTo("O");assertThat(r.referenceDate()).isEqualTo(DAY.minusDays(30));
     }
-    @Test void excludedMajorsAndJobsFailWithoutGuessingUnrelatedSubstrings() {
-        for(String field:List.of("운동선수","피아노 전공","연기학과","작곡과","무용과","의예과","간호학과","의사"))assertThat(result(facts("2000",field,mixed())).decision()).isEqualTo("X");
+    @Test void excludedFieldOpinionsArePreservedWithoutAffectingQualificationOrGuessingUnrelatedSubstrings() {
+        for(String field:List.of("운동선수","피아노 전공","연기학과","작곡과","무용과","의예과","간호학과","의사")){
+            var r=result(facts("2000",field,mixed()));assertThat(r.decision()).isEqualTo("O");
+            assertThat(r.checks().get(1).verdict()).as(field).isEqualTo("FAIL");
+        }
         for(String field:List.of("경영학","연기금운용","의사소통학"))assertThat(result(facts("2000",field,mixed())).checks().get(1).verdict()).isNotEqualTo("FAIL");
     }
     @Test void professionHeuristicsSeparateLikelySessionsRiskAndUnmappedFields() {
         for(String field:List.of("개발자","앱개발자","IT종사자","프론트엔드 개발","물류 교대근무","사무직 on-call","사무직 ＩＴ","알수없는직종"))
-            assertThat(result(new Facts("2000","직장인",field,"월수금 전부 가능","가상역",mixed(),null)).decision()).as(field).isEqualTo("REVIEW");
+            assertThat(result(new Facts("2000","직장인",field,"월수금 전부 가능","가상역",mixed(),null)).checks().get(1).verdict()).as(field).isEqualTo("UNKNOWN");
         var graduate=result(new Facts("2000","대학원생","경영학","","가상역",Map.of(),null));
-        assertThat(graduate.decision()).isEqualTo("REVIEW");assertThat(graduate.checks().get(1).detail()).contains("대학원");
+        assertThat(graduate.decision()).isEqualTo("O");assertThat(graduate.checks().get(1).verdict()).isEqualTo("UNKNOWN");assertThat(graduate.checks().get(1).detail()).contains("대학원");
         var morning=result(new Facts("2000","직장인","학원강사","","가상역",Map.of(),null));
         assertThat(morning.decision()).isEqualTo("O");assertThat(morning.eligibleSessions()).containsExactly("오전 10:30~13:00 확보 가능성");
         assertThat(result(new Facts("2000","직장인","사무직","","가상역",Map.of(),null)).decision()).isEqualTo("O");
         assertThat(result(new Facts("2000","직장인","Digital marketing","","가상역",Map.of(),null)).checks().get(1).detail()).doesNotContain("개발·IT");
     }
-    @Test void changingAFieldTendencyInSettingsChangesItsRecommendation() {
+    @Test void changingAFieldTendencyChangesOnlyItsOpinionAndKeepsTheQualificationResult() {
         var d=rules(List.of(route("r1","가상역",30,DAY)));
         var override=new FieldProfile("custom-dev","WORKER","개발자",List.of("개발자"),"EVENING",500,"관리자가 정한 주간 고정 개발 업무",List.of());
         var profiles=new ArrayList<>(d.fieldProfiles());profiles.add(override);
         var changed=new QualificationRules(d.enabled(),d.ages(),45,90,d.blockedStudentFields(),d.blockedJobs(),List.of(),List.of(),d.travelProfiles(),"changed",profiles);
-        assertThat(QualificationEngine.evaluate(changed,new Facts("2000","직장인","개발자",null,"가상역",Map.of(),null),DAY).decision()).isEqualTo("O");
+        var facts=new Facts("2000","직장인","개발자",null,"가상역",Map.of(),null);
+        var before=QualificationEngine.evaluate(d,facts,DAY);var after=QualificationEngine.evaluate(changed,facts,DAY);
+        assertThat(before.decision()).isEqualTo("O");assertThat(after.decision()).isEqualTo("O");
+        assertThat(before.checks().get(1).verdict()).isEqualTo("UNKNOWN");assertThat(after.checks().get(1).verdict()).isEqualTo("PASS");
     }
     @ParameterizedTest
     @CsvSource(delimiter='|',value={
@@ -97,9 +103,10 @@ class QualificationEngineTest {
         "직장인|병원 의사|X", "직장인|개발자 + 카페 알바|REVIEW", "직장인|개발자, 사무직|REVIEW",
         "학생|경영학과 + 대학원 연구조교|REVIEW", "직장인|사무직 / 학원강사|REVIEW"
     })
-    void freeAnswersKeepCurrentFieldsAndDoNotConfuseSchoolsOrCareerAspirations(String occupation,String field,String expected) {
+    void freeAnswerOpinionsKeepCurrentFieldsAndDoNotConfuseSchoolsOrCareerAspirations(String occupation,String field,String expectedField) {
         var r=result(new Facts("2000",occupation,field,"","가상역",Map.of(),null));
-        assertThat(r.decision()).as(occupation+" / "+field).isEqualTo(expected);
+        assertThat(r.decision()).as(occupation+" / "+field).isEqualTo("O");
+        assertThat(r.checks().get(1).verdict()).as(occupation+" / "+field).isEqualTo(switch(expectedField){case "O"->"PASS";case "X"->"FAIL";default->"UNKNOWN";});
         assertThat(r.checks()).extracting(Check::code).containsExactly("AGE","FIELD","TRAVEL");
     }
     @Test void anOfficeCareerAspirationKeepsTheCurrentJobSeekingStatusInItsExplanation() {
@@ -110,9 +117,26 @@ class QualificationEngineTest {
     @Test void multipleCurrentFieldsAreCombinedEvenWithoutASeparatorAndCannotHideExclusions() {
         for(String text:List.of("경영학과 의예과","사무직 개발자","개발자 취준생")) {
             var r=result(new Facts("2000","학생",text,"","가상역",Map.of(),null));
-            assertThat(r.decision()).as(text).isNotEqualTo("O");
+            assertThat(r.decision()).as(text).isEqualTo("O");
+            assertThat(r.checks().get(1).verdict()).as(text).isNotEqualTo("PASS");
         }
         var r=result(new Facts("2000","학생","경영학과 컴공과","","가상역",Map.of(),null));
         assertThat(r.decision()).isEqualTo("O");assertThat(r.checks().get(1).detail()).contains("경영학과","컴퓨터공학과");
+    }
+    @Test void passingAgeAndTravelAlwaysQualifyEvenForExcludedRiskUnknownOrEmptyFieldOpinions() {
+        for(String field:Arrays.asList("의예과","개발자","알수없는직종","",null)) {
+            var r=result(new Facts("2000","학생",field,"","가상역",Map.of(),null));
+            assertThat(r.decision()).as(String.valueOf(field)).isEqualTo("O");
+            assertThat(r.checks().get(0).verdict()).isEqualTo("PASS");assertThat(r.checks().get(2).verdict()).isEqualTo("PASS");
+            assertThat(r.checks().get(1).verdict()).as(String.valueOf(field)).isNotEqualTo("PASS");
+        }
+    }
+    @Test void advisoryFieldsNeverChangeFailingAgeUnknownResidenceOrOverLimitObservedTravel() {
+        var over=rules(List.of(route("far","가상역",60,DAY)));
+        for(String field:List.of("의예과","개발자","")) {
+            assertThat(result(facts("1990",field,Map.of())).decision()).as(field+" age").isEqualTo("X");
+            assertThat(result(new Facts("2000","학생",field,"","알수없는지역",Map.of(),null)).decision()).as(field+" residence").isEqualTo("REVIEW");
+            assertThat(QualificationEngine.evaluate(over,facts("2000",field,Map.of()),DAY).decision()).as(field+" travel").isEqualTo("X");
+        }
     }
 }

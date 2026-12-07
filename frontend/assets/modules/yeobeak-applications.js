@@ -36,8 +36,8 @@ function assignment(row) {
   return row.assigned ? label : badge(label, 'warn');
 }
 
-function detailGroup(title, values) {
-  return h('section', { class: 'ya-detail-group' }, h('h4', { text: title }),
+function detailGroup(title, values, className='') {
+  return h('section', { class: 'ya-detail-group'+(className?' '+className:'') }, h('h4', { text: title }),
     detailFields(values));
 }
 
@@ -52,21 +52,20 @@ function applicationDetails(row) {
   const extras=[
     ['1–2년 이내 계획',choices.length?h('ul',{class:'ya-plan-list'},choices.map(value=>h('li',{text:value}))):null,true],
     ...(row.plans?.other?[['기타 계획',row.plans.other,true]]:[]),
-    ...(row.availability?[['가능 일정 원문',row.availability,true]]:[]),
-    ...(row.notes?[['비고',row.notes,true]]:[]),
+    ['가능 일정 원문',row.availability,true],
+    ['비고',row.notes,true],
   ];
   return [h('div',{class:'ya-detail-overview'},
-    detailGroup('신청자 정보', [
+    h('div',{class:'ya-applicant-column'},detailGroup('신청자 정보', [
       ['이름', row.name], ['성별', gender(row.gender)],
       ['한국나이', row.age], ['연락처', row.phone || contact(row.phoneLast4)],
       ['생년월일·나이 응답', row.originalBirthDate ?? dateText(row.birthDate)],
       ['거주지', row.residence],
-    ]),
+    ],'ya-applicant-information'),detailGroup('신청 정보',extras,'ya-application-information')),
     detailGroup('신청 응답', [
       ['공부·종사 분야', row.field, true], ['직종', row.occupation], ['선호 장소', row.location],
       ['추천인', row.referral], ['배정 구역', assignment(row)], ['필요한 디렉팅', row.directing, true],
-    ])),
-    h('details',{class:'ya-extra-responses'},h('summary',{text:'계획·추가 응답 보기'}),detailFields(extras)),
+    ],'ya-application-response')),
     h('section',{class:'ya-consent','aria-label':'개인정보 동의'},
       h('strong',{text:'개인정보 수집·이용'}),
       badge(row.consented==null?'확인 필요':row.consented?'동의':'미동의',row.consented?'ok':'warn'),

@@ -77,10 +77,11 @@ class TravelBaselineTest {
         var uncertain=new Facts("2000","학생","경영학","","군자역",QualificationEngineTest.mixed(),"__unknown__");
         assertThat(QualificationEngine.evaluate(rules(),uncertain,DAY).decision()).isEqualTo("REVIEW");
     }
-    @Test void approvalNeverBypassesAgeOrFieldAndDoesNotRequireWeeklyAttendanceOrExpireAsAnObservation() throws Exception {
+    @Test void approvalNeverBypassesAgeButFieldAdviceAndWeeklyAttendanceDoNotGateQualification() throws Exception {
         var r=rules();var yes=QualificationEngineTest.mixed();
         assertThat(QualificationEngine.evaluate(r,new Facts("1990","학생","경영학","","송파구",yes,null),DAY).decision()).isEqualTo("X");
-        assertThat(QualificationEngine.evaluate(r,new Facts("2000","학생","의예과","","다산",yes,null),DAY).decision()).isEqualTo("X");
+        var medical=QualificationEngine.evaluate(r,new Facts("2000","학생","의예과","","다산",yes,null),DAY);
+        assertThat(medical.decision()).isEqualTo("O");assertThat(medical.checks().get(1).verdict()).isEqualTo("FAIL");
         var noFriday=new HashMap<>(yes);noFriday.put("FRI_AM",false);noFriday.put("FRI_PM",false);
         assertThat(evaluate("하남검단산역",noFriday).decision()).isEqualTo("O");
         assertThat(evaluate("송파구",Map.of()).decision()).isEqualTo("O");

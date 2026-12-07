@@ -221,6 +221,7 @@
   gap: 10px;
   min-width: 0;
 }
+.yeobeak-applications .ya-applicant-column { display: grid; gap: 10px; min-width: 0; }
 
 .yeobeak-applications .ya-detail-group {
   min-width: 0;
@@ -269,23 +270,11 @@
   white-space: pre-wrap;
 }
 
-.yeobeak-applications .ya-detail-overview .ya-detail-group:first-child .ya-detail-fields > div:nth-child(1) dd,
-.yeobeak-applications .ya-detail-overview .ya-detail-group:first-child .ya-detail-fields > div:nth-child(3) dd,
-.yeobeak-applications .ya-detail-overview .ya-detail-group:last-child .ya-detail-fields > div:first-child dd {
+.yeobeak-applications .ya-applicant-information .ya-detail-fields > div:nth-child(1) dd,
+.yeobeak-applications .ya-applicant-information .ya-detail-fields > div:nth-child(3) dd,
+.yeobeak-applications .ya-application-response .ya-detail-fields > div:first-child dd {
   font-weight: 750;
   color: var(--primary);
-}
-.yeobeak-applications .ya-extra-responses {
-  min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  overflow: hidden;
-}
-.yeobeak-applications .ya-extra-responses > summary {
-  padding: 10px 12px;
-  font-size: 13px;
-  font-weight: 650;
-  cursor: pointer;
 }
 .yeobeak-applications .ya-consent {
   display: flex;
@@ -363,7 +352,7 @@
 .qualification-heading .muted,.qualification-final { font-size: 12px; }
 .yeobeak-applications .qualification-title h4 { margin: 0; padding: 0; border: 0; background: transparent; font-size: 15px; }
 .qualification-reference { margin: 6px 0 8px; font-size: 12px; }
-.qualification-checks { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 8px; padding: 0; margin: 8px 0; list-style: none; }
+.qualification-checks { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; padding: 0; margin: 8px 0; list-style: none; }
 .qualification-checks > li { min-width: 0; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--design-table-row,var(--panel)); }
 .qualification-checks [data-verdict="FAIL"] { border-color: #e4b7bb; }
 .qualification-checks [data-verdict="UNKNOWN"] { border-color: #dfcb93; }
@@ -376,6 +365,11 @@
 .qualification-checks > li:has(> details[open]) { grid-column: 1 / -1; }
 .qualification-preview { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 7px; font-size: 12px; background: var(--design-table-head,var(--panel)); }
 .qualification-preview .qualification-tag { min-height: 22px; padding: 2px 6px; font-size: 11px; }
+.qualification-field-advice { padding: 8px 10px; margin: 8px 0; border: 1px solid var(--line); border-radius: 8px; background: var(--design-table-row,var(--panel)); min-width: 0; }
+.qualification-advice-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 8px; font-size: 12px; }
+.qualification-field-advice p { font-size: 12px; line-height: 1.5; margin: 5px 0; overflow-wrap: anywhere; }
+.qualification-field-advice summary { color: var(--muted); font-size: 12px; cursor: pointer; padding-top: 3px; }
+.qualification-field-advice .qualification-tag { font-size: 11px; min-height: 22px; padding: 2px 6px; }
 .qualification-evidence { margin-top: 4px; }
 .qualification-evidence > summary { cursor: pointer; padding: 8px 0; font-size: 13px; font-weight: 600; }
 .qualification-review .qualification-evidence .qualification-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
