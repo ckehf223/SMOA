@@ -13,6 +13,7 @@ java {
 
 repositories {
     mavenCentral()
+    maven { url = uri('https://repo1.maven.org/maven2') }
 }
 
 // 로깅은 Log4j2 단일 구현만 사용한다. Logback과 Boot 기본 로깅 스타터를 모든 configuration에서 제외한다.

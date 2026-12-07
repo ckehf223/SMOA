@@ -37,7 +37,7 @@ jobs:
         shell: bash
         run: |
           sed -i 's/\r$//' gradlew
-          bash ./gradlew :backend:test :backend:bootJar --no-daemon
+          bash ./gradlew :backend:test :backend:bootJar --no-daemon --info
 
       - name: 실행 JAR 검증
         shell: bash
