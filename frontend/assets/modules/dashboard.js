@@ -5,7 +5,6 @@ import { reportGrid, useReportLayout } from './report-view.js';
 import { performancePanels, activityPanels, goalPanels } from './dashboard-workbench.js';
 
 const path = '/api/programs/dashboard';
-const VIEW_STATE = 'smoa.dashboard.applied-period';
 const isoDate = (value) => /^\d{4}-\d{2}-\d{2}$/.test(value || '')
   && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
 const number = (value) => Number.isFinite(value) ? value.toLocaleString('ko-KR') : '—';
@@ -212,16 +211,18 @@ function districtComparison(rows, selectDistrict) {
   }));
 }
 
-function workbench() {
+function workbench(ctx) {
   const buttons = new Map();
   const panes = new Map();
   const tabLabels = [['performance', '성과 개요', 'grid'], ['activity', '활동분석', 'activity'], ['goals', '목표', 'target']];
   const tabs = h('div', { class: 'workbench-tabs dashboard-reading-tabs', role: 'tablist', 'aria-label': '대시보드 분석 항목' });
   const root = h('div', { class: 'dashboard-page dashboard-workbench dashboard-reading-workbench' }, tabs);
-  let active = tabLabels[0][0];
+  const selected = ctx.viewState?.get('dashboard.tab', tabLabels[0][0]);
+  let active = tabLabels.some(([key]) => key === selected) ? selected : tabLabels[0][0];
 
   function selectTab(key, focus = false) {
     active = key;
+    ctx.viewState?.set('dashboard.tab', active);
     for (const [id, button] of buttons) {
       button.setAttribute('aria-selected', String(id === active));
       button.tabIndex = id === active ? 0 : -1;
@@ -272,8 +273,12 @@ export async function mount(ctx) {
   const [options, settings] = await Promise.all([ctx.api.get(path + '/options'), ctx.api.get('/api/auth/calendar')]);
   const weekStart = settings.weekStart;
   const districts = new Map(options.map((d) => [districtValue(d), d.name]));
-  let remembered;
-  try { remembered = JSON.parse(sessionStorage.getItem(VIEW_STATE)); } catch {}
+  let remembered = ctx.viewState?.get('dashboard.period', {}) || {};
+  const routedFrom = ctx.initialQuery?.get('from'), routedTo = ctx.initialQuery?.get('to');
+  if (isoDate(routedFrom) && isoDate(routedTo) && routedFrom <= routedTo) {
+    const routedDistrict = [ctx.initialQuery.get('regionCode'), ctx.initialQuery.get('districtCode')].join('|');
+    remembered = { mode: 'custom', from: routedFrom, to: routedTo, district: districts.has(routedDistrict) ? routedDistrict : '' };
+  }
   const usableDate = isoDate(remembered?.from) && isoDate(remembered?.to) && remembered.from <= remembered.to;
   let mode = usableDate && modes.some(([value]) => value === remembered.mode) ? remembered.mode : 'week';
   const [start, end] = mode === 'custom' ? [remembered.from, remembered.to]
@@ -286,13 +291,16 @@ export async function mount(ctx) {
   const to = h('input', { type: 'date', value: end, required: true, 'aria-label': '종료일' });
   const district = select([['', '권한 내 모든 구역'], ...districts], districts.has(remembered?.district) ? remembered.district : '',
     { 'aria-label': '구역' });
+  const modeControl = select(modes, mode);
+  const rememberedPeriod = ctx.viewState?.bind('dashboard.period', { mode: modeControl, from, to, district });
+  mode = modeControl.value;
   const read = h('button', { type: 'submit', class: 'btn primary', text: '조회' });
   const today = h('button', { type: 'button', class: 'btn ghost dashboard-current-period',
     text: mode === 'month' ? '이번 달' : '이번 주', onclick: () => setPeriod(seoulToday()) });
   const caption = h('strong', { text: start + ' — ' + end });
   const appliedScope = h('span', { class: 'dashboard-period-scope' });
   const error = h('div');
-  const { root: board, panes } = workbench();
+  const { root: board, panes } = workbench(ctx);
   let requestId = 0;
   let lastCaption = '';
 
@@ -407,6 +415,9 @@ export async function mount(ctx) {
   }
 
   async function load() {
+    rememberedPeriod?.capture();
+    if (!filters.checkValidity()) { filters.reportValidity();return; }
+    if (from.value > to.value) { clear(error).append(notice('error', '시작일은 종료일 이전으로 선택해 주세요.'));return; }
     const id = ++requestId;
     const query = new URLSearchParams({ from: from.value, to: to.value });
     if (district.value) {
@@ -432,8 +443,7 @@ export async function mount(ctx) {
       lastCaption = data.period.from + ' — ' + data.period.to;
       caption.textContent = lastCaption;
       appliedScope.textContent = (districts.get(district.value) || '권한 내 모든 구역') + ' · 모든 분류 합계';
-      try { sessionStorage.setItem(VIEW_STATE, JSON.stringify({ mode: requestMode, from: data.period.from, to: data.period.to,
-        district: district.value })); } catch {}
+      rememberedPeriod?.capture();
       const today = seoulToday();
       const currentDays = data.days.filter(({ day }) => day <= today);
       const comparison = comparisonFor(data.period, requestMode, weekStart, today);
@@ -481,6 +491,7 @@ export async function mount(ctx) {
     onclick: () => {
       if (mode === key) return;
       mode = key;
+      modeControl.value = mode;
       for (const [index, button] of modeButtons.entries()) button.setAttribute('aria-pressed', String(modes[index][0] === mode));
       periodNav.hidden = mode === 'custom';
       dateInputs.hidden = mode !== 'custom';
@@ -491,6 +502,7 @@ export async function mount(ctx) {
       anchor.setAttribute('aria-label', label);
       today.textContent = mode === 'month' ? '이번 달' : '이번 주';
       if (mode !== 'custom') setPeriod(from.value || seoulToday());
+      rememberedPeriod?.capture();
     },
   }));
   from.disabled = to.disabled = mode !== 'custom';
@@ -500,7 +512,14 @@ export async function mount(ctx) {
     onsubmit: (event) => { event.preventDefault(); void load(); },
   }, h('div', { class: 'dashboard-period-bar' },
     h('div', { class: 'dashboard-period-switch', role: 'group', 'aria-label': '집계 단위' }, modeButtons),
-    periodNav, dateInputs, h('div', { class: 'dashboard-scope' }, district, read)),
+    periodNav, dateInputs, h('div', { class: 'dashboard-scope' }, district,
+      h('button', { type: 'button', class: 'btn ghost', text: '조건 초기화', onclick: () => {
+        mode = 'week';modeControl.value = mode;district.value = '';
+        modeButtons.forEach((button, index) => button.setAttribute('aria-pressed', String(modes[index][0] === mode)));
+        periodNav.hidden = false;dateInputs.hidden = true;from.disabled = to.disabled = true;
+        anchor.type = 'date';anchorLabel.textContent = '주 기준일';anchor.setAttribute('aria-label', '주 기준일');today.textContent = '이번 주';
+        setPeriod(seoulToday());rememberedPeriod?.capture();
+      } }), read)),
   h('div', { class: 'dashboard-period-caption' }, h('span', { role: 'status' }, caption), appliedScope));
   ctx.container.append(h('div', { class: 'dashboard-root dashboard-analysis' }, filters, error, board));
   await load();

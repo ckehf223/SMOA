@@ -12,7 +12,7 @@ const placeValue = (place) => JSON.stringify(place || '');
 const hourValue = (hour) => String(hour ?? 'unknown');
 const col = (key, label) => ({ key, label });
 
-export function diagnosticActivity(unfiltered, selection, loadWeekday, districts, onPending) {
+export function diagnosticActivity(unfiltered, selection, loadWeekday, districts, onPending, viewState, onControls) {
   const panel = h('section', { class: 'panel diagnostic-activity' }, h('h3', { text: '장소·시간대별 노방 활동' }));
   if (!unfiltered) {
     panel.append(notice('info', '활동 연결 진단을 불러오지 못했습니다. 다시 조회해 주세요.'));
@@ -31,6 +31,10 @@ export function diagnosticActivity(unfiltered, selection, loadWeekday, districts
   const district = select([['', '전체 구역'], ...districts.map(d => [JSON.stringify([d.regionCode, d.districtCode]), d.name])], selection.district);
   if (district.selectedIndex < 0) district.value = '';
   selection.district = district.value;
+  const controls = { place, hour, weekday, district };
+  const remembered = viewState?.bind('diagnostics.location', controls);
+  Object.assign(selection, Object.fromEntries(Object.entries(controls).map(([key, control]) => [key, control.value])));
+  onControls?.(controls, remembered);
   const results = h('div', { class: 'diagnostic-activity-results' });
   const status = h('div');
   let activity = unfiltered;
@@ -82,6 +86,7 @@ export function diagnosticActivity(unfiltered, selection, loadWeekday, districts
       selection.district = district.value = appliedDistrict;
       clear(status).append(notice('error', errorMessage(error)));
     } finally {
+      remembered?.capture();
       if (request === generation && panel.isConnected) {
         results.removeAttribute('aria-busy');
         onPending(false);

@@ -117,7 +117,9 @@ export async function mount(ctx) {
   const tabs = all ? h('div', { class: 'after-report-tabs', role: 'tablist', 'aria-label': '전체 사후 보기' }) : null;
   const results = new Map();
   const tabButtons = new Map();
-  let activeView = all ? 'opinions' : 'records';
+  const defaultView = all ? 'opinions' : 'records';
+  const rememberedView = ctx.initialQuery?.get('tab') || ctx.viewState?.get('after.view',defaultView);
+  let activeView = views.some(([key]) => key === rememberedView) ? rememberedView : defaultView;
   const weekStart = (await ctx.api.get('/api/auth/calendar').catch(() => null))?.weekStart ?? 0;
   if (!root.isConnected) return;
   let applied = {};
@@ -137,6 +139,7 @@ export async function mount(ctx) {
       tabButtons.get(activeView).setAttribute('aria-selected', 'false');
       tabButtons.get(activeView).tabIndex = -1;
       activeView = view;
+      ctx.viewState?.set('after.view',view);
       tabButtons.get(view).setAttribute('aria-selected', 'true');
       tabButtons.get(view).tabIndex = 0;
       void load(1);
@@ -181,6 +184,7 @@ export async function mount(ctx) {
     to.setCustomValidity(from.value && to.value && from.value > to.value ? '종료일은 시작일과 같거나 이후여야 합니다.' : '');
     if (!filters.reportValidity()) return;
     applied = queryValues(filters);
+    filterBinding?.capture();
     void load(1);
   }
 
@@ -197,6 +201,13 @@ export async function mount(ctx) {
     ...weekNavigation(from, to, { weekStart }, apply),
     [['yesterday', '어제'], ['today', '오늘'], ['week', '금주'], ['month', '금월']].map(([period, label]) =>
     action(label, () => { [from.value, to.value] = calendarPeriod(period, weekStart); apply(); }, 'small'))));
+  if (ctx.initialQuery) {
+    for (const [key,control] of [['from',from],['to',to],['name',name]]) if (control && ctx.initialQuery.has(key)) control.value = ctx.initialQuery.get(key);
+    const region=ctx.initialQuery.get('regionCode'), district=ctx.initialQuery.get('districtCode');
+    if (region && district && districtLabels.has(JSON.stringify([region,district]))) scope.value=JSON.stringify([region,district]);
+  }
+  const filterBinding = ctx.viewState?.bind('after.filters',{from,to,scope,...(name?{name}:{})},{afterRestore(){from.max=to.value;to.min=from.value;}});
+  applied = queryValues(filters);
   if (canWrite) {
     const add = action('보고 등록', (event) => {
       showEditor(ctx, options, districtChoices, scope.value, organizer, event.currentTarget, () => load(1));

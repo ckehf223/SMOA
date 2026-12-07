@@ -144,7 +144,7 @@ export async function mount(ctx) {
   const reports = ctx.permissions.export ? availableReports(ctx) : [];
   const picker = () => chooseTemplate(ctx, available);
   if (canTemplate && ctx.pageActions) ctx.pageActions.append(button('입력 템플릿', picker, true, 'download'));
-  const filters = reportFilters(calendar);
+  const filters = reportFilters(calendar,ctx);
   const cleanLink = () => pageLink('daily', '일보 정리본 가져오기', { import: 'clean' }, false, 'upload');
   const importPicker = () => dialog(ctx, '엑셀 가져오기', [
     h('p', { text: '가져올 파일의 종류를 선택하세요.' }), actions(cleanLink(),

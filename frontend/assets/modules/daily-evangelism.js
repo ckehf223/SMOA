@@ -33,8 +33,19 @@ export async function mount(ctx) {
   }
   ctx.container.classList.add('daily-evangelism');
 
-  const initial = reportScopeFromQuery(ctx.initialQuery);
-  const initialView = ctx.initialQuery?.get('tab');
+  const routed = reportScopeFromQuery(ctx.initialQuery);
+  const remembered = ctx.viewState?.get('daily.scope',{}) || {};
+  let previous = {};
+  try { const [regionCode,districtCode]=JSON.parse(remembered.district || '[]');
+    previous=reportScopeFromQuery(new URLSearchParams({date:remembered.date || '',regionCode:regionCode || '',districtCode:districtCode || ''}));
+  } catch {}
+  if(ctx.me?.dataScope?.type==='ORG'&&previous.districtCode&&!ctx.me.dataScope.districts?.some(row=>
+    row.regionCode===previous.regionCode&&row.districtCode===previous.districtCode)){
+    previous={date:previous.date};
+  }
+  const initial = {date:routed.date || previous.date,regionCode:routed.districtCode?routed.regionCode:previous.regionCode,
+    districtCode:routed.districtCode || previous.districtCode};
+  const initialView = ctx.initialQuery?.get('tab') || ctx.viewState?.get('daily.view','activities');
   const initialTarget = ctx.initialQuery?.get('targetId') || '';
   let scope = { date: initial.date || seoulDay(), regionCode: initial.districtCode ? initial.regionCode : '',
     districtCode: initial.districtCode };
@@ -46,6 +57,7 @@ export async function mount(ctx) {
     .map(([key,label])=>[key,key==='report'&&!isAdmin?'일일 보고':label]);
   let view = views.some(([key]) => key === initialView) ? initialView : 'activities';
   let loading = false;
+  let restoreScopeRecovery=!ctx.initialQuery?.size&&Boolean(previous.date||previous.districtCode);
   let saving = false;
   let lastSave = '';
   let rosterSearch = '';
@@ -61,6 +73,7 @@ export async function mount(ctx) {
     ? context.activityOptions.map(({ status, name }) => [String(status), name]) : ACTIVITY;
   const date = input('date', scope.date, { type: 'date', required: true });
   const district = districtSelect([], 'district', '', '구역을 선택하세요');
+  let scopeBinding;
   district.required = true;
   const districtField = field('구역', district);
   districtField.classList.add('daily-district-field');
@@ -75,6 +88,7 @@ export async function mount(ctx) {
     const sameScope = date.value === scope.date && regionCode === scope.regionCode && districtCode === scope.districtCode;
     if (!sameScope && activityDraft.size && !confirmAction('저장하지 않은 활동 상태가 있습니다. 조회 조건을 바꾸시겠습니까?')) return;
     if (!sameScope) focusedTarget = '';
+    scopeBinding?.capture();
     void load({ date: date.value, regionCode, districtCode }, { keepDraft: sameScope });
   } }, field('일보 일자', date), districtField, h('div', { class: 'daily-report-filter-actions' }, today, query));
   const confirmation = h('div', {class:'daily-confirm-controls'});
@@ -95,6 +109,7 @@ export async function mount(ctx) {
     const [key] = views[index];
     if (view !== key) {
       view = key;
+      ctx.viewState?.set('daily.view',key);
       renderView();
     }
     if (focus) tabButtons[index].focus();
@@ -105,6 +120,7 @@ export async function mount(ctx) {
     district.replaceChildren(...districtSelect(districts, 'district', districtKey(scope), '구역을 선택하세요').children);
     district.value = districtKey(scope);
     date.value = scope.date;
+    scopeBinding=ctx.viewState?.bind('daily.scope',{date,district});
   }
 
   function setLoading(value) {
@@ -121,7 +137,18 @@ export async function mount(ctx) {
     setLoading(true);
     status.replaceChildren(notice('info', '전도 일보를 조회하는 중입니다.'));
     try {
-      let data = await ctx.api.get(API + '/data/context?' + scopeQuery(next));
+      const canRecover=restoreScopeRecovery;
+      restoreScopeRecovery=false;
+      let data;
+      try{data=await ctx.api.get(API + '/data/context?' + scopeQuery(next));}
+      catch(error){
+        if(!canRecover||![400,403].includes(error.status))throw error;
+        ctx.viewState?.set('daily.scope',{});
+        next={date:seoulDay(),regionCode:'',districtCode:''};
+        chooseSingleDistrict=true;
+        data=await ctx.api.get(API + '/data/context?' + scopeQuery(next));
+        ctx.toast?.('저장한 조회 범위를 복원할 수 없어 오늘 기준으로 조회했습니다.','info');
+      }
       if (chooseSingleDistrict && data.districts.length === 1) {
         const { regionCode, districtCode } = data.districts[0];
         next = { date: data.date, regionCode, districtCode };
@@ -229,6 +256,9 @@ export async function mount(ctx) {
       rosterFilter = filterStatus.value;
       filterRows();
     });
+    ctx.viewState?.bind('daily.roster.filters',{search,filterStatus},{afterRestore(){
+      rosterSearch=search.value;rosterFilter=filterStatus.value;
+    }});
     filterRows();
     const form = h('form', { onsubmit: async (event) => {
       event.preventDefault();
@@ -369,6 +399,7 @@ export async function mount(ctx) {
       targetSearch = search.value;
       filterTargets();
     });
+    if(!focusedTarget)ctx.viewState?.bind('daily.targets.filters',{search},{afterRestore(){targetSearch=search.value;}});
     filterTargets();
     const stageNotice = canWrite && !context.stages.length ? notice('info', '사용할 전도 단계가 등록되면 대상자를 등록하거나 단계를 변경할 수 있습니다.') : null;
     const rosterNotice = canWrite && !context.members.length ? notice('info', '선택한 일자의 구역 명부가 있어야 대상자의 인도자를 지정할 수 있습니다.') : null;
@@ -477,6 +508,7 @@ export async function mount(ctx) {
         password.disabled = !workbook.files.length;
       }
     } }, field('반영 범위',area),field('시작일', from), field('종료일', to), fileField, passwordField, button);
+    ctx.viewState?.bind('daily.export.filters',{from,to,area});
     return h('section', { id: 'daily-export', class: 'panel daily-report-section' }, heading('누적 엑셀'),
       h('p', { class: 'muted', text: '관리자가 최종 확정한 일자의 모든 구역을 누적 엑셀에 함께 반영합니다. 지역 또는 구역을 선택해 범위를 좁힐 수도 있습니다.' }), form, exportStatus);
   }

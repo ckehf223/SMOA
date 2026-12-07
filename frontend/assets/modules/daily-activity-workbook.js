@@ -259,6 +259,12 @@ function mountDailyAnalysis(ctx,districts) {
   form.addEventListener('input',()=>{
     serial++;submit.disabled=false;clear(output).append(h('p',{class:'muted',text:'분석 조회를 누르세요.'}));
   });
+  if(ctx.initialQuery){
+    for(const [key,control]of[['from',from],['to',to]])if(ctx.initialQuery.has(key))control.value=ctx.initialQuery.get(key);
+    const r=ctx.initialQuery.get('regionCode'),d=ctx.initialQuery.get('districtCode'),pair=JSON.stringify([r,d]);
+    if(r&&d&&districtsList.some(([key])=>key===pair))district.value=pair;
+  }
+  ctx.viewState?.bind('daily.analysis',{from,to,district,basis},{afterRestore(){from.max=to.value;to.min=from.value;}});
   return h('section',{class:'panel daily-work-panel'},h('header',{class:'daily-work-head'},h('h2',{text:'활동·찾기 창출 분석'})),
     h('div',{class:'daily-work-body'},form,output));
 }

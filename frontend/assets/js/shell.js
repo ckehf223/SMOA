@@ -9,6 +9,7 @@ import { installTableViewports } from './table-viewport.js';
 import { clear, errorMessage, h, notice, toast } from './ui.js';
 import { icon, programIcon } from './icons.js';
 import { legacyRoute } from './app-route.js';
+import { createViewStateStore } from './view-state.js';
 
 const navEl = document.getElementById('nav');
 const mainEl = document.getElementById('main');
@@ -37,6 +38,15 @@ let current = null; // 로그인한 me 응답
 let renderToken = 0;
 let pageRequest;
 let routeState;
+let viewStateStore;
+let activeViewState;
+function releaseViewState() { activeViewState?.dispose(); activeViewState = null; }
+function clearViewState() { releaseViewState(); viewStateStore?.clear(); viewStateStore = null; }
+function makeViewStateStore() {
+  let storage;
+  try { storage = sessionStorage; } catch {}
+  return createViewStateStore(current.accountId, storage);
+}
 
 document.getElementById('program-find').prepend(icon('search'));
 document.getElementById('logout').prepend(icon('logout'));
@@ -52,10 +62,12 @@ const finder = installProgramFinder({
 
 window.addEventListener('smoa:unauthorized', () => {
   // 세션 만료: 다시 로그인하도록 안내한다. 진행 중이던 변경 요청은 자동 재시도하지 않는다.
+  clearViewState();
   window.location.replace('/');
 });
 
 document.getElementById('logout').addEventListener('click', async () => {
+  clearViewState();
   await logout().catch(() => {});
   current = null;
   window.location.replace('/');
@@ -273,8 +285,15 @@ function markLocation(item) {
 }
 
 async function refreshMenus() {
-  current = await fetchMe();
+  const previous = current;
+  const next = await fetchMe();
+  const changed = JSON.stringify([previous.permissions, previous.dataScope, previous.menus]) !==
+    JSON.stringify([next.permissions, next.dataScope, next.menus]);
+  if (previous.accountId !== next.accountId) clearViewState();
+  current = next;
+  if (!viewStateStore) viewStateStore = makeViewStateStore();
   renderNav();
+  if (changed || previous.accountId !== next.accountId) { route(routeState); return; }
   const item = current.menus.find((menu) => menu.programId === routeState?.programId);
   if (item) {
     markActive(item.programId);
@@ -295,6 +314,7 @@ function showRetry(container, message, retry) {
 
 /** 서버가 허용한 프로그램만 이 함수에 도달한다. 페이지 조각 요청도 서버가 다시 검사한다. */
 async function openProgram(programId, retry = false) {
+  releaseViewState();
   pageRequest?.abort();
   const request = new AbortController();
   pageRequest = request;
@@ -337,10 +357,12 @@ async function openProgram(programId, retry = false) {
     try {
       const module = await import(scriptPath);
       if (!isCurrent()) return;
+      const viewState = viewStateStore.scope(programId, { restore: !initialQuery.toString() });
+      activeViewState = viewState;
       await module.mount({
         programId, program: item, permissions: current.permissions[programId], container: body, me: current,
         pageActions: body.closest('.program-page')?.querySelector('[data-page-actions]'),
-        initialQuery, navigate, api, toast, refreshMenus,
+        initialQuery, viewState, navigate, api, toast, refreshMenus,
       });
       if (isCurrent()) finder.remember(programId);
     } catch (error) {
@@ -371,6 +393,7 @@ function navigate(programId, query = '', replace = false) {
 
 function route(requested) {
   if (!current) return;
+  releaseViewState();
   window.dispatchEvent(new Event('smoa:navigation'));
   routeState = requested;
   if (current.noMenu || !current.menus.length) {
@@ -419,6 +442,7 @@ async function start() {
     return;
   }
   document.getElementById('who').textContent = current.displayName;
+  viewStateStore = makeViewStateStore();
   document.getElementById('avatar').textContent = current.displayName?.trim().slice(0, 1) || 'S';
   document.getElementById('permission-package').textContent = current.pkg?.name || '';
   document.getElementById('dev-badge').hidden = !current.devMemory;
@@ -443,4 +467,5 @@ async function start() {
 
 installDatePickers();
 installTableViewports();
+window.addEventListener('pagehide', () => activeViewState?.capture());
 start();

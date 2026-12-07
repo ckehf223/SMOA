@@ -81,6 +81,15 @@ function cell(measure, metric) {
 }
 
 export function weeklyTrend(ctx, state) {
+  const savedPeriod = ctx.viewState?.get('trend.period', {}) || {};
+  const savedScope = ctx.viewState?.get('trend.scope', {}) || {};
+  Object.assign(state, {
+    anchor: savedPeriod.anchor ?? state.anchor,
+    includeCurrent: savedPeriod.window === 'current' || savedPeriod.window === undefined && state.includeCurrent,
+    metric: savedPeriod.metric ?? state.metric,
+    region: savedScope.region ?? state.region, district: savedScope.district ?? state.district,
+    compare: savedScope.compare ?? state.compare, stage: savedScope.stage ?? state.stage,
+  });
   const today = todayInSeoul();
   const parsedAnchor = /^\d{4}-\d{2}-\d{2}$/.test(state.anchor || '') ? new Date(state.anchor + 'T00:00:00Z') : null;
   const validAnchor = parsedAnchor && Number.isFinite(parsedAnchor.getTime()) && parsedAnchor.toISOString().slice(0, 10) === state.anchor;
@@ -93,6 +102,8 @@ export function weeklyTrend(ctx, state) {
   const compare = select([['', '비교 안 함']], '', { 'aria-label': '비교 구역' });
   const stage = select([['findings', '찾B']], 'findings', { 'aria-label': '단계' });
   const metric = select(METRICS, state.metric || 'count', { 'aria-label': '지표' });
+  const rememberedPeriod = ctx.viewState?.bind('trend.period', { anchor, window, metric });
+  let rememberedScope;
   const submit = h('button', { type: 'submit', class: 'btn primary', text: '조회' });
   const program = ctx.programId === 'stagePerformance' ? 'stagePerformance' : 'regionData';
   const download = ctx.permissions.export ? h('button', { type: 'button', class: 'btn', disabled: true, onclick: async () => {
@@ -125,7 +136,14 @@ export function weeklyTrend(ctx, state) {
     h('button', { type: 'button', class: 'btn small', text: '이전 주', onclick: () => shiftWeek(-1) }),
     nextWeek,
     h('button', { type: 'button', class: 'btn small', text: '금주', onclick: () => { anchor.value = today; void load(); } }),
-    submit, download));
+    h('button', { type: 'button', class: 'btn ghost', text: '조건 초기화', onclick: () => {
+      anchor.value = todayInSeoul();window.value = 'complete';metric.value = 'count';
+      region.value = district.value = compare.value = '';stage.value = 'findings';
+      Object.assign(state, { anchor: anchor.value, includeCurrent: false, metric: 'count', region: '', district: '', compare: '', stage: 'findings' });
+      rememberedPeriod?.capture();rememberedScope?.capture();
+      ctx.viewState?.set('trend.scope', { region: '', district: '', compare: '', stage: 'findings' });
+      void load();
+    } }), submit, download));
   const root = h('section', { class: 'region-weekly-trend', 'aria-label': '구역별 8주 추이' }, filters, status, results);
   let data;
   let loadId = 0;
@@ -149,6 +167,8 @@ export function weeklyTrend(ctx, state) {
   }
 
   async function load() {
+    if (!filters.checkValidity()) { filters.reportValidity();return; }
+    rememberedPeriod?.capture();
     const id = ++loadId;
     const applied = { anchor: anchor.value, includeCurrent: window.value === 'current', region: data ? region.value : state.region || '' };
     const query = new URLSearchParams({ anchor: applied.anchor, includeCurrent: String(applied.includeCurrent) });
@@ -172,7 +192,11 @@ export function weeklyTrend(ctx, state) {
       const regions = [...new Map(data.districts.map((option) => [option.regionCode, option.regionName]))];
       options(region, [['', '전체 지역'], ...regions], state.region);
       options(stage, data.stages.map(({ key, label }) => [key, label]), state.stage);
+      refreshDistricts();
+      rememberedScope = ctx.viewState?.bind('trend.scope', { region, district, compare, stage });
+      Object.assign(state, { region: region.value, district: district.value, compare: compare.value, stage: stage.value });
       render();
+      rememberedScope?.capture();
       if (download) download.disabled = false;
       clear(status);
     } catch (error) {

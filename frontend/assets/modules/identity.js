@@ -41,7 +41,7 @@ export async function mount(ctx) {
   finally { loading.remove(); }
 }
 
-function managementList({ rows, fields, columns, state, entity, add, groupOptions }) {
+function managementList({ rows, fields, columns, state, entity, add, groupOptions, memory }) {
   add.prepend(icon('plus'));
   const searchLabel = entity + ' 검색';
   const search = h('input', { type: 'search', value: state.search, 'aria-label': searchLabel,
@@ -79,6 +79,7 @@ function managementList({ rows, fields, columns, state, entity, add, groupOption
   search.addEventListener('input', renderList);
   active.addEventListener('change', renderList);
   group?.addEventListener('change', renderList);
+  memory?.bind('identity.filters', { search, active, ...(group ? { group } : {}) });
   renderList();
   const directory = h('section', { class: 'identity-directory', 'aria-label': entity + ' 목록' },
     h('div', { class: 'panel identity-search', role: 'search', 'aria-label': entity + ' 목록 검색' },
@@ -132,7 +133,8 @@ function managementDialog(ctx, trigger, { title, controls, submitLabel = '저장
 // ---------------------------------------------------------------- 프로그램 관리
 async function mountPrograms(ctx) {
   const root = ctx.container;
-  let view = 'layout';
+  const previousView = ctx.viewState?.get('identity.view', 'layout');
+  let view = ['layout', 'programs'].includes(previousView) ? previousView : 'layout';
   let menuSelection = null;
   let renderId = 0;
   const listState = { search: '', active: '' };
@@ -154,11 +156,12 @@ async function mountPrograms(ctx) {
         if (view === key) return;
         const previousView = view;
         view = key;
+        ctx.viewState?.set('identity.view', key);
         try {
           await render();
           root.querySelector('.menu-edit-tabs button[aria-pressed="true"]')?.focus({ preventScroll: true });
         } catch (error) {
-          if (view === key) view = previousView;
+          if (view === key) { view = previousView; ctx.viewState?.set('identity.view', previousView); }
           ctx.toast(errorMessage(error), 'error');
         }
       },
@@ -181,7 +184,7 @@ async function mountPrograms(ctx) {
     const placement = new Map(layout.placements.map((item) => [item.programId, item]));
     root.append(h('details', { class: 'panel identity-help' }, h('summary', { text: '프로그램 등록 준비' }),
       h('p', { text: '백엔드 ModulesConfig와 프런트엔드 modules.js에 모듈을 등록하고 frontend/pages에 페이지를 추가하세요. 프로그램 ID는 등록 후 변경할 수 없습니다.' })),
-    managementList({ entity: '프로그램', rows: programs, state: listState,
+    managementList({ entity: '프로그램', rows: programs, state: listState, memory: ctx.viewState,
       fields: (p) => [p.programId, p.name, p.moduleId, p.pagePath, placement.get(p.programId)?.group || '최상위'],
       add: h('button', { class: 'btn primary identity-add', type: 'button', text: '프로그램 등록',
         onclick: (event) => showForm(null, event.currentTarget) }),
@@ -257,7 +260,7 @@ async function mountAccounts(ctx) {
     const assignable = packages.filter((p) => p.active);
     const groups = new Map(packages.map((item) => [item.packageId, item.name]));
     for (const account of accounts) if (!groups.has(account.packageId)) groups.set(account.packageId, account.packageName);
-    const directory = managementList({ entity: '계정', rows: accounts, state: listState,
+    const directory = managementList({ entity: '계정', rows: accounts, state: listState, memory: ctx.viewState,
       fields: (a) => [a.username, a.displayName, a.packageName],
       groupOptions: [...groups],
       add: h('button', { class: 'btn primary identity-add', type: 'button', text: '계정 추가',

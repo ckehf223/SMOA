@@ -89,14 +89,17 @@ function presetDates(key, options) {
   return calendarPeriod(key, options.weekStart, day);
 }
 
-function resultFilter(values, multiple) {
+function resultFilter(values, multiple, memory) {
   if (!multiple) {
     const control = select([...empty('전체 결과'), ...values], '', { 'aria-label': '콜링 결과' });
-    return { control, close() {}, reset() { control.value = ''; }, query(params) { if (control.value) params.set('result', control.value); },
+    const saved=memory?.bind('result-filter',{result:control});
+    return { control, close() {}, reset() { control.value = ''; saved?.capture(); }, query(params) { if (control.value) params.set('result', control.value); },
       update(next) { const current = control.value; clear(control).append(...select([...empty('전체 결과'),
         ...new Set([...next, ...(current ? [current] : [])])], current).children); } };
   }
-  const chosen = new Set();
+  const stored=memory?.get('result-values',[]);
+  const chosen = new Set(Array.isArray(stored)?stored.filter(value=>typeof value==='string'&&values.includes(value)).slice(0,100):[]);
+  const remember=()=>memory?.set('result-values',[...chosen]);
   let available = values;
   const caption = h('summary', { text: '전체 결과', 'aria-label': '콜링 결과 선택' });
   const search = h('input', { type: 'search', placeholder: '저장된 결과 검색', maxlength: 100, 'aria-label': '저장된 콜링 결과 검색' });
@@ -116,12 +119,13 @@ function resultFilter(values, multiple) {
           event.target.checked = false; status.textContent = '결과는 최대 100개까지 선택할 수 있습니다.'; return;
         }
         if (event.target.checked) chosen.add(value); else chosen.delete(value);
-        describe();
+        describe();remember();
       } }), h('span', { text: value }))));
     if (!matches.length) list.append(h('p', { class: 'muted', text: available.length ? '검색한 결과가 없습니다.' : '저장된 결과가 없습니다.' }));
   };
   search.addEventListener('input', render);
-  const reset = () => { chosen.clear(); search.value = ''; render(); describe(); };
+  const valueSearch=memory?.bind('result-search',{search});
+  const reset = () => { chosen.clear(); search.value = ''; render(); describe();remember();valueSearch?.capture(); };
   const control = h('details', { class: 'calling-result-picker' }, caption,
     h('div', { class: 'calling-result-popup' }, search, list, status, button('선택 해제 · 전체 결과', reset, 'small ghost')));
   control.addEventListener('keydown', event => { if (event.key === 'Escape') { control.open = false; caption.focus(); event.preventDefault(); } });
@@ -131,14 +135,14 @@ function resultFilter(values, multiple) {
   }, update(next) { available = next; render(); } };
 }
 
-function buildFilters(options, isStats, submit) {
+function buildFilters(ctx, options, isStats, submit) {
   const search = h('input', { type: 'search', maxlength: 200, placeholder: '대상자명, 인도자, 특이사항 등 검색' });
   const from = h('input', { type: 'date', 'aria-label': '시작일' });
   const to = h('input', { type: 'date', 'aria-label': '종료일' });
   const caller = select([...empty('전체 콜링자'), ...options.callers], '');
   const district = select([...empty('전체 구역'), ...options.districts.map(d => [composite(d), d.name])], '');
   const round = isStats ? select([...empty('전체 차수'), ...options.rounds.map(r => [r.value, r.label])], '') : null;
-  const results = resultFilter(options.recordedResults ?? options.results, isStats);
+  const results = resultFilter(options.recordedResults ?? options.results, isStats, ctx.viewState);
   const ageFrom = isStats ? h('input', { type: 'number', min: 0, max: 120, step: 1, placeholder: '제한 없음', 'aria-label': '최소 나이' }) : null;
   const ageTo = isStats ? h('input', { type: 'number', min: 0, max: 120, step: 1, placeholder: '제한 없음', 'aria-label': '최대 나이' }) : null;
   const ageUnknown = isStats ? h('input', { type: 'checkbox', onchange: () => {
@@ -146,7 +150,8 @@ function buildFilters(options, isStats, submit) {
     if (ageUnknown.checked) ageFrom.value = ageTo.value = '';
     ageTo.setCustomValidity('');
   } }) : null;
-  let active = 'all';
+  const previousPeriod=ctx.viewState?.get('query-period','all');
+  let active = ['all','today','week','month',''].includes(previousPeriod)?previousPeriod:'all';
   const periods = [['today', '오늘'], ['week', '금주'], ['month', '금월'], ['all', '전체']];
   const submitFilters = () => {
     to.setCustomValidity(from.value && to.value && from.value > to.value ? '종료일은 시작일과 같거나 이후여야 합니다.' : '');
@@ -156,6 +161,7 @@ function buildFilters(options, isStats, submit) {
   };
   const setPeriod = (key) => {
     active = key;
+    ctx.viewState?.set('query-period',key);
     for (const el of presets.children) el.setAttribute('aria-pressed', String(el.dataset.period === active));
   };
   const presets = h('div', { class: 'actions calling-periods', role: 'group', 'aria-label': '조회 기간 빠른 선택' }, periods.map(([key, label]) =>
@@ -191,8 +197,11 @@ function buildFilters(options, isStats, submit) {
     if (ageFrom) { ageFrom.value = ageTo.value = ''; ageUnknown.checked = false; ageFrom.disabled = ageTo.disabled = false; ageTo.setCustomValidity(''); }
     results.reset();
     setPeriod('all');
-    submitFilters();
+    remembered?.capture();submitFilters();
   }, 'small ghost')));
+  const syncAges=()=>{if(ageUnknown){ageFrom.disabled=ageTo.disabled=ageUnknown.checked;if(ageUnknown.checked)ageFrom.value=ageTo.value='';}};
+  const remembered=ctx.viewState?.bind('query-filters',{search,from,to,caller,district,...(round?{round}:{}),...(ageFrom?{ageFrom,ageTo,ageUnknown}:{})},{afterRestore:syncAges});
+  syncAges();setPeriod(active);
   return { form, caller, updateResults: results.update, query() {
     const params = new URLSearchParams();
     const [regionCode, districtCode] = district.value.split('|');
@@ -655,7 +664,7 @@ export async function mount(ctx) {
   const options = await ctx.api.get(apiRoot + '/options');
   const results = h('div', { class: 'calling-results', 'aria-live': 'polite' });
   const formHost = h('div');
-  const filters = buildFilters(options, stats, () => load());
+  const filters = buildFilters(ctx, options, stats, () => load());
   let committed = filters.query();
   const pageSizeKey = 'callingManage.records';
   let pageSize = readTablePageSize(pageSizeKey);

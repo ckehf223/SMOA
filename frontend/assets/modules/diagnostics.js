@@ -26,20 +26,25 @@ export async function mount(ctx) {
   const districts = await ctx.api.get(`${BASE}/options`);
   if (!ctx.container.isConnected) return;
   const now = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeZone: 'Asia/Seoul' }).format(new Date());
-  const anchor = h('input', { type: 'date', max: now, value: now, required: true });
-  const anchorField = field('주 기준일', anchor);
-  const kind = select([['week', '주별'], ['month', '월별']], 'week', { 'aria-label': '기간 단위' });
+  const saved = ctx.viewState?.get('diagnostics.filters', {}) || {};
+  const kind = select([['week', '주별'], ['month', '월별']], saved.kind === 'month' ? 'month' : 'week', { 'aria-label': '기간 단위' });
+  const initialMonth = kind.value === 'month';
+  const anchor = h('input', { type: initialMonth ? 'month' : 'date', max: now.slice(0, initialMonth ? 7 : 10), value: now.slice(0, initialMonth ? 7 : 10), required: true });
+  const anchorField = field(initialMonth ? '조회월' : '주 기준일', anchor);
   const district = select([['', '전체 구역'], ...districts.map((d) => [JSON.stringify([d.regionCode, d.districtCode]), d.name])], '',
     { 'aria-label': '구역' });
+  const remembered = ctx.viewState?.bind('diagnostics.filters', { anchor, kind, district });
   const status = h('div');
   const content = h('div', { class: 'detail-results' });
   const submit = h('button', { class: 'btn primary', type: 'submit', text: '조회' });
   let lastQuery = null;
   let latest = 0;
-  let active = 0;
+  const selectedTab = ctx.viewState?.get('diagnostics.tab', 0);
+  let active = Number.isInteger(selectedTab) && selectedTab >= 0 && selectedTab < 5 ? selectedTab : 0;
   let queryPending = false;
   let venuePending = false;
-  const locationFilters = { place: '', hour: '', weekday: '', district: '' };
+  const locationFilters = { place: '', hour: '', weekday: '', district: '', ...ctx.viewState?.get('diagnostics.location', {}) };
+  let locationControls, rememberedLocation;
   function venueQuery(params, weekday, localDistrict, exporting = false) {
     const filters = new URLSearchParams(params);
     if (weekday) filters.set('weekday', weekday);
@@ -65,6 +70,7 @@ export async function mount(ctx) {
   }
 
   async function load() {
+    remembered?.capture();
     const selectedDay = kind.value === 'month' ? anchor.value + '-01' : anchor.value;
     if (!anchor.value || !anchor.validity.valid) return;
     const token = ++latest;
@@ -109,12 +115,13 @@ export async function mount(ctx) {
       }, params.has('regionCode') ? [] : districts, (pending) => {
         venuePending = pending;
         updateDownload();
-      })],
+      }, ctx.viewState, (controls, binding) => { locationControls = controls;rememberedLocation = binding; })],
       ['단계 관찰', () => cohorts(data)], ['반별 인력', () => staffingView(data.staffing)],
       ['대상자 구성', () => demographicsView(data.demographics)]];
     const tabs = views.map(([label], index) => button(label, () => show(index)));
     function show(index) {
       active = index;
+      ctx.viewState?.set('diagnostics.tab', active);
       venuePending = false;
       tabs.forEach((tab, i) => {
         tab.setAttribute('aria-pressed', String(index === i));
@@ -141,7 +148,7 @@ export async function mount(ctx) {
     anchor.value = (day > now ? now : day).slice(0, month ? 7 : 10);
     void load();
   }
-  const currentPeriod = button('이번 주', () => shift(0));
+  const currentPeriod = button(initialMonth ? '이번 달' : '이번 주', () => shift(0));
   const shiftButton = (glyph, name, direction) => h('button', {
     class: 'btn diagnostic-shift', type: 'button', 'aria-label': name, onclick: () => shift(direction),
   }, icon(glyph));
@@ -153,7 +160,7 @@ export async function mount(ctx) {
   }));
   const displayUnit = () => unitButtons.forEach((item, i) => item.setAttribute('aria-pressed', String(i === kind.selectedIndex)));
   displayUnit();
-  let lastDay = now;
+  let lastDay = kind.value === 'week' ? anchor.value : now;
   kind.addEventListener('change', () => {
     const value = anchor.value || now;
     const month = kind.value === 'month';
@@ -172,7 +179,15 @@ export async function mount(ctx) {
   } }, h('div', { class: 'diagnostic-period-group' },
     h('div', { class: 'diagnostic-period-unit', role: 'group', 'aria-label': '기간 단위' }, unitButtons),
     h('div', { class: 'diagnostic-anchor-row' }, shiftButton('back', '이전 기간', -1), anchorField, nextPeriod, currentPeriod)),
-    h('div', { class: 'diagnostic-period-scope' }, field('구역', district), h('div', { class: 'detail-actions' }, submit, download))), status, content);
+    h('div', { class: 'diagnostic-period-scope' }, field('구역', district), h('div', { class: 'detail-actions' },
+      button('조건 초기화', () => {
+        kind.value = 'week';district.value = '';lastDay = now;anchor.type = 'date';anchor.max = now;anchor.value = now;
+        anchorField.querySelector('.field-label').textContent = '주 기준일';currentPeriod.textContent = '이번 주';displayUnit();
+        Object.assign(locationFilters, { place: '', hour: '', weekday: '', district: '' });
+        if (locationControls) for (const control of Object.values(locationControls)) control.value = '';
+        rememberedLocation?.capture();ctx.viewState?.set('diagnostics.location', { place: '', hour: '', weekday: '', district: '' });
+        remembered?.capture();void load();
+      }), submit, download))), status, content);
   await load();
 }
 

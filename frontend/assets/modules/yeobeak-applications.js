@@ -108,6 +108,8 @@ export async function mount(ctx) {
     to.min = from.value;
   };
   [from, to].forEach((input) => input.addEventListener('input', updateBounds));
+  const remembered=ctx.viewState?.bind('application-query',{from,to,search,assigned,place},{afterRestore:updateBounds});
+  updateBounds();
 
   function queryValues() {
     const input = search.value.normalize('NFKC').trim();
@@ -115,10 +117,12 @@ export async function mount(ctx) {
     if (/^(?:\+82|01[016789])[\d ().-]+$/.test(input) && digits.length >= 10 && digits.length <= 13) {
       search.value = digits.slice(-4);
     }
+    remembered?.capture();
     return { from: from.value, to: to.value, q: search.value.trim(), assignment: assigned.value, place: place.value };
   }
   const reset = button('초기화', () => {
     form.reset();
+    assigned.value=ctx.programId==='applicationReview'?'unassigned':'all';
     updateBounds();
     void load(1, queryValues());
   });

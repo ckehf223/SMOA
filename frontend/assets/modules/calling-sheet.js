@@ -128,28 +128,50 @@ export async function mount(ctx) {
   };
 
   const mainViews = [
-    { label: '전체' }, { label: '오늘 등록', values: () => ({ createdFrom: dayInKorea() }) },
-    { label: '미지정건', values: { assigned: 'none' } }, { label: '만픽건', values: { manpik: 'any' } },
-    { label: '차트', mode: 'chart' },
+    { key:'all',label: '전체' }, { key:'today',label: '오늘 등록', values: () => ({ createdFrom: dayInKorea() }) },
+    { key:'unassigned',label: '미지정건', values: { assigned: 'none' } }, { key:'manpik',label: '만픽건', values: { manpik: 'any' } },
+    { key:'chart',label: '차트', mode: 'chart' },
   ];
   const districtViews = districts.map(([value, label]) => ({ label, filter: 'district', value }));
   const statusViews = STATUSES.map(([value, label]) => ({ label, filter: 'callStatus', value }));
-  let activeView = mainViews[0];
-  let cardView = matchMedia('(max-width: 600px)').matches;
+  let activeView = mainViews.find(view=>view.key===ctx.viewState?.get('sheet-active','all'))||mainViews[0];
+  const viewMemories=new Map();
+  const storedQuery=ctx.viewState?.get('sheet-query',null);
+  const remembered=ctx.viewState?.bind('sheet-query',controls);
+  const storedPresentation=ctx.viewState?.get('sheet-card-view',null);
+  let cardView = typeof storedPresentation==='boolean'?storedPresentation:matchMedia('(max-width: 600px)').matches;
   let visibleResult;
   let page = 1;
   const pageSizeKey = 'callingSheet.items';
   let pageSize = readTablePageSize(pageSizeKey);
   let request = 0;
   let applied = {};
-  const headerFilters=createColumnFilters({ctx,root,getQuery:()=>applied,
+  const headerFilters=createColumnFilters({ctx,root,getQuery:()=>applied,initial:ctx.viewState?.get('sheet-columns',{}),
     labelValue:(key,value)=>!value ? '(빈칸)' : key==='district' ? districtNames.get(value)||value.replace(DISTRICT_SEPARATOR,' · ')
       : key==='callStatus' ? statusLabel(value) : key==='phone' ? '끝 '+value : value,
     onChange:key=>{
       delete applied.columns;
       applied={...applied,...headerFilters.params()};page=1;
+      rememberView();
       void load(key?'filter:'+key:undefined,keepGridColumn());
     }});
+
+  function rawFilters(){return Object.fromEntries(Object.entries(controls).map(([key,control])=>[key,control.type==='checkbox'?control.checked:control.value]));}
+  function rememberView(){
+    const state={controls:rawFilters(),columns:headerFilters.snapshot()};viewMemories.set(activeView.key,state);
+    remembered?.capture();ctx.viewState?.set('sheet-active',activeView.key);ctx.viewState?.set('sheet-columns',state.columns);
+    ctx.viewState?.set('sheet-view-'+activeView.key,state);
+  }
+  function restoreView(view){
+    const state=viewMemories.get(view.key)||ctx.viewState?.get('sheet-view-'+view.key,null);
+    if(!state||typeof state!=='object'||!state.controls||typeof state.controls!=='object')return false;
+    for(const[key,control]of Object.entries(controls)){
+      const value=state.controls[key];
+      if(control.type==='checkbox'){if(typeof value==='boolean')control.checked=value;}
+      else if(typeof value==='string'&&value.length<=4000&&(!(control instanceof HTMLSelectElement)||[...control.options].some(o=>!o.disabled&&o.value===value)))control.value=value;
+    }
+    headerFilters.restore(state.columns);return true;
+  }
 
   function readFilters() {
     const values = {};
@@ -169,6 +191,7 @@ export async function mount(ctx) {
       ? '찾기일 종료는 시작과 같거나 이후여야 합니다.' : '');
     if (filterDetails.querySelector(':invalid')) filterDetails.open = true;
     if (!filters.reportValidity()) return;
+    rememberView();
     applied = readFilters();
     for (const [view, tab] of viewButtons) {
       const selected = view.filter ? !activeView.mode && controls[view.filter].value === view.value : view === activeView;
@@ -180,19 +203,22 @@ export async function mount(ctx) {
 
   function activate(view) {
     if (view.filter) {
-      if (activeView.mode) activeView = mainViews[0];
+      if (activeView.mode){rememberView();activeView=mainViews[0];restoreView(activeView);}
       controls[view.filter].value = view.value;
     } else {
+      rememberView();
       activeView = view;
-      if (!view.mode) {
-        headerFilters.reset();
-        filters.reset();
-        controls.sort.value = 'foundDate';
+      if (!restoreView(view)&&!view.mode) {
+        controls.createdFrom.value=controls.assigned.value=controls.manpik.value='';
         const values = typeof view.values === 'function' ? view.values() : view.values || {};
         for (const [key, value] of Object.entries(values)) controls[key].value = value;
       }
     }
     apply();
+  }
+  function resetFilters(){
+    for(const view of mainViews){viewMemories.delete(view.key);ctx.viewState?.set('sheet-view-'+view.key,null);}
+    activeView=mainViews[0];filters.reset();controls.sort.value='foundDate';headerFilters.reset();apply();
   }
 
   function viewGroup(title, views, showTitle = true) {
@@ -227,9 +253,10 @@ export async function mount(ctx) {
     h('div', { class: 'calling-sheet-basic-fields' }, basicFields.map(([label, key]) => field(label, controls[key]))),
     filterDetails,
     h('div', { class: 'row calling-sheet-filter-actions' }, h('button', { type: 'submit', class: 'btn primary' }, icon('search'), '조회'),
-      button('초기화', () => activate(mainViews[0])),
+      button('초기화', resetFilters),
       opts.canWrite && !assignmentOnly ? h('label', { class: 'calling-sheet-trash' }, controls.trash, ' 휴지통만 조회') : null));
   controls.callStatus.addEventListener('change', apply);
+  filters.addEventListener('input',rememberView);filters.addEventListener('change',rememberView);
   const actions = ctx.pageActions || filters.querySelector('.calling-sheet-filter-actions');
   if (exportResults) {
     exportResults.prepend(icon('download'));
@@ -526,6 +553,7 @@ export async function mount(ctx) {
       controls.sort.value = key;
       controls.dir.value = dir;
       applied = { ...applied, sort: key, dir };
+      rememberView();
       page = 1;
       void load('sort', gridPosition());
     }, headerFilters);
@@ -535,6 +563,7 @@ export async function mount(ctx) {
         const control = button(label, () => {
           if (cardView === cards || !visibleResult) return;
           cardView = cards;
+          ctx.viewState?.set('sheet-card-view',cards);
           renderList(visibleResult, key);
         }, 'btn small');
         control.dataset.presentation = key;
@@ -552,7 +581,7 @@ export async function mount(ctx) {
       opts.canWrite && !applied.trash ? h('div', { class: 'row calling-sheet-grid-actions' }, saveChanges, discardChanges, register) : null,
       !cardView && result.items.length ? h('p', { class: 'calling-sheet-scroll-hint muted', text: '표를 좌우로 밀면 더 많은 열을 볼 수 있습니다.' }) : null,
       grid, pager,
-      narrowed && !result.items.length ? h('div', { class: 'calling-sheet-retry' }, button('조회 조건 초기화', () => activate(mainViews[0]))) : null));
+      narrowed && !result.items.length ? h('div', { class: 'calling-sheet-retry' }, button('조회 조건 초기화', resetFilters)) : null));
     if (scroll && !cardView) requestAnimationFrame(() => {
       if (grid.isConnected) grid.scrollTo(scroll.left, scroll.top);
     });
@@ -862,7 +891,7 @@ export async function mount(ctx) {
         phone.value = '';
         closeEditor();
         ctx.toast('저장했습니다.', 'success');
-        if (applied.trash) activate(mainViews[0]);
+        if (applied.trash){controls.trash.checked=false;apply();}
         else await load();
       }, messages);
       submit.disabled = false;
@@ -880,5 +909,6 @@ export async function mount(ctx) {
     openEditor(editing ? '콜링시트 수정' : '콜링시트 대상자 등록', form);
   }
 
-  activate(mainViews[0]);
+  if(!storedQuery||typeof storedQuery!=='object'||Array.isArray(storedQuery)){const values=typeof activeView.values==='function'?activeView.values():activeView.values||{};for(const[key,value]of Object.entries(values))controls[key].value=value;}
+  apply();
 }

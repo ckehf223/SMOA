@@ -158,7 +158,7 @@ export async function mount(ctx) {
   ctx.container.classList.add('detail-analysis', 'region-analysis');
   const options = await ctx.api.get('/api/programs/regionData/data/filter-options');
   const routed = initialScope(ctx.initialQuery, options.districts, options);
-  const openTrend = ctx.initialQuery?.get('view') === 'trend';
+  const openTrend = ctx.initialQuery?.get('view') === 'trend' || ctx.viewState?.get('region.view', 'overview') === 'trend';
   const requestedRegion = ctx.initialQuery?.get('regionCode');
   const trendState = openTrend ? {
     anchor: ctx.initialQuery.get('anchor') || ctx.initialQuery.get('to'),
@@ -178,6 +178,7 @@ export async function mount(ctx) {
   ctx.container.append(trendNav, overview, trend);
 
   function showAnalysis(weekly) {
+    ctx.viewState?.set('region.view', weekly ? 'trend' : 'overview');
     overview.hidden = weekly;
     trend.hidden = !weekly;
     trendNav.hidden = !weekly;
@@ -199,8 +200,10 @@ export async function mount(ctx) {
 }
 
 function mountOverview(ctx, overview, trend, trendState, options, routed, exportHost, openTrend) {
-  let active = 0;
-  let showWeekly = false;
+  const viewKeys = ['findings', 'participation', 'transitions', 'time'];
+  const display = ctx.viewState?.get('region.overview-display', {}) || {};
+  let active = Math.max(0, viewKeys.indexOf(display.view));
+  let showWeekly = display.weekly === true;
   const initialPeriod = currentWeek(options.weekStart);
 
   const defaults = { ...initialPeriod, classification2: 'all', ...routed };
@@ -209,6 +212,8 @@ function mountOverview(ctx, overview, trend, trendState, options, routed, export
   delete defaults.district;
   return mountData({ ...ctx, container: overview }, {
     defaults,
+    resetDefaults: { ...currentWeek(options.weekStart), classification2: 'all' },
+    emptyPeriodIsAll: true,
     path: '/data/overview',
     xlsx: 'region-data.xlsx',
     exportHost,
@@ -282,13 +287,16 @@ function mountOverview(ctx, overview, trend, trendState, options, routed, export
           [...data.stages.rows, { district: '조회 합계', values: data.stages.total }])]],
         ['시간대·기록', () => [efficiencyTable(data, 'hours', '시간대별 노방 효율'),
           efficiencyTable(data, 'weekdays', '요일별 노방 효율'),
-          periodDetail(data.days, showWeekly, (byWeek) => { showWeekly = byWeek; }, options.weekStart)]],
+          periodDetail(data.days, showWeekly, (byWeek) => {
+            showWeekly = byWeek;ctx.viewState?.set('region.overview-display', { view: viewKeys[active], weekly: showWeekly });
+          }, options.weekStart)]],
       ];
       const body = h('div');
       const buttons = views.map(([label], index) => h('button', { type: 'button', class: 'btn', text: label,
         onclick: () => show(index) }));
       function show(index) {
         active = index;
+        ctx.viewState?.set('region.overview-display', { view: viewKeys[active], weekly: showWeekly });
         buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === index)));
         clear(body).append(...[views[index][1]()].flat());
       }

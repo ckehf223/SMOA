@@ -42,6 +42,11 @@ export async function mountFullTime(ctx, container) {
   const anchor = h('input', { type: 'date', value: today, max: today, required: true });
   const search = h('input', { type: 'search', placeholder: '이름 검색', maxlength: 100 });
   const ages = ageFilters(ctx.performanceSelection);
+  const remembered = ctx.viewState?.bind('full-time.filters', { anchor, district, search,
+    ageFrom: ages.ageFrom, ageTo: ages.ageTo, ageUnknown: ages.ageUnknown }, { afterRestore() {
+    ages.ageFrom.disabled = ages.ageTo.disabled = ages.ageUnknown.checked;
+    if (ages.ageUnknown.checked) ages.ageFrom.value = ages.ageTo.value = '';
+  } });
   const submit = h('button', { type: 'submit', class: 'btn primary', text: '조회' });
   const status = h('p', { class: 'performance-status', role: 'status' });
   const results = h('div', { class: 'performance-results' });
@@ -51,7 +56,11 @@ export async function mountFullTime(ctx, container) {
   const form = h('form', { class: 'panel performance-filters performance-history-filters', 'aria-label': '전일자 전도현황 조회 조건',
     onsubmit: (event) => { event.preventDefault(); void load(); } },
   h('div', { class: 'performance-scope-filters' }, field('기준일', anchor), field('구역', district), field('이름', search), ages.element),
-  h('div', { class: 'report-filter-actions' }, submit, reportExport(ctx, download, '현황 엑셀')));
+  h('div', { class: 'report-filter-actions' }, h('button', { type: 'button', class: 'btn ghost', text: '조건 초기화', onclick: () => {
+    anchor.value = todayInKorea();district.value = '';search.value = '';
+    ages.ageUnknown.checked = false;for (const age of [ages.ageFrom, ages.ageTo]) { age.value = '';age.disabled = false;age.setCustomValidity(''); }
+    remembered?.capture();void load();
+  } }), submit, reportExport(ctx, download, '현황 엑셀')));
   download.addEventListener('click', async () => {
     try {
       await ctx.api.download(base + '/export/full-time.xlsx?' + loadedFilters, `SMOA-전일자-전도현황-${loadedAnchor}.xlsx`);
@@ -61,6 +70,8 @@ export async function mountFullTime(ctx, container) {
   await load();
 
   async function load() {
+    if (!form.checkValidity()) { form.reportValidity();return; }
+    remembered?.capture();
     const filters = new URLSearchParams({ anchor: anchor.value });
     const ageQuery = reportQuery({ from: { value: '' }, to: { value: '' }, district: { value: '' }, ...ages });
     for (const key of ['ageFrom', 'ageTo', 'ageUnknown']) if (ageQuery.has(key)) filters.set(key, ageQuery.get(key));
@@ -110,7 +121,7 @@ function fullTimeTable(data) {
 export async function mountFindingDetail(ctx, container) {
   const base = `/api/programs/${ctx.programId}`;
   const { districts, choices } = ctx.performanceOptions;
-  const selection = ctx.performanceSelection;
+  const selection = { ...ctx.performanceSelection, ...ctx.viewState?.get('findings.filters', {}) };
   const period = currentWeek(choices.weekStart);
   const district = districtSelect(districts);
   district.value = selection.district || '';
@@ -122,6 +133,11 @@ export async function mountFindingDetail(ctx, container) {
   const { classification, className, employment } = controls;
   const introducer = ctx.programId === 'memberData' ? introducerSelect(choices, districts, controls, selection.member) : null;
   if (introducer) controls.member = introducer.member;
+  const remembered = ctx.viewState?.bind('findings.filters', controls, { afterRestore(saved) {
+    introducer?.refresh(saved.member || '');
+    ages.ageFrom.disabled = ages.ageTo.disabled = ages.ageUnknown.checked;
+    if (ages.ageUnknown.checked) ages.ageFrom.value = ages.ageTo.value = '';
+  } });
   const submit = h('button', { type: 'submit', class: 'btn primary', text: '조회' });
   const status = h('p', { class: 'performance-status', role: 'status' });
   const results = h('div', { class: 'performance-results' });
@@ -138,7 +154,7 @@ export async function mountFindingDetail(ctx, container) {
     field('구역', district), field('반', className), field('직업구분', employment), field('분류2', classification),
     introducer ? field('인도자', introducer.member) : null), ages.element,
   h('div', { class: 'report-filter-actions' }, dates.querySelector('.report-presets'),
-    resetConditions(controls, introducer, load), reportExport(ctx, download, '찾기 상세 엑셀')));
+    resetConditions(controls, introducer, load, period), reportExport(ctx, download, '찾기 상세 엑셀')));
   for (const control of Object.values(controls)) control.addEventListener?.('change', () => {
     if (form.checkValidity()) void load();
   });
@@ -150,6 +166,7 @@ export async function mountFindingDetail(ctx, container) {
     let filters;
     try { filters = reportQuery(controls); }
     catch (error) { status.textContent = error.message; return; }
+    remembered?.capture();
     if (publish) ctx.shareSelection(reportSelection(controls));
     if (submit.disabled) { pending = true; return; }
     if (filters.has('member')) { filters.set('group', filters.get('member')); filters.delete('member'); }

@@ -164,6 +164,8 @@ export async function mountStageStrength(ctx, container) {
   const from = h('input', { type: 'date', value: start, required: true });
   const to = h('input', { type: 'date', value: end, required: true });
   const grouping = select([['district', '구역별'], ['class', '반별']], 'district', { 'aria-label': '비교 단위' });
+  const remembered = ctx.viewState?.bind('strength.filters', { from, to, grouping });
+  const display = ctx.viewState?.get('strength.display', {}) || {};
   const queryPanel = h('div', { class: 'stage-strength-result' });
   const status = h('p', { class: 'muted', role: 'status' });
   const search = h('button', { type: 'submit', class: 'btn primary', text: '조회' });
@@ -188,11 +190,19 @@ export async function mountStageStrength(ctx, container) {
   range.append(shortcuts);
   const filters = h('form', { class: 'panel stage-strength-controls', 'aria-label': '단계 강약 조회 조건',
     onsubmit: (event) => { event.preventDefault(); void load(); } }, range, field('비교 단위', grouping), displayGroup,
-    h('div', { class: 'report-filter-actions' }, search, ctx.permissions.export ? download : null));
+    h('div', { class: 'report-filter-actions' }, h('button', { type: 'button', class: 'btn ghost', text: '조건 초기화', onclick: () => {
+      if (search.disabled) return;
+      [from.value, to.value] = calendarPeriod('month', calendar.weekStart, defaultDate());grouping.value = 'district';
+      selectedStage = 'findings';selectedGroup = '';ranks = '2';
+      if (displayControls) { displayControls.stage.value = selectedStage;displayControls.group.value = selectedGroup;displayControls.rank.value = ranks; }
+      displayBinding?.capture();ctx.viewState?.set('strength.display', { stage: selectedStage, group: selectedGroup, rank: ranks });
+      remembered?.capture();void load();
+    } }), search, ctx.permissions.export ? download : null));
   let applied = '';
-  let selectedStage = 'findings';
-  let selectedGroup = '';
-  let ranks = '2';
+  let selectedStage = display.stage || 'findings';
+  let selectedGroup = display.group || '';
+  let ranks = ['2', '3', '5'].includes(display.rank) ? display.rank : '2';
+  let displayBinding, displayControls;
   grouping.addEventListener('change', () => { selectedGroup = ''; filters.requestSubmit(); });
   root.append(filters, status, queryPanel);
   container.append(root);
@@ -200,6 +210,8 @@ export async function mountStageStrength(ctx, container) {
 
   async function load() {
     if (search.disabled) return;
+    if (!filters.checkValidity()) { filters.reportValidity();return; }
+    remembered?.capture();
     const query = new URLSearchParams({ from: from.value, to: to.value, grouping: grouping.value });
     search.disabled = true;
     grouping.disabled = true;
@@ -215,6 +227,8 @@ export async function mountStageStrength(ctx, container) {
       const visible = select([['', `전체 ${label}`], ...data.rows.map((item) => [groupKey(item, data.grouping), item.label])], selectedGroup, { 'aria-label': `표시 ${label}` });
       displayGroup.replaceChildren(field(`표시 ${label}`, visible));
       const rank = select(['2', '3', '5'].map((value) => [value, `상위·하위 각 ${value}개`]), ranks);
+      displayControls = { stage: compare, group: visible, rank };
+      displayBinding = ctx.viewState?.bind('strength.display', displayControls);
       const rankingControls = h('div', { class: 'stage-strength-display-controls' },
         field('비교할 단계', compare), field('강점·보완 표시 수', rank));
       const results = h('div', { class: 'stage-strength-result' });

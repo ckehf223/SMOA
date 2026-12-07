@@ -74,6 +74,8 @@ export function initialScope(query, districts, options) {
     delete selection.ageFrom;
     delete selection.ageTo;
   }
+  const member = query.get('member');
+  if (member && options.members?.some((row) => row.value === member)) selection.member = member;
   return selection;
 }
 
@@ -168,8 +170,10 @@ export function reportSelection(controls) {
     .map(([key, control]) => [key, control.type === 'checkbox' ? (control.checked ? 'true' : '') : control.value]));
 }
 
-export function resetConditions(controls, introducer, load) {
+export function resetConditions(controls, introducer, load, defaults = {}) {
   return h('button', { type: 'button', class: 'btn ghost', text: '조건 초기화', onclick: () => {
+    if (controls.from && defaults.from !== undefined) controls.from.value = defaults.from;
+    if (controls.to && defaults.to !== undefined) controls.to.value = defaults.to;
     controls.district.value = '';
     controls.className.value = '';
     controls.employment.value = '';

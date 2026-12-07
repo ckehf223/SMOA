@@ -32,7 +32,34 @@ export async function mountData(ctx, view) {
   const page = ctx.container;
   const base = `/api/programs/${ctx.programId}`;
   const clientKeys = view.clientKeys || [];
-  let values = { ...view.defaults };
+  const stateKey = view.searchStateKey || 'business.filters';
+  // This list belongs only to mountData's read filters, never editor fields.
+  const searchNames = new Set(['from','to','scope','regionCode','districtCode','programId','q','socialStatus',
+    'className','employment','classification2','classification','allPeriod','ageFrom','ageTo','ageUnknown',
+    'asOf','regionFilter','use','stage','group']);
+  const saved = ctx.viewState?.get(stateKey, {}) || {};
+  const restored = Object.fromEntries(Object.entries(saved)
+    .filter(([key,value]) => searchNames.has(key) && ['string','boolean'].includes(typeof value))
+    .map(([key,value]) => [key,typeof value === 'boolean' ? value ? 'true' : '' : value]));
+  if (restored.scope) { try { const pair = JSON.parse(restored.scope);
+    if (Array.isArray(pair) && pair.length === 2 && pair.every(value => typeof value === 'string')) [restored.regionCode,restored.districtCode] = pair;
+  } catch {} }
+  delete restored.scope;
+  const allowed = ctx.me?.dataScope;
+  if (allowed?.type === 'ORG') {
+    const districts = allowed.districts || [];
+    if ((restored.regionCode || restored.districtCode) && !districts.some(row =>
+      row.regionCode === restored.regionCode && row.districtCode === restored.districtCode)) {
+      delete restored.regionCode; delete restored.districtCode;
+    }
+    if (restored.regionFilter && !districts.some(row => row.regionCode === restored.regionFilter)) delete restored.regionFilter;
+  }
+  if (view.emptyPeriodIsAll && (Object.hasOwn(restored,'from') || Object.hasOwn(restored,'to')))
+    restored.allPeriod = String(!restored.from || !restored.to);
+  let values = { ...view.defaults, ...restored };
+  for (const [key,value] of ctx.initialQuery || []) if (searchNames.has(key) && key !== 'scope') values[key] = value;
+  let restoreRecovery = Object.keys(restored).length > 0 && !ctx.initialQuery?.size;
+  let filterBinding;
   let busy = false;
   let lastQuery = '';
   let hasResult = false;
@@ -53,14 +80,29 @@ export async function mountData(ctx, view) {
     if (exportButton) exportButton.disabled = true;
     result.setAttribute('aria-busy', 'true');
     status.replaceChildren(notice('info', '자료를 조회하는 중입니다.'));
-    const params = new URLSearchParams();
-    Object.entries(values).forEach(([key, value]) => {
-      if (value !== '' && !clientKeys.includes(key)) params.set(key, value);
-    });
-    const query = params.size ? '?' + params.toString() : '';
+    const queryString = () => {
+      const params = new URLSearchParams();
+      Object.entries(values).forEach(([key, value]) => {
+        if (value !== '' && !clientKeys.includes(key)) params.set(key, value);
+      });
+      return params.size ? '?' + params.toString() : '';
+    };
+    let query = queryString();
+    const canRecover = restoreRecovery;
+    restoreRecovery = false;
     let success = false;
     try {
-      const data = await ctx.api.get(base + (view.path || '/data/list') + query);
+      let data;
+      try { data = await ctx.api.get(base + (view.path || '/data/list') + query); }
+      catch (error) {
+        if (!canRecover || ![400,403].includes(error.status)) throw error;
+        // Removed options or a narrowed data scope must not trap the page before filters exist.
+        ctx.viewState?.set(stateKey, {});
+        values = { ...(view.resetDefaults || view.defaults) };
+        query = queryString();
+        data = await ctx.api.get(base + (view.path || '/data/list') + query);
+        ctx.toast?.('저장한 검색 조건을 복원할 수 없어 기본 조건으로 조회했습니다.', 'info');
+      }
       lastQuery = query;
       renderControls(data);
       const content = view.render(data, values, ctx, load).filter(Boolean);
@@ -98,10 +140,18 @@ export async function mountData(ctx, view) {
       event.preventDefault();
       if (busy) return;
       values = queryValues(form);
+      filterBinding?.capture();
       load();
     } }, fields, submit);
     const reset = action('초기화', () => {
-      values = { ...view.defaults };
+      values = { ...(view.resetDefaults || view.defaults) };
+      for (const control of form.querySelectorAll('input[name],select[name]')) {
+        if (!searchNames.has(control.name) || control.type === 'hidden') continue;
+        const next = control.name === 'scope' ? districtKey(values) : values[control.name] ?? '';
+        if (control.type === 'checkbox') control.checked = next === true || next === 'true';
+        else control.value = String(next);
+      }
+      filterBinding?.capture();
       void load();
     }, 'ghost');
     const footer = form.querySelector('[data-filter-actions]');
@@ -121,6 +171,14 @@ export async function mountData(ctx, view) {
       (view.exportHost || footer || form).append(exportButton);
     }
     clear(controls).append(form);
+    const registered = Object.fromEntries([...form.querySelectorAll('input[name],select[name]')]
+      .filter(control => searchNames.has(control.name) && !['hidden','password','file'].includes(control.type))
+      .map(control => [control.name,control]));
+    filterBinding = ctx.viewState?.bind(stateKey, registered, { afterRestore() {
+      const from = form.elements.namedItem('from'), to = form.elements.namedItem('to');
+      if (from && to) { from.max = to.value; to.min = from.value; }
+      values = queryValues(form);
+    } });
   }
 
   await load();

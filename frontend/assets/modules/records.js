@@ -689,9 +689,14 @@ async function mountPeople(ctx) {
   const from = h('input', { type: 'date' });
   const to = h('input', { type: 'date' });
   const deleted = h('input', { type: 'checkbox' });
-  const apply = () => {
+  const readFilters=()=>{
     Object.assign(filters, { q: q.value.trim(), stageId: stage.value, status: status.value, district: district.value, phoneLast4: last4.value.trim(),
       foundFrom: from.value, foundTo: to.value, includeDeleted: deleted.checked });
+  };
+  const remembered=ctx.viewState?.bind('people-query',{q,stage,status,district,last4,from,to,deleted},{afterRestore:readFilters});
+  readFilters();
+  const apply = () => {
+    remembered?.capture();readFilters();
     run(ctx, pages.reset)();
   };
   const detailed = h('details', { class: 'record-filter-more' },
@@ -745,6 +750,7 @@ function activitySearchFields() {
   const worker = h('input', { type: 'search', name: 'worker', maxlength: 100, placeholder: '이름 일부' });
   const place = h('input', { type: 'search', name: 'place', maxlength: 200, placeholder: '장소명 일부' });
   return {
+    controls:{worker,place},
     fields: [field('인도자명(활동자)', worker), field('활동 장소', place)],
     values: () => ({ worker: worker.value.trim(), place: place.value.trim() }),
   };
@@ -876,8 +882,13 @@ async function mountActivities(ctx) {
   const from = h('input', { type: 'date' });
   const to = h('input', { type: 'date' });
   const districtFilter = select([['', '전체 구역'], ...districtOptions], '');
-  const apply = () => {
+  const readFilters=()=>{
     Object.assign(filters, search.values(), { personId: personFilter.value, district: districtFilter.value, from: from.value, to: to.value });
+  };
+  const remembered=ctx.viewState?.bind('activities-query',{person:personFilter,district:districtFilter,...search.controls,from,to},{afterRestore:readFilters});
+  readFilters();
+  const apply = () => {
+    remembered?.capture();readFilters();
     run(ctx, () => load(true))();
   };
   addPageToolbar(ctx, [canWrite ? h('button', { class: 'btn primary', type: 'button', onclick: () => showForm(null) }, icon('plus'), '활동 등록') : null]);
@@ -979,6 +990,7 @@ async function mountActivityTimes(ctx, options) {
 
   const presets = [[now, now, '오늘'], [pastWeek, now, '최근 7일'], ['', '', '전체 기간']].map(([start, end, text]) =>
     [start, end, action(text, () => useDates(start, end), 'small', { 'aria-pressed': 'false' })]);
+  const remembered=ctx.viewState?.bind('activity-time-query',{district,...search.controls,from,to});
 
   function apply() {
     if (from.value && to.value && from.value > to.value) {
@@ -987,6 +999,7 @@ async function mountActivityTimes(ctx, options) {
       return;
     }
     clear(rangeError);
+    remembered?.capture();
     filters = new URLSearchParams();
     for (const [key, value] of Object.entries(search.values())) if (value) filters.set(key, value);
     if (from.value) filters.set('from', from.value);
@@ -1010,7 +1023,9 @@ async function mountActivityTimes(ctx, options) {
     h('div', { class: 'record-date-range', role: 'group', 'aria-label': '활동 날짜 범위' },
       field('시작일', from), h('span', { 'aria-hidden': 'true', text: '—' }), field('종료일', to)),
     h('div', { class: 'actions' }, h('button', { class: 'btn primary', type: 'submit' }, icon('search'), '조회'))),
-    h('div', { class: 'actions record-time-presets' }, presets.map((preset) => preset[2])), rangeError),
+    h('div', { class: 'actions record-time-presets' }, presets.map((preset) => preset[2]),action('조건 초기화',()=>{
+      district.value='';for(const control of Object.values(search.controls))control.value='';useDates(pastWeek,now);
+    },'small ghost')), rangeError),
     list, summaryStatus, summary, editor.dialog);
   await apply();
 }
@@ -1025,6 +1040,9 @@ async function mountHistory(ctx) {
   const to = h('input', { type: 'date' });
   const kind = select([['', '전체'], ...Object.entries(KIND_LABEL)], '');
   let filter = new URLSearchParams();
+  const readFilters=()=>{filter=new URLSearchParams(Object.entries({personId:personFilter.value.trim(),from:from.value,to:to.value,kind:kind.value}).filter(([,value])=>value));};
+  const remembered=ctx.viewState?.bind('history-query',{person:personFilter,from,to,kind},{afterRestore:readFilters});
+  readFilters();
   const pages = pageList(ctx, host, () => new URLSearchParams(filter), '건', (entries) => table([
       { label: '기록 시각', render: (e) => seoul(e.recordedAt) },
       { label: '적용 시각', render: (e) => businessTime(e.effectiveAt) + (e.timeUnknown ? ' (시각 미상)' : '') },
@@ -1034,11 +1052,12 @@ async function mountHistory(ctx) {
       { label: '사유', key: 'reason' }, { label: '처리자', key: 'actorName' },
     ], entries));
   const apply = run(ctx, () => {
-    filter = new URLSearchParams(Object.entries({ personId: personFilter.value.trim(), from: from.value, to: to.value, kind: kind.value }).filter(([, value]) => value));
+    remembered?.capture();readFilters();
     return pages.reset();
   });
   ctx.container.append(h('div', { class: 'panel' }, h('div', { class: 'row' }, field('대상자 번호', personFilter),
-    field('구분', kind), field('시작일', from), field('종료일', to), h('button', { class: 'btn', type: 'button', text: '조회', onclick: apply }))), host);
+    field('구분', kind), field('시작일', from), field('종료일', to), h('button', { class: 'btn', type: 'button', text: '조회', onclick: apply }),
+    action('조건 초기화',()=>{personFilter.value=from.value=to.value=kind.value='';void apply();},'ghost'))), host);
   await pages.load();
 }
 
@@ -1055,8 +1074,10 @@ async function mountStages(ctx) {
 
   const from = h('input', { type: 'date' });
   const to = h('input', { type: 'date' });
+  const remembered=ctx.viewState?.bind('legacy-stage-query',{from,to});
   const host = h('div');
   async function load() {
+    remembered?.capture();
     const params = new URLSearchParams();
     if (from.value) params.set('from', from.value);
     if (to.value) params.set('to', to.value);
@@ -1066,6 +1087,7 @@ async function mountStages(ctx) {
     ], Object.entries(summary.transitions).map(([name, count]) => ({ name, count }))));
   }
   ctx.container.append(h('div', { class: 'panel' }, h('div', { class: 'row' }, field('시작일', from), field('종료일', to),
-    h('button', { class: 'btn', type: 'button', text: '조회', onclick: run(ctx, load) }))), host);
+    h('button', { class: 'btn', type: 'button', text: '조회', onclick: run(ctx, load) }),
+    action('조건 초기화',()=>{from.value=to.value='';void run(ctx,load)();},'ghost'))), host);
   await load();
 }

@@ -56,13 +56,14 @@ function stageOverview(data) {
     h('p', { class: 'performance-help', text: '직전 단계 건수가 0이거나 집계되지 않은 비율은 —로 표시합니다. 단계마다 집계 대상이 달라 100%를 넘을 수 있습니다.' }));
 }
 
-function rankingOverview(data, group) {
+function rankingOverview(data, group, viewState) {
   const available = data.metrics.filter(({ key }) => ['findings', 'manpik', 'activities', 'minutes'].includes(key));
   const metric = select(available.map(({ key, label }) => [key, key === 'minutes' ? '노방 시간' : label]),
-    available[0]?.key, { 'aria-label': '비교 지표' });
+    viewState?.get('overview.metric', available[0]?.key) || available[0]?.key, { 'aria-label': '비교 지표' });
   const body = h('div');
   const render = () => {
     const key = metric.value;
+    viewState?.set('overview.metric', key);
     const format = key === 'minutes' ? duration : countText;
     const ranked = data.rows.filter((row) => Number.isFinite(row.values[key]) && row.values[key] > 0)
       .toSorted((a, b) => b.values[key] - a.values[key]);
@@ -118,7 +119,7 @@ function leaders(data, selectMember) {
     h('div', { class: 'performance-leader-cards' }, cards));
 }
 
-function renderOverview(results, data, group, districtName, classification, className, chooseMember) {
+function renderOverview(results, data, group, districtName, classification, className, chooseMember, viewState) {
   const total = { district: '전체', values: data.total };
   const columns = [];
   if (group) columns.push({ label: group, render: (row) => row === total
@@ -158,7 +159,7 @@ function renderOverview(results, data, group, districtName, classification, clas
       h('span', { text: [districtName, '분류2 ' + (classification || '전체'), className ? '반 ' + className : null].filter(Boolean).join(' · ') })),
     ...(group ? group === '반' ? [stages, participation, cohortTable(data, group)] : [participation, stages, cohortTable(data, group)] : [stages]),
     reportCards(cards, '기간 실적 요약'),
-    data.rows.length ? group ? rankingOverview(data, group) : stageOverview(data)
+    data.rows.length ? group ? rankingOverview(data, group, viewState) : stageOverview(data)
       : notice('info', '선택 조건에 해당하는 실적이나 활동 기록이 없습니다.'));
   if (!group && data.rows.length) results.append(h('details', { class: 'performance-ratio-details' },
     h('summary', { text: '비율 산출 건수 보기' }), reportTable('전체 단계별 실적 비율', [
@@ -200,7 +201,8 @@ async function mountTabs(ctx, tabs) {
   const namespace = ctx.programId + '-performance';
   const tablist = h('div', { class: 'performance-history-tabs', role: 'tablist', 'aria-label': '조회 화면' });
   const headerExports = ctx.pageActions && ctx.programId !== 'stagePerformance' && ctx.permissions?.export;
-  let active = 0;
+  const rememberedTab = ctx.viewState?.get('performance.tab', tabs[0].id);
+  let active = Math.max(0, tabs.findIndex(({ id }) => id === rememberedTab));
   const items = tabs.map(({ id, label, open }, index) => {
     const tabId = namespace + '-' + id;
     return { open, started: false, mountVersion: 0, actionSlot: headerExports ? h('div', { class: 'actions' }) : null,
@@ -220,10 +222,11 @@ async function mountTabs(ctx, tabs) {
     void activate(next);
   });
   ctx.container.append(tablist, ...items.map((tab) => tab.panel));
-  await activate(0);
+  await activate(active);
 
   async function activate(index) {
     active = index;
+    ctx.viewState?.set('performance.tab', tabs[index].id);
     items.forEach(({ button, panel, actionSlot }, i) => {
       button.classList.toggle('primary', i === index);
       button.setAttribute('aria-selected', String(i === index));
@@ -262,7 +265,7 @@ async function mountOverview(ctx) {
   const base = '/api/programs/' + ctx.programId;
   const { districts, choices } = ctx.performanceOptions;
   const group = { memberData: '활동자·인도자', classData: '반' }[ctx.programId];
-  const selection = ctx.performanceSelection;
+  const selection = { ...ctx.performanceSelection, ...ctx.viewState?.get('overview.filters', {}) };
   const dates = currentWeek(choices.weekStart);
   const from = h('input', { type: 'date', value: selection.from ?? dates.from });
   const to = h('input', { type: 'date', value: selection.to ?? dates.to });
@@ -274,6 +277,11 @@ async function mountOverview(ctx) {
   const { classification, className, employment } = controls;
   const introducer = ctx.programId === 'memberData' ? introducerSelect(choices, districts, controls, selection.member) : null;
   if (introducer) controls.member = introducer.member;
+  const remembered = ctx.viewState?.bind('overview.filters', controls, { afterRestore(saved) {
+    introducer?.refresh(saved.member || '');
+    ages.ageFrom.disabled = ages.ageTo.disabled = ages.ageUnknown.checked;
+    if (ages.ageUnknown.checked) ages.ageFrom.value = ages.ageTo.value = '';
+  } });
   const results = h('div', { class: 'performance-results' });
   const status = h('p', { class: 'performance-status', role: 'status' });
   const submit = h('button', { type: 'submit', class: 'btn primary', text: '조회' });
@@ -294,7 +302,7 @@ async function mountOverview(ctx) {
     period, h('div', { class: 'performance-scope-filters' },
       field('구역', district), field('반', className), field('직업구분', employment), field('분류2', classification),
       introducer ? field('인도자', introducer.member) : null), ages.element,
-    h('div', { class: 'report-filter-actions' }, period.querySelector('.report-presets'), resetConditions(controls, introducer, load),
+    h('div', { class: 'report-filter-actions' }, period.querySelector('.report-presets'), resetConditions(controls, introducer, load, dates),
       submit, reportExport(ctx, download, '데이터 엑셀')));
   for (const control of Object.values(controls)) control.addEventListener?.('change', () => {
     if (form.checkValidity()) void load();
@@ -307,6 +315,7 @@ async function mountOverview(ctx) {
     let filters;
     try { filters = reportQuery(controls); }
     catch (error) { status.textContent = error.message; return; }
+    remembered?.capture();
     if (publish) ctx.shareSelection(reportSelection(controls));
     if (submit.disabled) { pending = true; return; }
     const selectedLabels = [employment, introducer?.member].filter((control) => control?.value)
@@ -330,7 +339,7 @@ async function mountOverview(ctx) {
         ctx.navigate('memberData', routed);
       } : null;
       function render() {
-        renderOverview(results, data, group, districtName, kind, classLabel, choose);
+        renderOverview(results, data, group, districtName, kind, classLabel, choose, ctx.viewState);
         const scopeHeading = results.querySelector('.performance-result-scope');
         if (introducer && !filters.has('member')) scopeHeading.after(leaders(data, choose));
         if (group) {

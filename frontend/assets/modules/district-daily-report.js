@@ -104,9 +104,13 @@ function overview(data, choices) {
     h('p', { class: 'district-report-scroll-hint', text: '표를 옆으로 밀면 다른 단계의 수치가 보입니다.' }));
 }
 
-function districtComparison(data, settings) {
+function districtComparison(data, settings, viewState, onControls) {
   const period = select(comparisonPeriods, settings.period);
   const measure = select(comparisonMetrics, settings.metric);
+  const controls = { period, metric: measure };
+  const remembered = viewState?.bind('district-report.chart', controls);
+  Object.assign(settings, { period: period.value, metric: measure.value });
+  onControls?.(controls, remembered);
   const rangeText = h('p');
   const graphic = h('div', { class: 'district-comparison-graphic' });
   const scaleText = h('p', { class: 'district-comparison-scale muted', role: 'status' });
@@ -160,8 +164,12 @@ export async function mount(ctx) {
   }
   ctx.container.classList.add('district-daily-report');
   const initial = ctx.initialQuery || new URLSearchParams();
-  const scope = reportScopeFromQuery(initial);
+  const scope = reportScopeFromQuery(new URLSearchParams({
+    ...ctx.viewState?.get('district-report.period', {}), ...ctx.viewState?.get('district-report.scope', {}),
+    ...Object.fromEntries(initial),
+  }));
   const date = input('date', scope.date || seoulDay(), { type: 'date', required: true });
+  const rememberedDate = ctx.viewState?.bind('district-report.period', { date });
   const region = select([['', '권한 내 모든 지역']], '', { name: 'regionCode' });
   const district = select([['', '전체 구역']], '', { name: 'districtCode', disabled: true });
   const submit = h('button', { type: 'submit', class: 'btn primary' }, icon('search'), '조회');
@@ -172,8 +180,10 @@ export async function mount(ctx) {
   const ariaStatus = h('div', { role: 'status' });
   const reports = h('div');
   const initialPeriod = initial.get('period');
-  const chart = { period: comparisonPeriods.some(([value]) => value === initialPeriod) ? initialPeriod : 'day', metric: 'findB' };
+  const chart = { period: comparisonPeriods.some(([value]) => value === initialPeriod) ? initialPeriod : 'day', metric: 'findB',
+    ...ctx.viewState?.get('district-report.chart', {}) };
   let districtOptions = [];
+  let rememberedScope, rememberedChart, chartControls;
 
   function updateDistricts(value = '') {
     const choices = districtOptions.filter((row) => row.regionCode === region.value);
@@ -183,6 +193,8 @@ export async function mount(ctx) {
   }
 
   async function load(override = null) {
+    if (!form.checkValidity()) { form.reportValidity();return; }
+    rememberedDate?.capture();
     const choices = { date: date.value, regionCode: override?.regionCode ?? region.value,
       districtCode: override?.districtCode ?? district.value };
     const params = new URLSearchParams(Object.entries(choices).filter(([, value]) => value));
@@ -196,8 +208,14 @@ export async function mount(ctx) {
       const regions = [...new Map(districtOptions.map((row) => [row.regionCode, row.regionName || row.regionCode]))];
       region.replaceChildren(...select([['', '권한 내 모든 지역'], ...regions], choices.regionCode).children);
       region.value = regions.some(([code]) => code === choices.regionCode) ? choices.regionCode : '';
+      updateDistricts(choices.districtCode);
+      rememberedScope = ctx.viewState?.bind('district-report.scope', { regionCode: region, districtCode: district }, {
+        afterRestore(saved) { updateDistricts(saved.districtCode || ''); },
+      });
+      rememberedScope?.capture();
       clear(ariaStatus);
-      if (data.rows.length) clear(reports).append(overview(data, choices), districtComparison(data, chart),
+      if (data.rows.length) clear(reports).append(overview(data, choices), districtComparison(data, chart, ctx.viewState,
+        (controls, binding) => { chartControls = controls;rememberedChart = binding; }),
         ...REPORTS.map((definition) => reportSection(definition, data.rows, data.total, data.periods[definition.period])));
       else clear(reports).append(h('section', { class: 'panel' }, h('h3', { text: '조회할 구역이 없습니다' }),
         h('p', { class: 'muted', text: '지역과 구역 조건을 확인하고 다시 조회하세요.' })));
@@ -218,7 +236,17 @@ export async function mount(ctx) {
   const form = h('form', { class: 'panel district-report-filters', 'aria-label': '구역별 조회 조건', onsubmit: (event) => {
     event.preventDefault();
     if (!submit.disabled) void load();
-  } }, dateField, field('지역', region), field('구역', district), h('div', { class: 'district-report-filter-actions' }, today, submit));
+  } }, dateField, field('지역', region), field('구역', district), h('div', { class: 'district-report-filter-actions' },
+    action('조건 초기화', () => {
+      if (submit.disabled) return;
+      date.value = seoulDay();region.value = '';updateDistricts();
+      Object.assign(chart, { period: 'day', metric: 'findB' });
+      if (chartControls) { chartControls.period.value = 'day';chartControls.metric.value = 'findB'; }
+      rememberedDate?.capture();rememberedScope?.capture();rememberedChart?.capture();
+      ctx.viewState?.set('district-report.scope', { regionCode: '', districtCode: '' });
+      ctx.viewState?.set('district-report.chart', { period: 'day', metric: 'findB' });
+      void load();
+    }, 'ghost'), today, submit));
   region.addEventListener('change', () => updateDistricts());
   clear(ctx.container).append(form, ariaStatus, reports);
   await load(scope);

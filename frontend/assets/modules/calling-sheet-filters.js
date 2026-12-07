@@ -5,9 +5,22 @@ const KEYS = new Set(['targetName','phone','callStatus','callResult','district',
   'manpikConfirmedAt','assignedUserName','sexCode','ageText','residence','preferredPlace']);
 const btn = (text, action, cls='btn small') => h('button',{type:'button',class:cls,text,onclick:action});
 
-export function createColumnFilters({ctx,root,getQuery,onChange,labelValue}) {
+export function createColumnFilters({ctx,root,getQuery,onChange,labelValue,initial}) {
   const filters = new Map(), labels = new Map();
   const params = () => filters.size ? {columns:JSON.stringify(Object.fromEntries(filters))} : {};
+  const snapshot=()=>Object.fromEntries([...filters].map(([key,value])=>[key,{exclude:value.exclude,values:[...value.values]}]));
+  function restore(value){
+    filters.clear();
+    if(!value||typeof value!=='object'||Array.isArray(value))return;
+    for(const[key,item]of Object.entries(value)){
+      if(!(KEYS.has(key)||key.startsWith('round-')&&key.length<100)||!item||typeof item.exclude!=='boolean'||!Array.isArray(item.values)
+        ||item.values.some(v=>typeof v!=='string'||v.length>1000))continue;
+      const values=[...new Set(item.values)];if(item.exclude&&!values.length)continue;
+      filters.set(key,{exclude:item.exclude,values});
+      if(new URLSearchParams(params()).toString().length>6000)filters.delete(key);
+    }
+  }
+  restore(initial);
   const changed = key => onChange(key);
   const remove = key => {filters.delete(key);changed(key);};
 
@@ -76,7 +89,7 @@ export function createColumnFilters({ctx,root,getQuery,onChange,labelValue}) {
   }
 
   return {
-    params,
+    params,snapshot,restore,
     reset(){filters.clear();},
     button(key,label) {
       if(!KEYS.has(key)&&!key.startsWith('round-'))return null;

@@ -34,16 +34,22 @@ export async function mount(ctx) {
   dateBounds();
   const district = select([['', '전체 구역'], ...districts.map((d) => [JSON.stringify([d.regionCode, d.districtCode]), d.name])], '',
     { 'aria-label': '구역' });
-  const job = select([['', '전체 직업구분']], '', { 'aria-label': '주관자 직업구분' });
+  const savedJobOptions = ctx.viewState?.get('finding.job-options', []) || [];
+  const jobOptions = Array.isArray(savedJobOptions) ? savedJobOptions.filter(row => typeof row?.value === 'string' && row.value.length <= 60
+    && typeof row.label === 'string' && row.label.length <= 120) : [];
+  const job = select([['', '전체 직업구분'], ...jobOptions.map(row => [row.value, row.label])], '', { 'aria-label': '주관자 직업구분' });
+  const remembered = ctx.viewState?.bind('finding.filters', { from, to, district, job }, { afterRestore: dateBounds });
   const content = h('div', { class: 'detail-results' });
   const status = h('div');
   const detail = h('div');
   const submit = h('button', { class: 'btn primary', type: 'submit', text: '조회' });
   let latest = 0;
   let lastQuery = null;
-  let active = 0;
-  let includeEmptyHours = false;
-  let labels = {};
+  const display = ctx.viewState?.get('finding.display', {}) || {};
+  let active = Number.isInteger(display.active) && display.active >= 0 && display.active < 4 ? display.active : 0;
+  let includeEmptyHours = display.includeEmptyHours === true;
+  let labels = Object.fromEntries(jobOptions.map(row => [row.value, row.label]));
+  const rememberDisplay = () => ctx.viewState?.set('finding.display', { active, includeEmptyHours });
   const jobLabel = code => labels[code] || ({ __unclassified__: '미입력' })[code] || code;
 
   function query() {
@@ -58,6 +64,7 @@ export async function mount(ctx) {
   }
 
   async function load() {
+    remembered?.capture();
     if (!from.validity.valid || !to.validity.valid) {
       clear(status).append(notice('error', '시작일은 종료일 이전으로 선택해 주세요.'));
       if (download) download.disabled = true;
@@ -78,6 +85,7 @@ export async function mount(ctx) {
       const chosen = job.value;
       job.replaceChildren(...select([['', '전체 직업구분'], ...choices.map((code) => [code, jobLabel(code)])], chosen).children);
       job.value = chosen;
+      ctx.viewState?.set('finding.job-options', choices.map(code => ({ value: code, label: jobLabel(code) })));
       render(data, params);
       lastQuery = params;
       clear(status);
@@ -163,6 +171,7 @@ export async function mount(ctx) {
       const toggle = h('input', { type: 'checkbox', checked: includeEmptyHours });
       const update = () => {
         includeEmptyHours = toggle.checked;
+        rememberDisplay();
         clear(listing).append(reportGrid('시간대별 찾기', [
           { label: '시간대', render: (row) => hourLabel(row.hour) }, col('total', '찾기'), col('linked', jobFiltered ? '선택 직업 연결' : '주관 연결'),
           col('workers', '활동자'), col('workerDays', '연인원'), col('minutes', '순인분'), col('covered', '활동 시간 내 찾기'),
@@ -190,6 +199,7 @@ export async function mount(ctx) {
     const tabs = views.map(([label], index) => button(label, () => show(index)));
     function show(index) {
       active = index;
+      rememberDisplay();
       tabs.forEach((tab, i) => tab.setAttribute('aria-pressed', String(i === index)));
       clear(body).append(h('div', { class: 'detail-view-stack' }, views[index][1]()));
     }
@@ -220,7 +230,11 @@ export async function mount(ctx) {
   h('div', { class: 'detail-select-fields' }, field('구역', district), field('주관자 직업구분', job)),
   h('div', { class: 'detail-presets', role: 'group', 'aria-label': '빠른 기간 선택' },
     ...weekNavigation(from, to, calendar, () => { dateBounds(); void load(); }),
-    button('금주', () => preset('week')), button('금월', () => preset('month')), button('오늘', () => preset('today')), button('전체', () => preset('all'))),
+    button('금주', () => preset('week')), button('금월', () => preset('month')), button('오늘', () => preset('today')), button('전체', () => preset('all')),
+    button('조건 초기화', () => {
+      [from.value, to.value] = calendarPeriod('week', calendar.weekStart, today());district.value = job.value = '';
+      includeEmptyHours = false;rememberDisplay();dateBounds();remembered?.capture();void load();
+    })),
   h('div', { class: 'detail-actions' }, submit, reportExport(ctx, download, '통계 엑셀'))), status, detail, content);
   await load();
 }
