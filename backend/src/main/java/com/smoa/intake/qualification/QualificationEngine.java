@@ -36,8 +36,13 @@ public final class QualificationEngine {
         Map<String,Boolean> available=availability(facts.availability());
         if(facts.slots()!=null)for(var e:facts.slots().entrySet())if(QualificationRules.SLOTS.contains(e.getKey()))available.put(e.getKey(),e.getValue());
         TravelProfile travel=travelProfile(rules,facts);
+        boolean estimated=travel!=null&&travel.estimated();
         boolean fresh=travel!=null&&travel.checkedAt()!=null&&!travel.checkedAt().isAfter(evidenceDate)
-                &&!travel.checkedAt().plusDays(rules.travelValidityDays()).isBefore(evidenceDate);
+                &&(estimated||!travel.checkedAt().plusDays(rules.travelValidityDays()).isBefore(evidenceDate));
+        checks.add(new Check("TRAVEL_SOURCE",fresh?"PASS":"UNKNOWN","이동시간 근거",
+                !fresh?"이동시간 기준 자료를 연결할 수 없습니다.":estimated?
+                    "공개자료 기반 예상 · "+travel.label()+" · "+travel.basis().version()+" · 경로 "+travel.basis().path()+" · "+travel.basis().notes():
+                    "지도 확인 자료 · "+travel.label()+" · "+travel.checkedAt()));
         for(var day:List.of("MON","WED","FRI")) {
             String label=Map.of("MON","월요일","WED","수요일","FRI","금요일").get(day);
             boolean pass=false,unknown=false;var detail=new ArrayList<String>();
@@ -46,11 +51,12 @@ public final class QualificationEngine {
                 Integer minutes=fresh?travel.samples().stream().filter(s->slot.equals(s.slot())).map(TravelSample::minutes)
                         .max(Integer::compareTo).orElse(null):null;
                 String session=suffix.equals("AM")?"오전 10:30~13:00":"저녁 19:30~21:00";
-                boolean routeFails=minutes!=null&&minutes>rules.maxTravelMinutes();
-                if(Boolean.TRUE.equals(yes)&&minutes!=null&&!routeFails){pass=true;sessions.add(label+" "+session);}
+                boolean over=minutes!=null&&minutes>rules.maxTravelMinutes();
+                boolean routeFails=over&&!estimated;
+                if(Boolean.TRUE.equals(yes)&&minutes!=null&&!over){pass=true;sessions.add(label+" "+session);}
                 else if(!Boolean.FALSE.equals(yes)&&!routeFails)unknown=true;
                 detail.add(session+": "+(yes==null?"시간 미확인":yes?"시간 가능":"시간 불가")+" / "+
-                        (minutes==null?"지도 이동시간 미확인":minutes+"분"));
+                        (minutes==null?"이동시간 미확인":estimated?"기준 예상 "+minutes+"분"+(over?" · 기준 초과 예상, 다른 교통편 확인 필요":""):minutes+"분"));
             }
             checks.add(new Check(day,pass?"PASS":unknown?"UNKNOWN":"FAIL",label+" 참여·이동",String.join(" · ",detail)));
         }
@@ -108,12 +114,29 @@ public final class QualificationEngine {
     static TravelProfile travelProfile(QualificationRules rules,Facts facts) {
         if(facts.travelProfileId()!=null&&!facts.travelProfileId().isBlank())return rules.travelProfiles().stream()
                 .filter(t->t.id().equals(facts.travelProfileId())).findFirst().orElse(null);
-        String residence=normalize(facts.residence());int best=0;TravelProfile selected=null;boolean conflict=false;
+        String residence=normalize(facts.residence()).replaceAll("([가-힣]+)[1-9]동","$1동");
+        boolean outsideCapital=Pattern.compile("^(부산|대구|광주|대전|울산|세종|강원|충청|전라|경상|제주)").matcher(residence).find();int best=0;TravelProfile selected=null;boolean conflict=false;
         for(var profile:rules.travelProfiles())for(String alias:profile.aliases()) {
-            String key=normalize(alias);if(key.length()<2||!residence.contains(key))continue;
+            String key=normalize(alias);if(key.length()<2||!residence.contains(key)||outsideCapital&&profile.estimated())continue;
+            if(profile.estimated()&&"STATION".equals(profile.basis().scope())&&!alias.endsWith("역")&&!residence.equals(key))continue;
+            if(profile.estimated()&&"STATION".equals(profile.basis().scope())&&!alias.endsWith("역")
+                    &&List.of("서울","인천","수원","부천","의정부","양평","광명","평택","천안","오산","안양").contains(key))continue;
+            if(profile.estimated()&&"DONG".equals(profile.basis().scope())&&!localityMatches(residence,profile.basis().locality()))continue;
+            if(profile.estimated()&&Pattern.compile("버스|차로|차량|택시|[0-9]+(?:분|km|킬로)").matcher(residence).find())continue;
             if(key.length()>best){best=key.length();selected=profile;conflict=false;}
-            else if(key.length()==best&&selected!=null&&!selected.id().equals(profile.id()))conflict=true;
+            else if(key.length()==best&&selected!=null&&!selected.id().equals(profile.id())) {
+                if(selected.estimated()&&!profile.estimated()){selected=profile;conflict=false;}
+                else if(selected.estimated()==profile.estimated())conflict=true;
+            }
         }
         return conflict?null:selected;
+    }
+    private static boolean localityMatches(String residence,String locality) {
+        String area=normalize(locality);
+        for(String province:List.of("서울","인천","경기","부산","대구","광주","대전","울산","세종","강원","충청","전라","경상","제주"))
+            if(residence.startsWith(province)&&!area.startsWith(province))return false;
+        for(String district:List.of("강동구","송파구","광진구","성동구","강남구","서초구","중랑구","동대문구","성북구","노원구","도봉구","강북구","마포구","종로구","서대문구","은평구","강서구","양천구","구로구","금천구","영등포구","동작구","관악구","용산구"))
+            if(residence.contains(district)&&!area.contains(district))return false;
+        return true;
     }
 }

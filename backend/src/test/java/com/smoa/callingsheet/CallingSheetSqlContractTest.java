@@ -51,7 +51,7 @@ class CallingSheetSqlContractTest {
                     "S.MANPIK_DATE IS NOT NULL", "END) LIKE ? ESCAPE '!'", "FROM CALLING_SHEET_CALL L JOIN CALLING C",
                     "RPAD(NULLIF(C.CALL_TIME, ''), 6, '0') DESC, C.CALL_ID DESC").doesNotContain("S.LIB_ID", "PHONE_ENC",
                     "APPLICATION_DETAIL_ENC", "2468", "%literal");
-            assertThat(normalized(bound)).contains("QC.LIB_ID='SYSTEM'", "JSON_VALUE(QC.CONFIG_VALUE,'$.status') IN ('PENDING','CANCELLED')");
+            assertThat(normalized(bound)).contains("QC.CONFIG_CODE=CONCAT('QAPP_',S.APPLICATION_ID)", "JSON_VALUE(QC.CONFIG_VALUE,'$.status') IN ('PENDING','CANCELLED')");
             assertThat(normalized(bound)).contains("JSON_VALUE(S.SOURCE_ENC,'$.f._dailyDeletion.status')");
             assertThat(normalized(bound).split("FROM CALLING_SHEET S")[0]).doesNotContain("SOURCE_ENC");
             assertThat(parameters(bound)).contains("f.roundCode", "f.phoneLast4", "f.qLike", "f.callResultLike");

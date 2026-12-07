@@ -1,0 +1,2 @@
+# Preserve original public CSV encodings and checksums for reproducible transit preparation.
+data/transit-source/*.csv -text -whitespace

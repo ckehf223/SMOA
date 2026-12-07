@@ -136,5 +136,12 @@ class QualificationServiceTest {
         var invalid=new QualificationRules(true,d.ages(),45,90,d.blockedStudentFields(),d.blockedJobs(),List.of(),List.of(),List.of(p),saved.rules().revision());
         assertThatThrownBy(()->service.saveSettings(g,invalid)).isInstanceOf(ApiException.class);
     }
+    @Test void completePublicBaselineCanBeSavedAndReadAlongsideTheExistingCriteria() throws Exception {
+        var d=QualificationRules.defaults();
+        var input=new QualificationRules(d.enabled(),d.ages(),45,90,d.blockedStudentFields(),d.blockedJobs(),List.of(),List.of(),TravelBaselineTest.profiles(),d.revision());
+        var saved=service.saveSettings(grant(true,DataScope.all()),input);
+        assertThat(saved.rules().travelProfiles()).hasSize(835);
+        assertThat(service.rules()).isEqualTo(saved.rules());
+    }
     <T>T jsonValue(String value,Class<T> type){try{return json.readValue(value,type);}catch(Exception e){throw new AssertionError(e);}}
 }

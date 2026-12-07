@@ -11,7 +11,14 @@ public record QualificationRules(boolean enabled, List<AgeBand> ages, int maxTra
     public record AgeBand(int year,int minimum,int maximum) {}
     public record TravelSample(String slot,int minutes) {}
     public record TravelProfile(String id,String label,List<String> aliases,List<TravelSample> samples,
-            String sourceUrl,LocalDate checkedAt) {}
+            String sourceUrl,LocalDate checkedAt,TravelBasis basis) {
+        public TravelProfile(String id,String label,List<String> aliases,List<TravelSample> samples,String sourceUrl,LocalDate checkedAt) {
+            this(id,label,aliases,samples,sourceUrl,checkedAt,null);
+        }
+        public boolean estimated(){return basis!=null&&"BASELINE_ESTIMATE".equals(basis.type());}
+    }
+    public record TravelBasis(String type,String version,String locality,String station,String path,
+            int lowerMinutes,int upperMinutes,String notes,String scope) {}
     public record Facts(String birthAnswer,String occupation,String field,String availability,String residence,
             Map<String,Boolean> slots,String travelProfileId) {}
     public record Check(String code,String verdict,String label,String detail) {}

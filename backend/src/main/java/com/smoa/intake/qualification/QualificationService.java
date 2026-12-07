@@ -176,13 +176,14 @@ public class QualificationService {
         for(var words:Arrays.asList(r.blockedStudentFields(),r.blockedJobs(),r.allowedStudentFields(),r.allowedJobs())) {
             if(words==null||words.size()>200)throw invalid();for(String word:words)if(word==null||word.isBlank()||word.length()>60)throw invalid();
         }
-        if(r.travelProfiles()==null||r.travelProfiles().size()>300)throw invalid();var ids=new HashSet<String>();
+        if(r.travelProfiles()==null||r.travelProfiles().size()>2000)throw invalid();var ids=new HashSet<String>();
         for(var profile:r.travelProfiles()) {
-            if(profile==null||profile.id()==null||profile.id().length()>60||!ids.add(profile.id())||profile.label()==null||profile.label().isBlank()||profile.label().length()>120
+            if(profile==null||profile.id()==null||profile.id().isBlank()||profile.id().length()>60||!ids.add(profile.id())||profile.label()==null||profile.label().isBlank()||profile.label().length()>120
                 ||profile.aliases()==null||profile.aliases().isEmpty()||profile.aliases().size()>50||profile.samples()==null||profile.samples().isEmpty()||profile.samples().size()>90||profile.checkedAt()==null||profile.checkedAt().isAfter(LocalDate.now(KOREA)))throw invalid();
             for(String alias:profile.aliases())if(alias==null||QualificationEngine.normalize(alias).length()<2||alias.length()>120)throw invalid();
-            for(var sample:profile.samples())if(sample==null||!QualificationRules.SLOTS.contains(sample.slot())||sample.minutes()<1||sample.minutes()>240)throw invalid();
-            try{var u=URI.create(profile.sourceUrl());String h=Objects.toString(u.getHost(),"").toLowerCase(Locale.ROOT);if(!"https".equals(u.getScheme())||u.getRawUserInfo()!=null||!(h.equals("naver.me")||h.equals("naver.com")||h.endsWith(".naver.com")||h.equals("kakao.com")||h.endsWith(".kakao.com")))throw invalid();}catch(RuntimeException e){throw invalid();}
+            for(var sample:profile.samples())if(sample==null||sample.slot()==null||!QualificationRules.SLOTS.contains(sample.slot())||sample.minutes()<1||sample.minutes()>(profile.estimated()?1440:240))throw invalid();
+            if(profile.basis()!=null){var b=profile.basis();if(!profile.estimated()||!profile.id().startsWith("baseline-")||b.version()==null||b.version().isBlank()||b.version().length()>60||b.locality()==null||b.locality().length()>200||b.station()==null||b.station().length()>120||b.path()==null||b.path().length()>10000||b.notes()==null||b.notes().length()>1000||b.lowerMinutes()<0||b.upperMinutes()<b.lowerMinutes()||b.upperMinutes()>1440||!("STATION".equals(b.scope())||"DONG".equals(b.scope())))throw invalid();}
+            try{var u=URI.create(profile.sourceUrl());String h=Objects.toString(u.getHost(),"").toLowerCase(Locale.ROOT);if(!"https".equals(u.getScheme())||u.getRawUserInfo()!=null||!(h.equals("naver.me")||h.equals("naver.com")||h.endsWith(".naver.com")||h.equals("kakao.com")||h.endsWith(".kakao.com")||(profile.estimated()&&h.equals("data.seoul.go.kr"))))throw invalid();}catch(RuntimeException e){throw invalid();}
         }
     }
     private static ApiException invalid(){return ApiException.badRequest("INVALID_QUALIFICATION","판별 기준과 입력 값을 확인해 주세요.");}

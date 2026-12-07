@@ -27,21 +27,36 @@ export async function mountQualificationSettings(ctx,host){
       h('p',{class:'muted',text:'외부 AI 없이 동작합니다. 조건 충족과 인도자가 모두 확인되면 자동 배정하고, 그 외에는 미배정으로 보관합니다. 기존 배정 자료는 바꾸지 않습니다.'}),
       h('h4',{text:'연도별 한국나이'}),ages,
       write?h('button',{type:'button',class:'btn',text:'연도 기준 추가',onclick:()=>{if(ageRows.length>=20)return;ageRows.push({year:h('input',{type:'number',value:Number(ageRows.at(-1)?.year.value||2027)+1,min:2000,max:2200,required:true}),minimum:h('input',{type:'number',min:0,max:120,value:20,required:true}),maximum:h('input',{type:'number',min:0,max:120,value:30,required:true})});ageFields();}}):null,
-      h('div',{class:'qualification-grid'},field('강동역까지 최대 대중교통 시간(분)',max),field('지도 확인 자료 유효기간(일)',valid)),
+      h('div',{class:'qualification-grid'},field('강동역까지 최대 대중교통 시간(분)',max),field('직접 확인한 지도 자료 유효기간(일)',valid)),
       h('p',{class:'muted',text:'월·수·금 모두 오전 10:30~13:00 또는 저녁 19:30~21:00에 참여해야 합니다. 요일마다 시간대를 달리해도 됩니다.'}),
       h('div',{class:'qualification-grid'},field('학생 전공 제외 목록',student,'쉼표 또는 줄바꿈으로 구분'),field('직장인 직업 제외 목록',job,'쉼표 또는 줄바꿈으로 구분')),
       h('details',{},h('summary',{text:'허용 목록으로 추가 제한'}),h('p',{class:'muted',text:'비워 두면 제외 목록에 해당하지 않는 분야를 허용합니다. 목록을 입력하면 일치하지 않는 분야는 검토 필요로 남깁니다.'}),
         field('학생 전공 허용 목록',allowStudent),field('직장인 직업 허용 목록',allowJob)),
       write?h('button',{type:'submit',class:'btn primary',text:'합자 판별 기준 저장'}):null,feedback);
-    clear(panel).append(h('h3',{text:'신청서 합자 판별 기준'}),form,h('hr'),h('h4',{text:'거주지별 지도 이동시간 기준'}),
-      h('p',{class:'muted',text:'네이버·카카오지도에서 강동역까지 확인한 분을 요일·시간대별로 등록합니다. 여러 관측값은 쉼표로 입력하며 가장 오래 걸린 분을 판별에 사용합니다. 자료가 없거나 만료되면 검토 필요로 남깁니다.'}));ageFields();
-    for(const profile of r.travelProfiles)panel.append(h('details',{},h('summary',{text:profile.label+' · 지도 확인 '+profile.checkedAt}),
-      h('p',{text:'적용 거주지: '+profile.aliases.join(', ')}),h('a',{href:profile.sourceUrl,target:'_blank',rel:'noopener noreferrer',text:'등록한 지도 근거 열기'}),
-      h('p',{text:SLOTS.map(([slot,label])=>{const v=profile.samples.filter(s=>s.slot===slot).map(s=>s.minutes);return label+' '+(v.length?Math.max(...v)+'분':'미확인');}).join(' / ')}),
-      write?h('div',{class:'actions'},h('button',{type:'button',class:'btn',text:'이동시간 수정',onclick:()=>editProfile(profile)}),h('button',{type:'button',class:'btn ghost',text:'이 기준 삭제',onclick:()=>void save({...r,travelProfiles:r.travelProfiles.filter(t=>t.id!==profile.id)},feedback)})):null));
-    if(!r.travelProfiles.length)panel.append(notice('info','등록된 지도 이동시간이 없습니다. 거리 조건은 자동 통과되지 않습니다.'));
-    if(write)panel.append(h('button',{type:'button',class:'btn',text:'거주지 이동시간 기준 추가',onclick:()=>editProfile()}));
+    clear(panel).append(h('h3',{text:'신청서 합자 판별 기준'}),form,h('hr'),h('h4',{text:'강동역 이동시간 기준 자료'}),
+      h('p',{class:'muted',text:'미리 작성된 공개자료 기반 예상값을 거주지와 자동 연결합니다. 역간·환승 시간에 도보·첫 대기·시간대 여유를 더한 값이며 실시간 지도 조회나 실측 통계는 아닙니다. 기준 자료는 버전으로 보관하고, 직접 확인한 지도 값은 별도 유효기간을 따릅니다.'}),
+      h('p',{class:'muted'},'자료: 서울교통공사·행정안전부 공개 교통자료 / ',h('a',{href:'https://github.com/minseok852/subway-etl',target:'_blank',rel:'noopener noreferrer',text:'subway-etl 가공자료'}),'. 버스·급행이 더 빠를 수 있어 기준 초과 예상은 검토로 남깁니다.'));
+    ageFields();
+    const generated=r.travelProfiles.filter(p=>p.basis?.type==='BASELINE_ESTIMATE').length;
+    panel.append(notice('info','저장된 기준 '+r.travelProfiles.length+'개 · 미리 작성한 기준 '+generated+'개 · 직접 확인 자료 '+(r.travelProfiles.length-generated)+'개'));
+    const search=h('input',{type:'search',placeholder:'예: 오금동, 군자역, 하남',maxlength:120,'aria-label':'이동시간 기준 자료 검색'}),list=h('div',{class:'qualification-catalogue'}),count=h('p',{class:'muted',role:'status'});
+    function renderProfiles(){
+      const q=search.value.normalize('NFKC').replace(/\s/g,'').toLowerCase();
+      const matches=r.travelProfiles.filter(p=>(p.label+' '+p.aliases.join(' ')).normalize('NFKC').replace(/\s/g,'').toLowerCase().includes(q));
+      clear(list);count.textContent=matches.length+'개 중 '+Math.min(matches.length,30)+'개 표시'+(matches.length>30?' · 검색어를 좁혀 주세요.':'');
+      for(const profile of matches.slice(0,30)){const basis=profile.basis;
+        list.append(h('details',{},h('summary',{text:profile.label+' · '+(basis?'기준 예상':'지도 확인')+' '+profile.checkedAt}),
+          h('p',{text:'적용 표현: '+profile.aliases.join(', ')}),h('a',{href:profile.sourceUrl,target:'_blank',rel:'noopener noreferrer',text:basis?'공개 원자료 보기':'등록한 지도 근거 열기'}),
+          basis?h('p',{text:'자료 버전 '+basis.version+' · 경로 '+basis.path}):null,basis?h('p',{class:'muted',text:basis.notes}):null,
+          h('p',{text:SLOTS.map(([slot,label])=>{const v=profile.samples.filter(s=>s.slot===slot).map(s=>s.minutes);return label+' '+(v.length?Math.max(...v)+'분':'미확인');}).join(' / ')}),
+          write&&!basis?h('div',{class:'actions'},h('button',{type:'button',class:'btn',text:'이동시간 수정',onclick:()=>editProfile(profile)}),h('button',{type:'button',class:'btn ghost',text:'이 기준 삭제',onclick:()=>void save({...r,travelProfiles:r.travelProfiles.filter(t=>t.id!==profile.id)},feedback)})):null));
+      }
+    }
+    search.addEventListener('input',renderProfiles);panel.append(field('이동시간 기준 자료 검색',search),count,list);renderProfiles();
+    if(!r.travelProfiles.length)panel.append(notice('info','아직 저장된 이동시간 기준이 없습니다.'));
+    if(write)panel.append(h('button',{type:'button',class:'btn',text:'직접 확인한 지도 값 추가',onclick:()=>editProfile()}));
   }
+
   function editProfile(previous){
     const label=h('input',{value:previous?.label||'',required:true,maxlength:120}),aliases=h('textarea',{rows:2,required:true},previous?.aliases.join(', ')||''),
       source=h('input',{type:'url',required:true,value:previous?.sourceUrl||'',placeholder:'https://map.naver.com/… 또는 https://map.kakao.com/…'}),

@@ -38,7 +38,7 @@ export async function mountQualificationReview(ctx,container,application,onChang
       f.slots?.[key]===true?'Y':f.slots?.[key]===false?'N':f.slots&&key in f.slots?'?':'',{'aria-label':label+' 참여 가능 여부'})]));
     const travel=select([['','거주지와 등록 지역 기준 자동 연결'],['__unknown__','이동시간 확인 필요'],...(current.travelProfiles||[]).map(t=>[t.id,t.label])],f.travelProfileId||'');
     const travelInfo=h('div',{class:'muted'});
-    function showTravel(){const t=current.travelProfiles.find(t=>t.id===travel.value);clear(travelInfo);if(t){const a=h('a',{href:t.sourceUrl,target:'_blank',rel:'noopener noreferrer',text:'지도 근거 보기'});travelInfo.append(a,' · 확인일 '+t.checkedAt,h('p',{text:SLOTS.map(([key,label])=>{const values=t.samples.filter(x=>x.slot===key).map(x=>x.minutes);return label+' '+(values.length?Math.max(...values)+'분':'미확인');}).join(' / ')}));}else travelInfo.append('등록된 지도 이동시간이 없으면 자동 O로 판정하지 않습니다.');}
+    function showTravel(){const t=current.travelProfiles.find(t=>t.id===travel.value);clear(travelInfo);if(t){const a=h('a',{href:t.sourceUrl,target:'_blank',rel:'noopener noreferrer',text:t.basis?'기준 자료 원본 보기':'지도 근거 보기'});travelInfo.append(a,' · '+(t.basis?'기준 작성일 ':'지도 확인일 ')+t.checkedAt,t.basis?h('p',{text:'공개자료 기준 예상 · 경로 '+t.basis.path+' · '+t.basis.notes}):null,h('p',{text:SLOTS.map(([key,label])=>{const values=t.samples.filter(x=>x.slot===key).map(x=>x.minutes);return label+' '+(values.length?Math.max(...values)+'분':'미확인');}).join(' / ')}));}else travelInfo.append('저장된 기준 자료를 거주지에 자동 연결합니다. 자료가 없거나 위치가 모호하면 검토 필요로 남깁니다.');}
     travel.addEventListener('change',showTravel);showTravel();
     return h('details',{class:'qualification-evidence'},h('summary',{text:'응답·근거 확인 후 다시 판별'}),
       h('form',{onsubmit:e=>{e.preventDefault();const confirmed={};for(const[key,input]of Object.entries(slots))if(input.value)confirmed[key]=input.value==='?'?null:input.value==='Y';
@@ -47,7 +47,7 @@ export async function mountQualificationReview(ctx,container,application,onChang
       h('p',{class:'muted',text:'신청 원본은 보존합니다. 이 화면에서 확인한 값은 판별 근거로 따로 저장됩니다.'}),
       h('div',{class:'qualification-grid'},field('생년월일·한국나이 응답',birth),field('직종',occupation),field('전공·직업 분야',job),field('거주지',residence)),
       field('가능 일정 원문·확인 내용',availability),h('p',{class:'muted',text:'오전은 10:30~13:00, 저녁은 19:30~21:00 전체 시간 참여 기준입니다.'}),
-      h('div',{class:'qualification-grid'},SLOTS.map(([key,label])=>field(label,slots[key]))),field('지도에서 확인한 이동시간 기준',travel),travelInfo,
+      h('div',{class:'qualification-grid'},SLOTS.map(([key,label])=>field(label,slots[key]))),field('이동시간 기준 자료',travel),travelInfo,
       field('확인·수정 사유',why),h('button',{type:'submit',class:'btn primary',text:'근거 저장·다시 판별'})));
   }
   function assignmentForm(){
