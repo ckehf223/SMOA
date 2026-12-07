@@ -109,6 +109,7 @@
                     WHEN 5 THEN p.MP_DATE WHEN 6 THEN p.HB_DATE WHEN 7 THEN p.YD_DATE
                 END AS BASE_DATE, <include refid="scopeSnapshots"/>
               FROM PERSON_MSTR p CROSS JOIN eventTypes t
+              WHERE 1=1 <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="p.PERSON_ID"/></include>
         ), <include refid="attributed"/>
         SELECT s.ORG_MSTR_CODE AS regionCode, s.ORG_CODE AS districtCode, s.BASE_DATE AS baseDate, s.metric, COUNT(*) AS amount
           FROM attributed s
@@ -147,6 +148,7 @@
                 END AS currentStock
               FROM PERSON_MSTR p
              WHERE (COALESCE(p.FIND_DATE, '') = '' OR p.FIND_DATE &lt;= #{through})
+               <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="p.PERSON_ID"/></include>
                AND (COALESCE(p.FAIL_DATE, '') = '' OR p.FAIL_DATE &gt; #{through})
         ), stockGroups(aggregateGospel) AS (SELECT 0 UNION ALL SELECT 1), rawEvents AS (
             SELECT p.EMPL_ID, CASE WHEN p.currentStock IN ('findB','findA') THEN 0 ELSE 3 END AS ordinal,

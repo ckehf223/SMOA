@@ -125,6 +125,7 @@
               )
               LEFT JOIN CDBASE s ON s.PATTERN_ID = 'JD01' AND s.BASE_CODE = p.STATUS_CODE
               <if test="schema.introducerNames"><include refid="com.smoa.module.mapper.AnalyticsMapper.dashboardUniqueIntroducerScope"/></if>
+              WHERE 1=1 <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="p.PERSON_ID"/></include>
         )
     </sql>
 

@@ -22,6 +22,14 @@
         </choose>
     </sql>
 
+    <!-- Person IDs are global. The column expression is a static include property, never request text.
+         Suppression is independent of HELD/RESUBMITTED so the original finding never reappears. -->
+    <sql id="notHeldPerson">
+        AND NOT EXISTS (SELECT HLD.CONFIG_CODE FROM SYSCFG HLD
+            WHERE HLD.CONFIG_CODE=CONCAT('HLD1_',${a})
+              AND JSON_VALUE(HLD.CONFIG_VALUE,'$.suppressOriginalFinding') IN ('true','1'))
+    </sql>
+
     <!-- 연락처 암호문(PHONE_ENC)은 어떤 SELECT 에서도 읽지 않는다. 끝 네 자리와 보유 여부만. -->
     <sql id="personColumns">
         T.TGT_ID AS id,
@@ -246,6 +254,7 @@
 
     <sql id="canonicalPeopleScope">
          WHERE (<include refid="scopeCond"><property name="a" value="T"/></include>)
+         <include refid="notHeldPerson"><property name="a" value="T.id"/></include>
          <if test="shape.intakeContact">AND NOT EXISTS (SELECT 1 FROM CALLING_SHEET QS JOIN SYSCFG QC ON QC.LIB_ID=#{libraryId} AND QC.CONFIG_CODE=CONCAT('QAPP_',QS.APPLICATION_ID) WHERE QS.PERSON_ID=T.id AND JSON_VALUE(QC.CONFIG_VALUE,'$.status') IN ('PENDING','CANCELLED'))</if>
     </sql>
 

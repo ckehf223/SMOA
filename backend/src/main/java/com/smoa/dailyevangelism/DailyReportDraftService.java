@@ -192,6 +192,50 @@ public class DailyReportDraftService {
         records.saveDraft(scope.district(),scope.day(),edits,AuditStamp.current());
     }
 
+    /** Called inside DailyHoldService's transaction after the common business lock. */
+    record HoldSnapshot(Target target,Map<String,String> form,Map<String,String> originalForm) {
+        @Override public String toString() { return "HoldSnapshot[protected]"; }
+    }
+
+    HoldSnapshot snapshotForHold(AccessGrant grant,String rawId,DailyHoldData.Submit input) {
+        var scope=editable(grant,input.date(),input.regionCode(),input.districtCode());
+        long id=Long.parseLong(rawId);
+        var edits=records.draft(scope.district(),scope.day());
+        var projected=target(current(grant,scope,edits).targets(),id);
+        if (!Objects.equals(projected.revision(),input.revision())) throw stale();
+        if (!"CB".equals(projected.stageCode()) || !"NEW".equals(projected.reportGroup())
+                || !"ACTIVE".equals(projected.status()) || !scope.day().equals(projected.findDate()))
+            throw ApiException.conflict("ONLY_NEW_FIND_B","선택 일자에 새로 등록한 활성 찾B만 보류할 수 있습니다.");
+        Map<String,Object> original=Map.of();
+        if (id>0) {
+            var live=records.lockTarget(scope.district(),scope.day(),id);
+            var dated=daily.context(grant,scope.day().toString(),scope.district().regionCode(),scope.district().districtCode())
+                    .targets().stream().filter(row -> row.personId().equals(rawId)).findFirst().orElseThrow(DailyEvangelismService::stale);
+            if (live==null || !"CB".equals(live.stageCode()) || live.failDate()!=null
+                    || !scope.day().equals(live.findDate()) || !"CB".equals(dated.stageCode()) || !"NEW".equals(dated.reportGroup()))
+                throw ApiException.conflict("ONLY_NEW_FIND_B","기존 유지 건이나 진행 이력이 있는 대상자는 보류할 수 없습니다.");
+            if (edits.stream().anyMatch(edit -> edit.id()==id && !Objects.equals(edit.baseRevision(),live.revision()))) throw stale();
+            original=editor.read(grant,PROGRAM,scope.district().regionCode(),scope.district().districtCode(),id);
+            for (String field : DailyTargetHistory.DATE_FIELDS.subList(1,DailyTargetHistory.DATE_FIELDS.size()))
+                if (!Objects.toString(original.get(field),"").isBlank())
+                    throw ApiException.conflict("HOLD_TARGET_PROGRESS","다음 단계 이력이 있는 대상자는 신규 보류할 수 없습니다.");
+        }
+        var form=readForm(grant,scope,projected,edits);
+        return new HoldSnapshot(projected,holdStrings(form),holdStrings(original));
+    }
+
+    void removeForHold(AccessGrant grant,String rawId,DailyHoldData.Submit input) {
+        var scope=editable(grant,input.date(),input.regionCode(),input.districtCode());
+        records.saveDraft(scope.district(),scope.day(),records.draft(scope.district(),scope.day()).stream()
+                .filter(edit -> !edit.target().personId().equals(rawId)).toList(),AuditStamp.current());
+    }
+
+    private static Map<String,String> holdStrings(Map<String,Object> input) {
+        var result=new LinkedHashMap<String,String>();
+        input.forEach((key,value) -> result.put(key,Objects.toString(value,"")));
+        return Map.copyOf(result);
+    }
+
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public Context confirm(AccessGrant grant,ConfirmRequest input) {
         DailyEvangelismService.require(grant,ProgramAction.WRITE);

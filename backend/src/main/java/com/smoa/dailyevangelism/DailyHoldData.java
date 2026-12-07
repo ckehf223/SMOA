@@ -1,0 +1,25 @@
+package com.smoa.dailyevangelism;
+
+import java.util.List;
+import java.util.Map;
+
+/** Only Item/ListView are sent to the browser; source forms remain inside the server. */
+public final class DailyHoldData {
+    private DailyHoldData() {}
+
+    public record Submit(String date, String regionCode, String districtCode, String revision,
+            String reason, String requestId) {}
+    public record Item(String holdId, String personId, String applicationId, String name, String date,
+            String reason, String revision, boolean canResubmit) {}
+    public record ListView(List<Item> items) {}
+    public record Header(String state, String personId, String holdDate, String regionCode, String districtCode,
+            String applicationId, String revision, boolean suppressOriginalFinding, String detail) {
+        @Override public String toString() { return "DailyHoldHeader[state="+state+",detail=protected]"; }
+    }
+    public record Event(String at, String actorId, String actorName, String action, String reason,
+            String cycleId, String newPersonId) {}
+    record Detail(String name, String reason, String requestId, String sourceRevision,
+            Map<String,String> form, Map<String,String> originalForm, List<Event> history) {
+        @Override public String toString() { return "DailyHoldDetail[protected]"; }
+    }
+}

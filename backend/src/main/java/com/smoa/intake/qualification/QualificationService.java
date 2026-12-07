@@ -84,12 +84,15 @@ public class QualificationService {
     public View view(AccessGrant grant,String program,String id) {
         var data=applications.detail(grant,program,id);var envelope=envelope(store.read(library,key(id)));
         Stored current=envelope==null?new Stored(data.summary().findingCancelled()?"LEGACY_CANCELLED":data.summary().assigned()?"LEGACY_ASSIGNED":"UNASSESSED",null,original(data),null,List.of()):open(id,envelope);
+        if(store.read(library,"YRS1_"+id)!=null)current=new Stored("RESUBMITTED",current.automatic(),current.evidence(),current.finalDecision(),current.history());
+        else if("HELD".equals(data.summary().qualificationStatus()))current=new Stored("HELD",current.automatic(),current.evidence(),current.finalDecision(),current.history());
         return view(current,envelope==null?"none":envelope.revision(),grant,
                 LocalDate.ofInstant(Instant.parse(data.summary().submittedAt()),KOREA));
     }
     public View evaluate(AccessGrant grant,String id,EvaluateRequest request) {
         require(grant,REVIEW_PROGRAM,ProgramAction.WRITE);validateFacts(request.facts());reason(request.reason());
         return tx.execute(()->{lockWrites();var data=applications.detail(grant,REVIEW_PROGRAM,id);var entry=locked(id,request.revision());
+            requireNotResubmitted(id);
             Stored before=entry==null?new Stored("PENDING",null,original(data),null,List.of()):open(id,entry);
             if(data.summary().assigned()||data.summary().findingCancelled()||Set.of("ASSIGNED","LEGACY_ASSIGNED","CANCELLED").contains(before.status()))
                 throw ApiException.conflict("APPLICATION_NOT_PENDING","배정되었거나 취소된 신청서는 재판별할 수 없습니다.");
@@ -101,6 +104,7 @@ public class QualificationService {
         require(grant,REVIEW_PROGRAM,ProgramAction.WRITE);String why=reason(request.reason());
         if(!Set.of("ASSIGN","CANCEL","RESTORE").contains(Objects.toString(request.action(),"")))throw invalid();
         return tx.execute(()->{lockWrites();var data=applications.detail(grant,REVIEW_PROGRAM,id);var entry=locked(id,request.revision());
+            requireNotResubmitted(id);
             Stored before=entry==null?new Stored("PENDING",null,original(data),null,List.of()):open(id,entry);
             if(data.summary().assigned()||(data.summary().findingCancelled()&&entry==null)||Set.of("ASSIGNED","LEGACY_ASSIGNED").contains(before.status()))
                 throw ApiException.conflict("APPLICATION_ALREADY_ASSIGNED","이미 배정된 신청서는 이 화면에서 변경할 수 없습니다.");
@@ -186,6 +190,7 @@ public class QualificationService {
     private Envelope locked(String id,String revision) {
         var e=envelope(store.lock(library,key(id)));if(!Objects.equals(e==null?"none":e.revision(),revision))throw stale();return e;
     }
+    private void requireNotResubmitted(String id){if(store.read(library,"YRS1_"+id)!=null)throw ApiException.conflict("APPLICATION_RESUBMITTED","재상신한 신청서는 기존 원본을 배정하거나 변경할 수 없습니다. 새 대상자를 확인해 주세요.");}
     private Envelope envelope(String raw){return raw==null?null:decode(raw,Envelope.class);}
     private Stored open(String id,Envelope envelope) {
         try{return decode(vault.openText(envelope.detail(),aad(id)),Stored.class);}catch(RuntimeException e){throw unavailable();}

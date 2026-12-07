@@ -139,6 +139,7 @@ export async function openTargetEditor(ctx, initial, id, refresh) {
     syncDates();
 
     const fields = [
+      ...(daily?[h('p',{class:'target-editor-full muted',text:'구역 일보 확정 시 대상자 관리에 반영됩니다. 이 일보의 변경 되돌리기는 해당 대상자의 미확정 변경 전체를 취소합니다.'})]:[]),
       field(id && !person.findDate ? '찾은 날짜 · 원본 미기록' : '찾은 날짜 *',
         input('findDate', id ? person.findDate || '' : date, { type: 'date', max: date,
           required: !id || Boolean(person.findDate), readOnly: daily && Boolean(id) })),
@@ -178,6 +179,6 @@ export async function openTargetEditor(ctx, initial, id, refresh) {
       else delete body.failDate;
       if (id && (body.phone || '') === (person.phone || '')) delete body.phone;
       if (id) await ctx.api.put(path, body); else await ctx.api.post(path, body);
-    }, refresh, { framed: true });
+    }, refresh, { framed: true,submitText:daily?'일보에 임시 저장':'저장' });
   } catch (error) { ctx.toast(errorMessage(error), 'error'); }
 }

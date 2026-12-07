@@ -4,6 +4,8 @@ import { openTargetEditor } from './target-editor.js';
 import { action, anyText, districtKey, districtSelect, editor, input } from './business-ui.js';
 import { reportScopeFromQuery } from './report-view.js';
 import { deletionList, openDeletion, submitDeletion } from './daily-deletions.js';
+import { programLinkAttrs } from '../js/app-route.js';
+import { createResubmissionForm } from './qualification-review.js';
 
 const API = '/api/programs/dailyEvangelism';
 const ACTIVITY = [['1', '적극적 활동자'], ['2', '전도비 후원자'], ['3', '소극적 활동자'], ['4', '비활동자']];
@@ -51,6 +53,7 @@ export async function mount(ctx) {
     districtCode: initial.districtCode };
   let context;
   let deletionRows=[];
+  let holdRows=[];
   let confirmations={regions:[]};
   const isAdmin=Boolean(ctx.me?.admin);
   const views = VIEWS.filter(([key]) => key !== 'deletions' || isAdmin)
@@ -154,12 +157,14 @@ export async function mount(ctx) {
         next = { date: data.date, regionCode, districtCode };
         data = await ctx.api.get(API + '/data/context?' + scopeQuery(next));
       }
-      const [progress,deletions]=await Promise.all([
+      const [progress,deletions,holds]=await Promise.all([
         ctx.api.get(API+'/data/confirmations?'+scopeQuery({date:data.date})),
         isAdmin?ctx.api.get(API+'/data/deletion-requests?status=ALL'):Promise.resolve([]),
+        next.districtCode?ctx.api.get(API+'/data/holds?'+scopeQuery({regionCode:next.regionCode,districtCode:next.districtCode})):Promise.resolve({items:[]}),
       ]);
       confirmations=progress;
       deletionRows=deletions;
+      holdRows=holds.items||[];
       context = data;
       canWrite = writeGranted && !data.confirmed;
       if (data.confirmed) activityDraft.clear();
@@ -296,7 +301,7 @@ export async function mount(ctx) {
     if (kind === 'return') {
       editor(ctx,'대상자 복귀',[h('p',{text:`${scope.date} 일보에서 ${target.name} 대상자를 복귀 처리합니다.`})],
         () => ctx.api.put(API + '/data/targets/' + encodeURIComponent(target.personId) + '/return',
-          { ...scope, revision:target.revision }), () => load(scope,{ keepDraft:true }));
+          { ...scope, revision:target.revision }), () => load(scope,{ keepDraft:true }),{submitText:'일보에 임시 저장'});
       return;
     }
     const dropping = kind === 'drop';
@@ -306,13 +311,15 @@ export async function mount(ctx) {
       : field('전도 단계', select([['', '단계 선택'], ...alternatives], '', { name: 'stageCode', required: true }));
     editor(ctx, dropping ? '대상자 탈락' : '전도 단계 변경', [
       h('p', { class: 'muted', text: [target.name, target.stageName].filter(Boolean).join(' · ') }), control,
+      h('p',{class:'muted',text:'구역 일보 확정 시 대상자 관리에 반영됩니다.'}),
     ], values => ctx.api.put(API + '/data/targets/' + encodeURIComponent(target.personId),
-      { ...scope, ...values, revision: target.revision }), () => load(scope, { keepDraft: true }));
+      { ...scope, ...values, revision: target.revision }), () => load(scope, { keepDraft: true }),{submitText:'일보에 임시 저장'});
   }
 
   function renderPendingIntake() {
-    const pending = context.pendingIntake || [];
-    if (!pending.length) return null;
+    const heldPeople=new Set(holdRows.map(row=>String(row.personId)));
+    const pending = (context.pendingIntake || []).filter(row=>!heldPeople.has(String(row.personId)));
+    if (!pending.length&&!holdRows.length) return null;
     const available = canWrite && scope.districtCode && context.members.length;
     const districtName = context.districts.find((row) => districtKey(row) === districtKey(scope))?.name;
     const assign = (target) => {
@@ -323,15 +330,62 @@ export async function mount(ctx) {
         field('인도자', assignee),
       ], ({ employeeId }) => ctx.api.put(API + '/data/targets/' + encodeURIComponent(target.personId) + '/intake-assignment', {
         ...scope, employeeId, revision: target.revision,
-      }), () => load(scope, { keepDraft: true }));
+      }), () => load(scope, { keepDraft: true }),{submitText:'일보에 임시 저장'});
     };
-    return h('section', { class: 'panel' }, heading('미배정 신청서', h('span', { class: 'table-title-count', text: `${count(pending.length)}명` })),
+    const applicationPermission=ctx.me?.permissions?.applicationReview;
+    const canReviewApplication=Boolean(applicationPermission?.read&&applicationPermission?.write);
+    const applicationLink=(applicationId,label)=>h('a',{class:'btn small',text:label,...programLinkAttrs('applicationReview',applicationId?{applicationId}:{})});
+    return h('section', { class: 'panel daily-held-panel' }, heading('보류건', h('span', { class: 'table-title-count', text: `${count(pending.length+holdRows.length)}건` })),
+      h('p',{class:'muted',text:'보류 원본과 이전 이력은 보관합니다. 신규 찾B로 재상신하면 새 대상자·콜링시트·일보가 생성됩니다.'}),
       canWrite && !available ? h('p', { class: 'muted', text: '인도자를 지정할 수 있는 구역과 일자를 조회하세요.' }) : null,
       h('ul', { class: 'daily-report-list' }, pending.map((target) => h('li', {}, h('div', {}, h('strong', { text: target.name })),
         target.source === 'APPLICATION_REVIEW' ? (ctx.me?.permissions?.applicationReview?.read
-          ? action('검토·배정', () => ctx.navigate('applicationReview'), 'small')
+          ? applicationLink(target.applicationId,'신청서 검토·배정')
           : h('span', { class: 'muted', text: '신청서 검토 권한자의 확인이 필요합니다.' }))
-          : available ? action('인도자 배정', () => assign(target), 'small') : null))));
+          : available ? action('인도자 배정', () => assign(target), 'small') : null)),
+        holdRows.map(held=>h('li',{},h('div',{},h('strong',{text:held.name}),badge('보류건','warn'),
+          h('span',{class:'muted',text:'보류일 '+held.date}),h('p',{class:'daily-held-reason',text:held.reason})),
+          h('div',{class:'actions daily-report-target-actions'},
+            held.applicationId&&applicationPermission?.read?applicationLink(held.applicationId,canReviewApplication?'신청서에서 재상신':'신청서 보기'):null,
+            held.canResubmit&&writeGranted&&(!held.applicationId||!canReviewApplication)?action('신규 찾B로 재상신',()=>resubmitHold(held),'small primary'):null)))));
+  }
+
+  function resubmitHold(held){
+    const heading=h('h3',{text:held.name+' · 신규 찾B로 재상신'});
+    const dialog=h('dialog',{class:'panel daily-resubmission-dialog','aria-label':'보류건 재상신',onclose:()=>dialog.remove()},
+      h('header',{class:'daily-report-heading'},heading,action('닫기',()=>dialog.close())),
+      createResubmissionForm(ctx,{endpoint:API+'/data/holds/'+encodeURIComponent(held.holdId)+'/resubmit',
+        optionsEndpoint:API+'/data/holds/'+encodeURIComponent(held.holdId)+'/resubmission-options',revision:held.revision,
+        onRefresh:async()=>{dialog.close();await load(scope,{keepDraft:true});},
+        onSuccess:async()=>{await load(scope,{keepDraft:true});}}));
+    ctx.container.append(dialog);dialog.showModal();heading.tabIndex=-1;heading.focus({preventScroll:true});
+  }
+
+  function holdTarget(target){
+    const reason=h('textarea',{required:true,maxlength:1000,rows:3,placeholder:'보류 사유'}),feedback=h('div',{role:'status'}),
+      submit=h('button',{type:'submit',class:'btn primary',text:'보류로 이동'}),cancel=action('닫기',()=>dialog.close()),
+      fields=h('fieldset',{class:'resubmission-fields'},
+        h('p',{text:scope.date+' · '+target.name}),
+        h('p',{class:'muted',text:'현재 신규 찾B를 보류건으로 옮깁니다. 신청 원본과 이전 이력은 보존하며, 다시 상신할 때에는 새 찾B가 만들어집니다.'}),field('보류 사유',reason));
+    const heldScope={...scope};let request=null,busy=false;
+    const form=h('form',{class:'resubmission-form',onsubmit:async event=>{
+      event.preventDefault();if(busy)return;
+      request ||= {...heldScope,revision:target.revision,reason:reason.value.trim(),requestId:crypto.randomUUID()};
+      busy=true;fields.disabled=true;submit.disabled=true;cancel.disabled=true;clear(feedback);
+      try{
+        await ctx.api.post(API+'/data/targets/'+encodeURIComponent(target.personId)+'/hold',request);
+        dialog.close();ctx.toast?.('보류건으로 이동했습니다. 원본과 이력은 보관합니다.','success');
+        await load(heldScope,{keepDraft:true});
+      }catch(error){
+        const uncertain=!error.status||error.status>=500;
+        if(!uncertain){request=null;fields.disabled=false;}
+        clear(feedback).append(notice('error',errorMessage(error)),uncertain?h('p',{class:'muted',text:'완료 여부를 확인하지 못했습니다. 같은 요청으로 다시 시도하면 중복 처리를 방지합니다.'}):null);
+        submit.textContent=uncertain?'같은 요청으로 재시도':'보류로 이동';submit.disabled=false;
+      }finally{busy=false;cancel.disabled=false;}
+    }},fields,feedback,h('div',{class:'actions'},cancel,submit));
+    const dialog=h('dialog',{class:'panel daily-resubmission-dialog','aria-label':'신규 찾B 보류',oncancel:event=>{if(busy)event.preventDefault();},onclose:()=>dialog.remove()},
+      h('h3',{text:'신규 찾B 보류'}),form);
+    ctx.container.append(dialog);dialog.showModal();reason.focus();
   }
 
   function renderTargets() {
@@ -347,16 +401,18 @@ export async function mount(ctx) {
       const dropped = target.status === 'DROPPED';
       const pending = context.pendingChanges?.includes(target.personId);
       const requestable=isAdmin&&canWrite&&target.stageCode==='CB'&&target.reportGroup==='NEW'&&!dropped;
+      const holdable=canWrite&&target.stageCode==='CB'&&target.reportGroup==='NEW'&&!dropped;
       const waiting=deletionRows.find(r=>r.status==='PENDING'&&r.personId===target.personId&&r.regionCode===scope.regionCode&&r.districtCode===scope.districtCode&&
         (Number(target.personId)>0||r.date===scope.date));
       const actions = canWrite || requestable ? h('div', { class: 'actions daily-report-target-actions' },
         canWrite ? action('정보 수정', () => editTarget('edit',target), 'small') : null,
         canWrite && !dropped && context.stages.some(({ code }) => code !== target.stageCode) ? action('단계 변경', () => editTarget('stage', target), 'small') : null,
         canWrite ? (dropped ? action('복귀', () => editTarget('return',target), 'small') : action('탈락', () => editTarget('drop', target), 'small danger')) : null,
+        holdable?action('보류로 이동',()=>holdTarget(target),'small'):null,
         requestable ? action(waiting?'삭제 검토 대기':'삭제 상신',()=>waiting?openDeletion(ctx,waiting.id,()=>load(scope,{keepDraft:true})):
           submitDeletion(ctx,scope,target,()=>load(scope,{keepDraft:true})),'small danger') : null,
-        canWrite && pending && Number(target.personId)>0 ? action('임시 변경 취소', async () => {
-          if (!confirmAction(target.name + '의 이 일보에서 작성한 변경을 모두 취소하시겠습니까?')) return;
+        canWrite && pending && Number(target.personId)>0 ? action('이 일보의 변경 되돌리기', async () => {
+          if (!confirmAction(target.name + '의 이 일보에서 작성한 미확정 변경을 모두 되돌리시겠습니까? 대상자 원본과 확정된 이력은 유지됩니다.')) return;
           try {
             await ctx.api.del(API + '/data/targets/' + encodeURIComponent(target.personId) + '/draft?' + scopeQuery(scope));
             await load(scope,{keepDraft:true});
@@ -410,7 +466,7 @@ export async function mount(ctx) {
       content.querySelector('.daily-report-target-search input')?.focus();
     }, 'small') : null;
     return h('section', { class: 'panel' }, heading(focusedTarget ? '선택한 대상자' : '대상자', resultCount, allTargets || addTarget),
-      stageNotice, rosterNotice, focusedTarget ? null
+      stageNotice, rosterNotice,canWrite?h('p',{class:'muted daily-draft-help',text:'대상자 변경은 구역 일보 확정 시 대상자 관리에 반영됩니다. 되돌리기는 이 일보에서 작성한 대상자의 미확정 변경 전체를 취소합니다.'}):null, focusedTarget ? null
         : h('div', { class: 'daily-report-target-search' }, field('대상자 검색', search)), destination);
   }
 
@@ -556,9 +612,9 @@ export async function mount(ctx) {
       const selected=h('section',{class:'panel daily-district-confirmation'},h('strong',{text:scope.date+' · '+(context.districts.find(d=>d.regionCode===scope.regionCode&&d.districtCode===scope.districtCode)?.name||'선택 구역')}));
       if(context.confirmed) {
         selected.append(h('p',{class:'muted',text:region?.finalized?'최종 확정되었습니다. 구역 확정을 취소하려면 관리자가 최종 확정을 먼저 취소해야 합니다.':'구역 일보가 확정되어 수정할 수 없습니다. 수정하려면 구역 확정을 먼저 취소해 주세요.'}));
-        if(writeGranted&&!region?.finalized) selected.append(action('구역 확정 취소',()=>changeConfirmation('unconfirm',scope,'구역 일보 확정을 취소하고 다시 수정하시겠습니까?'),'small'));
+        if(writeGranted&&!region?.finalized) selected.append(action('구역 확정 취소',()=>changeConfirmation('unconfirm',scope,'구역 일보 확정을 취소하고 다시 수정하시겠습니까? 이미 대상자 관리에 반영된 원본은 자동으로 되돌리지 않습니다.'),'small'));
       } else {
-        selected.append(h('p',{class:'muted',text:'내용을 확인하고 구역 일보를 확정해 주세요. 확정 후에는 확정을 취소해야 수정할 수 있습니다.'}));
+        selected.append(h('p',{class:'muted',text:'임시 저장한 대상자 변경은 구역 일보 확정 시 대상자 관리에 반영됩니다. 확정 취소는 이미 반영된 원본을 자동 복원하지 않습니다.'}));
         if(writeGranted) selected.append(action('구역 일보 확정',()=>changeConfirmation('confirm',scope,scope.date+' 구역 일보를 확정하시겠습니까? 확정 후에는 확정을 취소해야 수정할 수 있습니다.'),'primary'));
       }
       confirmation.append(selected);

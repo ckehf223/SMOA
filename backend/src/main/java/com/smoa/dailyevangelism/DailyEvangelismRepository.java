@@ -59,6 +59,8 @@ interface DailyEvangelismRepository {
     int weekStart();
 
     default void lockDeletionWrites() {}
+    /** Counts identity-verified legacy sheets without changing their missing PERSON_ID link. */
+    default int verifiedUnlinkedSheetCount(long personId) { return 0; }
     default List<DailyDeletionData.Request> deletionRequests() { return List.of(); }
     default void saveDeletionRequest(DailyDeletionData.Request request, boolean create) { throw new UnsupportedOperationException(); }
     default String deletionFingerprint(DistrictKey district, long id) { throw new UnsupportedOperationException(); }

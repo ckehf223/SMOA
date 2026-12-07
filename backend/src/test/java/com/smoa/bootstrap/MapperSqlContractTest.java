@@ -115,6 +115,21 @@ class MapperSqlContractTest {
     }
 
     @Test
+    void heldOriginalsRemainSuppressedAcrossListsCallsAndDailyMetricsAfterResubmission() {
+        var p = map("regionCode","R1","districtCode","D1","all",true,"districts",List.of(),
+                "scopeAll",true,"unassigned",false,"schema",Map.of(),"shape",Map.of(),"f",Map.of());
+        for (var id : List.of("com.smoa.dailyevangelism.DailyEvangelismMapper.targets",
+                "com.smoa.dailyevangelism.DailyEvangelismMapper.listChanges",
+                "com.smoa.module.mapper.CallingMapper.selectCallingRecords",
+                "com.smoa.module.mapper.CallingMapper.selectCallingSubjects")) {
+            assertThat(sql(id,p)).as(id).contains("HLD.CONFIG_CODE=CONCAT('HLD1_',", "$.suppressOriginalFinding")
+                    .doesNotContain("$.state");
+        }
+        String pending=sql("com.smoa.dailyevangelism.DailyEvangelismMapper.pendingIntake",p);
+        assertThat(pending).contains("YRS1_", "$.suppressOriginalFinding");
+    }
+
+    @Test
     void 편집_조회는_구역과_원본_접수_조건을_검사하고_보낸_단계일만_수정한다() {
         String prefix = DailyEvangelismMapper.class.getName() + ".";
         var shape = map("intakeEnvelope",true,"maskedContact",true,"intakeContact",true);

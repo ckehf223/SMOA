@@ -2,18 +2,20 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.smoa.intake.persistence.YeobeakApplicationMapper">
     <sql id="summaryColumns">
-        A.APPLICATION_ID AS applicationId, CAST(S.PERSON_ID AS CHAR) AS personId, A.PHONE_ENC AS phoneEnvelope,
+        A.APPLICATION_ID AS applicationId, CAST(COALESCE(RS.PERSON_ID,S.PERSON_ID) AS CHAR) AS personId, A.PHONE_ENC AS phoneEnvelope,
         DATE_FORMAT(A.APPLIED_DTTM, '%Y-%m-%dT%H:%i:%s.%fZ') AS submittedAt,
         COALESCE(S.PERSON_NAME,C.TARGET_NAME) AS name, COALESCE(S.PHONE_LAST4,JSON_VALUE(R.CONFIG_VALUE,'$.phoneLast4')) AS phoneLast4,
         CASE A.SEX_CODE WHEN 'MM' THEN '남' WHEN 'FM' THEN '여' END AS gender,
         DATE_FORMAT(STR_TO_DATE(NULLIF(A.BIRTH_DATE, ''), '%Y%m%d'), '%Y-%m-%d') AS birthDate,
         A.PREFERRED_PLACE AS location, <include refid="region"/> AS regionCode, <include refid="district"/> AS districtCode,
-        O.ORG_NAME_HAN AS districtName, ((R.CONFIG_CODE IS NOT NULL AND S.SHEET_ID IS NULL) OR JSON_VALUE(Q.CONFIG_VALUE,'$.status')='CANCELLED') AS findingCancelled,
-        JSON_VALUE(Q.CONFIG_VALUE,'$.status') AS qualificationStatus,
+        O.ORG_NAME_HAN AS districtName, ((R.CONFIG_CODE IS NOT NULL AND S.SHEET_ID IS NULL AND WF.CONFIG_CODE IS NULL)
+          OR (JSON_VALUE(Q.CONFIG_VALUE,'$.status')='CANCELLED' AND WF.CONFIG_CODE IS NULL)) AS findingCancelled,
+        CASE WHEN JSON_VALUE(HLD.CONFIG_VALUE,'$.state')='HELD' THEN 'HELD'
+             WHEN WF.CONFIG_CODE IS NOT NULL THEN 'RESUBMITTED' ELSE JSON_VALUE(Q.CONFIG_VALUE,'$.status') END AS qualificationStatus,
         COALESCE(JSON_VALUE(Q.CONFIG_VALUE,'$.finalDecision'),JSON_VALUE(Q.CONFIG_VALUE,'$.automaticDecision')) AS qualificationDecision
     </sql>
-    <sql id="region">COALESCE(S.ORG_MSTR_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.regionCode'))</sql>
-    <sql id="district">COALESCE(S.ORG_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.districtCode'))</sql>
+    <sql id="region">COALESCE(RS.ORG_MSTR_CODE,S.ORG_MSTR_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.regionCode'))</sql>
+    <sql id="district">COALESCE(RS.ORG_CODE,S.ORG_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.districtCode'))</sql>
 
     <sql id="fromApplications">
         FROM YEOBEAK_APPLICATION A
@@ -22,6 +24,11 @@
         LEFT JOIN CONSENTLOG C ON C.CONSENT_ID=A.CONSENT_ID AND C.APPLICATION_ID=A.APPLICATION_ID
         LEFT JOIN SYSCFG R ON R.LIB_ID=#{libraryId} AND R.CONFIG_CODE=CONCAT('YAR1_',A.APPLICATION_ID)
         LEFT JOIN SYSCFG Q ON Q.LIB_ID=#{libraryId} AND Q.CONFIG_CODE=CONCAT('QAPP_',A.APPLICATION_ID)
+        LEFT JOIN SYSCFG WF ON WF.LIB_ID=#{libraryId} AND WF.CONFIG_CODE=CONCAT('YRS1_',A.APPLICATION_ID)
+        LEFT JOIN CALLING_SHEET RS ON RS.APPLICATION_ID=JSON_VALUE(WF.CONFIG_VALUE,'$.latestCycleId')
+            AND RS.PERSON_ID=CAST(JSON_VALUE(WF.CONFIG_VALUE,'$.latestPersonId') AS UNSIGNED)
+        LEFT JOIN SYSCFG HLD ON HLD.LIB_ID=#{libraryId}
+            AND HLD.CONFIG_CODE=CONCAT('HLD1_',COALESCE(RS.PERSON_ID,A.PERSON_ID))
     </sql>
 
     <sql id="districtNames">
@@ -48,9 +55,12 @@
         <if test="f.from != null"> AND A.APPLIED_DTTM &gt;= #{f.from} </if>
         <if test="f.until != null"> AND A.APPLIED_DTTM &lt; #{f.until} </if>
         <if test="f.place != null"> AND A.PREFERRED_PLACE = #{f.place} </if>
-        <if test="f.assignment == 'assigned'"> AND S.ORG_MSTR_CODE IS NOT NULL AND S.ORG_CODE IS NOT NULL </if>
-        <if test="f.assignment == 'unassigned'"> AND S.ORG_MSTR_CODE IS NULL AND S.ORG_CODE IS NULL AND R.CONFIG_CODE IS NULL AND COALESCE(JSON_VALUE(Q.CONFIG_VALUE,'$.status'),'') != 'CANCELLED' </if>
-        <if test="f.assignment == 'cancelled'"> AND ((R.CONFIG_CODE IS NOT NULL AND S.SHEET_ID IS NULL) OR JSON_VALUE(Q.CONFIG_VALUE,'$.status')='CANCELLED') </if>
+        <if test="f.assignment == 'assigned'"> AND COALESCE(RS.ORG_MSTR_CODE,S.ORG_MSTR_CODE) IS NOT NULL
+            AND COALESCE(RS.ORG_CODE,S.ORG_CODE) IS NOT NULL AND COALESCE(JSON_VALUE(HLD.CONFIG_VALUE,'$.state'),'') != 'HELD' </if>
+        <if test="f.assignment == 'unassigned'"> AND (JSON_VALUE(HLD.CONFIG_VALUE,'$.state')='HELD' OR (
+            S.ORG_MSTR_CODE IS NULL AND S.ORG_CODE IS NULL AND R.CONFIG_CODE IS NULL AND WF.CONFIG_CODE IS NULL
+            AND COALESCE(JSON_VALUE(Q.CONFIG_VALUE,'$.status'),'') != 'CANCELLED')) </if>
+        <if test="f.assignment == 'cancelled'"> AND WF.CONFIG_CODE IS NULL AND ((R.CONFIG_CODE IS NOT NULL AND S.SHEET_ID IS NULL) OR JSON_VALUE(Q.CONFIG_VALUE,'$.status')='CANCELLED') </if>
     </sql>
 
     <select id="page" resultType="map">

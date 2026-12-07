@@ -24,6 +24,14 @@ class CallingSheetSqlContractTest {
 
     @BeforeAll
     static void loadMapper() throws Exception {
+        String recordsResource = "mapper/module/RecordsMapper.xml";
+        try (InputStream stream = CallingSheetSqlContractTest.class.getClassLoader().getResourceAsStream(recordsResource)) {
+            new XMLMapperBuilder(stream, CONFIG, recordsResource, CONFIG.getSqlFragments()).parse();
+        }
+        String analyticsResource = "mapper/module/AnalyticsMapper.xml";
+        try (InputStream stream = CallingSheetSqlContractTest.class.getClassLoader().getResourceAsStream(analyticsResource)) {
+            new XMLMapperBuilder(stream, CONFIG, analyticsResource, CONFIG.getSqlFragments()).parse();
+        }
         try (InputStream stream = CallingSheetSqlContractTest.class.getClassLoader().getResourceAsStream(RESOURCE)) {
             assertThat(stream).isNotNull();
             new XMLMapperBuilder(stream, CONFIG, RESOURCE, CONFIG.getSqlFragments()).parse();

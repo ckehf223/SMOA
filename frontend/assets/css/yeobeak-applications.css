@@ -382,6 +382,23 @@
 .qualification-review .actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .qualification-review .actions .btn { min-height: 44px; }
 .qualification-review > [role="status"]:empty { display: none; }
+.application-resubmission > div { padding: 10px 12px; }
+.application-resubmission p { margin: 4px 0 9px; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
+.resubmission-form { display: grid; gap: 10px; min-width: 0; }
+.resubmission-fields { display: grid; gap: 10px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.resubmission-fields .field { margin: 0; min-width: 0; }
+.resubmission-fields :is(input,select,textarea) { width: 100%; min-width: 0; }
+.resubmission-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.resubmission-form .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.resubmission-form .btn { min-height: 44px; }
+.resubmission-roster-retry { justify-self:start; }
+.ya-resubmission-success { display: grid; gap: 8px; }
+.ya-resubmission-success .btn { justify-self: start; }
+@media(max-width:600px) {
+  .resubmission-grid { grid-template-columns: minmax(0,1fr); }
+  .resubmission-fields :is(input,select,textarea) { font-size:16px; min-height:44px; }
+  .resubmission-form .actions .btn { width:100%; }
+}
 @media (min-width: 900px) {
   .qualification-review:has(> .qualification-assignment) {
     display: grid;

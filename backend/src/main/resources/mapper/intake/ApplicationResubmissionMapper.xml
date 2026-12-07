@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smoa.intake.persistence.ApplicationResubmissionMapper">
+ <select id="application" resultType="map">
+  SELECT A.APPLICATION_ID AS applicationId,A.PERSON_ID AS originPersonId,
+   DATE_FORMAT(A.APPLIED_DTTM,'%Y-%m-%dT%H:%i:%s.%fZ') AS submittedAt,
+   A.APPLICATION_DETAIL_ENC AS detail,A.PHONE_ENC AS phone,A.SEX_CODE AS gender,A.BIRTH_DATE AS birthDate,
+   A.PREFERRED_PLACE AS place,A.CONSENT_IND AS consentInd,A.CONSENT_VERSION AS consentVersion,
+   DATE_FORMAT(A.CONSENT_DTTM,'%Y-%m-%dT%H:%i:%s.%fZ') AS consentedAt,
+   P.FIND_TOOL AS tool,P.FIND_PLACE AS foundPlace,P.FIND_TIME AS foundTime,P.TYPE1 AS type1,P.TYPE2 AS type2,P.TEACHER_NAME AS teacher
+  FROM YEOBEAK_APPLICATION A LEFT JOIN PERSON_MSTR P ON P.PERSON_ID=A.PERSON_ID
+  WHERE A.APPLICATION_ID=#{id}
+ </select>
+ <select id="sheet" resultType="map">
+  SELECT APPLICATION_ID AS applicationId,PERSON_ID AS personId,APPLICATION_DETAIL_ENC AS detail
+  FROM CALLING_SHEET WHERE APPLICATION_ID=#{id}
+ </select>
+ <select id="person" resultType="map">
+  SELECT P.PERSON_ID AS personId,P.EMPL_ID AS employeeId,P.STATUS_CODE AS stageCode,
+   NULLIF(P.FAIL_DATE,'') AS failDate,P.INTRO_ORG_MSTR_CODE AS regionCode,P.INTRO_ORG_CODE AS districtCode,
+   CONCAT(COALESCE(DATE_FORMAT(P.SYS_MUSR_DTTM,'%Y%m%d%H%i%s'),''),':',COALESCE(P.STATUS_CODE,''),':',COALESCE(P.FAIL_DATE,'')) AS revision,
+   JSON_VALUE(H.CONFIG_VALUE,'$.state') AS holdState,JSON_VALUE(H.CONFIG_VALUE,'$.revision') AS holdRevision,
+   JSON_VALUE(H.CONFIG_VALUE,'$.holdDate') AS holdDate,
+   JSON_VALUE(Q.CONFIG_VALUE,'$.status') AS qualificationStatus,
+   EXISTS(SELECT 1 FROM SYSCFG R WHERE R.LIB_ID=#{libraryId} AND R.CONFIG_CODE LIKE 'FBDEL1!_%' ESCAPE '!'
+     AND JSON_VALUE(R.CONFIG_VALUE,'$.personId')=CAST(P.PERSON_ID AS CHAR) AND JSON_VALUE(R.CONFIG_VALUE,'$.status')='PENDING') AS deletionPending
+  FROM PERSON_MSTR P
+  LEFT JOIN SYSCFG H ON H.LIB_ID=#{libraryId} AND H.CONFIG_CODE=CONCAT('HLD1_',P.PERSON_ID)
+  LEFT JOIN CALLING_SHEET S ON S.PERSON_ID=P.PERSON_ID AND S.APPLICATION_ID IS NOT NULL
+  LEFT JOIN SYSCFG Q ON Q.LIB_ID=#{libraryId} AND Q.CONFIG_CODE=CONCAT('QAPP_',S.APPLICATION_ID)
+  WHERE P.PERSON_ID=#{id} <if test="lock">FOR UPDATE</if>
+ </select>
+ <select id="read" resultType="string">SELECT CONFIG_VALUE FROM SYSCFG WHERE LIB_ID=#{libraryId} AND CONFIG_CODE=#{code}</select>
+ <select id="lock" resultType="string">SELECT CONFIG_VALUE FROM SYSCFG WHERE LIB_ID=#{libraryId} AND CONFIG_CODE=#{code} FOR UPDATE</select>
+ <insert id="save">
+  INSERT INTO SYSCFG(LIB_ID,CONFIG_CODE,CONFIG_NAME,CONFIG_VALUE,SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
+  VALUES(#{libraryId},#{code},'원본 보존 재상신',#{value},#{stamp.userId},#{stamp.ip},#{stamp.utcNow},#{stamp.userId},#{stamp.ip},#{stamp.utcNow})
+  ON DUPLICATE KEY UPDATE CONFIG_VALUE=VALUES(CONFIG_VALUE),SYS_MUSR_ID=VALUES(SYS_MUSR_ID),SYS_MUSR_IP=VALUES(SYS_MUSR_IP),SYS_MUSR_DTTM=VALUES(SYS_MUSR_DTTM)
+ </insert>
+ <insert id="insertPerson" useGeneratedKeys="true" keyProperty="personId" keyColumn="PERSON_ID">
+  INSERT INTO PERSON_MSTR(NAME,AGE,RESIDENCE,FIND_TIME,TYPE1,TYPE2,FIND_TOOL,FIND_PLACE,TEACHER_NAME,REMARK,STATUS_CODE,
+   EMPL_ID,FIND_DATE,SEX_CODE,INTRO_ORG_MSTR_CODE,INTRO_ORG_CODE,INTRO_ORG_NAME,INTRO_DISTRICT_NAME,INTRO_EMPL_NAME,INTRO_CLASS_NAME,
+   SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
+  VALUES(#{name},#{age},#{residence},#{foundTime},#{type1},#{type2},#{tool},#{foundPlace},#{teacher},#{notes},'CB',
+   #{employeeId},#{date},#{gender},#{regionCode},#{districtCode},#{regionName},#{districtName},#{employeeName},#{className},
+   #{stamp.userId},#{stamp.ip},#{stamp.utcNow},#{stamp.userId},#{stamp.ip},#{stamp.utcNow})
+ </insert>
+ <update id="setPersonPhone">
+  UPDATE PERSON_MSTR SET PHONE_ENC=#{personPhoneEnvelope},PHONE_LAST4=#{phoneLast4},PHONE=NULL
+  WHERE PERSON_ID=#{personId} AND SYS_RUSR_ID=#{stamp.userId} AND STATUS_CODE='CB'
+ </update>
+ <insert id="insertSheet">
+  INSERT INTO CALLING_SHEET(APPLICATION_ID,PERSON_ID,APPLIED_DTTM,PERSON_NAME,SEX_CODE,BIRTH_DATE,AGE,RESIDENCE,
+   REFERRAL_CODE,PREFERRED_PLACE,SHEET_MEMO,CONSULT_TOPIC,PHONE_ENC,PHONE_LAST4,APPLICATION_DETAIL_ENC,
+   CONSENT_IND,CONSENT_VERSION,CONSENT_DTTM,CALL_STATUS,EMPL_ID,EMPL_NAME_HAN,ORG_MSTR_CODE,ORG_CODE,FIND_DATE,
+   SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
+  VALUES(#{cycleId},#{personId},#{appliedAt},#{name},#{gender},#{birthDate},#{age},#{residence},
+   #{referral},#{place},#{notes},#{consultTopic},#{phoneEnvelope},#{phoneLast4},#{applicationDetail},
+   #{consentInd},#{consentVersion},#{consentedAt},'NEW',#{employeeId},#{employeeName},#{regionCode},#{districtCode},#{date},
+   #{stamp.userId},#{stamp.ip},#{stamp.utcNow},#{stamp.userId},#{stamp.ip},#{stamp.utcNow})
+ </insert>
+ <insert id="insertFinding">
+  INSERT INTO DAILY_EVANGELISM_TARGET_LOG(PERSON_ID,BASE_DATE,ORG_MSTR_CODE,ORG_CODE,EVENT_KIND,PERSON_NAME,EMPL_NAME_HAN,BAN_CODE,
+   FIND_DATE,TYPE1,TYPE2,TO_STAGE,SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
+  VALUES(#{personId},#{date},#{regionCode},#{districtCode},'NEW',#{name},#{employeeName},#{className},
+   #{date},#{type1},#{type2},'CB',#{stamp.userId},#{stamp.ip},#{stamp.utcNow},#{stamp.userId},#{stamp.ip},#{stamp.utcNow})
+ </insert>
+</mapper>

@@ -60,6 +60,7 @@
 
     <!-- APPLICATION_ID is a global UUID. Calling sheets have no LIB_ID; do not assume the encryption compatibility key SYSTEM is the qualification storage key. -->
     <sql id="scope">
+        <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="S.PERSON_ID"/></include>
         AND NOT EXISTS (SELECT 1 FROM SYSCFG QC WHERE QC.CONFIG_CODE=CONCAT('QAPP_',S.APPLICATION_ID) AND JSON_VALUE(QC.CONFIG_VALUE,'$.status') IN ('PENDING','CANCELLED'))
         AND COALESCE(JSON_VALUE(S.SOURCE_ENC,'$.f._dailyDeletion.status'),'') != 'APPROVED'
         AND (1 = 0

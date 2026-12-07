@@ -140,6 +140,14 @@ class CallingParityTest {
     void mapperScopesTheCanonicalSnapshotAndTargetLookupWithCompositeKeys() throws Exception {
         String resource = "mapper/module/CallingMapper.xml";
         var config = new Configuration();
+        String recordsResource = "mapper/module/RecordsMapper.xml";
+        try (var stream = getClass().getClassLoader().getResourceAsStream(recordsResource)) {
+            new XMLMapperBuilder(stream, config, recordsResource, config.getSqlFragments()).parse();
+        }
+        String analyticsResource = "mapper/module/AnalyticsMapper.xml";
+        try (var stream = getClass().getClassLoader().getResourceAsStream(analyticsResource)) {
+            new XMLMapperBuilder(stream, config, analyticsResource, config.getSqlFragments()).parse();
+        }
         try (var stream = getClass().getClassLoader().getResourceAsStream(resource)) {
             new XMLMapperBuilder(stream, config, resource, config.getSqlFragments()).parse();
         }
@@ -156,7 +164,7 @@ class CallingParityTest {
                 "p.INTRO_ORG_MSTR_CODE", "t.ORG_MSTR_CODE = ? AND t.ORG_CODE = ?").doesNotContain("TGMSTR");
         var unassigned = config.getMappedStatement("com.smoa.module.mapper.CallingMapper.selectCallingRecord")
                 .getBoundSql(Map.of("id", "2", "all", false, "unassigned", false, "districts", List.of()));
-        assertThat(unassigned.getSql().replaceAll("\\s+", " ")).contains("WHERE (1 = 0 ) AND c.CALL_ID = CAST(? AS UNSIGNED)");
+        assertThat(unassigned.getSql().replaceAll("\\s+", " ")).contains("WHERE (1 = 0 )", "AND c.CALL_ID = CAST(? AS UNSIGNED)", "HLD1_", "suppressOriginalFinding");
     }
 
     @Test

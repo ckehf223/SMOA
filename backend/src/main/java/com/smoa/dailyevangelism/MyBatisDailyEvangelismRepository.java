@@ -67,6 +67,11 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         }
         return query;
     }
+    @Override public int verifiedUnlinkedSheetCount(long personId) {
+        if (personId<1) return 0;
+        // deletionQuery only reads candidates and uses full-contact verification with the legacy SYSTEM AAD.
+        return ((List<?>)deletionQuery(personId).getOrDefault("sheetIds",List.of())).size();
+    }
     @Override public List<DailyDeletionData.Request> deletionRequests() {
         return deletionMapper.requests(Map.of("storageKey",compatibilityKey)).stream().map(value -> {
             try { return SNAPSHOT_JSON.readValue(value,DailyDeletionData.Request.class); }

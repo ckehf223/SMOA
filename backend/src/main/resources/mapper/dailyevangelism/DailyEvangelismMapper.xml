@@ -146,6 +146,7 @@
             ))
             </if>
         )
+        <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="p.PERSON_ID"/></include>
     </sql>
 
     <select id="lockDistrict" resultType="string">
@@ -209,9 +210,12 @@
     </select>
 
     <sql id="pendingScope">
+        NOT EXISTS(SELECT 1 FROM CALLING_SHEET QS JOIN SYSCFG WF ON WF.LIB_ID=#{storageKey} AND WF.CONFIG_CODE=CONCAT('YRS1_',QS.APPLICATION_ID)
+            WHERE QS.PERSON_ID=p.PERSON_ID) AND
         NOT EXISTS(SELECT 1 FROM CALLING_SHEET QS JOIN SYSCFG QC ON QC.LIB_ID=#{storageKey} AND QC.CONFIG_CODE=CONCAT('QAPP_',QS.APPLICATION_ID)
             WHERE QS.PERSON_ID=p.PERSON_ID AND JSON_VALUE(QC.CONFIG_VALUE,'$.status')='CANCELLED') AND
         p.EMPL_ID IS NULL AND p.STATUS_CODE = 'NEW' AND COALESCE(p.FAIL_DATE, '') = ''
+        <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="p.PERSON_ID"/></include>
         AND EXISTS (
             SELECT 1 FROM CALLING_SHEET s
              WHERE s.PERSON_ID = p.PERSON_ID AND s.APPLICATION_ID IS NOT NULL AND s.CALL_STATUS = 'NEW'
@@ -308,6 +312,7 @@
                      AND p.PHONE_LAST4 IS NULL AND p.PHONE_ENC IS NULL AND NULLIF(p.PHONE,'') IS NULL
           </if>
          WHERE p.PERSON_ID = #{personId}
+           <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="p.PERSON_ID"/></include>
            AND EXISTS (SELECT 1 <include refid="com.smoa.module.mapper.RecordsMapper.canonicalPeopleSource"/>
                        WHERE T.id = p.PERSON_ID AND T.ORG_MSTR_CODE = #{regionCode} AND T.ORG_CODE = #{districtCode})
          <if test="lockTarget == null or lockTarget">FOR UPDATE</if>
@@ -398,6 +403,7 @@
                BAN_CODE AS className, FIND_DATE AS findDate, TYPE1 AS type1, TYPE2 AS type2
           FROM DAILY_EVANGELISM_TARGET_LOG l
          WHERE l.ORG_MSTR_CODE = #{regionCode} AND l.ORG_CODE = #{districtCode}
+           <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="l.PERSON_ID"/></include>
            AND l.BASE_DATE BETWEEN #{from} AND #{to}
            AND (l.EVENT_KIND &lt;&gt; 'STAGE' OR l.TO_STAGE IS NOT NULL)
            AND (l.EVENT_KIND &lt;&gt; 'DROP' OR NOT EXISTS (
@@ -424,6 +430,7 @@
                        WHEN 3 THEN p.HB_DATE WHEN 4 THEN p.HA_DATE WHEN 5 THEN p.YD_DATE WHEN 6 THEN p.BS_DATE
                        WHEN 7 THEN p.SC_DATE WHEN 8 THEN p.SD_DATE WHEN 9 THEN p.FAIL_DATE END AS BASE_DATE
               FROM PERSON_MSTR p CROSS JOIN milestones m
+              WHERE 1=1 <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="p.PERSON_ID"/></include>
         )
         SELECT p.BASE_DATE AS date, p.PERSON_ID AS personId, p.NAME AS name, p.eventKind AS action,
                CASE WHEN p.eventKind = 'DROP' THEN p.STATUS_CODE ELSE NULL END AS fromStage,

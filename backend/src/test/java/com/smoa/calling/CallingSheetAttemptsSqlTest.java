@@ -15,7 +15,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 class CallingSheetAttemptsSqlTest {
     @Test void scopedCanonicalProjectionAndRequestBindingsCanRunAgainstDisposableTables() throws Exception {
         var config=new Configuration();
-        for (String resource:List.of("mapper/module/CallingMapper.xml","mapper/callingsheet/CallingSheetMapper.xml"))
+        for (String resource:List.of("mapper/module/RecordsMapper.xml","mapper/module/AnalyticsMapper.xml","mapper/module/CallingMapper.xml","mapper/callingsheet/CallingSheetMapper.xml"))
             try(var input=getClass().getClassLoader().getResourceAsStream(resource)) {
                 new XMLMapperBuilder(input,config,resource,config.getSqlFragments()).parse();
             }

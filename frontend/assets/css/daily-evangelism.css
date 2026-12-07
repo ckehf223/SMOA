@@ -58,7 +58,8 @@
 .daily-report-comparison table.data { font-variant-numeric: tabular-nums; }
 .daily-report-target-search { margin-bottom: 8px; }
 .daily-report-target-search .field { max-width: 360px; }
-.daily-report-target-actions { flex-shrink: 0; justify-content: flex-end; }
+.daily-report-target-actions { flex: 0 1 auto; min-width: 0; max-width: 100%; justify-content: flex-end; }
+.daily-report-target-actions .btn { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .daily-evangelism dialog.panel { max-width: min(calc(100% - 24px), 520px); max-height: calc(100dvh - 24px); }
 .daily-evangelism dialog .field { margin-bottom: 10px; }
 
@@ -84,6 +85,7 @@
   .daily-roster-toolbar .daily-roster-progress { grid-column: 1 / -1; min-height: 0; }
   .daily-roster-toolbar :is(input, select) { min-height: 44px; }
   .daily-roster > li { padding-inline: 5px; }
+  .daily-report-target-actions { flex-basis: 100%; justify-content: flex-start; }
 }
 @media (max-width: 400px) {
   .daily-report-tabs .ico { display: none; }
@@ -133,3 +135,24 @@
 .daily-district-confirmation > p { flex:1 1 18rem; margin:0; line-height:1.5; }
 .daily-district-confirmation > .btn { flex:0 0 auto; align-self:center; }
 .daily-finalization.panel { flex:1 1 24rem; margin:0; }
+.daily-held-panel > p,.daily-draft-help { font-size:13px; line-height:1.5; overflow-wrap:anywhere; }
+.daily-held-reason { margin:5px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.daily-evangelism .daily-resubmission-dialog { width:min(620px,calc(100vw - 24px)); max-width:min(620px,calc(100vw - 24px)); overflow:auto; }
+.daily-resubmission-dialog h3 { overflow-wrap:anywhere; }
+.daily-resubmission-dialog .resubmission-form,.daily-resubmission-dialog .resubmission-fields { display:grid; gap:10px; min-width:0; }
+.daily-resubmission-dialog .resubmission-fields { border:0; margin:0; padding:0; }
+.daily-resubmission-dialog .resubmission-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+.daily-resubmission-dialog .resubmission-grid > :last-child { grid-column:1/-1; }
+.daily-resubmission-dialog .field { min-width:0; margin:0; }
+.daily-resubmission-dialog :is(input,select,textarea) { min-width:0; width:100%; }
+.daily-resubmission-dialog .muted { font-size:13px; line-height:1.5; overflow-wrap:anywhere; }
+.daily-resubmission-dialog .actions { display:flex; flex-wrap:wrap; gap:8px; }
+.daily-resubmission-dialog .btn { min-height:44px; }
+.daily-resubmission-dialog .resubmission-roster-retry { justify-self:start; }
+@media(max-width:600px) {
+  .daily-resubmission-dialog .resubmission-grid { grid-template-columns:minmax(0,1fr); }
+  .daily-resubmission-dialog :is(input,select,textarea) { font-size:16px; min-height:44px; }
+  .daily-resubmission-dialog .actions .btn { flex:1 1 100%; }
+  .daily-held-panel .daily-report-list > li { align-items:stretch; }
+  .daily-held-panel .daily-report-list > li > .btn { flex:0 0 100%; }
+}

@@ -30,6 +30,7 @@
         FROM CALLING c
         LEFT JOIN PERSON_MSTR p ON p.PERSON_ID = c.PERSON_ID
         WHERE <include refid="scope"><property name="a" value="c"/></include>
+        <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="c.PERSON_ID"/></include>
         <if test="from != null">AND c.BASE_DATE &gt;= #{from}</if>
         <if test="to != null">AND c.BASE_DATE &lt;= #{to}</if>
         <if test="region != null">AND c.ORG_MSTR_CODE = #{region}</if>
@@ -64,6 +65,7 @@
                c.CALL_RESULT AS result, c.CALL_RESULT_RAW AS resultRaw
         FROM CALLING c
         WHERE <include refid="scope"><property name="a" value="c"/></include>
+        <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="c.PERSON_ID"/></include>
         GROUP BY BINARY c.CALL_EMPL_NAME_HAN, c.CALL_EMPL_NAME_HAN, c.CALL_SEQ,
             BINARY c.CALL_SEQ_NAME, c.CALL_SEQ_NAME, BINARY c.CALL_RESULT, c.CALL_RESULT,
             BINARY c.CALL_RESULT_RAW, c.CALL_RESULT_RAW
@@ -80,6 +82,7 @@
         SELECT <include refid="recordColumns"/>
         FROM CALLING c
         WHERE <include refid="scope"><property name="a" value="c"/></include>
+        <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="c.PERSON_ID"/></include>
             AND c.CALL_ID = CAST(#{id} AS UNSIGNED)
     </select>
 
@@ -114,6 +117,7 @@
                   AND m.EFF_DATE_FROM &lt;= COALESCE(NULLIF(p.FIND_DATE, ''), #{day})
                   AND m.EFF_DATE_TO &gt;= COALESCE(NULLIF(p.FIND_DATE, ''), #{day}))
             WHERE p.NAME IS NOT NULL AND TRIM(p.NAME) &lt;&gt; ''
+            <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="p.PERSON_ID"/></include>
             <if test="id != null">AND p.PERSON_ID = CAST(#{id} AS UNSIGNED)</if>
             <if test="query != null">
                 AND (p.NAME LIKE #{query} ESCAPE '!' OR CAST(p.PERSON_ID AS CHAR) LIKE #{query} ESCAPE '!')

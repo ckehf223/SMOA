@@ -104,6 +104,15 @@ class QualificationServiceTest {
         assertThat(restored.history()).extracting(Event::action).containsExactly("CANCEL","RESTORE");
         verify(store,never()).assignPerson(anyMap());verify(store,never()).assignSheet(anyMap());verify(store,never()).insertFinding(anyMap());
     }
+    @Test void aResubmittedOriginalHasAReadOnlyWorkflowOverlayAndCannotBeAssignedRestoredOrReevaluated() {
+        var g=grant(true,DataScope.all());values.put("YRS1_"+ID,"{\"latestPersonId\":\"901\"}");
+        assertThat(service.view(g,"applicationReview",ID).status()).isEqualTo("RESUBMITTED");
+        assertThatThrownBy(()->service.evaluate(g,ID,new EvaluateRequest(facts(),"none","확인")))
+                .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("APPLICATION_RESUBMITTED"));
+        for(String action:List.of("ASSIGN","CANCEL","RESTORE"))assertThatThrownBy(()->service.review(g,ID,request(action,"none","R1")))
+                .isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("APPLICATION_RESUBMITTED"));
+        verify(store,never()).save(anyString(),anyString(),anyString(),any());verify(store,never()).assignPerson(anyMap());
+    }
     @Test void assignedAndPreviouslyDeletedApplicationsCannotBeReclassified() {
         var g=grant(true,DataScope.all());
         for(var d:List.of(detail(true,false),detail(false,true))) {

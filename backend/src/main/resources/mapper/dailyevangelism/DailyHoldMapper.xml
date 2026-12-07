@@ -1,0 +1,63 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smoa.dailyevangelism.DailyHoldMapper">
+    <select id="read" resultType="string">
+        SELECT CONFIG_VALUE FROM SYSCFG WHERE LIB_ID=#{storageKey} AND CONFIG_CODE=#{code}
+    </select>
+    <select id="lock" resultType="string">
+        SELECT CONFIG_VALUE FROM SYSCFG WHERE LIB_ID=#{storageKey} AND CONFIG_CODE=#{code} FOR UPDATE
+    </select>
+    <select id="list" resultType="map">
+        SELECT CONFIG_CODE AS code, CONFIG_VALUE AS value FROM SYSCFG
+        WHERE LIB_ID=#{storageKey} AND CONFIG_CODE LIKE 'HLD1!_%' ESCAPE '!'
+          AND JSON_VALUE(CONFIG_VALUE,'$.regionCode')=#{regionCode}
+          AND JSON_VALUE(CONFIG_VALUE,'$.districtCode')=#{districtCode}
+          AND JSON_VALUE(CONFIG_VALUE,'$.state')='HELD'
+        ORDER BY SYS_RUSR_DTTM DESC, CONFIG_CODE
+    </select>
+    <insert id="insert">
+        INSERT INTO SYSCFG (LIB_ID,CONFIG_CODE,CONFIG_NAME,CONFIG_VALUE,
+            SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
+        VALUES (#{storageKey},#{code},'찾B 신규 보류',#{value},
+            #{stamp.userId},#{stamp.ip},#{stamp.utcNow},#{stamp.userId},#{stamp.ip},#{stamp.utcNow})
+    </insert>
+    <update id="update">
+        UPDATE SYSCFG SET CONFIG_VALUE=#{value},SYS_MUSR_ID=#{stamp.userId},
+            SYS_MUSR_IP=#{stamp.ip},SYS_MUSR_DTTM=#{stamp.utcNow}
+        WHERE LIB_ID=#{storageKey} AND CONFIG_CODE=#{code}
+          AND JSON_VALUE(CONFIG_VALUE,'$.revision')=#{revision}
+          AND JSON_VALUE(CONFIG_VALUE,'$.state')='HELD'
+    </update>
+    <select id="applications" resultType="string">
+        SELECT APPLICATION_ID FROM YEOBEAK_APPLICATION WHERE PERSON_ID=#{personId}
+        ORDER BY APPLIED_DTTM, APPLICATION_ID
+    </select>
+    <select id="applicationSheets" resultType="map">
+        SELECT APPLICATION_ID AS applicationId, APPLICATION_DETAIL_ENC AS detail
+        FROM CALLING_SHEET WHERE PERSON_ID=#{personId} AND APPLICATION_ID IS NOT NULL
+        ORDER BY SHEET_ID
+    </select>
+    <select id="applicationExists" resultType="boolean">
+        SELECT EXISTS (SELECT 1 FROM YEOBEAK_APPLICATION WHERE APPLICATION_ID=#{applicationId})
+    </select>
+    <!-- Caller holds BUSINESS_WRITE_LOCK and the district/person locks. No business rows are changed. -->
+    <select id="conflicts" resultType="map">
+        SELECT
+          (SELECT COUNT(*) FROM DAILY_EVANGELISM_TARGET_LOG L
+             WHERE L.PERSON_ID=#{personId} AND L.EVENT_KIND&lt;&gt;'NEW') AS progressions,
+          (SELECT COUNT(*) FROM CALLING C WHERE C.PERSON_ID=#{personId}
+             OR EXISTS (SELECT 1 FROM CALLING_SHEET_CALL X JOIN CALLING_SHEET S ON S.SHEET_ID=X.SHEET_ID
+                         WHERE X.CALL_ID=C.CALL_ID AND S.PERSON_ID=#{personId})) AS calls,
+          (SELECT COUNT(*) FROM CALLING_SHEET S WHERE S.PERSON_ID=#{personId}
+             AND (COALESCE(S.CALL_STATUS,'NEW') NOT IN ('NEW','신규','0차')
+                  OR NULLIF(TRIM(S.CALL_RESULT),'') IS NOT NULL
+                  OR NULLIF(TRIM(S.MANPIK_DATE),'') IS NOT NULL
+                  OR NULLIF(TRIM(S.MANPIK_INFO),'') IS NOT NULL)) AS sheetProgress,
+          (SELECT COUNT(*) FROM SYSCFG D WHERE D.LIB_ID=#{storageKey}
+             AND D.CONFIG_CODE LIKE 'DD1!_%' ESCAPE '!' AND D.CONFIG_CODE&lt;&gt;#{draftCode}
+             AND JSON_CONTAINS(D.CONFIG_VALUE,JSON_OBJECT('id',#{personId}),'$')) AS otherDrafts,
+          (SELECT COUNT(*) FROM SYSCFG R WHERE R.LIB_ID=#{storageKey}
+             AND R.CONFIG_CODE LIKE 'DR1!_%' ESCAPE '!' AND R.CONFIG_CODE&lt;&gt;#{confirmedCode}
+             AND JSON_CONTAINS(R.CONFIG_VALUE,JSON_OBJECT('personId',CAST(#{personId} AS CHAR)),'$.targets')) AS otherConfirmedReports
+    </select>
+</mapper>
