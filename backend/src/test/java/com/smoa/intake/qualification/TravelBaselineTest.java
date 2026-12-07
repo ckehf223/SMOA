@@ -50,6 +50,22 @@ class TravelBaselineTest {
         }
         for(String place:List.of("의정부역","은평구","서울대입구역","별내별가람역"))assertThat(evaluate(place,QualificationEngineTest.mixed()).decision()).as(place).isEqualTo("REVIEW");
     }
+    @Test void acceptsColloquialResidenceSpellingsWithoutRequiringADongSuffix() throws Exception {
+        for(String place:List.of("천호","천 호","천호동","천호 1동","천호 제1동","천호제일동","천호일동","천호역","천호근방","천호 부근","천호에 살아요","천호입니다",
+                "성내","성내동","성내 2동","면목 제3.8동","건대","건대역 근처","고터","고터 부근","동역사","DDP역","뚝유","미사강변도시","다산신도시","남양주 다산신도시","별내신도시","서울 광진구 건대","현재 거주지는 서울시 천호 제1동"))
+            assertThat(evaluate(place,QualificationEngineTest.mixed()).decision()).as(place).isEqualTo("O");
+    }
+    @Test void aShorterHighlightedStationNameNeverCapturesADifferentStation() throws Exception {
+        for(String place:List.of("녹사평역","국회의사당역","구반포역","신반포역","신천역")) {
+            var p=QualificationEngine.travelProfile(rules(),facts(place,QualificationEngineTest.mixed()));
+            assertThat(p==null||!p.approved()).as(place).isTrue();
+        }
+        assertThat(QualificationEngine.travelProfile(rules(),facts("서울 송파구 신천동",Map.of())).approved()).isTrue();
+    }
+    @Test void colloquialMatchingDoesNotGuessAnUnlistedExtensionOrAnUnrelatedLocality() throws Exception {
+        for(String place:List.of("별내별가람","다산면","천안","고양 천호동","고양시 오금역","고양 오금역","부산 성내동","수원 장안","건대부속고등학교","천호역에서 버스 30분"))
+            assertThat(evaluate(place,QualificationEngineTest.mixed()).decision()).as(place).isEqualTo("REVIEW");
+    }
     @Test void ambiguousOrConflictingLocationsAndExplicitLongAccessAreNotGuessed() throws Exception {
         for(String place:List.of("서울","양평역","부산 오금동","부산 군자역","고양시 오금동","고양 오금동","경북 고령군 다산면","잠실역에서 버스 30분","경기 광주시 송파구"))
             assertThat(evaluate(place,QualificationEngineTest.mixed()).decision()).as(place).isEqualTo("REVIEW");

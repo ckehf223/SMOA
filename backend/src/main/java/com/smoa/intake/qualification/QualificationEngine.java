@@ -117,27 +117,35 @@ public final class QualificationEngine {
         // A reviewer can explicitly leave location unconfirmed.
         if(!"__unknown__".equals(facts.travelProfileId())) {
             var approved=matchProfile(rules.travelProfiles().stream().filter(TravelProfile::approved).toList(),facts.residence());
-            if(approved!=null)return approved;
+            String raw=normalize(facts.residence());
+            var exactStations=rules.travelProfiles().stream().filter(p->p.estimated()&&"STATION".equals(p.basis().scope())
+                    &&(raw.equals(normalize(p.basis().station()))||raw.equals(normalize(p.basis().station())+"역"))).toList();
+            if(approved!=null&&(exactStations.isEmpty()||exactStations.stream().anyMatch(p->
+                    "STATION".equals(approved.basis().scope())?p.basis().station().equals(approved.basis().station()):
+                    !p.basis().locality().isBlank()&&normalize(approved.basis().locality()).contains(normalize(p.basis().locality())))))return approved;
         }
         if(facts.travelProfileId()!=null&&!facts.travelProfileId().isBlank())return rules.travelProfiles().stream()
                 .filter(t->t.id().equals(facts.travelProfileId())).findFirst().orElse(null);
         return matchProfile(rules.travelProfiles().stream().filter(p->!p.approved()).toList(),facts.residence());
     }
     private static TravelProfile matchProfile(List<TravelProfile> profiles,String raw) {
-        String residence=normalize(raw).replaceAll("([가-힣]+)[1-9]동","$1동");
+        String residence=normalize(raw).replaceFirst("^(?:(?:현재|지금|거주지(?:는|가)?|주소(?:는|가)?|사는곳(?:은)?|집(?:은|이)?))+","").replaceAll("제([0-9]+)동","$1동")
+                .replaceAll("제[일이삼사오육칠팔구십]+동","동")
+                .replaceAll("([가-힣]+)[1-9][0-9]*동","$1동");
         boolean outsideCapital=Pattern.compile("^(부산|대구|광주|대전|울산|세종|강원|충청|전라|경상|제주)").matcher(residence).find();int best=0;TravelProfile selected=null;boolean conflict=false;
         for(var profile:profiles)for(String alias:profile.aliases()) {
             String key=normalize(alias);boolean automatic=profile.estimated()||profile.approved();
             if(key.length()<2||!residence.contains(key)||outsideCapital&&automatic)continue;
-            String location=profile.approved()&&"STATION".equals(profile.basis().scope())
-                    ?residence.replace(normalize(profile.basis().station())+"역","").replace(normalize(profile.basis().station()),""):residence;
-            if(profile.approved()&&!localityMatches(location,profile.basis().locality()))continue;
-            if(profile.approved()&&!key.matches(".*[동시구역]$")&&!residence.endsWith(key)
-                    &&!Pattern.compile(Pattern.quote(key)+"(?:동|근처|인근|주변|쪽|거주|살)").matcher(residence).find())continue;
-            if(profile.estimated()&&"STATION".equals(profile.basis().scope())&&!alias.endsWith("역")&&!residence.equals(key))continue;
+            int at=residence.indexOf(key);
+            if(automatic&&at>0){String prefix=shortRegion(residence.substring(0,at));
+                if(prefix.length()<2||!shortRegion(profile.basis().locality()).contains(prefix))continue;}
+            String location=automatic?residence.replace(key,""):residence;
+            if(automatic&&"STATION".equals(profile.basis().scope()))
+                location=location.replace(normalize(profile.basis().station())+"역","").replace(normalize(profile.basis().station()),"");
+            if(automatic&&!localityMatches(location,profile.basis().locality()))continue;
+            if(automatic&&!looseAliasMatches(residence,key))continue;
             if(profile.estimated()&&"STATION".equals(profile.basis().scope())&&!alias.endsWith("역")
                     &&List.of("서울","인천","수원","부천","의정부","양평","광명","평택","천안","오산","안양").contains(key))continue;
-            if(profile.estimated()&&List.of("DONG","AREA").contains(profile.basis().scope())&&!localityMatches(residence,profile.basis().locality()))continue;
             if(automatic&&Pattern.compile("버스|차로|차량|택시|[0-9]+(?:분|km|킬로)").matcher(residence).find())continue;
             if(key.length()>best){best=key.length();selected=profile;conflict=false;}
             else if(key.length()==best&&selected!=null&&!selected.id().equals(profile.id())) {
@@ -148,6 +156,13 @@ public final class QualificationEngine {
         }
         return conflict?null:selected;
     }
+    private static boolean looseAliasMatches(String residence,String key) {
+        if(key.matches(".*[동시구역가읍면]$")||residence.endsWith(key))return true;
+        return Pattern.compile(Pattern.quote(key)+"(?:동|역|근처|인근|부근|근방|주변|일대|쪽|거주|살|에살|에서살|이에요|이예요|에요|예요|입니다|[일이삼사오육칠팔구십]+동)")
+                .matcher(residence).find();
+    }
+    private static String shortRegion(String value){return normalize(value).replace("특별시","").replace("광역시","")
+            .replace("서울시","서울").replace("경기도","경기").replace("인천시","인천");}
     private static boolean localityMatches(String residence,String locality) {
         String area=normalize(locality);
         String rest=residence.replaceFirst("^(?:서울(?:특별시|시)?|인천(?:광역시|시)?|경기(?:도)?)","");

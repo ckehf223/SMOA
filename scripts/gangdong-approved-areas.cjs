@@ -20,4 +20,10 @@ const broadAreas=[
  ['경기도 남양주시 다산동',['다산동','다산','다산신도시']],
  ['경기도 남양주시 별내동',['별내동','별내','별내신도시']]
 ];
-module.exports={routes,broadAreas,mapSha256:'50daa44f8941f444dc51c8ceec0cd80920e253747414631257a332ebe2b27005'};
+const stationAliases={
+ '건대입구':['건대','건대역'], '고속터미널':['고터','고터역'],
+ '동대문역사문화공원':['동역사','동역사역','동대문역사문화공원(DDP)','DDP역'],
+ '자양':['뚝섬유원지역','뚝섬유원지','뚝유'],
+ '미사':['미사강변도시','미사신도시'], '몽촌토성':['평화의문역']
+};
+module.exports={routes,broadAreas,stationAliases,mapSha256:'50daa44f8941f444dc51c8ceec0cd80920e253747414631257a332ebe2b27005'};

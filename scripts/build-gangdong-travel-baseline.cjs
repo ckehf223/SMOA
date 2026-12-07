@@ -3,8 +3,8 @@
 const fs=require('node:fs/promises'),path=require('node:path'),assert=require('node:assert/strict');
 const crypto=require('node:crypto'),{Readable}=require('node:stream'),Excel=require('exceljs');
 const root=path.resolve(__dirname,'..'),source=path.join(root,'data/transit-source');
-const {routes:approvedRoutes,broadAreas,mapSha256}=require('./gangdong-approved-areas.cjs');
-const VERSION='gangdong-20261207-v2',BUILT='2026-12-07',UPSTREAM='9bccc10ddd2d850585dceb01c2c42ee41785cda1';
+const {routes:approvedRoutes,broadAreas,stationAliases,mapSha256}=require('./gangdong-approved-areas.cjs');
+const VERSION='gangdong-20261207-v3',BUILT='2026-12-07',UPSTREAM='9bccc10ddd2d850585dceb01c2c42ee41785cda1';
 const SLOTS=['MON_AM','MON_PM','WED_AM','WED_PM','FRI_AM','FRI_PM'];
 const normal=s=>String(s).normalize('NFKC').replace(/\([^)]*\)/g,'').replace(/\s/g,'').replace(/역$/,'');
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
@@ -73,8 +73,10 @@ async function build(){
  for(const group of groups){
   const name=group[0].station_name,ambiguous=groups.filter(g=>g[0].station_name===name).length>1;
   const lines=group.map(n=>n.line_key).join('/');
+  const address=addressesFile.rows.find(row=>group.some(n=>row['역번호'].padStart(4,'0')===n.id||normal(row['역명'])===normal(n.station_name)&&row['호선']===n.line_key));
+  const locality=address?address['지번주소'].trim().split(/\s+/).slice(0,2).join(' ').replace('서울툭별시','서울특별시'):'';
   const p=profile('baseline-station-'+group[0].id,name+'역'+(ambiguous?' ('+lines+')':'')+' 주변',
-   [name+'역',name,...group.map(n=>n.line_key+'호선'+name+'역')],group,10,'','STATION');
+   [name+'역',name,...group.map(n=>n.line_key+'호선'+name+'역')],group,10,locality,'STATION');
   for(const node of group)nodeToProfile.set(node.id,p);
  }
  const areas=new Map(),unmapped=[];
@@ -87,7 +89,7 @@ async function build(){
   const key=[province,city,dong].join(' ');let area=areas.get(key);if(!area){area={province,city,dong,nodes:[]};areas.set(key,area);}area.nodes.push(node);
  }
  for(const[key,a]of areas){
-  const variants=[a.dong];
+  const variants=[a.dong,...(a.dong.endsWith('동')&&a.dong.length>2?[a.dong.slice(0,-1)]:[])];
   // Distinguish qualified localities while keeping common unqualified legal dong answers usable.
   const aliases=variants.flatMap(d=>[d,a.city+d,a.province+a.city+d,a.province.replace('특별시','').replace('광역시','')+a.city+d]);
   profile('baseline-area-'+hash(key).slice(0,14),key+' 대표권역',aliases,a.nodes,15,key,'DONG');
@@ -116,9 +118,9 @@ async function build(){
   if(name==='강일')locality='서울특별시 강동구';
   if(['하남풍산','하남시청','하남검단산','미사'].includes(name))locality='경기도 하남시';
   const route=approvedRoutes.filter(r=>r.stations.includes(name)).map(r=>r.line+' '+r.stations[0]+'~'+r.stations.at(-1)).join(' / ');
-  approved('approved-station-'+group[0].id,name+'역 주변 · 지도 통과',[name+'역',name,...(name==='자양'?['뚝섬유원지역','뚝섬유원지']:[])],locality,name,'STATION',route);
+  approved('approved-station-'+group[0].id,name+'역 주변 · 지도 통과',[name+'역',name,...(stationAliases[name]||[])],locality,name,'STATION',route);
  }
- for(const [key,a]of areas)if(a.nodes.some(n=>approvedIds.has(n.id)))approved('approved-dong-'+hash(key).slice(0,14),key+' · 지도 생활권 통과',[a.dong,a.city+a.dong,a.province+a.city+a.dong],key,'','DONG','강조 역의 동 생활권');
+ for(const [key,a]of areas)if(a.nodes.some(n=>approvedIds.has(n.id)))approved('approved-dong-'+hash(key).slice(0,14),key+' · 지도 생활권 통과',[a.dong,...(a.dong.endsWith('동')&&a.dong.length>2?[a.dong.slice(0,-1)]:[]),a.city+a.dong,a.province+a.city+a.dong],key,'','DONG','강조 역의 동 생활권');
  for(const [locality,aliases]of broadAreas)approved('approved-area-'+hash(locality).slice(0,14),locality+' · 대략 생활권 통과',aliases,locality,'','AREA','강조 구간을 구·시·신도시 단위로 입력하는 경우');
  const calibration=[];let previous=null;
  for(const row of timesFile.rows){
