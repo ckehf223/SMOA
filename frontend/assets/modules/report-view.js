@@ -84,7 +84,7 @@ export function reportPeriod(from, to, options = {}) {
     to.min = from.value;
   };
   const preset = (label, kind) => h('button', { type: 'button', class: 'btn small', text: label, onclick: () => {
-    [from.value, to.value] = calendarPeriod(kind, options.weekStart);
+    [from.value, to.value] = calendarPeriod(kind, options.weekStart, options.today);
     update();
     from.dispatchEvent(new Event('input', { bubbles: true }));
     to.dispatchEvent(new Event('input', { bubbles: true }));
@@ -97,7 +97,7 @@ export function reportPeriod(from, to, options = {}) {
     h('div', { class: 'report-date-pair' }, field('시작일', from), field('종료일', to)),
     h('div', { class: 'report-presets', 'aria-label': '빠른 기간 선택' },
       ...weekNavigation(from, to, options), preset('금주', 'week'), preset('금월', 'month'),
-      preset('오늘', 'today'), options.all ? preset('전체', 'all') : null));
+      preset('오늘', 'today'), preset('어제', 'yesterday'), options.all ? preset('전체', 'all') : null));
 }
 
 export function reportCards(values, label) {

@@ -94,8 +94,8 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
     @Override
     @Transactional(readOnly = true)
     public Optional<SheetRow> find(long id, ScopeSpec scope, boolean includeDeleted) {
-        var row = mapper.selectSheetById(id, scope.unassigned(), scope.districtPairs());
-        return row == null ? Optional.empty() : Optional.of(withRounds(List.of(row), scope).getFirst());
+        var row = mapper.selectSheetById(id, scope.unassigned(), scope.districtPairs(), includeDeleted);
+        return row == null || row.isEmpty() ? Optional.empty() : Optional.of(withRounds(List.of(row), scope).getFirst());
     }
 
     @Override
@@ -163,7 +163,17 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
 
     @Override
     public Result setDeleted(long id, boolean deleted, long expectedVersion, ScopeSpec scope, AuditStamp stamp) {
-        throw unsupported();
+        var row = mapper.selectSheetById(id, scope.unassigned(), scope.districtPairs(), true);
+        if (row == null || row.isEmpty() || flag(row.get("deleted")) == deleted) return Result.of(Outcome.NOT_FOUND);
+        if (num(row.get("rowVersion")) != expectedVersion) return Result.of(Outcome.CONFLICT);
+        var values = writeParams(stamp);
+        values.put("id", id); values.put("expectedVersion", expectedVersion);
+        values.put("scopeUnassigned", scope.unassigned()); values.put("districts", scope.districtPairs());
+        values.put("includeDeleted", true); values.put("wasDeleted", !deleted);
+        values.put("sourceEnc", CallingSheetTrash.mark(str(row,"sourceEnc"),deleted,stamp));
+        if (mapper.setDeleted(values) != 1)
+            return find(id,scope,true).isPresent() ? Result.of(Outcome.CONFLICT) : Result.of(Outcome.NOT_FOUND);
+        return Result.ok(find(id,scope,true).orElseThrow(() -> new IllegalStateException("처리한 콜링시트를 확인하지 못했습니다.")));
     }
 
     @Override
@@ -236,7 +246,8 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
         Map<Long, List<RoundEntry>> rounds = new HashMap<>();
         for (int from = 0; from < ids.size(); from += ROUND_PAGE_SIZE) {
             List<Long> slice = ids.subList(from, Math.min(from + ROUND_PAGE_SIZE, ids.size()));
-            for (Map<String, Object> round : mapper.selectRounds(slice, scope.unassigned(), scope.districtPairs())) {
+            // IDs came from an already-authorized parent read, including writable trash/detail views.
+            for (Map<String, Object> round : mapper.selectRounds(slice, scope.unassigned(), scope.districtPairs(), true)) {
                 long id = num(round.get("sheetId"));
                 String code = str(round, "code");
                 String label = str(round, "label");
@@ -256,7 +267,7 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
                 str(r, "preferredPlace"), str(r, "notes"), str(r, "consultTopic"), str(r, "manpikConfirmedAt"),
                 str(r, "manpikInfo"), str(r, "assignedUserId"), PhoneMasker.mask(str(r, "assignedUserName")).text(),
                 str(r, "phoneLast4"),
-                rounds, num(r.get("rowVersion")), false, str(r, "createdAt"), str(r, "updatedAt"), str(r, "sourceEnc"),
+                rounds, num(r.get("rowVersion")), flag(r.get("deleted")), str(r, "createdAt"), str(r, "updatedAt"), str(r, "sourceEnc"),
                 PhoneMasker.maskForDisplay(str(r, "applicationRemarks")));
     }
 
@@ -279,6 +290,7 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
         filters.put("phoneLast4", q.phoneLast4());
         filters.put("sort", q.sort());
         filters.put("desc", q.desc());
+        filters.put("trash", q.trash());
         filters.put("columns", q.columns().stream().map(com.smoa.callingsheet.SheetColumnFilter::sql).toList());
         return filters;
     }
@@ -294,5 +306,8 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
 
     private static long num(Object value) {
         return ((Number) value).longValue();
+    }
+    private static boolean flag(Object value) {
+        return Boolean.TRUE.equals(value) || value instanceof Number number && number.intValue() != 0;
     }
 }

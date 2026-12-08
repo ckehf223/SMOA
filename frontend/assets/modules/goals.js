@@ -1,7 +1,7 @@
 import { badge, confirmAction, errorMessage, field, h, select } from '../js/ui.js';
-import { action, column, dateFields, districtKey, districtSelect, editorActions, input, mountData, saveRow, section } from './business-ui.js';
+import { action, column, districtKey, districtSelect, editorActions, input, mountData, saveRow, section } from './business-ui.js';
 import { icon } from '../js/icons.js';
-import { calendarPeriod } from './report-view.js';
+import { calendarPeriod, reportPeriod } from './report-view.js';
 
 const PERIODS = { week: '주간', month: '월간', custom: '직접 지정' };
 const PERIOD_ENDPOINT = '/api/programs/goals/data/periods';
@@ -386,11 +386,12 @@ export async function mount(ctx) {
   if (!document.getElementById('goal-period-dialog-style')) document.head.append(h('link',
     { id: 'goal-period-dialog-style', rel: 'stylesheet', href: '/assets/css/goal-period-dialog.css' }));
   ctx.container.classList.add('activity-goal-view', 'goals-view');
-  const calendar = ctx.permissions?.write ? ctx.api.get('/api/auth/calendar').catch(() => null) : Promise.resolve(null);
+  const calendar = await ctx.api.get('/api/auth/calendar').catch(() => null) || {};
+  if(!ctx.container.isConnected)return;
   return mountData(ctx, {
     xlsx: 'goals.xlsx', exportHost: ctx.pageActions,
     fields: (data, values) => [
-      ...dateFields(values),
+      reportPeriod(input('from',values.from,{type:'date'}),input('to',values.to,{type:'date'}),{...calendar,all:true}),
       field('구역', districtSelect(data.districts, 'scope', districtKey(values))),
       field('반', select([['', '전체 반'], ...data.classes.filter(code => code !== '0B').map((code) => [code, data.classOptions?.[code] || code])],
         values.className, { name: 'className' })),

@@ -2,7 +2,7 @@ import { badge, clear, confirmAction, errorMessage, field, h, notice, select, ta
 import { icon } from '../js/icons.js';
 import { openTargetEditor } from './target-editor.js';
 import { action, anyText, districtKey, districtSelect, editor, input } from './business-ui.js';
-import { reportScopeFromQuery } from './report-view.js';
+import { calendarPeriod, reportScopeFromQuery } from './report-view.js';
 import { deletionList, submitDeletion } from './daily-deletions.js';
 
 const API = '/api/programs/dailyEvangelism';
@@ -66,7 +66,6 @@ export async function mount(ctx) {
   let saving = false;
   let lastSave = '';
   let rosterSearch = '';
-  let rosterFilter = '';
   let targetSearch = '';
   let focusedTarget = initialView === 'targets' && initial.districtCode && /^[1-9][0-9]{0,18}$/.test(initialTarget) ? initialTarget : '';
   let reportRequest = 0;
@@ -85,7 +84,13 @@ export async function mount(ctx) {
   const status = h('div', { role: 'status' });
   const content = h('div', { id: 'daily-report-content', class: 'daily-report-view', role: 'tabpanel' });
   const query = h('button', { type: 'submit', class: 'btn primary' }, icon('search'), '조회');
-  const today = action('오늘', () => { date.value = seoulDay(); }, 'ghost');
+  const setDay = kind => {
+    date.value=calendarPeriod(kind,0,seoulDay())[0];
+    date.dispatchEvent(new Event('input',{bubbles:true}));
+    if(district.value)filter.requestSubmit();
+  };
+  const today = action('오늘', () => setDay('today'), 'ghost');
+  const yesterday = action('어제', () => setDay('yesterday'), 'ghost');
   const filter = h('form', { class: 'panel daily-report-scope', 'aria-label': '일보 조회 조건', onsubmit: (event) => {
     event.preventDefault();
     if (!district.value || saving || loading) return;
@@ -95,7 +100,7 @@ export async function mount(ctx) {
     if (!sameScope) focusedTarget = '';
     scopeBinding?.capture();
     void load({ date: date.value, regionCode, districtCode }, { keepDraft: sameScope });
-  } }, field('일보 일자', date), districtField, h('div', { class: 'daily-report-filter-actions' }, today, query));
+  } }, field('일보 일자', date), districtField, h('div', { class: 'daily-report-filter-actions' }, today, yesterday, query));
   const confirmation = h('div', {class:'daily-confirm-controls'});
   const tabButtons = views.map(([key, label], index) => h('button', { type: 'button', id: `daily-report-tab-${key}`,
     class: 'btn', role: 'tab', 'aria-controls': content.id, onclick: () => activateTab(index),
@@ -130,7 +135,7 @@ export async function mount(ctx) {
 
   function setLoading(value) {
     loading = value;
-    date.disabled = district.disabled = query.disabled = today.disabled = value;
+    date.disabled = district.disabled = query.disabled = today.disabled = yesterday.disabled = value;
     for (const button of tabButtons) button.disabled = value;
     content.setAttribute('aria-busy', String(value));
     content.inert = value;
@@ -177,7 +182,6 @@ export async function mount(ctx) {
         }
         lastSave = '';
         rosterSearch = '';
-        rosterFilter = '';
         targetSearch = '';
       }
       clear(status);
@@ -200,11 +204,57 @@ export async function mount(ctx) {
     const progress = h('progress', { max: Math.max(total, 1), 'aria-label': '활동 상태 기록률' });
     const completion = h('strong');
     const search = input('q', rosterSearch, { type: 'search', placeholder: '이름 또는 반', maxlength: 100 });
-    const filterStatus = select([['', '전체'], ['unrecorded', '미기록만'],
-      ...(canWrite ? [['edited', '변경한 구성원만']] : [])], rosterFilter);
     const noMembers = h('p', { class: 'daily-empty', hidden: true });
-    const fields = [];
+    const fields = [search];
     const save = h('button', { type: 'submit', class: 'btn primary', text: '활동 상태 저장', disabled: !activityDraft.size });
+    const entries = [];
+    const selectAll = canWrite ? h('input', { type:'checkbox', 'aria-label':'조회된 구성원 전체 선택' }) : null;
+    const selectedCount = h('span', { class:'daily-roster-selected-count', role:'status' });
+    const bulkOptions = activityOptions().filter(([code]) => ['1','2','3','4'].includes(code));
+    const bulkType = canWrite ? select([['','활동 종류 선택'], ...bulkOptions.map(([code,label]) => [code,code+' · '+label])], '',
+      { 'aria-label':'일괄 적용 활동 종류' }) : null;
+    const apply = canWrite ? action('선택 적용', () => {
+      if (saving || loading || !bulkOptions.some(([code]) => code === bulkType.value)) return;
+      const selected = entries.filter(entry => !entry.row.hidden && entry.check.checked);
+      if (!selected.length) return;
+      for (const entry of selected) {
+        entry.value.value = bulkType.value;
+        updateEntry(entry);
+      }
+      updateDraftStatus();
+      ctx.toast?.(`${count(selected.length)}명에게 활동 종류를 적용했습니다. 활동 상태 저장을 눌러 반영하세요.`, 'info');
+    }, 'primary') : null;
+    if (canWrite) {
+      fields.push(selectAll, bulkType, apply);
+      selectAll.addEventListener('change', () => {
+        for (const entry of entries) if (!entry.row.hidden) entry.check.checked = selectAll.checked;
+        updateSelection();
+      });
+      bulkType.addEventListener('change', updateSelection);
+    }
+
+    function updateSelection() {
+      if (!canWrite) return;
+      const visible = entries.filter(entry => !entry.row.hidden);
+      const selected = visible.filter(entry => entry.check.checked).length;
+      selectedCount.textContent = `선택 ${count(selected)}명`;
+      selectAll.checked = visible.length > 0 && selected === visible.length;
+      selectAll.indeterminate = selected > 0 && selected < visible.length;
+      selectAll.disabled = saving || !visible.length;
+      apply.disabled = saving || !selected || !bulkType.value;
+    }
+
+    function updateEntry(entry) {
+      if (entry.value.value === entry.stored) activityDraft.delete(entry.member.employeeId);
+      else activityDraft.set(entry.member.employeeId, entry.value.value);
+      entry.row.dataset.edited = String(entry.value.value !== entry.stored);
+    }
+
+    function updateDraftStatus() {
+      save.disabled = !activityDraft.size;
+      saveStatus.textContent = activityDraft.size ? `${count(activityDraft.size)}명 변경` : lastSave || '변경 사항 없음';
+      updateProgress();
+    }
 
     function updateProgress() {
       const recorded = context.members.filter(({ employeeId, status }) => activityDraft.has(employeeId)
@@ -218,21 +268,18 @@ export async function mount(ctx) {
       const current = activityDraft.has(member.employeeId) ? activityDraft.get(member.employeeId) : stored;
       const value = canWrite ? select([['', '미기록'], ...activityOptions()], current, { 'aria-label': `${member.name} 활동 상태` })
         : h('span', { class: 'badge', text: activityOptions().find(([key]) => key === stored)?.[1] || '미기록' });
-      const row = h('li', { 'data-edited': String(current !== stored) }, h('div', {}, h('strong', { text: member.name }),
+      const check = canWrite ? h('input', { type:'checkbox', 'aria-label':member.name+' 선택', onchange:updateSelection }) : null;
+      const row = h('li', { 'data-edited': String(current !== stored) },
+        check ? h('label', { class:'daily-roster-check' }, check) : null,
+        h('div', { class:'daily-roster-name' }, h('strong', { text: member.name }),
         member.className ? h('span', { class: 'muted', text: member.className }) : null), value);
+      const entry = { member, stored, value, check, row };
+      entries.push(entry);
       if (canWrite) {
-        fields.push(value);
+        fields.push(value, check);
         value.addEventListener('change', () => {
-          if (value.value === stored) activityDraft.delete(member.employeeId);
-          else activityDraft.set(member.employeeId, value.value);
-          save.disabled = !activityDraft.size;
-          row.dataset.edited = String(value.value !== stored);
-          saveStatus.textContent = activityDraft.size ? `${count(activityDraft.size)}명 변경` : lastSave || '변경 사항 없음';
-          updateProgress();
-          if (rosterFilter) {
-            filterRows();
-            if (row.hidden) filterStatus.focus({ preventScroll: true });
-          }
+          updateEntry(entry);
+          updateDraftStatus();
         });
       }
       return row;
@@ -240,28 +287,21 @@ export async function mount(ctx) {
     updateProgress();
     function filterRows() {
       let visible = 0;
-      rows.forEach((row, index) => {
-        const member = context.members[index];
-        const edited = activityDraft.has(member.employeeId);
-        const recorded = edited ? activityDraft.get(member.employeeId) !== '' : member.status != null;
-        const matchesStatus = rosterFilter === 'unrecorded' ? !recorded : rosterFilter === 'edited' ? edited : true;
-        row.hidden = !matchesStatus || !anyText(member, rosterSearch.trim(), ['name', 'className']);
+      for (const {row, member, check} of entries) {
+        row.hidden = !anyText(member, rosterSearch.trim(), ['name', 'className']);
+        if (row.hidden && check) check.checked = false;
         if (!row.hidden) visible++;
-      });
-      noMembers.textContent = rosterSearch.trim() ? '검색 조건에 맞는 구성원이 없습니다.'
-        : rosterFilter === 'edited' ? '변경한 구성원이 없습니다.' : '미기록 구성원이 없습니다.';
+      }
+      noMembers.textContent = '검색 조건에 맞는 구성원이 없습니다.';
       noMembers.hidden = visible > 0 || total === 0;
+      updateSelection();
     }
     search.addEventListener('input', () => {
       rosterSearch = search.value;
       filterRows();
     });
-    filterStatus.addEventListener('change', () => {
-      rosterFilter = filterStatus.value;
-      filterRows();
-    });
-    ctx.viewState?.bind('daily.roster.filters',{search,filterStatus},{afterRestore(){
-      rosterSearch=search.value;rosterFilter=filterStatus.value;
+    ctx.viewState?.bind('daily.roster.filters',{search},{afterRestore(){
+      rosterSearch=search.value;
     }});
     filterRows();
     const form = h('form', { onsubmit: async (event) => {
@@ -276,21 +316,29 @@ export async function mount(ctx) {
         context = await ctx.api.put(API + '/data/activities', { ...scope, activities });
         activityDraft.clear();
         lastSave = `${count(activities.length)}명 저장됨`;
+        saving = false;
         renderView();
         content.querySelector('.daily-save-message')?.focus({ preventScroll: true });
       } catch (error) {
         saveStatus.replaceChildren(notice('error', errorMessage(error)));
         save.disabled = false;
         save.textContent = '활동 상태 저장';
-        for (const control of fields) control.disabled = false;
       } finally {
         saving = false;
+        if (form.isConnected) {
+          for (const control of fields) control.disabled = false;
+          updateSelection();
+        }
       }
-    } }, rows.length ? h('ul', { class: 'daily-report-list daily-roster' }, rows) : h('p', { class: 'daily-empty', text: '선택한 일자의 구역 명부가 없습니다.' }),
+    } }, canWrite && rows.length ? h('div', { class:'daily-roster-selection' },
+      h('label', {}, selectAll, h('span', { text:'조회된 구성원 전체 선택' })), selectedCount) : null,
+    rows.length ? h('ul', { class: 'daily-report-list daily-roster'+(canWrite?' daily-roster-selectable':'') }, rows) : h('p', { class: 'daily-empty', text: '선택한 일자의 구역 명부가 없습니다.' }),
     noMembers, canWrite && rows.length ? h('div', { class: 'daily-save-bar' }, saveStatus, save) : null);
     return h('section', { class: 'panel daily-activity-panel' }, heading('구성원 활동 상태'), rows.length ? h('div', { class: 'daily-roster-toolbar' },
-      h('div', { class: 'daily-roster-progress' }, completion, progress), field('구성원 검색', search),
-      field('활동 상태 보기', filterStatus)) : null, form);
+      h('div', { class: 'daily-roster-progress' }, completion, progress),
+      h('div', { class:'daily-roster-search' }, field('구성원 검색', search)),
+      canWrite ? h('div', { class:'daily-roster-bulk' }, field('활동 종류', bulkType), apply) : null) : null,
+      canWrite && rows.length ? h('p', { class:'muted daily-roster-bulk-help', text:'구성원을 체크하고 선택 적용한 뒤, 활동 상태 저장을 눌러 반영하세요.' }) : null, form);
   }
 
   function editTarget(kind, target) {
@@ -447,9 +495,9 @@ export async function mount(ctx) {
         const sections = kinds.map(([code,label]) => ({code,label,entries:group.rows.filter(item=>item.kind === code)}));
         destination.append(h('details',{open:Boolean(group.rows.length),class:'daily-stage-results'},
           h('summary',{},h('span',{class:'daily-stage-title'},h('strong',{text:group.label}),
-            h('span',{class:'daily-stage-total',text:'전체 '+count(group.rows.length)+'명'})),
+            h('span',{class:'daily-stage-total',text:'전체 '+count(group.rows.length)+'명'}),
             h('span',{class:'daily-stage-counts'},sections.map(({code,label,entries})=>
-              h('span',{class:'daily-stage-count daily-stage-count-'+code.toLowerCase(),text:label+' '+count(entries.length)+'명'})))),
+              h('span',{class:'daily-stage-count daily-stage-count-'+code.toLowerCase(),text:label+' '+count(entries.length)+'명'}))))),
           sections.filter(({entries})=>entries.length).map(({label,entries})=>h('section',{class:'daily-stage-group'},
             h('h4',{text:label + ' ' + count(entries.length) + '명'}), h('ul',{class:'daily-report-list'},entries.map(item=>item.row))))));
       }

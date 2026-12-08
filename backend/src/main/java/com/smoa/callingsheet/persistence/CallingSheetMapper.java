@@ -23,10 +23,11 @@ public interface CallingSheetMapper {
             @Param("districts") List<Map<String, String>> districts);
 
     Map<String, Object> selectSheetById(@Param("id") long id, @Param("scopeUnassigned") boolean scopeUnassigned,
-            @Param("districts") List<Map<String, String>> districts);
+            @Param("districts") List<Map<String, String>> districts, @Param("includeDeleted") boolean includeDeleted);
 
     List<Map<String, Object>> selectRounds(@Param("ids") List<Long> ids,
-            @Param("scopeUnassigned") boolean scopeUnassigned, @Param("districts") List<Map<String, String>> districts);
+            @Param("scopeUnassigned") boolean scopeUnassigned, @Param("districts") List<Map<String, String>> districts,
+            @Param("includeDeleted") boolean includeDeleted);
 
     List<String> selectDistinctStatuses(@Param("scopeUnassigned") boolean scopeUnassigned,
             @Param("districts") List<Map<String, String>> districts, @Param("limit") int limit);
@@ -51,6 +52,7 @@ public interface CallingSheetMapper {
             @Param("scopeUnassigned") boolean scopeUnassigned, @Param("districts") List<Map<String, String>> districts);
 
     int updateSheet(Map<String, Object> row);
+    int setDeleted(Map<String, Object> row);
 
     int upsertRound(Map<String, Object> row);
 

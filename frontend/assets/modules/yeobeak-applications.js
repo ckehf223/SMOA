@@ -139,7 +139,7 @@ export async function mount(ctx) {
   h('div', { class: 'ya-filter-actions' }, submit, reset),
   h('div', { class: 'ya-period-buttons', role: 'group', 'aria-label': '조회 기간 빠른 선택' },
       ...weekNavigation(from, to, calendar, () => { updateBounds(); form.requestSubmit(); }),
-      [['today','오늘'],['week','금주'],['month','금월'],['all','전체']].map(([period,label]) => button(label, () => {
+      [['today','오늘'],['yesterday','어제'],['week','금주'],['month','금월'],['all','전체']].map(([period,label]) => button(label, () => {
         [from.value,to.value]=calendarPeriod(period,calendar?.weekStart,calendar?.today);
         for(const control of [from,to])control.dispatchEvent(new Event('input',{bubbles:true}));
         updateBounds();form.requestSubmit();
@@ -213,7 +213,7 @@ export async function mount(ctx) {
       { label: '선호 장소', render: (row) => display(row.location) },
       { label: '연락처', render: (row) => row.phone || contact(row.phoneLast4) },
       { label: '배정 구역', render: assignment },
-      { label: '합자 판별', render: row => h('button',{class:'btn small',type:'button','aria-label':display(row.name)+' 합자 판별 보기',onclick:event=>openDetail(row,event.currentTarget,'qualification')},qualificationBadge(row.qualificationDecision)) },
+      { label: '합자 판별', render: row => h('button',{class:'ya-qualification-button',type:'button','aria-label':display(row.name)+' 합자 판별 보기',onclick:event=>openDetail(row,event.currentTarget,'qualification')},qualificationBadge(row.qualificationDecision)) },
       ...((ctx.programId==='applicationReview'?ctx.permissions:ctx.me?.permissions?.applicationReview)?.write ? [{label:'재상신',render:row=>h('button',{class:'btn small',type:'button',text:'재상신',onclick:event=>openDetail(row,event.currentTarget,'resubmission')})}] : []),
     ], items), 0);
     grid.classList.add('ya-table');

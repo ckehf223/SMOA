@@ -25,6 +25,7 @@ function socialPeriod(values, weekStart) {
     const dates = currentDates();
     [from.value, to.value] = key === 'to' ? [dates.to, dates.to] : calendarPeriod(key || 'all', weekStart, dates.to);
     constrain();
+    for(const control of [from,to])control.dispatchEvent(new Event('input',{bubbles:true}));
     from.form.requestSubmit();
   } });
   from.addEventListener('input', constrain);
@@ -35,7 +36,7 @@ function socialPeriod(values, weekStart) {
     h('div', { class: 'report-date-pair' }, field('시작일', from), field('종료일', to)),
     h('div', { class: 'report-presets' },
       ...weekNavigation(from, to, { weekStart }),
-      preset('오늘', 'to'), preset('금주', 'week'), preset('금월', 'month'), preset('전체', '')));
+      preset('오늘', 'to'), preset('어제', 'yesterday'), preset('금주', 'week'), preset('금월', 'month'), preset('전체', '')));
 }
 
 function summary(data) {

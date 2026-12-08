@@ -93,6 +93,8 @@ export async function mount(ctx) {
   if (!root.isConnected) return;
   root.classList.toggle('calling-sheet-round-preview', opts.roundResultsEnabled === true);
   const assignmentOnly = opts.assignmentOnly === true;
+  const canDelete = opts.canDelete === true || (opts.canDelete == null && opts.canWrite && !assignmentOnly);
+  const deletionPending = new Set();
   root.classList.toggle('calling-sheet-assignment-mode', assignmentOnly);
   const otherStatuses = [...new Set((opts.statuses || []).map(statusValue))]
     .filter((value) => value && !STATUS_LABELS.has(value)).map((value) => [value, value]);
@@ -254,8 +256,9 @@ export async function mount(ctx) {
     filterDetails,
     h('div', { class: 'row calling-sheet-filter-actions' }, h('button', { type: 'submit', class: 'btn primary' }, icon('search'), '조회'),
       button('초기화', resetFilters),
-      opts.canWrite && !assignmentOnly ? h('label', { class: 'calling-sheet-trash' }, controls.trash, ' 휴지통만 조회') : null));
+      canDelete ? h('label', { class: 'calling-sheet-trash' }, controls.trash, ' 휴지통만 조회') : null));
   controls.callStatus.addEventListener('change', apply);
+  controls.trash.addEventListener('change', apply);
   filters.addEventListener('input',rememberView);filters.addEventListener('change',rememberView);
   const actions = ctx.pageActions || filters.querySelector('.calling-sheet-filter-actions');
   if (exportResults) {
@@ -412,10 +415,12 @@ export async function mount(ctx) {
   }
 
   const primary = [
-    { key: 'targetName', label: '대상자', width: 'name', render: (r) => button(r.targetName, (event) => {
+    { key: 'targetName', label: '대상자', width: 'name', render: (r) => h('div', {class:'calling-sheet-target-cell'},button(r.targetName, (event) => {
       editorTrigger = event.currentTarget;
       void showDetail(r);
-    }, 'calling-sheet-target-button') },
+    }, 'calling-sheet-target-button'), canDelete ? h('button', {type:'button',class:r.deleted?'btn small':'btn small danger',
+      text:r.deleted?'복구':'삭제', 'aria-label':r.targetName+(r.deleted?' 콜링시트 복구':' 콜링시트 삭제'),
+      onclick:event=>void changeDeletion(r,event.currentTarget)}) : null) },
     { key: 'phone', label: '연락처', width: 'phone', render: phoneCell },
     attempts ? { key: 'callStatus', label: '콜링 상태', width: 'status', render: r => statusLabel(r.callStatus) } : editable('callStatus', '콜링 상태', 'status', 20),
     attempts ? { key: 'callResult', label: '최신 콜링 결과', width: 'text', render: attempts.resultCell } : editable('callResult', '콜링 결과', 'text', 100),
@@ -651,17 +656,6 @@ export async function mount(ctx) {
         .map(({ key, label }) => [label, key === 'callStatus' ? statusLabel(r[key]) : r[key]]);
       details.push([REMARKS_LABEL, r.applicationRemarks ?? row.applicationRemarks]);
       details.push(['구역', districtName(r)], ['연락처', displayPhone(row)], ['등록일', r.createdAt], ['수정일', r.updatedAt]);
-      const change = async (restore) => {
-        if (!confirmAction(restore ? '이 자료를 복구하시겠습니까?' : '이 자료를 휴지통으로 이동하시겠습니까?')) return;
-        await guarded(async () => {
-          const version = `?rowVersion=${r.rowVersion}`;
-          if (restore) await ctx.api.post(`${BASE}/items/${r.id}/undelete${version}`);
-          else await ctx.api.del(`${BASE}/items/${r.id}${version}`);
-          closeEditor();
-          ctx.toast(restore ? '복구했습니다.' : '휴지통으로 이동했습니다.', 'success');
-          await load();
-        });
-      };
       const historicalRounds = r.rounds.filter(entry => !roundOptions.some(option => option.code === entry.code));
       openEditor(`${r.targetName} 상세`, h('dl', { class: 'grid2' }, details.map(([label, value]) => h('div', {},
         h('dt', { class: 'field-label', text: label }), h('dd', { text: value || '—' })))),
@@ -677,11 +671,35 @@ export async function mount(ctx) {
           } else if (assignmentOnly || attempts) showAssignments(r);
           else showEditor(r);
         }, 'btn primary') : null,
-        opts.canWrite && !assignmentOnly ? button(r.deleted ? '복구' : '삭제', () => change(r.deleted), r.deleted ? 'btn' : 'btn danger') : null,
+        canDelete ? button(r.deleted ? '복구' : '삭제', event => void changeDeletion(r,event.currentTarget,true), r.deleted ? 'btn' : 'btn danger') : null,
         button('닫기', closeEditor)));
     } catch (err) {
       if (pending.isConnected) pending.replaceWith(h('div', {}, notice('error', errorMessage(err)), button('다시 조회', () => showDetail(row))));
     }
+  }
+
+  async function changeDeletion(row,trigger,inDetail=false) {
+    if(!canDelete || deletionPending.has(row.id))return;
+    if(drafts.has(row.id)) {ctx.toast('이 행의 수정 내용을 먼저 저장하거나 되돌린 뒤 삭제해 주세요.','warn');return;}
+    const restore=Boolean(row.deleted);
+    if(!confirmAction(restore?`${row.targetName} 콜링시트를 복구하시겠습니까?`:
+      `${row.targetName} 콜링시트를 휴지통으로 이동하시겠습니까? 원신청서·대상자·콜링 이력은 보관되며, 휴지통에서 복구할 수 있습니다.`))return;
+    deletionPending.add(row.id);trigger.disabled=true;
+    try{
+      const version='?rowVersion='+encodeURIComponent(row.rowVersion);
+      if(restore)await ctx.api.post(`${BASE}/items/${encodeURIComponent(row.id)}/undelete${version}`);
+      else await ctx.api.del(`${BASE}/items/${encodeURIComponent(row.id)}${version}`);
+      if(inDetail)closeEditor();
+      ctx.toast(restore?'콜링시트를 복구했습니다.':'콜링시트를 휴지통으로 이동했습니다.','success');
+      await load();
+    }catch(error){
+      ctx.toast(errorMessage(error),'error');
+      if(error.status===409){
+        if(inDetail)closeEditor();
+        await load();
+      }
+    }
+    finally{deletionPending.delete(row.id);if(trigger.isConnected)trigger.disabled=false;}
   }
 
   function assignmentForm(title, fields, save) {

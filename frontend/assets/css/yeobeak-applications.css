@@ -119,6 +119,8 @@
 .yeobeak-applications .ya-table :is(th, td) {
   vertical-align: middle;
 }
+.ya-qualification-button { display:inline-flex; align-items:center; justify-content:center; min-height:38px; padding:0; border:0; border-radius:999px; background:transparent; font:inherit; cursor:pointer; }
+@media(max-width:600px) { .ya-qualification-button { min-height:44px; } }
 
 .yeobeak-applications .ya-name {
   display: inline-flex;

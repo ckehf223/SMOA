@@ -44,6 +44,7 @@
         COALESCE(S.MANPIK_INFO, '') AS manpikInfo, S.OWNER_USER_ID AS assignedUserId,
         COALESCE(U.USER_NAME_HAN, '') AS assignedUserName,
         S.PHONE_LAST4 AS phoneLast4, S.ROW_VERSION AS rowVersion,
+        (COALESCE(JSON_VALUE(S.SOURCE_ENC,'$.f._dailyDeletion.status'),'') = 'TRASHED') AS deleted,
         DATE_FORMAT(COALESCE(S.APPLIED_DTTM, S.SYS_RUSR_DTTM), '%Y-%m-%dT%H:%i:%sZ') AS createdAt,
         DATE_FORMAT(S.SYS_MUSR_DTTM, '%Y-%m-%dT%H:%i:%sZ') AS updatedAt
     </sql>
@@ -73,7 +74,19 @@
              so unrelated multi-megabyte report snapshots never enter qualification parsing. -->
         AND NOT EXISTS (SELECT 1 FROM SYSCFG QC WHERE QC.CONFIG_CODE LIKE 'QAPP!_%' ESCAPE '!'
             AND QC.CONFIG_CODE=CONCAT('QAPP_',S.APPLICATION_ID) AND JSON_VALUE(QC.CONFIG_VALUE,'$.status') IN ('PENDING','CANCELLED'))
-        AND COALESCE(JSON_VALUE(S.SOURCE_ENC,'$.f._dailyDeletion.status'),'') != 'APPROVED'
+        <!-- Reuse the existing visibility lookup: permanent daily cleanup never enters the trash.
+             Keep this in the common scope so lists, secrets, assignments, counts and exports agree. -->
+        <choose>
+            <when test="_parameter.containsKey(&quot;includeDeleted&quot;) and includeDeleted">
+                AND COALESCE(JSON_VALUE(S.SOURCE_ENC,'$.f._dailyDeletion.status'),'') != 'APPROVED'
+            </when>
+            <when test="_parameter.containsKey(&quot;f&quot;) and f != null and f.trash">
+                AND COALESCE(JSON_VALUE(S.SOURCE_ENC,'$.f._dailyDeletion.status'),'') = 'TRASHED'
+            </when>
+            <otherwise>
+                AND COALESCE(JSON_VALUE(S.SOURCE_ENC,'$.f._dailyDeletion.status'),'') NOT IN ('APPROVED','TRASHED')
+            </otherwise>
+        </choose>
         AND (1 = 0
         <if test="scopeUnassigned"> OR (S.ORG_MSTR_CODE IS NULL AND S.ORG_CODE IS NULL) </if>
         <foreach collection="districts" item="district">
@@ -324,6 +337,14 @@
             ROW_VERSION = ROW_VERSION + 1, SYS_MUSR_ID = #{sysUserId}, SYS_MUSR_IP = #{sysIp}, SYS_MUSR_DTTM = #{sysAt}
         </set>
         WHERE S.SHEET_ID = #{id} AND S.ROW_VERSION = #{expectedVersion}
+        <include refid="scope"/>
+    </update>
+
+    <update id="setDeleted">
+        UPDATE CALLING_SHEET S SET SOURCE_ENC=#{sourceEnc}, ROW_VERSION=ROW_VERSION+1,
+            SYS_MUSR_ID=#{sysUserId},SYS_MUSR_IP=#{sysIp},SYS_MUSR_DTTM=#{sysAt}
+        WHERE S.SHEET_ID=#{id} AND S.ROW_VERSION=#{expectedVersion}
+          AND (COALESCE(JSON_VALUE(S.SOURCE_ENC,'$.f._dailyDeletion.status'),'') = 'TRASHED') = #{wasDeleted}
         <include refid="scope"/>
     </update>
 

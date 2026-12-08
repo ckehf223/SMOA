@@ -26,7 +26,18 @@
 .daily-roster > li { display: grid; grid-template-columns: minmax(0, 1fr) max-content; padding-inline: 8px; }
 .daily-roster > li[data-edited="true"] { background: color-mix(in srgb, var(--primary) 8%, var(--panel)); }
 .daily-roster > li > div:first-child { align-items: baseline; }
-.daily-roster-toolbar { display: grid; grid-template-columns: minmax(7rem, 13rem) minmax(7rem, 19rem) minmax(8rem, 12rem); align-items: end; gap: 10px 15px; margin-block: 0 8px; }
+.daily-roster-selectable > li { grid-template-columns:28px minmax(0,1fr) max-content; }
+.daily-roster-name { display:flex; flex-wrap:wrap; align-items:baseline; gap:3px 8px; min-width:0; }
+.daily-roster-check { display:grid; place-items:center; min-height:44px; cursor:pointer; }
+.daily-roster-selection { display:flex; flex-wrap:wrap; align-items:center; gap:6px 18px; padding-inline:8px; border-bottom:1px solid var(--line); }
+.daily-roster-selection > label { display:inline-flex; align-items:center; gap:8px; min-height:44px; cursor:pointer; }
+.daily-roster-selected-count { font-size:13px; font-weight:700; }
+.daily-roster-toolbar { display: grid; grid-template-columns: minmax(7rem, 13rem) minmax(7rem, 19rem) minmax(17rem, 1fr); align-items: end; gap: 10px 15px; margin-block: 0 8px; }
+.daily-roster-toolbar:not(:has(.daily-roster-bulk)) { grid-template-columns:minmax(7rem,13rem) minmax(7rem,19rem); }
+.daily-roster-bulk { display:flex; align-items:flex-end; gap:8px; min-width:0; }
+.daily-roster-bulk > .field { flex:1 1 10rem; }
+.daily-roster-bulk > .btn { flex:0 0 auto; min-height:38px; }
+.daily-roster-bulk-help { font-size:12px; margin:6px 0; }
 .daily-roster-progress { display: grid; gap: 5px; align-content: center; min-height: 44px; }
 .daily-roster-progress strong { color: var(--text); font-size: 13px; }
 .daily-roster-progress progress { width: 100%; height: 8px; accent-color: var(--primary); }
@@ -63,10 +74,14 @@
 .daily-evangelism dialog.panel { max-width: min(calc(100% - 24px), 520px); max-height: calc(100dvh - 24px); }
 .daily-evangelism dialog .field { margin-bottom: 10px; }
 
+@media(max-width:1050px) {
+  .daily-roster-toolbar { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .daily-roster-toolbar .daily-roster-bulk { grid-column:1/-1; }
+}
 @media (max-width: 600px) {
-  .daily-report-scope { grid-template-columns: minmax(0, 1fr) max-content; }
+  .daily-report-scope { grid-template-columns: minmax(0, 1fr); }
   .daily-report-scope .daily-district-field { grid-column: 1 / -1; grid-row: 2; }
-  .daily-report-filter-actions { grid-column: 2; grid-row: 1; }
+  .daily-report-filter-actions { grid-column: 1; grid-row: 3; justify-content:flex-end; }
   .daily-report-filter-actions .btn { min-height: 44px; padding-inline: 9px; }
   .daily-report-scope :is(input, select) { min-height: 44px; }
   .daily-report-export { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -83,6 +98,8 @@
   .daily-report-list select { min-width: 124px; min-height: 44px; max-width: 10.5rem; }
   .daily-roster-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .daily-roster-toolbar .daily-roster-progress { grid-column: 1 / -1; min-height: 0; }
+  .daily-roster-toolbar :is(.daily-roster-search,.daily-roster-bulk) { grid-column:1/-1; }
+  .daily-roster-bulk > .btn { min-height:44px; }
   .daily-roster-toolbar :is(input, select) { min-height: 44px; }
   .daily-roster > li { padding-inline: 5px; }
   .daily-report-target-actions { flex-basis: 100%; justify-content: flex-start; }
@@ -107,7 +124,7 @@
 .daily-stage-title { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 10px; }
 .daily-stage-title strong { font-size:17px; font-weight:800; }
 .daily-stage-total { font-size:13px; font-weight:650; }
-.daily-stage-counts { display:flex; flex-wrap:wrap; gap:5px; margin-inline-start:auto; }
+.daily-stage-counts { display:flex; flex-wrap:wrap; gap:5px; }
 .daily-stage-count { padding:3px 8px; border:1px solid var(--line); border-radius:5px; font-size:12px; font-weight:650; background:var(--panel); }
 .daily-stage-count-new { color:var(--ok); background:var(--ok-bg); }
 .daily-stage-count-drop { color:var(--error); background:var(--error-bg); }
@@ -115,7 +132,6 @@
 .daily-stage-group h4 { margin:8px 0 4px; font-size:14px; }
 @media(max-width:600px) {
   .daily-stage-results > summary { gap:8px; padding:11px 10px; }
-  .daily-stage-counts { flex-basis:100%; margin-inline-start:20px; }
   .daily-stage-group { padding-inline:10px; }
 }
 .daily-deletion-dialog { width:min(640px,calc(100vw - 24px)); max-height:calc(100dvh - 32px); overflow:auto; }

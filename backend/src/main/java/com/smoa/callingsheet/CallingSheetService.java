@@ -126,6 +126,7 @@ public class CallingSheetService {
         boolean assignmentOnly = repository.assignmentOnly();
         result.put("assignmentOnly", assignmentOnly);
         result.put("canWrite", write);
+        result.put("canDelete", write);
         result.put("canExport", grant.can(PROGRAM_ID, ProgramAction.EXPORT));
         result.put("sortKeys", new TreeSet<>(SheetQuery.SORT_KEYS));
         result.put("fields", java.util.Arrays.stream(SheetField.values())
@@ -228,7 +229,7 @@ public class CallingSheetService {
     public SheetRow get(AccessGrant grant, long id, boolean includeDeleted) {
         requireAction(grant, ProgramAction.READ);
         if (includeDeleted) {
-            requireFullWrite(grant);
+            requireAction(grant, ProgramAction.WRITE);
         }
         return repository.find(id, ScopeSpec.of(grant, reference), includeDeleted)
                 .orElseThrow(() -> ApiException.notFound("자료를 찾을 수 없습니다."));
@@ -350,7 +351,7 @@ public class CallingSheetService {
     }
 
     private SheetRow setDeleted(AccessGrant grant, long id, Long rowVersion, boolean deleted) {
-        requireFullWrite(grant);
+        requireAction(grant, ProgramAction.WRITE);
         if (rowVersion == null) {
             throw ApiException.badRequest("ROW_VERSION_REQUIRED", "rowVersion 이 필요합니다.");
         }
@@ -367,7 +368,8 @@ public class CallingSheetService {
             }
             ObjectNode before = JSON.createObjectNode().put("rowVersion", rowVersion).put("deleted", !deleted);
             ObjectNode after = JSON.createObjectNode().put("rowVersion", r.row().rowVersion()).put("deleted", deleted);
-            repository.appendAudit(audit(deleted ? "callingSheet.delete" : "callingSheet.undelete", id, grant,
+            // The DB repository keeps the deletion/restore history with the preserved sheet source envelope.
+            if (!repository.assignmentOnly()) repository.appendAudit(audit(deleted ? "callingSheet.delete" : "callingSheet.undelete", id, grant,
                     before.toString(), after.toString()), stamp);
             return r.row();
         });
@@ -880,9 +882,6 @@ public class CallingSheetService {
         }
         String sort = trimOrNull(params.get("sort"), 30);
         String callResult = trimOrNull(params.get("callResult"), 100);
-        if (repository.assignmentOnly() && trash) {
-            throw ApiException.badRequest("INVALID_QUERY", "운영 콜링시트는 휴지통 조회를 지원하지 않습니다.");
-        }
         if (sort != null && !SheetQuery.SORT_KEYS.contains(sort)) {
             throw ApiException.badRequest("INVALID_QUERY", "정렬 조건이 올바르지 않습니다.");
         }

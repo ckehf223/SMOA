@@ -78,7 +78,7 @@ class CallingSheetSqlContractTest {
             // Keep unrelated large report JSON out of MariaDB's materialized qualification-status set.
             assertThat(normalized(bound)).contains("WHERE QC.CONFIG_CODE LIKE 'QAPP!_%' ESCAPE '!'");
             assertThat(normalized(bound)).contains("JSON_VALUE(S.SOURCE_ENC,'$.f._dailyDeletion.status')");
-            assertThat(normalized(bound).split("FROM CALLING_SHEET S")[0]).doesNotContain("SOURCE_ENC");
+            assertThat(normalized(bound).split("FROM CALLING_SHEET S")[0]).doesNotContain("S.SOURCE_ENC AS sourceEnc");
             assertThat(parameters(bound)).contains("f.roundCode", "f.phoneLast4", "f.qLike", "f.callResultLike");
         }
         assertThat(normalized(sql("selectSheets", params))).contains(
@@ -86,6 +86,25 @@ class CallingSheetSqlContractTest {
                 "CAST(NULLIF(REGEXP_SUBSTR(S.ORG_CODE, '[0-9]+$'), '') AS DECIMAL(65, 0)) DESC , S.ORG_CODE DESC");
         params.put("districts", List.of());
         assertThat(normalized(sql("selectSheets", params))).contains("AND (1 = 0 )");
+    }
+
+    @Test void reversibleTrashSharesVisibilityAcrossReadsAndCanNeverRestorePermanentDailyCleanup() {
+        var params=new HashMap<String,Object>();
+        params.put("scopeUnassigned",false);params.put("districts",List.of(Map.of("regionCode","R1","districtCode","D1")));
+        params.put("offset",0);params.put("limit",25);params.put("id",77L);
+        params.put("f",Map.of());
+        for(String name:List.of("selectSheets","countSheets","selectStatsSummary","selectStatsByDistrict"))
+            assertThat(normalized(sql(name,params))).as(name).contains("NOT IN ('APPROVED','TRASHED')");
+        params.put("f",Map.of("trash",true));
+        for(String name:List.of("selectSheets","countSheets","selectStatsSummary","selectStatsByDistrict"))
+            assertThat(normalized(sql(name,params))).as(name).contains("'$.f._dailyDeletion.status'),'') = 'TRASHED'");
+        params.put("includeDeleted",true);
+        assertThat(normalized(sql("selectSheetById",params))).contains("!= 'APPROVED'").doesNotContain("NOT IN ('APPROVED','TRASHED')");
+        var update=sql("setDeleted",params);
+        assertThat(normalized(update)).contains("UPDATE CALLING_SHEET S SET SOURCE_ENC=?", "ROW_VERSION=ROW_VERSION+1",
+                "S.ROW_VERSION=?", "!= 'APPROVED'", "OR (S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?)")
+                .doesNotContain("DELETE FROM", "PHONE_ENC=", "PERSON_ID=", "APPLICATION_DETAIL_ENC=");
+        assertThat(parameters(update)).contains("sourceEnc","expectedVersion","wasDeleted");
     }
 
     @Test

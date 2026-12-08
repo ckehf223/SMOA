@@ -5,6 +5,11 @@
 }
 
 .activity-goal-view > .panel > form .field { min-width: 0; }
+.goals-view .report-period { border:0; padding:0; margin:0; min-width:0; }
+.goals-view .report-period legend { font-weight:700; font-size:12px; margin-bottom:5px; }
+.goals-view .report-date-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.goals-view .report-presets { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; }
+@media(max-width:360px) { .program-body.goals-view form .report-date-pair { grid-template-columns:1fr; } }
 
 .activity-goal-heading {
   display: flex;

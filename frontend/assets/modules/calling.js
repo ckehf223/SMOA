@@ -151,8 +151,8 @@ function buildFilters(ctx, options, isStats, submit) {
     ageTo.setCustomValidity('');
   } }) : null;
   const previousPeriod=ctx.viewState?.get('query-period','all');
-  let active = ['all','today','week','month',''].includes(previousPeriod)?previousPeriod:'all';
-  const periods = [['today', '오늘'], ['week', '금주'], ['month', '금월'], ['all', '전체']];
+  let active = ['all','today','yesterday','week','month',''].includes(previousPeriod)?previousPeriod:'all';
+  const periods = [['today', '오늘'], ['yesterday', '어제'], ['week', '금주'], ['month', '금월'], ['all', '전체']];
   const submitFilters = () => {
     to.setCustomValidity(from.value && to.value && from.value > to.value ? '종료일은 시작일과 같거나 이후여야 합니다.' : '');
     if (ageTo) ageTo.setCustomValidity(ageFrom.value !== '' && ageTo.value !== '' && Number(ageFrom.value) > Number(ageTo.value)
@@ -169,6 +169,7 @@ function buildFilters(ctx, options, isStats, submit) {
       const [start, end] = presetDates(key, options);
       from.value = start;
       to.value = end;
+      for(const control of [from,to])control.dispatchEvent(new Event('input',{bubbles:true}));
       setPeriod(key);
       submitFilters();
     }, 'small', { 'data-period': key, 'aria-pressed': String(key === active) })));

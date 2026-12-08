@@ -984,10 +984,12 @@ async function mountActivityTimes(ctx, options) {
   function useDates(start, end) {
     from.value = start;
     to.value = end;
+    for(const control of [from,to])control.dispatchEvent(new Event('input',{bubbles:true}));
     apply();
   }
 
-  const presets = [[now, now, '오늘'], [pastWeek, now, '최근 7일'], ['', '', '전체 기간']].map(([start, end, text]) =>
+  const yesterday = calendarPeriod('yesterday',0,now)[0];
+  const presets = [[now, now, '오늘'], [yesterday,yesterday,'어제'], [pastWeek, now, '최근 7일'], ['', '', '전체 기간']].map(([start, end, text]) =>
     [start, end, action(text, () => useDates(start, end), 'small', { 'aria-pressed': 'false' })]);
   const remembered=ctx.viewState?.bind('activity-time-query',{district,...search.controls,from,to});
 

@@ -1,6 +1,6 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { action, input } from './business-ui.js';
-import { reportNumber, reportScopeFromQuery } from './report-view.js';
+import { calendarPeriod, reportNumber, reportScopeFromQuery } from './report-view.js';
 import { icon } from '../js/icons.js';
 
 const API = '/api/programs/districtDailyReport/data/report';
@@ -175,6 +175,12 @@ export async function mount(ctx) {
   const submit = h('button', { type: 'submit', class: 'btn primary' }, icon('search'), '조회');
   const today = action('오늘', () => {
     date.value = seoulDay();
+    date.dispatchEvent(new Event('input',{bubbles:true}));
+    void load();
+  }, 'ghost');
+  const yesterday = action('어제', () => {
+    date.value=calendarPeriod('yesterday',0,seoulDay())[0];
+    date.dispatchEvent(new Event('input',{bubbles:true}));
     void load();
   }, 'ghost');
   const ariaStatus = h('div', { role: 'status' });
@@ -198,7 +204,7 @@ export async function mount(ctx) {
     const choices = { date: date.value, regionCode: override?.regionCode ?? region.value,
       districtCode: override?.districtCode ?? district.value };
     const params = new URLSearchParams(Object.entries(choices).filter(([, value]) => value));
-    submit.disabled = today.disabled = date.disabled = region.disabled = district.disabled = true;
+    submit.disabled = today.disabled = yesterday.disabled = date.disabled = region.disabled = district.disabled = true;
     reports.setAttribute('aria-busy', 'true');
     ariaStatus.replaceChildren(notice('info', '구역별 보고를 조회하는 중입니다.'));
     try {
@@ -225,7 +231,7 @@ export async function mount(ctx) {
           ? h('p', { class: 'muted', text: '아래에는 이전 조회 결과가 표시됩니다.' }) : null,
         action('다시 조회', () => load(choices))));
     } finally {
-      submit.disabled = today.disabled = date.disabled = region.disabled = false;
+      submit.disabled = today.disabled = yesterday.disabled = date.disabled = region.disabled = false;
       updateDistricts(choices.districtCode);
       reports.setAttribute('aria-busy', 'false');
     }
@@ -246,7 +252,7 @@ export async function mount(ctx) {
       ctx.viewState?.set('district-report.scope', { regionCode: '', districtCode: '' });
       ctx.viewState?.set('district-report.chart', { period: 'day', metric: 'findB' });
       void load();
-    }, 'ghost'), today, submit));
+    }, 'ghost'), today, yesterday, submit));
   region.addEventListener('change', () => updateDistricts());
   clear(ctx.container).append(form, ariaStatus, reports);
   await load(scope);

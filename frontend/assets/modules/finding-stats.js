@@ -216,6 +216,7 @@ export async function mount(ctx) {
   function preset(kind) {
     [from.value, to.value] = calendarPeriod(kind, calendar.weekStart);
     dateBounds();
+    for(const control of [from,to])control.dispatchEvent(new Event('input',{bubbles:true}));
     void load();
   }
 
@@ -230,7 +231,7 @@ export async function mount(ctx) {
   h('div', { class: 'detail-select-fields' }, field('구역', district), field('주관자 직업구분', job)),
   h('div', { class: 'detail-presets', role: 'group', 'aria-label': '빠른 기간 선택' },
     ...weekNavigation(from, to, calendar, () => { dateBounds(); void load(); }),
-    button('금주', () => preset('week')), button('금월', () => preset('month')), button('오늘', () => preset('today')), button('전체', () => preset('all')),
+    button('금주', () => preset('week')), button('금월', () => preset('month')), button('오늘', () => preset('today')), button('어제', () => preset('yesterday')), button('전체', () => preset('all')),
     button('조건 초기화', () => {
       [from.value, to.value] = calendarPeriod('week', calendar.weekStart, today());district.value = job.value = '';
       includeEmptyHours = false;rememberDisplay();dateBounds();remembered?.capture();void load();
