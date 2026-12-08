@@ -6,6 +6,11 @@ import { icon } from '../js/icons.js';
 import { seedQueryPeriod, calendarPeriod, weekNavigation } from './report-view.js';
 
 const LABELS = { ORGANIZER: '주관자', PARTICIPANT: '활동자' };
+const ROLE_PROGRAMS = { ORGANIZER: 'afterOrganizer', PARTICIPANT: 'afterParticipant' };
+function canCorrectName(ctx, report) {
+  const program = ROLE_PROGRAMS[report.role];
+  return program && (ctx.programId === program ? ctx.permissions?.write : ctx.me?.permissions?.[program]?.write);
+}
 const SCORES = [['1', '1 아니다'], ['2', '2 때때로'], ['3', '3 그렇다']];
 const CHECKS = [['yes', '예'], ['no', '아니오']];
 const MAX_RANGES = 24;
@@ -270,8 +275,9 @@ export async function mount(ctx) {
       { label: '활동 장소', key: 'location' },
       { label: '성명', key: 'name' },
       { label: organizer ? '전체 찾기' : '찾기', key: 'findings' },
-      { label: '관리', render: (report) => action('상세 보기', (event) => showReport(
-        ctx, options, report, districtLabel(report), event.currentTarget), 'small') },
+      { label: '관리', render: (report) => h('div', { class: 'actions' },
+        action('상세 보기', (event) => showReport(ctx, options, report, districtLabel(report), event.currentTarget, () => load(page)), 'small'),
+        canCorrectName(ctx, report) ? action('이름 수정', (event) => showNameCorrection(ctx, options, report, event.currentTarget, () => load(page)), 'small') : null) },
     ];
     const list = mobileRecordList(reportTable(columns, items, '사후 보고 조회 결과', '조회 조건에 맞는 보고가 없습니다.'),
       columns.findIndex(({ key }) => key === 'name'));
@@ -285,7 +291,7 @@ export async function mount(ctx) {
   await load(1);
 }
 
-function showReport(ctx, options, report, district, trigger) {
+function showReport(ctx, options, report, district, trigger, refresh) {
   const organizer = report.role === 'ORGANIZER';
   const { dialog, heading, content } = dialogWithTitle(ctx, `${LABELS[report.role]} 사후 보고`, trigger);
   const rows = [['활동일', report.date], ['구역', district], ['타임', report.slot],
@@ -311,10 +317,90 @@ function showReport(ctx, options, report, district, trigger) {
       h('li', {}, h('span', { text: question }), h('strong', { class: 'badge', text: labels[answers?.[index]] ?? '—' })))),
     h('section', { class: 'after-report-detail-section' }, h('h4', { text: organizer ? '특이사항' : '비고' }),
       h('p', { class: 'after-report-opinion', text: (organizer ? report.notes : report.remarks) || '미입력' })),
-    h('div', { class: 'record-dialog-actions actions' }, action('닫기', () => dialog.close(), 'primary')),
+    h('div', { class: 'record-dialog-actions actions' },
+      canCorrectName(ctx, report) ? action('이름 수정', () => {
+        dialog.addEventListener('close', () => showNameCorrection(ctx, options, report, trigger, refresh), { once: true });
+        dialog.close();
+      }) : null,
+      action('닫기', () => dialog.close(), 'primary')),
   );
   dialog.showModal();
   heading.focus();
+}
+
+async function showNameCorrection(ctx, options, report, trigger, refresh) {
+  const { dialog, heading, content } = dialogWithTitle(ctx, `${LABELS[report.role]} 이름 수정`, trigger);
+  const status = h('div', { role: 'status' }, notice('info', '활동일 기준 명부를 불러오는 중입니다.'));
+  const previous = h('p', { class: 'after-report-name-before' });
+  const query = input('memberSearch', '', { type: 'search', placeholder: '이름 또는 구역 검색', maxlength: 80 });
+  const member = select([['', '구성원 선택']], '', { name: 'memberId', required: true, disabled: true });
+  const submit = h('button', { type: 'submit', class: 'btn primary', text: '반영하기', disabled: true });
+  const cancel = action('취소', () => dialog.close());
+  const fields = h('fieldset', { class: 'after-report-name-fields' }, field('구성원 검색', query), field('수정할 이름', member));
+  let source;
+  let members = [];
+  let busy = false;
+  const labels = new Map(options.districts.map(district => [districtKey(district), district.label]));
+  const normalize = value => String(value || '').normalize('NFKC').replace(/\s+/g, '').toLocaleLowerCase('ko-KR');
+  function renderChoices() {
+    const selected = member.value;
+    const term = normalize(query.value);
+    const visible = members.filter(row => normalize(row.label).includes(term));
+    member.replaceChildren(h('option', { value: '', text: visible.length ? '구성원 선택' : '검색 결과가 없습니다.' }),
+      ...visible.map(row => h('option', { value: row.id, text: row.label })));
+    member.value = visible.some(row => row.id === selected) ? selected : '';
+    submit.disabled = busy || !source?.activityRows || !member.value;
+  }
+  query.addEventListener('input', renderChoices);
+  member.addEventListener('change', () => { submit.disabled = busy || !source?.activityRows || !member.value; });
+  const form = h('form', { class: 'after-report-name-form', onsubmit: async event => {
+    event.preventDefault();
+    if (busy || submit.disabled || !form.reportValidity()) return;
+    const selectedId = member.value;
+    busy = true;
+    fields.disabled = true;
+    submit.disabled = cancel.disabled = true;
+    clear(status);
+    try {
+      const applied = await ctx.api.post(`/api/programs/${ROLE_PROGRAMS[report.role]}/items/${encodeURIComponent(report.id)}/name`,
+        { memberId: selectedId, revision: source.revision });
+      dialog.close();
+      ctx.toast(`이름을 수정하고 활동기록 ${number.format(applied.activityRows)}건에 반영했습니다.`, 'ok');
+    } catch (error) {
+      clear(status).append(notice('error', errorMessage(error)));
+      busy = false;
+      fields.disabled = false;
+      cancel.disabled = false;
+      renderChoices();
+      return;
+    }
+    try { await refresh(); }
+    catch (error) { ctx.toast(errorMessage(error), 'error'); }
+  } }, previous,
+  h('p', { class: 'after-report-hint', text: '활동일 명부에서 올바른 구성원을 선택하세요. 선택한 이름과 소속을 사후 보고 및 연결된 활동기록에 함께 반영합니다.' }),
+  fields, status, h('div', { class: 'record-dialog-actions actions' }, cancel, submit));
+  content.append(form);
+  dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+  dialog.showModal();
+  heading.focus();
+  try {
+    const data = await ctx.api.get(`/api/programs/${ROLE_PROGRAMS[report.role]}/items/${encodeURIComponent(report.id)}/name-options`);
+    if (!dialog.isConnected) return;
+    source = data.source;
+    previous.textContent = `${source.date} · 현재 이름: ${source.name}`;
+    members = data.members.map(row => ({ ...row, label: `${row.name} · ${labels.get(districtKey(row)) || row.districtCode}${row.className ? ` · ${row.className}${String(row.className).endsWith('반') ? '' : '반'}` : ''}` }));
+    const duplicates = new Map();
+    members.forEach(row => duplicates.set(row.label, (duplicates.get(row.label) || 0) + 1));
+    members.forEach(row => { if (duplicates.get(row.label) > 1) row.label += ` · 구성원번호 ${row.id}`; });
+    member.disabled = false;
+    clear(status).append(notice(source.activityRows ? 'info' : 'warn', source.activityRows
+      ? `연결된 활동기록 ${number.format(source.activityRows)}건에도 함께 반영됩니다.`
+      : '연결된 활동기록이 없습니다. 관리자에게 확인해 주세요.'));
+    renderChoices();
+    query.focus();
+  } catch (error) {
+    if (dialog.isConnected) clear(status).append(notice('error', errorMessage(error)));
+  }
 }
 
 function formSection(title, ...elements) {

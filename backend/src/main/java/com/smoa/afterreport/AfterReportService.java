@@ -24,6 +24,12 @@ import com.smoa.afterreport.AfterReportData.ReportKey;
 import com.smoa.afterreport.AfterReportData.Role;
 import com.smoa.afterreport.AfterReportData.Submission;
 import com.smoa.afterreport.AfterReportData.TimeRange;
+import com.smoa.afterreport.AfterReportData.NameSource;
+import com.smoa.afterreport.AfterReportData.NameMember;
+import com.smoa.afterreport.AfterReportData.NameOptions;
+import com.smoa.afterreport.AfterReportData.NameCorrection;
+import com.smoa.afterreport.AfterReportData.NameApplied;
+import com.smoa.audit.AuditStamp;
 import com.smoa.common.ApiException;
 import com.smoa.permission.DataScope;
 import com.smoa.permission.DistrictKey;
@@ -143,6 +149,38 @@ public class AfterReportService {
         Payload payload = payload(role, body);
         return Report.from(repository.save(new Draft(new ReportKey(date, slot, district, role), payload,
                 grant.accountId())));
+    }
+
+    public NameOptions nameOptions(AccessGrant grant, String programId, String id) {
+        NameSource source = editableSource(grant, programId, id);
+        DataScope allowed = enforcer.effectiveScope(grant);
+        return new NameOptions(source, repository.nameMembers(source.date()).stream()
+                .filter(member -> allowed.allows(member.district())).toList());
+    }
+
+    public NameApplied correctName(AccessGrant grant, String programId, String id, NameCorrection body) {
+        NameSource source = editableSource(grant, programId, id);
+        if (body == null || body.memberId() == null || body.memberId().isBlank() || body.memberId().length() > 40
+                || body.revision() == null || body.revision().length() > 100) throw invalid("수정할 구성원을 선택해 주세요.");
+        if (!source.revision().equals(body.revision())) throw nameConflict();
+        NameMember member = repository.nameMembers(source.date()).stream().filter(row -> row.id().equals(body.memberId()))
+                .reduce((first, second) -> { throw invalid("활동일 명부에서 구성원을 확인할 수 없습니다."); })
+                .orElseThrow(() -> invalid("활동일 명부에서 수정할 구성원을 선택해 주세요."));
+        if (!enforcer.effectiveScope(grant).allows(member.district()))
+            throw ApiException.forbidden("OUT_OF_SCOPE", "접근할 수 없는 구역의 구성원입니다.");
+        if (source.activityRows() == 0) throw ApiException.conflict("AFTER_REPORT_NO_ACTIVITIES", "연결된 활동기록이 없습니다. 관리자에게 확인해 주세요.");
+        return repository.correctName(source, member, AuditStamp.current());
+    }
+
+    private NameSource editableSource(AccessGrant grant, String programId, String id) {
+        Role role = permit(grant, programId, true);
+        NameSource source = repository.nameSource(id, role).orElseThrow(() -> ApiException.notFound("사후 보고를 찾을 수 없습니다."));
+        if (!enforcer.effectiveScope(grant).covers(source.district())) throw ApiException.notFound("사후 보고를 찾을 수 없습니다.");
+        return source;
+    }
+
+    static ApiException nameConflict() {
+        return ApiException.conflict("AFTER_REPORT_CHANGED", "보고 또는 명부가 변경되었습니다. 이름 수정 화면을 다시 열어 주세요.");
     }
 
     private static Role permit(AccessGrant grant, String programId, boolean write) {

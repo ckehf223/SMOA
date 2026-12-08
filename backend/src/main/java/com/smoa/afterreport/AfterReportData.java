@@ -62,6 +62,23 @@ public final class AfterReportData {
 
     public record Page(List<Report> items, long total, int page, int size) {}
 
+    public record NameMember(String id, String name, String regionCode, String districtCode, String className) {
+        public DistrictKey district() { return DistrictKey.valid(regionCode, districtCode) ? new DistrictKey(regionCode, districtCode) : null; }
+        @Override public String toString() { return "AfterReportNameMember"; }
+    }
+    public record NameSource(String id, Role role, LocalDate date, String name, String memberId,
+            String regionCode, String districtCode, String revision, int activityRows) {
+        public DistrictKey district() { return DistrictKey.valid(regionCode, districtCode) ? new DistrictKey(regionCode, districtCode) : null; }
+        @Override public String toString() { return "AfterReportNameSource[id=" + id + "]"; }
+    }
+    public record NameOptions(NameSource source, List<NameMember> members) {}
+    public record NameCorrection(String memberId, String revision) {
+        @Override public String toString() { return "AfterReportNameCorrection"; }
+    }
+    public record NameApplied(String id, String name, String regionCode, String districtCode, int activityRows) {
+        @Override public String toString() { return "AfterReportNameApplied[id=" + id + "]"; }
+    }
+
     public record Analysis(List<PeriodTotals> daily, List<PeriodTotals> monthly,
             List<ChecklistTotals> checklist, long opinionCount, List<OpinionTheme> opinionThemes) {}
 

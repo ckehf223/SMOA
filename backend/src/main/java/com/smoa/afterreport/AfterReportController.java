@@ -13,6 +13,9 @@ import com.smoa.afterreport.AfterReportData.Options;
 import com.smoa.afterreport.AfterReportData.Page;
 import com.smoa.afterreport.AfterReportData.Report;
 import com.smoa.afterreport.AfterReportData.Submission;
+import com.smoa.afterreport.AfterReportData.NameOptions;
+import com.smoa.afterreport.AfterReportData.NameCorrection;
+import com.smoa.afterreport.AfterReportData.NameApplied;
 import com.smoa.security.CurrentAccount;
 
 @RestController
@@ -48,5 +51,15 @@ public class AfterReportController {
     @PostMapping("/items")
     public Report save(@PathVariable String programId, @RequestBody Submission body) {
         return service.save(CurrentAccount.require(), programId, body);
+    }
+
+    @GetMapping("/items/{id}/name-options")
+    public NameOptions nameOptions(@PathVariable String programId, @PathVariable String id) {
+        return service.nameOptions(CurrentAccount.require(), programId, id);
+    }
+
+    @PostMapping("/items/{id}/name")
+    public NameApplied correctName(@PathVariable String programId, @PathVariable String id, @RequestBody NameCorrection body) {
+        return service.correctName(CurrentAccount.require(), programId, id, body);
     }
 }

@@ -230,6 +230,10 @@
 .after-report-check-results li { padding-block: 4px; }
 .after-report-check-results li > strong { margin-inline-start: 6px; }
 .after-report-opinion { white-space: pre-wrap; overflow-wrap: anywhere; }
+.after-report-dialog .after-report-name-fields { min-inline-size: 0; margin: 12px 0; padding: 0; border: 0; display: grid; gap: 10px; }
+.after-report-name-fields :is(input,select) { inline-size: 100%; min-inline-size: 0; max-inline-size: 100%; }
+.after-report-name-before { overflow-wrap: anywhere; font-weight: 600; }
+.after-report-name-form .record-dialog-actions { flex-wrap: wrap; }
 .after-report-time-summary { display: flex; flex-wrap: wrap; gap: 6px 24px; margin: 6px 0 0; padding-inline-start: 18px; }
 .after-report-detail-section + h4 { margin-block-start: 14px; }
 

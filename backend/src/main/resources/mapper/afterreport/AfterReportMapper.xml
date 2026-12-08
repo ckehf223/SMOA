@@ -65,4 +65,49 @@
             AND R.baseDate = DATE_FORMAT(#{key.date}, '%Y%m%d') AND R.slotCode = #{key.slot}
             AND R.regionCode = #{key.district.regionCode} AND R.districtCode = #{key.district.districtCode}
     </select>
+
+    <sql id="nameReportTable">
+        <choose><when test="role.name() == 'ORGANIZER'">MANAGER_REPORT</when><otherwise>ACTIVE_REPORT</otherwise></choose>
+    </sql>
+    <sql id="nameManagerInd">
+        <choose><when test="role.name() == 'ORGANIZER'">'Y'</when><otherwise>'N'</otherwise></choose>
+    </sql>
+    <select id="findNameSource" resultType="map">
+        SELECT R.REPORT_ID AS id, R.BASE_DATE AS baseDate, R.EMPL_NAME_HAN AS name,
+            CAST(R.EMPL_ID AS CHAR) AS memberId, R.ORG_MSTR_CODE AS regionCode, R.ORG_CODE AS districtCode,
+            SHA2(JSON_ARRAY(R.REPORT_ID,R.BASE_DATE,R.`TIME`,R.EMPL_ID,R.EMPL_NAME_HAN,
+                R.ORG_MSTR_CODE,R.ORG_CODE,R.SYS_MUSR_DTTM),256) AS revision,
+            (SELECT COUNT(*) FROM ACTIVE_MSTR T WHERE T.SOURCE_REPORT_ID=R.REPORT_ID
+                AND T.MANAGER_IND=<include refid="nameManagerInd"/> AND T.BASE_DATE=R.BASE_DATE
+                AND T.ACTIVE_TYPE IN ('LB','노방')) AS activityRows
+        FROM <include refid="nameReportTable"/> R WHERE R.REPORT_ID=#{id}
+        <if test="lock">FOR UPDATE</if>
+    </select>
+    <select id="nameMembers" resultType="com.smoa.afterreport.AfterReportData$NameMember">
+        SELECT DISTINCT CAST(E.EMPL_ID AS CHAR) AS id, E.EMPL_NAME_HAN AS name,
+            E.ORG_MSTR_CODE AS regionCode, E.ORG_CODE AS districtCode, E.BAN_CODE AS className
+        FROM PSMSTR E WHERE E.EFF_DATE_FROM &lt;= #{date} AND E.EFF_DATE_TO &gt;= #{date}
+            AND E.EFF_DATE_FROM=(SELECT MAX(M.EFF_DATE_FROM) FROM PSMSTR M WHERE M.EMPL_ID=E.EMPL_ID
+                AND M.EFF_DATE_FROM &lt;= #{date} AND M.EFF_DATE_TO &gt;= #{date})
+        ORDER BY regionCode,districtCode,className,name,id
+    </select>
+    <update id="correctReportName">
+        UPDATE <include refid="nameReportTable"/> SET EMPL_ID=#{member.id},EMPL_NAME_HAN=#{member.name},
+            ORG_MSTR_CODE=#{member.regionCode},ORG_CODE=#{member.districtCode},
+            SYS_MUSR_ID=#{stamp.userId},SYS_MUSR_IP=#{stamp.ip},SYS_MUSR_DTTM=#{stamp.utcNow}
+        WHERE REPORT_ID=#{id}
+    </update>
+    <update id="correctActivityNames">
+        UPDATE ACTIVE_MSTR SET EMPL_ID=#{member.id},EMPL_NAME_HAN=#{member.name},
+            ORG_MSTR_CODE=#{member.regionCode},ORG_CODE=#{member.districtCode},BAN_CODE=#{member.className},
+            SYS_MUSR_ID=#{stamp.userId},SYS_MUSR_IP=#{stamp.ip},SYS_MUSR_DTTM=#{stamp.utcNow}
+        WHERE SOURCE_REPORT_ID=#{id} AND MANAGER_IND=<include refid="nameManagerInd"/>
+            AND BASE_DATE=#{date} AND ACTIVE_TYPE IN ('LB','노방')
+    </update>
+    <select id="countNamedActivities" resultType="int">
+        SELECT COUNT(*) FROM ACTIVE_MSTR WHERE SOURCE_REPORT_ID=#{id} AND MANAGER_IND=<include refid="nameManagerInd"/>
+            AND BASE_DATE=#{date} AND ACTIVE_TYPE IN ('LB','노방')
+            AND EMPL_ID=#{member.id} AND EMPL_NAME_HAN COLLATE utf8mb4_bin=#{member.name}
+            AND ORG_MSTR_CODE=#{member.regionCode} AND ORG_CODE=#{member.districtCode} AND BAN_CODE &lt;=&gt; #{member.className}
+    </select>
 </mapper>

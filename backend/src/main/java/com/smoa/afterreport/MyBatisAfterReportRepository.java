@@ -7,6 +7,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.stream.IntStream;
 
@@ -22,6 +23,10 @@ import com.smoa.afterreport.AfterReportData.ReportKey;
 import com.smoa.afterreport.AfterReportData.Role;
 import com.smoa.afterreport.AfterReportData.Row;
 import com.smoa.afterreport.AfterReportData.TimeRange;
+import com.smoa.afterreport.AfterReportData.NameSource;
+import com.smoa.afterreport.AfterReportData.NameMember;
+import com.smoa.afterreport.AfterReportData.NameApplied;
+import com.smoa.audit.AuditStamp;
 import com.smoa.common.ApiException;
 import com.smoa.permission.DistrictKey;
 
@@ -64,6 +69,52 @@ class MyBatisAfterReportRepository implements AfterReportRepository {
     public Row save(Draft draft) {
         var receipt = ingress.saveFromSmoa(draft);
         return decode(mapper.findSaved(Long.parseLong(receipt.reportId()), draft.key()), true);
+    }
+
+    @Override
+    public Optional<NameSource> nameSource(String id, Role role) {
+        Long key = reportId(id, role);
+        return key == null ? Optional.empty() : Optional.ofNullable(mapper.findNameSource(key, role, false)).map(row -> nameSource(row, role));
+    }
+
+    @Override
+    public List<NameMember> nameMembers(LocalDate date) {
+        return mapper.nameMembers(date.format(DateTimeFormatter.BASIC_ISO_DATE));
+    }
+
+    @Override
+    @Transactional
+    public NameApplied correctName(NameSource expected, NameMember member, AuditStamp stamp) {
+        Long id = reportId(expected.id(), expected.role());
+        Map<String, Object> locked = id == null ? null : mapper.findNameSource(id, expected.role(), true);
+        if (locked == null) throw AfterReportService.nameConflict();
+        NameSource fresh = nameSource(locked, expected.role());
+        if (!fresh.equals(expected)) throw AfterReportService.nameConflict();
+        var currentMembers = nameMembers(fresh.date()).stream().filter(row -> row.id().equals(member.id())).toList();
+        if (currentMembers.size() != 1 || !member.equals(currentMembers.getFirst())) throw AfterReportService.nameConflict();
+        if (fresh.activityRows() == 0) throw AfterReportService.nameConflict();
+        int reportRows = mapper.correctReportName(id, fresh.role(), member, stamp);
+        boolean sameIdentity = java.util.Objects.equals(fresh.memberId(), member.id()) && java.util.Objects.equals(fresh.name(), member.name())
+                && java.util.Objects.equals(fresh.district(), member.district());
+        if (reportRows != 1 && !(reportRows == 0 && sameIdentity)) throw AfterReportService.nameConflict();
+        String date = fresh.date().format(DateTimeFormatter.BASIC_ISO_DATE);
+        mapper.correctActivityNames(id, fresh.role(), date, member, stamp);
+        // Drivers may report only changed rows. Verify final identities so an unchanged reapplication also succeeds.
+        if (mapper.countNamedActivities(id, fresh.role(), date, member) != fresh.activityRows()) throw AfterReportService.nameConflict();
+        return new NameApplied(fresh.id(), member.name(), member.regionCode(), member.districtCode(), fresh.activityRows());
+    }
+
+    private static Long reportId(String id, Role role) {
+        if (id == null || role == null || !id.matches("[MA][1-9][0-9]{0,18}")
+                || id.charAt(0) != (role == Role.ORGANIZER ? 'M' : 'A')) return null;
+        try { return Long.valueOf(id.substring(1)); } catch (NumberFormatException ignored) { return null; }
+    }
+
+    private static NameSource nameSource(Map<String, Object> row, Role role) {
+        return new NameSource((role == Role.ORGANIZER ? "M" : "A") + text(row, "id"), role,
+                LocalDate.parse(text(row, "baseDate"), DateTimeFormatter.BASIC_ISO_DATE), text(row, "name"),
+                text(row, "memberId"), text(row, "regionCode"), text(row, "districtCode"), text(row, "revision"),
+                ((Number) row.get("activityRows")).intValue());
     }
 
     private static Row decode(Map<String, Object> row, boolean includeTimes) {
