@@ -11,6 +11,7 @@
   --error: #a3262a;
   --error-bg: #fde8e8;
   --ok-bg: #e4f5ea;
+  --ok: #216444;
   --radius: var(--display-panel-radius, 9px);
 }
 :root[data-theme="dark"] {
@@ -19,6 +20,7 @@
   --error: #ffb1aa;
   --error-bg: #482c33;
   --ok-bg: #1e3d35;
+  --ok: #98dfb5;
 }
 
 * { box-sizing: border-box; }

@@ -362,18 +362,11 @@
   --focus: #ffffff;
 }
 
-/* 블랙은 상태·차트·업무 화면의 고정 색도 무채색으로 맞춘다.
- * 상태명, 증감 부호, 차트의 점선은 유지해 색 없이도 의미를 구분한다. */
+/* 블랙의 화면·차트 팔레트. 상태와 단계 표식은 의미를 구분하는 색을 유지한다. */
 :root[data-design="black"][data-theme] {
   --danger: var(--ink);
   --success: var(--ink);
   --ct-amber: var(--ink);
-  --error: var(--ink);
-  --warn: var(--ink);
-  --ok: var(--ink);
-  --error-bg: var(--design-control-hover);
-  --warn-bg: var(--design-control-hover);
-  --ok-bg: var(--design-control-hover);
 }
 :root[data-design="black"][data-theme] :is(input, select, textarea) { border-color: var(--black-input-border); }
 :root[data-design="black"][data-theme] ::placeholder { color: var(--muted); opacity: 1; }
@@ -412,13 +405,11 @@
 :root[data-design="black"][data-theme] :is(.record-activity-metrics, .calling-metrics, .socialing-page .report-cards, .district-report-kpis) > :nth-child(n) {
   --work-metric-ink: var(--ink); --work-metric-tint: var(--design-control-hover);
 }
-:root[data-design="black"][data-theme] .workflow-stage { background: var(--design-control-hover); color: var(--ink); }
 :root[data-design="black"][data-theme] .finding-chart { --finding-series: var(--ink); --worker-series: var(--black-secondary-series); }
 :root[data-design="black"][data-theme] .dashboard-analysis { --dashboard-prior: var(--black-secondary-series); }
 :root[data-design="black"][data-theme] .region-weekly-trend { --trend-second: var(--black-secondary-series); }
 :root[data-design="black"][data-theme] .region-analysis { --region-negative: var(--ink); }
 :root[data-design="black"][data-theme] .region-kpi:nth-child(n) { --region-kpi-accent: var(--ink); --region-kpi-tint: var(--design-control-hover); }
-:root[data-design="black"][data-theme] .regional-state { --regional-state-foreground: var(--ink); --regional-state-background: var(--design-control-hover); }
 :root[data-design="black"][data-theme] .report-card:nth-child(n) { --metric-accent: var(--ink); }
 :root[data-design="black"][data-theme] .desktop-imports .file-panel-body .notice,
 :root[data-design="black"][data-theme] .desktop-imports .file-panel-body .notice.warn {

@@ -50,8 +50,12 @@ export async function mount(ctx) {
   let scope = { date: initial.date || seoulDay(), regionCode: initial.districtCode ? initial.regionCode : '',
     districtCode: initial.districtCode };
   let context;
-  let deletionRows=[];
-  let holdRows=[];
+  let deletionRows=null;
+  let deletionRequest;
+  let holdRows=null;
+  let holdRequest;
+  let holdOpen=false;
+  let loadVersion=0;
   let confirmations={regions:[]};
   const isAdmin=Boolean(ctx.me?.admin);
   const views = VIEWS.filter(([key]) => key !== 'deletions' || isAdmin)
@@ -155,14 +159,11 @@ export async function mount(ctx) {
         next = { date: data.date, regionCode, districtCode };
         data = await ctx.api.get(API + '/data/context?' + scopeQuery(next));
       }
-      const [progress,deletions,holds]=await Promise.all([
-        ctx.api.get(API+'/data/confirmations?'+scopeQuery({date:data.date})),
-        isAdmin?ctx.api.get(API+'/data/deletion-requests?status=ALL'):Promise.resolve([]),
-        next.districtCode?ctx.api.get(API+'/data/holds?'+scopeQuery({regionCode:next.regionCode,districtCode:next.districtCode})):Promise.resolve({items:[]}),
-      ]);
+      const progress=await ctx.api.get(API+'/data/confirmations?'+scopeQuery({date:data.date}));
       confirmations=progress;
-      deletionRows=deletions;
-      holdRows=holds.items||[];
+      ++loadVersion;
+      deletionRows=holdRows=null;
+      deletionRequest=holdRequest=null;
       context = data;
       canWrite = writeGranted && !data.confirmed;
       if (data.confirmed) activityDraft.clear();
@@ -314,14 +315,40 @@ export async function mount(ctx) {
       { ...scope, ...values, revision: target.revision }), () => load(scope, { keepDraft: true }),{submitText:'일보에 임시 저장'});
   }
 
-  function renderPendingIntake() {
-    if (!holdRows.length) return null;
-    return h('section', { class: 'panel daily-held-panel' }, heading('구역 보류함', h('span', { class: 'table-title-count', text: count(holdRows.length)+'건' })),
-      h('p',{class:'muted',text:'구역에서 직접 보류한 대상자입니다. 복귀하면 오늘 날짜의 찾B로 등록됩니다.'}),
-      h('ul',{class:'daily-report-list'},holdRows.map(held=>h('li',{},
+  function renderHoldPanel() {
+    if (!scope.districtCode) return null;
+    const version=loadVersion, selected={...scope};
+    const total=h('span',{class:'muted daily-held-count',text:holdRows?count(holdRows.length)+'건':'열어서 조회'});
+    const body=h('div',{class:'daily-held-body',role:'status'});
+    const panel=h('details',{class:'panel daily-held-panel',open:holdOpen},
+      h('summary',{},h('strong',{text:'구역 보류함'}),total),body);
+    async function populate(){
+      if(!panel.open||!panel.isConnected)return;
+      body.replaceChildren(notice('info','구역 보류함을 조회하는 중입니다.'));
+      body.setAttribute('aria-busy','true');
+      try{
+        if(!holdRows){
+          const request=holdRequest ||= ctx.api.get(API+'/data/holds?'+scopeQuery({regionCode:selected.regionCode,districtCode:selected.districtCode}));
+          const data=await request;
+          if(version!==loadVersion||!ctx.container.isConnected)return;
+          holdRows=data.items||[];
+        }
+        if(!panel.isConnected)return;
+        total.textContent=count(holdRows.length)+'건';
+        body.replaceChildren(h('p',{class:'muted',text:'구역에서 직접 보류한 대상자입니다. 복귀하면 오늘 날짜의 찾B로 등록됩니다.'}),
+          holdRows.length?h('ul',{class:'daily-report-list'},holdRows.map(held=>h('li',{},
         h('div',{},h('strong',{text:held.name}),badge('보류','warn'),h('span',{class:'muted',text:'보류일 '+held.date}),
           held.reason?h('p',{class:'daily-held-reason',text:held.reason}):null),
-        writeGranted?action('찾B로 복귀',()=>restoreHold(held),'small primary'):null))));
+        writeGranted?action('찾B로 복귀',()=>restoreHold(held),'small primary'):null))):notice('info','구역에서 보류한 대상자가 없습니다.'));
+      }catch(error){
+        if(version!==loadVersion)return;
+        holdRequest=null;
+        if(!panel.isConnected)return;
+        body.replaceChildren(notice('error',errorMessage(error)),action('보류함 다시 조회',()=>void populate(),'small'));
+      }finally{body.removeAttribute('aria-busy');}
+    }
+    panel.addEventListener('toggle',()=>{if(panel.isConnected){holdOpen=panel.open;if(panel.open)void populate();}});
+    return panel;
   }
 
   async function restoreHold(held){
@@ -352,6 +379,7 @@ export async function mount(ctx) {
       try{
         await ctx.api.post(API+'/data/targets/'+encodeURIComponent(target.personId)+'/hold',request);
         dialog.close();ctx.toast?.('보류건으로 이동했습니다. 원본과 이력은 보관합니다.','success');
+        holdOpen=true;
         await load(heldScope,{keepDraft:true});
       }catch(error){
         const uncertain=!error.status||error.status>=500;
@@ -378,7 +406,7 @@ export async function mount(ctx) {
     const rows = context.targets.filter((target) => !focusedTarget || target.personId === focusedTarget).map((target) => {
       const dropped = target.status === 'DROPPED';
       const pending = context.pendingChanges?.includes(target.personId);
-      const requestable=canWrite&&target.stageCode==='CB'&&!dropped;
+      const requestable=canWrite&&target.stageCode==='CB'&&target.reportGroup==='NEW'&&!dropped;
       const holdable=canWrite&&target.stageCode==='CB'&&target.reportGroup==='NEW'&&!dropped;
       const actions = canWrite || requestable ? h('div', { class: 'actions daily-report-target-actions' },
         canWrite ? action('정보 수정', () => editTarget('edit',target), 'small') : null,
@@ -416,10 +444,12 @@ export async function mount(ctx) {
       clear(destination);
       for (const group of groups.values()) {
         if (!group.rows.length && (search.value.trim() || focusedTarget)) continue;
-        const sections = kinds.map(([code,label]) => ({label,entries:group.rows.filter(item=>item.kind === code)}));
-        const summary = sections.map(({label,entries})=>label + ' ' + count(entries.length)).join(' · ');
+        const sections = kinds.map(([code,label]) => ({code,label,entries:group.rows.filter(item=>item.kind === code)}));
         destination.append(h('details',{open:Boolean(group.rows.length),class:'daily-stage-results'},
-          h('summary',{},h('strong',{text:group.label}),h('span',{class:'daily-stage-counts',text:summary})),
+          h('summary',{},h('span',{class:'daily-stage-title'},h('strong',{text:group.label}),
+            h('span',{class:'daily-stage-total',text:'전체 '+count(group.rows.length)+'명'})),
+            h('span',{class:'daily-stage-counts'},sections.map(({code,label,entries})=>
+              h('span',{class:'daily-stage-count daily-stage-count-'+code.toLowerCase(),text:label+' '+count(entries.length)+'명'})))),
           sections.filter(({entries})=>entries.length).map(({label,entries})=>h('section',{class:'daily-stage-group'},
             h('h4',{text:label + ' ' + count(entries.length) + '명'}), h('ul',{class:'daily-report-list'},entries.map(item=>item.row))))));
       }
@@ -619,7 +649,7 @@ export async function mount(ctx) {
       button.tabIndex = active ? 0 : -1;
       if (index === 0) button.textContent = activityDraft.size ? `구성원 활동 (${count(activityDraft.size)})` : VIEWS[0][1];
       if (views[index][0] === 'deletions') {
-        const pending=deletionRows.filter(r=>r.status==='PENDING').length;
+        const pending=(deletionRows||[]).filter(r=>r.status==='PENDING').length;
         button.textContent=pending?`삭제 내역 (검토 대기 ${count(pending)})`:'삭제 내역';
       }
       if (active) content.setAttribute('aria-labelledby', button.id);
@@ -627,9 +657,9 @@ export async function mount(ctx) {
     clear(content);
     clear(confirmation);
     renderConfirmationControls();
-    if(view==='deletions') {content.append(deletionList(ctx,deletionRows,()=>load(scope,{keepDraft:true})));return;}
+    if(view==='deletions') {void showDeletions(loadVersion);return;}
     if (view === 'targets' && context) {
-      const pending = focusedTarget ? null : renderPendingIntake();
+      const pending = focusedTarget ? null : renderHoldPanel();
       if (pending) content.append(pending);
       if (scope.districtCode) {
         content.append(renderTargets());
@@ -641,6 +671,28 @@ export async function mount(ctx) {
       content.append(notice('info', context?.districts.length ? '구역과 일자를 선택한 뒤 조회하세요.' : '조회할 수 있는 구역이 없습니다.'));
     } else if (view === 'activities') content.append(renderActivities());
     else void showReport(id);
+  }
+
+  async function showDeletions(version){
+    const result=h('div',{},notice('info','삭제 내역을 조회하는 중입니다.'));
+    content.append(result);
+    try{
+      if(!deletionRows){
+        const rows=await (deletionRequest ||= ctx.api.get(API+'/data/deletion-requests?status=ALL'));
+        if(version!==loadVersion||!ctx.container.isConnected)return;
+        deletionRows=rows;
+      }
+      if(!result.isConnected)return;
+      result.replaceChildren(deletionList(ctx,deletionRows,()=>load(scope,{keepDraft:true})));
+      const pending=deletionRows.filter(r=>r.status==='PENDING').length;
+      const button=tabButtons[views.findIndex(([key])=>key==='deletions')];
+      if(button)button.textContent=pending?`삭제 내역 (검토 대기 ${count(pending)})`:'삭제 내역';
+    }catch(error){
+      if(version!==loadVersion)return;
+      deletionRequest=null;
+      if(!result.isConnected)return;
+      result.replaceChildren(notice('error',errorMessage(error)),action('다시 조회',()=>{clear(content);void showDeletions(version);}));
+    }
   }
 
   await load(scope, { chooseSingleDistrict: !scope.districtCode });

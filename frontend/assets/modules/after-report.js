@@ -193,14 +193,21 @@ export async function mount(ctx) {
     event.preventDefault();
     apply();
   } },
-  field('활동 시작일', from), field('활동 종료일', to), field('구역', scope),
+  h('fieldset', { class:'report-period after-report-date-range' },h('legend',{text:'조회 기간'}),
+    h('div',{class:'report-date-pair'},field('활동 시작일',from),field('활동 종료일',to))),field('구역', scope),
   name ? field('인도자', name) : null,
-  h('button', { type: 'submit', class: 'btn primary' }, icon('search'), '조회'),
-  action('초기화', () => { filters.reset(); apply(); }),
+  h('div',{class:'after-report-filter-actions'},
   h('div', { class: 'actions after-report-periods', 'aria-label': '빠른 기간 선택' },
     ...weekNavigation(from, to, { weekStart }, apply),
     [['yesterday', '어제'], ['today', '오늘'], ['week', '금주'], ['month', '금월']].map(([period, label]) =>
-    action(label, () => { [from.value, to.value] = calendarPeriod(period, weekStart); apply(); }, 'small'))));
+    action(label, () => {
+      [from.value, to.value] = calendarPeriod(period, weekStart);
+      for(const control of [from,to])control.dispatchEvent(new Event('input',{bubbles:true}));
+      apply();
+    }, 'small'))),
+  h('div',{class:'actions after-report-query-actions'},
+    h('button', { type: 'submit', class: 'btn primary' }, icon('search'), '조회'),
+    action('초기화', () => { filters.reset(); apply(); }))));
   if (ctx.initialQuery) {
     for (const [key,control] of [['from',from],['to',to],['name',name]]) if (control && ctx.initialQuery.has(key)) control.value = ctx.initialQuery.get(key);
     const region=ctx.initialQuery.get('regionCode'), district=ctx.initialQuery.get('districtCode');

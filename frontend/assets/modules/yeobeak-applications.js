@@ -4,6 +4,7 @@ import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/t
 import { badge, clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { mobileRecordList } from './mobile-record-list.js';
+import { calendarPeriod, weekNavigation } from './report-view.js';
 
 
 const PLACES = ['잠실', '건대', '군자', '천호'];
@@ -77,6 +78,8 @@ function applicationDetails(row) {
 export async function mount(ctx) {
   const BASE = '/api/programs/'+ctx.programId;
   const root = ctx.container;
+  const calendar = await ctx.api.get('/api/auth/calendar').catch(() => null) || {};
+  if (!root.isConnected) return;
   if (!document.querySelector('link[href="/assets/css/yeobeak-applications.css"]')) {
     document.head.append(h('link', { rel: 'stylesheet', href: '/assets/css/yeobeak-applications.css' }));
   }
@@ -130,10 +133,17 @@ export async function mount(ctx) {
 
   const form = h('form', { class: 'panel ya-filters', 'aria-label': '신청서 조회 조건',
     onsubmit: (event) => { event.preventDefault(); void load(1, queryValues()); } },
-  h('div', { class: 'ya-filter-pair' }, field('접수 시작일', from), field('접수 종료일', to)),
+  h('div', { class: 'ya-filter-pair ya-date-pair' }, field('접수 시작일', from), field('접수 종료일', to)),
   field('신청서 검색', search),
   h('div', { class: 'ya-filter-pair' }, field('배정 상태', assigned), field('선호 장소', place)),
-  h('div', { class: 'ya-filter-actions' }, submit, reset));
+  h('div', { class: 'ya-filter-actions' }, submit, reset),
+  h('div', { class: 'ya-period-buttons', role: 'group', 'aria-label': '조회 기간 빠른 선택' },
+      ...weekNavigation(from, to, calendar, () => { updateBounds(); form.requestSubmit(); }),
+      [['today','오늘'],['week','금주'],['month','금월'],['all','전체']].map(([period,label]) => button(label, () => {
+        [from.value,to.value]=calendarPeriod(period,calendar?.weekStart,calendar?.today);
+        for(const control of [from,to])control.dispatchEvent(new Event('input',{bubbles:true}));
+        updateBounds();form.requestSubmit();
+      }))));
 
   root.append(form, status, h('section', { class: 'panel ya-list', 'aria-labelledby': heading.id },
     h('header', { class: 'ya-list-head' }, h('div',{class:'ya-list-heading'},heading,resultCount), sizeControl), criteriaLabel, results));

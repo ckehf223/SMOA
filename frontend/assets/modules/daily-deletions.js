@@ -9,7 +9,7 @@ const state=row=>badge(LABELS[row.status] || row.status,row.status==='PENDING'?'
 export function submitDeletion(ctx,scope,target,refresh) {
   const reason=field('삭제 사유 (선택)',h('textarea',{name:'reason',class:'daily-deletion-reason',maxlength:500,rows:4}));
   reason.classList.add('target-editor-full');
-  editor(ctx,'찾B 대상자 삭제',[
+  editor(ctx,'신규 찾B 삭제',[
     h('div',{class:'target-editor-full'},h('p',{text:`${scope.date} · ${target.name} · 인도자 ${target.introducer || '미지정'}`}),
       notice('warn','삭제하면 전도일보·대상자 관리·콜링시트와 연결 콜링 기록에서 제거됩니다. 신청서 원본과 동의 기록은 보관합니다.')),
     reason,

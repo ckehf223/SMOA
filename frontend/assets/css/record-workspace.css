@@ -5,7 +5,11 @@
 .stage-tone-2 { background: #f6f0e4; color: #796031; }
 .stage-tone-3 { background: #f1ecf8; color: #71558f; }
 .stage-tone-4 { background: #e2f3ee; color: #1b705a; }
-[data-theme="dark"] .workflow-stage { background: #252f39; color: #d9e3eb; }
+[data-theme="dark"] .stage-tone-0 { background:#213c2e; color:#a8dfbb; }
+[data-theme="dark"] .stage-tone-1 { background:#26364e; color:#b6cdf6; }
+[data-theme="dark"] .stage-tone-2 { background:#423720; color:#ebd093; }
+[data-theme="dark"] .stage-tone-3 { background:#392e49; color:#d9baf4; }
+[data-theme="dark"] .stage-tone-4 { background:#1c3c36; color:#9bdfcd; }
 
 .record-period-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-block-start: 12px; }
 .record-period-bar .btn { min-height: 30px; }

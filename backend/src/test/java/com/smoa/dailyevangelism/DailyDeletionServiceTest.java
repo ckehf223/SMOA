@@ -35,12 +35,16 @@ class DailyDeletionServiceTest {
         drafts=new DailyReportDraftService(daily,repo,new TargetEditorService(daily,repo,vault),vault);
         service=new DailyDeletionService(repo,daily,drafts);
     }
-    @Test void districtWriterDirectlyDeletesFindingBWithAnOptionalReasonAndCannotDeleteAnotherStage(){
+    @Test void districtWriterDeletesOnlyNewFindingBAndRetainsKeepAndOtherStages(){
         var target=daily.create(user,new DailyEvangelismData.NewTargetRequest(DAY,"R1","D1","가상 직접삭제","101","CB",DAY,"GC","노방"));
         var nextDay=LocalDate.parse(DAY).plusDays(1).toString();
         var keep=drafts.context(user,nextDay,"R1","D1").targets().stream().filter(t->t.personId().equals(target.personId())).findFirst().orElseThrow();
         assertThat(keep.reportGroup()).isNotEqualTo("NEW");
-        var result=service.delete(user,target.personId(),new DailyDeletionData.Submit(nextDay,"R1","D1","",keep.revision()));
+        assertThatThrownBy(()->service.delete(user,target.personId(),new DailyDeletionData.Submit(nextDay,"R1","D1","",keep.revision())))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("ONLY_NEW_FIND_B");
+        assertThat(repo.targets(KEY,LocalDate.parse(nextDay))).anyMatch(p->p.id()==Long.parseLong(target.personId()));
+        var fresh=context().stream().filter(t->t.personId().equals(target.personId())).findFirst().orElseThrow();
+        var result=service.delete(user,target.personId(),new DailyDeletionData.Submit(DAY,"R1","D1","",fresh.revision()));
         assertThat(result.status()).isEqualTo("APPROVED");assertThat(result.reason()).isEmpty();
         assertThat(repo.targets(KEY,LocalDate.parse(nextDay))).noneMatch(p->p.id()==Long.parseLong(target.personId()));
         var progressed=daily.create(user,new DailyEvangelismData.NewTargetRequest(DAY,"R1","D1","가상 단계보존","101","MP",DAY,"GC","노방"));
@@ -136,6 +140,7 @@ class DailyDeletionServiceTest {
         var restored=drafts.change(user,"1",new DailyEvangelismData.UpdateTargetRequest(DAY,"R1","D1","CB",null,changed.revision()),false);
         assertThat(restored.reportGroup()).isEqualTo("NEW");
         assertThatThrownBy(()->submit("1")).isInstanceOf(ApiException.class).extracting("code").isEqualTo("ONLY_NEW_FIND_B");
+        assertThatThrownBy(()->service.delete(user,"1",input())).isInstanceOf(ApiException.class).extracting("code").isEqualTo("ONLY_NEW_FIND_B");
         assertThat(repo.targets(KEY,LocalDate.parse(DAY))).extracting(DailyEvangelismData.Person::id).contains(1L);
     }
     private DailyDeletionData.View submit(String id){return service.submit(admin,id,input());}

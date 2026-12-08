@@ -1,6 +1,19 @@
 .after-report .after-report-filters {
   padding: var(--display-panel-pad, 16px);
 }
+.after-report .after-report-date-range { border:0; margin:0; padding:0; min-width:0; }
+.after-report-date-range > legend { margin-bottom:5px; font-weight:700; font-size:12px; }
+.after-report-date-range .report-date-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+.after-report-date-range .field { margin:0; }
+.after-report .after-report-filter-actions { flex:1 0 100%; display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px; }
+.after-report .after-report-periods { flex-wrap:wrap; gap:5px; }
+.after-report .after-report-query-actions { margin-inline-start:auto; }
+@media(max-width:600px) {
+  .after-report .after-report-query-actions { width:100%; margin-inline-start:0; }
+  .after-report-query-actions .btn { flex:1; min-height:44px; }
+  .after-report-periods .btn { min-height:44px; }
+}
+@media(max-width:360px) { .program-body .after-report-filters .after-report-date-range .report-date-pair { grid-template-columns:minmax(0,1fr); } }
 
 .after-report-tabs {
   display: flex;
