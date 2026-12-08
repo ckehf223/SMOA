@@ -468,12 +468,9 @@ export async function mount(ctx) {
             await load(scope,{keepDraft:true});
           } catch (error) { ctx.toast(errorMessage(error),'error'); }
         },'small') : null) : null;
-      const source = target.source === 'YEOBEAK' ? h('span', { class: 'badge', text: '신청서' }) : null;
       const stage = target.stageName ? badge(target.stageName, 'workflow-stage stage-tone-' +
         (Math.max(0, context.stages.findIndex(({ code }) => code === target.stageCode)) % 5)) : null;
-      const drop = dropped ? h('span', { class: 'badge error', text: '탈락' }) : null;
-      return [target, h('li', {}, h('div', {}, h('strong', { text: target.name }), source, stage, drop,
-        pending ? badge('확정 대기') : null,
+      return [target, h('li', {}, h('div', {}, h('strong', { text: target.name }), stage,
         target.introducer ? h('span', { class: 'muted', text: `인도자 ${target.introducer}` }) : null,
         target.findDate ? h('span', { class: 'muted', text: target.findDate }) : null,
         dropped && target.dropReason ? h('span', { class: 'muted', text: target.dropReason }) : null), actions)];
