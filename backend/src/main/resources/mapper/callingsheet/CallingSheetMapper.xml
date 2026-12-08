@@ -61,11 +61,14 @@
     <!-- APPLICATION_ID is a global UUID. Calling sheets have no LIB_ID; do not assume the encryption compatibility key SYSTEM is the qualification storage key. -->
     <sql id="scope">
         <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="S.PERSON_ID"/></include>
-        <!-- Legacy sheets can be verified as the held person without changing their original foreign link. -->
-        AND NOT EXISTS (SELECT HLD.CONFIG_CODE FROM SYSCFG HLD
+        <!-- Extract verified legacy sheet IDs once, instead of scanning hold JSON for each sheet. -->
+        AND CAST(S.SHEET_ID AS CHAR) NOT IN (
+            SELECT HELD_SHEET.sheetId FROM SYSCFG HLD
+            JOIN JSON_TABLE(HLD.CONFIG_VALUE,'$.sheetIds[*]'
+                COLUMNS(sheetId VARCHAR(32) PATH '$' NULL ON EMPTY NULL ON ERROR)) HELD_SHEET ON TRUE
             WHERE HLD.CONFIG_CODE LIKE 'HLD1!_%' ESCAPE '!'
               AND JSON_VALUE(HLD.CONFIG_VALUE,'$.suppressOriginalFinding') IN ('true','1')
-              AND JSON_CONTAINS(HLD.CONFIG_VALUE,JSON_QUOTE(CAST(S.SHEET_ID AS CHAR)),'$.sheetIds'))
+              AND HELD_SHEET.sheetId IS NOT NULL)
         AND NOT EXISTS (SELECT 1 FROM SYSCFG QC WHERE QC.CONFIG_CODE=CONCAT('QAPP_',S.APPLICATION_ID) AND JSON_VALUE(QC.CONFIG_VALUE,'$.status') IN ('PENDING','CANCELLED'))
         AND COALESCE(JSON_VALUE(S.SOURCE_ENC,'$.f._dailyDeletion.status'),'') != 'APPROVED'
         AND (1 = 0

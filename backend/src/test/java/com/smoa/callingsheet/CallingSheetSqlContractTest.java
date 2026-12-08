@@ -47,7 +47,9 @@ class CallingSheetSqlContractTest {
         for(String name:List.of("selectSheets","countSheets","selectSheetById","selectWorksheetSecrets","selectRounds",
                 "selectDistinctResults","selectColumnValues","selectStatsSummary","selectStatsByStatus","selectStatsByDistrict","selectStatsByResult")) {
             assertThat(normalized(sql(name,params))).as(name).contains("CONCAT('HLD1_',S.PERSON_ID)",
-                    "JSON_QUOTE(CAST(S.SHEET_ID AS CHAR)),'$.sheetIds'","'$.suppressOriginalFinding'");
+                    "JSON_TABLE(HLD.CONFIG_VALUE,'$.sheetIds[*]'", "HELD_SHEET.sheetId IS NOT NULL",
+                    "CAST(S.SHEET_ID AS CHAR) NOT IN", "'$.suppressOriginalFinding'")
+                    .doesNotContain("JSON_CONTAINS(HLD.CONFIG_VALUE,JSON_QUOTE(CAST(S.SHEET_ID");
         }
     }
 

@@ -22,12 +22,14 @@
         </choose>
     </sql>
 
-    <!-- Person IDs are global. The column expression is a static include property, never request text.
-         Suppression is independent of HELD/RESUBMITTED so the original finding never reappears. -->
+    <!-- Materialize the small global hold-key set once. A correlated EXISTS can scan large report
+         JSON in SYSCFG once per person after dashboard CTE merging. Nullable legacy links stay visible.
+         The column expression is a static include property, never request text. -->
     <sql id="notHeldPerson">
-        AND NOT EXISTS (SELECT HLD.CONFIG_CODE FROM SYSCFG HLD
-            WHERE HLD.CONFIG_CODE=CONCAT('HLD1_',${a})
-              AND JSON_VALUE(HLD.CONFIG_VALUE,'$.suppressOriginalFinding') IN ('true','1'))
+        AND (${a} IS NULL OR CONCAT('HLD1_',${a}) NOT IN (
+            SELECT HLD.CONFIG_CODE FROM SYSCFG HLD
+            WHERE HLD.CONFIG_CODE LIKE 'HLD1!_%' ESCAPE '!'
+              AND JSON_VALUE(HLD.CONFIG_VALUE,'$.suppressOriginalFinding') IN ('true','1')))
     </sql>
 
     <!-- 연락처 암호문(PHONE_ENC)은 어떤 SELECT 에서도 읽지 않는다. 끝 네 자리와 보유 여부만. -->

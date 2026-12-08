@@ -45,6 +45,10 @@ class DashboardSqlContractTest {
         parameters.put("unassigned", true);
         assertThat(sql(configuration, "selectPeopleMetrics", parameters)).contains("p.INTRO_ORG_MSTR_CODE",
                 "TRIM(p.INTRO_DISTRICT_NAME)", "HAVING COUNT(*) = 1", "R.ORG_CODE IS NULL");
+        assertThat(sql(configuration,"selectPeopleMetrics",parameters)).contains(
+                "p.PERSON_ID IS NULL OR CONCAT('HLD1_',p.PERSON_ID) NOT IN",
+                "HLD.CONFIG_CODE LIKE 'HLD1!_%' ESCAPE '!'")
+                .doesNotContain("HLD.CONFIG_CODE=CONCAT");
         assertThat(sql(configuration, "selectActivityMetrics", parameters)).contains(
                 "a.MANAGER_IND = 'Y' AND m.REPORT_ID = a.SOURCE_REPORT_ID",
                 "a.MANAGER_IND = 'N' AND u.REPORT_ID = a.SOURCE_REPORT_ID", "R.ORG_CODE IS NULL");

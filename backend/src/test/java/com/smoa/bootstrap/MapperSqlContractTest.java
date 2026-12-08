@@ -122,8 +122,9 @@ class MapperSqlContractTest {
                 "com.smoa.dailyevangelism.DailyEvangelismMapper.listChanges",
                 "com.smoa.module.mapper.CallingMapper.selectCallingRecords",
                 "com.smoa.module.mapper.CallingMapper.selectCallingSubjects")) {
-            assertThat(sql(id,p)).as(id).contains("HLD.CONFIG_CODE=CONCAT('HLD1_',", "$.suppressOriginalFinding")
-                    .doesNotContain("$.state");
+            assertThat(sql(id,p)).as(id).contains("CONCAT('HLD1_',", " NOT IN (", "$.suppressOriginalFinding",
+                    "HLD.CONFIG_CODE LIKE 'HLD1!_%' ESCAPE '!'")
+                    .doesNotContain("$.state", "HLD.CONFIG_CODE=CONCAT('HLD1_',");
         }
         String pending=sql("com.smoa.dailyevangelism.DailyEvangelismMapper.pendingIntake",p);
         assertThat(pending).contains("YRS1_", "$.suppressOriginalFinding");
