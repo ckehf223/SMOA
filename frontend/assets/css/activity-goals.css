@@ -5,10 +5,36 @@
 }
 
 .activity-goal-view > .panel > form .field { min-width: 0; }
+.goals-view > .business-filters { container: goal-filters / inline-size; }
+.program-body.goals-view .business-filters > form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.program-body.goals-view .business-filters .dashboard-reading-filters .field {
+  min-inline-size: 0;
+  max-inline-size: none;
+  margin: 0;
+}
+.program-body.goals-view .business-filters .report-period { grid-column: 1 / -1; inline-size: 100%; }
 .goals-view .report-period { border:0; padding:0; margin:0; min-width:0; }
 .goals-view .report-period legend { font-weight:700; font-size:12px; margin-bottom:5px; }
 .goals-view .report-date-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
-.goals-view .report-presets { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; }
+.goals-view .report-presets { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:5px; grid-column:1 / -1; grid-row:2; }
+.goals-view .business-filters .field:has([name="stage"]) { grid-column: 1 / -1; }
+@container goal-filters (min-width: 500px) {
+  .goals-view .report-presets { display: flex; flex-wrap: wrap; }
+}
+@container goal-filters (min-width: 850px) {
+  .program-body.goals-view .business-filters > form {
+    grid-template-columns: minmax(17rem, 1.25fr) repeat(3, minmax(7rem, 1fr)) auto auto;
+  }
+  .program-body.goals-view .business-filters .report-period,
+  .goals-view .business-filters .field:has([name="stage"]) { grid-column: auto; }
+}
+@media (max-width: 760px) {
+  .program-body.goals-view .business-filters form .btn { min-block-size: 44px; }
+  .goals-view .report-presets > .btn { padding-inline: 5px; white-space: nowrap; }
+}
 @media(max-width:360px) { .program-body.goals-view form .report-date-pair { grid-template-columns:1fr; } }
 
 .activity-goal-heading {

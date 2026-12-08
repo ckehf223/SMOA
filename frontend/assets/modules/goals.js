@@ -391,13 +391,19 @@ export async function mount(ctx) {
   return mountData(ctx, {
     periodDefaults: calendar,
     xlsx: 'goals.xlsx', exportHost: ctx.pageActions,
-    fields: (data, values) => [
-      reportPeriod(input('from',values.from,{type:'date'}),input('to',values.to,{type:'date'}),{...calendar,all:true}),
-      field('구역', districtSelect(data.districts, 'scope', districtKey(values))),
-      field('반', select([['', '전체 반'], ...data.classes.filter(code => code !== '0B').map((code) => [code, data.classOptions?.[code] || code])],
-        values.className, { name: 'className' })),
-      field('단계', select([['', '전체 단계'], ...data.stages.map((row) => [row.code, row.name])], values.stage, { name: 'stage' })),
-    ],
+    fields: (data, values) => {
+      const period = reportPeriod(input('from', values.from, { type: 'date' }), input('to', values.to, { type: 'date' }),
+        { ...calendar, all: true });
+      const presets = period.querySelector('.report-presets');
+      presets.remove();
+      presets.setAttribute('role', 'group');
+      return [period, presets,
+        field('구역', districtSelect(data.districts, 'scope', districtKey(values))),
+        field('반', select([['', '전체 반'], ...data.classes.filter(code => code !== '0B').map((code) => [code, data.classOptions?.[code] || code])],
+          values.className, { name: 'className' })),
+        field('단계', select([['', '전체 단계'], ...data.stages.map((row) => [row.code, row.name])], values.stage, { name: 'stage' })),
+      ];
+    },
     render(data, values, context, refresh) {
       const canWrite = context.permissions?.write && Array.isArray(data.periods);
       const rows = periodRows(data);
