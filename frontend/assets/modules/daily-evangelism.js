@@ -222,7 +222,6 @@ export async function mount(ctx) {
         updateEntry(entry);
       }
       updateDraftStatus();
-      ctx.toast?.(`${count(selected.length)}명에게 활동 종류를 적용했습니다. 활동 상태 저장을 눌러 반영하세요.`, 'info');
     }, 'primary') : null;
     if (canWrite) {
       fields.push(selectAll, bulkType, apply);

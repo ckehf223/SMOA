@@ -18,6 +18,11 @@
 .qualification-tag--fail { color: #a12a32; background: #fff0f0; border-color: #ecb9be; }
 .qualification-tag--review { color: #775208; background: #fff6db; border-color: #e2c676; }
 .qualification-tag--neutral { color: #526075; background: #edf1f7; border-color: #cad3df; }
+button.qualification-tag { font-family: inherit; cursor: pointer; appearance: none; outline: none; }
+button.qualification-tag:focus-visible { box-shadow: inset 0 0 0 2px currentColor; }
+@media (max-width: 600px) {
+  button.qualification-tag { min-height: 44px; }
+}
 @media (forced-colors: active) {
   .qualification-tag { border-color: CanvasText; }
 }

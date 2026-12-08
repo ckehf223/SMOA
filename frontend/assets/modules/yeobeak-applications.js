@@ -1,5 +1,5 @@
 import { mountQualificationReview, mountApplicationResubmission } from './qualification-review.js';
-import { qualificationBadge } from './qualification-badge.js';
+import { qualificationButton } from './qualification-badge.js';
 import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
 import { badge, clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
@@ -213,7 +213,7 @@ export async function mount(ctx) {
       { label: '선호 장소', render: (row) => display(row.location) },
       { label: '연락처', render: (row) => row.phone || contact(row.phoneLast4) },
       { label: '배정 구역', render: assignment },
-      { label: '합자 판별', render: row => h('button',{class:'ya-qualification-button',type:'button','aria-label':display(row.name)+' 합자 판별 보기',onclick:event=>openDetail(row,event.currentTarget,'qualification')},qualificationBadge(row.qualificationDecision)) },
+      { label: '합자 판별', render: row => qualificationButton(row.qualificationDecision,{'aria-label':display(row.name)+' 합자 판별 보기',onclick:event=>openDetail(row,event.currentTarget,'qualification')}) },
       ...((ctx.programId==='applicationReview'?ctx.permissions:ctx.me?.permissions?.applicationReview)?.write ? [{label:'재상신',render:row=>h('button',{class:'btn small',type:'button',text:'재상신',onclick:event=>openDetail(row,event.currentTarget,'resubmission')})}] : []),
     ], items), 0);
     grid.classList.add('ya-table');
