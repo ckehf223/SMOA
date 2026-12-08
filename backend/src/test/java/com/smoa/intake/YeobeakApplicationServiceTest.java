@@ -85,9 +85,9 @@ class YeobeakApplicationServiceTest {
         var page = service.page(staff, Map.of());
         assertThat(page.total()).isEqualTo(1);
         assertThat(page.items()).singleElement().satisfies(item -> {
-            assertThat(item.applicationId()).isEqualTo(ID);
-            assertThat(item.phoneLast4()).isEqualTo("1234");
-            assertThat(item.assigned()).isTrue();
+            assertThat(item.summary().applicationId()).isEqualTo(ID);
+            assertThat(item.summary().phoneLast4()).isEqualTo("1234");
+            assertThat(item.summary().assigned()).isTrue();
         });
         assertThatThrownBy(() -> service.detail(staff, ID)).isInstanceOfSatisfying(ApiException.class,
                 error -> assertThat(error.status().value()).isEqualTo(404));
@@ -95,7 +95,7 @@ class YeobeakApplicationServiceTest {
     }
 
     @Test
-    void authorizedApplicationReadsRevealOnlyItsDedicatedPhoneAndKeepItOutOfToString() {
+    void applicationListOmitsPhoneWhileAuthorizedDetailRevealsItsDedicatedPhone() throws Exception {
         var data=row();
         data.put("phoneEnvelope",vault.sealText("01000001234",YeobeakIntakeService.aad(ID,"PHONE_ENC")));
         data.put("applicationDetail",vault.sealText("{}",YeobeakIntakeService.aad(ID,"APPLICATION_DETAIL_ENC")));
@@ -104,9 +104,33 @@ class YeobeakApplicationServiceTest {
         when(mapper.page(any(),eq(true),eq(List.of()),eq("SYSTEM"))).thenReturn(List.of(data));
         when(mapper.detail(ID,true,List.of(),"SYSTEM")).thenReturn(data);
         var page=service.page(grant(DataScope.all()),Map.of());
-        assertThat(page.items().getFirst().phone()).isEqualTo("01000001234");
+        assertThat(page.items().getFirst().summary().phone()).isNull();
+        assertThat(json.readTree(json.writeValueAsString(page)).path("items").get(0).has("phone")).isFalse();
         assertThat(service.detail(grant(DataScope.all()),ID).summary().phone()).isEqualTo("01000001234");
         assertThat(page.items().getFirst().toString()).doesNotContain("01000001234");
+    }
+
+    @Test
+    void listReferralUsesStoredCodeAndArchivedAnswersWithoutLeakingContactOrPrivateToString() throws Exception {
+        when(reference.activeDistricts()).thenReturn(Set.of());
+        var stored = row();
+        stored.put("referral", "가상 추천인");
+        var archived = row();
+        archived.put("applicationDetail", vault.sealText(json.writeValueAsString(Map.of("referral", "보관 추천인 010-1234-9876")),
+                YeobeakIntakeService.aad(ID, "APPLICATION_DETAIL_ENC")));
+        var damaged = row();
+        damaged.put("applicationDetail", "unreadable-fixture");
+        when(mapper.count(any(), eq(true), eq(List.of()), eq("SYSTEM"))).thenReturn(3L);
+        when(mapper.page(any(), eq(true), eq(List.of()), eq("SYSTEM"))).thenReturn(List.of(stored, archived, damaged));
+        var page = service.page(grant(DataScope.all()), Map.of());
+        assertThat(page.items().get(0).referral()).isEqualTo("가상 추천인");
+        assertThat(page.items().get(1).referral()).startsWith("보관 추천인").doesNotContain("010-1234-9876");
+        assertThat(page.items().get(2).referral()).isNull();
+        var body = json.readTree(json.writeValueAsString(page)).path("items");
+        assertThat(body.get(0).path("referral").asText()).isEqualTo("가상 추천인");
+        assertThat(body.get(0).path("applicationId").asText()).isEqualTo(ID);
+        assertThat(body.get(0).has("summary")).isFalse();
+        assertThat(page.items().getFirst().toString()).doesNotContain("가상 추천인");
     }
 
     @Test
@@ -214,13 +238,15 @@ class YeobeakApplicationServiceTest {
                     "COALESCE(RS.ORG_MSTR_CODE,S.ORG_MSTR_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.regionCode')) = ?",
                     "COALESCE(RS.ORG_CODE,S.ORG_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.districtCode')) = ?", "R.LIB_ID=?")
                     .doesNotContain("S.ORG_MSTR_CODE IS NULL");
-            if (!"count".equals(statement)) assertThat(sql).contains("A.PHONE_ENC AS phoneEnvelope");
             if ("detail".equals(statement)) {
-                assertThat(sql).contains("WHERE A.APPLICATION_ID = ?", "A.APPLICATION_DETAIL_ENC");
+                assertThat(sql).contains("WHERE A.APPLICATION_ID = ?", "A.APPLICATION_DETAIL_ENC", "A.PHONE_ENC AS phoneEnvelope");
             } else {
                 assertThat(sql).contains("COALESCE(S.PHONE_LAST4,JSON_VALUE(R.CONFIG_VALUE,'$.phoneLast4')) = ?", "ESCAPE '!'",
                         "CONVERT(A.APPLICATION_ID USING utf8mb4) COLLATE utf8mb4_general_ci LIKE ?")
-                        .doesNotContain("APPLICATION_DETAIL_ENC");
+                        .doesNotContain("A.PHONE_ENC AS phoneEnvelope");
+                if ("page".equals(statement)) assertThat(sql).contains("NULLIF(S.REFERRAL_CODE,'') AS referral",
+                        "CASE WHEN NULLIF(S.REFERRAL_CODE,'') IS NULL THEN A.APPLICATION_DETAIL_ENC ELSE NULL END AS applicationDetail");
+                else assertThat(sql).doesNotContain("APPLICATION_DETAIL_ENC");
             }
         }
         params.put("unassigned", true);

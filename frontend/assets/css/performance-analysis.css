@@ -137,6 +137,12 @@
 .performance-analysis .report-date-pair > .field, .performance-analysis .report-date-pair input { min-inline-size: 0; inline-size: 100%; }
 .performance-analysis .performance-results > .report-block { min-width: 0; padding: clamp(14px, 1.65vw, 22px); background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); }
 .performance-analysis .performance-results > .report-block > p { color: var(--muted); font-size: 12px; line-height: 1.6; }
+.class-goal-table :is(th, td) { text-align: center; white-space: nowrap; }
+.class-goal-block .table-scroll-viewport > .class-goal-table > tbody > tr > th { position: sticky !important; inset-inline-start: 0; z-index: 1; background: var(--panel); }
+.class-goal-block .table-scroll-viewport > .class-goal-table > thead > tr > th[rowspan] { position: sticky !important; inset-inline-start: 0; z-index: 3 !important; background: var(--design-table-head, var(--panel)); }
+.class-goal-table .class-goal-achieved { color: var(--design-rate-ink, var(--primary)); font-weight: 700; }
+.class-goal-block .table-wrap { max-inline-size: 100%; overflow-x: auto; }
+.class-goal-block .report-scroll-hint { display: block; }
 .performance-overview-filters .report-filter-actions > .primary { margin-inline-start: auto; }
 .performance-analysis .performance-overview-filters > .report-age-filter {
   grid-column: 1 / -1;

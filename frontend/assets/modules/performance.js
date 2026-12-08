@@ -2,6 +2,7 @@ import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { reportCards, reportExport, reportNumber, reportPeriod, reportTable, useReportLayout } from './report-view.js';
 import { ageFilters, cohortTable, currentWeek, dimensionSelects, initialScope, introducerSelect, periodLabel, reportQuery, reportSelection, resetConditions } from './performance-filters.js';
 import { mountFindingDetail, mountFullTime } from './member-history.js';
+import { classGoalMatrix } from './class-goal-matrix.js';
 
 const countText = (value) => Number.isFinite(value) ? `${reportNumber(value)}건` : '—';
 const ratio = (count, baseline) => Number.isFinite(count) && Number.isFinite(baseline) && baseline > 0 ? (100 * count) / baseline : null;
@@ -101,6 +102,28 @@ function classParticipation(detail) {
       { key: 'proactive', label: '적극적 활동자' }, { key: 'street', label: '노방 참여' }, { key: 'social', label: '소셜링 참여' },
       { label: '전체 활동자율', render: (row) => percent(ratio(row.active, row.roster)) },
     ], detail.engagement, '해당하는 반 명부가 없습니다.')));
+}
+
+function classGoalTable(detail, choices, selectedClass, metrics) {
+  const { stages, rows, hasGoals } = classGoalMatrix(detail.goals, choices.classes, selectedClass, metrics);
+  const columns = ['목표', '실적', '달성률'];
+  const table = h('table', { class: 'data class-goal-table', 'data-grid-pin-first': '' },
+    h('thead', {},
+      h('tr', {}, h('th', { scope: 'col', rowspan: 2, text: '반' }),
+        stages.map(stage => h('th', { scope: 'colgroup', colspan: 3, text: stage }))),
+      h('tr', {}, stages.flatMap(stage => columns.map(label =>
+        h('th', { scope: 'col', 'aria-label': stage + ' ' + label, text: label }))))),
+    h('tbody', {}, rows.length ? rows.map(row => h('tr', {},
+      h('th', { scope: 'row', text: row.className }), row.cells.flatMap(cell => [
+        h('td', { text: countText(cell.target) }), h('td', { text: countText(cell.actual) }),
+        h('td', { class: cell.rate >= 100 ? 'class-goal-achieved' : null, text: percent(cell.rate) }),
+      ]))) : h('tr', {}, h('td', { colspan: 1 + stages.length * 3, text: '조회 조건에 해당하는 1·2·3반이 없습니다.' }))));
+  return h('section', { class: 'report-block class-goal-block', 'aria-label': '반별 목표 달성' },
+    h('h3', { text: '반별 목표 달성' }),
+    h('p', { text: '기간이 일치하는 목표와 같은 반의 전체 분류·직업 실적을 비교합니다. 미설정 목표는 —로 표시합니다.' }),
+    !hasGoals ? h('p', { class: 'muted', text: '선택한 기간과 구역에 등록된 반별 목표가 없습니다.' }) : null,
+    h('p', { class: 'muted report-scroll-hint', text: '표를 옆으로 밀어 다른 단계 보기' }),
+    h('div', { class: 'table-wrap', role: 'region', 'aria-label': '반별 목표 달성 표', tabindex: 0 }, table));
 }
 
 function leaders(data, selectMember) {
@@ -346,11 +369,7 @@ async function mountOverview(ctx) {
           const detail = data.participation;
           if (group === '반') {
             scopeHeading.after(classParticipation(detail));
-            results.querySelector(':scope > .report-block').after(reportTable('반별 목표 달성', [
-              { key: 'className', label: '반' }, { key: 'stage', label: '단계' }, { key: 'actual', label: '실적' },
-              { key: 'target', label: '목표' }, { label: '달성률', render: (row) => percent(ratio(row.actual, row.target)) },
-            ], detail.goals, '선택한 기간과 구역에 등록된 반별 목표가 없습니다.',
-            '기간이 일치하는 목표와 같은 반의 전체 분류·직업 실적을 비교합니다.'));
+            results.querySelector(':scope > .report-block').after(classGoalTable(detail, choices, className.value, data.metrics));
           }
         }
       }

@@ -60,7 +60,11 @@ public class YeobeakApplicationService {
         @Override public String toString() { return "Summary[applicationId=" + applicationId + ", contact=redacted]"; }
     }
 
-    public record Page(List<Summary> items, long total, int page, int size) { }
+    public record PageItem(@JsonUnwrapped Summary summary, String referral) {
+        @Override public String toString() { return "PageItem[applicationId=" + summary.applicationId() + ", details=redacted]"; }
+    }
+
+    public record Page(List<PageItem> items, long total, int page, int size) { }
 
     public record Plans(List<String> selected, String other) { }
 
@@ -93,7 +97,7 @@ public class YeobeakApplicationService {
         var districts = scope.districtPairs();
         long total = mapper.count(filter, scope.unassigned(), districts, libraryId);
         var items = filter.offset() < total ? mapper.page(filter, scope.unassigned(), districts, libraryId).stream()
-                .map(row -> summary(row, value(row, "name"))).toList() : List.<Summary>of();
+                .map(row -> new PageItem(summary(row, value(row, "name"), false), referral(row))).toList() : List.<PageItem>of();
         return new Page(items, total, filter.page(), filter.size());
     }
 
@@ -110,7 +114,7 @@ public class YeobeakApplicationService {
         if (row == null || row.isEmpty()) throw notFound();
 
         OriginalAnswers answers = readAnswers(id, value(row, "applicationDetail"));
-        var summary = summary(row, answers.name() == null ? value(row, "name") : answers.name());
+        var summary = summary(row, answers.name() == null ? value(row, "name") : answers.name(), true);
         var plans = answers.plans();
         var selected = plans == null || plans.selected() == null ? List.<String>of()
                 : plans.selected().stream().filter(Objects::nonNull).map(YeobeakApplicationService::masked).toList();
@@ -144,7 +148,16 @@ public class YeobeakApplicationService {
                 "보관된 신청서 내용을 확인할 수 없습니다. 관리자에게 문의해 주세요.");
     }
 
-    private Summary summary(Map<String, Object> row, String name) {
+    private String referral(Map<String, Object> row) {
+        String referral = value(row, "referral");
+        if (referral == null && value(row, "applicationDetail") != null) {
+            try { referral = readAnswers(value(row, "applicationId"), value(row, "applicationDetail")).referral(); }
+            catch (ApiException unavailable) { /* A damaged archived answer must not block the receipt list. */ }
+        }
+        return masked(referral);
+    }
+
+    private Summary summary(Map<String, Object> row, String name, boolean includePhone) {
         String region = value(row, "regionCode");
         String district = value(row, "districtCode");
         String last4 = value(row, "phoneLast4");
@@ -152,7 +165,7 @@ public class YeobeakApplicationService {
                 last4 != null && last4.matches("[0-9]{4}") ? last4 : null, value(row, "gender"), value(row, "birthDate"),
                 masked(value(row, "location")), masked(region), masked(district), masked(value(row, "districtName")),
                 region != null && district != null && value(row,"personId") != null, value(row, "personId"),
-                List.of("1","true").contains(Objects.toString(row.get("findingCancelled"),"")), phone(row), value(row,"qualificationStatus"), value(row,"qualificationDecision"));
+                List.of("1","true").contains(Objects.toString(row.get("findingCancelled"),"")), includePhone ? phone(row) : null, value(row,"qualificationStatus"), value(row,"qualificationDecision"));
     }
 
     private String phone(Map<String,Object> row) {
