@@ -226,6 +226,21 @@ class CallingSheetSqlContractTest {
             assertThat(normalized(sql(statement,params))).contains("CASE WHEN S.APPLICATION_ID IS NOT NULL", "YEAR(COALESCE(S.APPLIED_DTTM, UTC_TIMESTAMP()) + INTERVAL 9 HOUR) - CAST(LEFT(S.BIRTH_DATE, 4) AS UNSIGNED) + 1", "ELSE TIMESTAMPDIFF");
     }
 
+    @Test void assignmentAndIndependentNamesApplyToAllResultShapes() {
+        var params=new HashMap<String,Object>();params.put("scopeUnassigned",true);params.put("districts",List.of());
+        params.put("limit",25);params.put("offset",0);params.put("column",Map.of("key","targetName"));
+        params.put("f",Map.of("assignmentActive",true,"callerEmployeeId","77","mineUserId","session-id",
+                "assignedFrom","2026-12-07T15:00:00","assignedUntil","2026-12-08T15:00:00","roundCode","0",
+                "targetNameLike","%대상%","introducerNameLike","%인도%"));
+        for(String id:List.of("selectSheets","countSheets","selectColumnValues","selectStatsSummary","selectStatsByStatus","selectStatsByDistrict","selectStatsByResult")){
+            var bound=sql(id,params);
+            assertThat(normalized(bound)).contains("S.PERSON_NAME LIKE ?","S.EMPL_NAME_HAN LIKE ?",
+                "EXISTS (SELECT 1 FROM CALLING_ASSIGN M WHERE M.SHEET_ID=S.SHEET_ID", "M.CALL_SEQ=?",
+                "M.CALL_USER_ID=?","M.CALL_EMPL_ID=?","M.SYS_MUSR_DTTM >= ?","M.SYS_MUSR_DTTM < ?");
+            assertThat(parameters(bound)).contains("f.targetNameLike","f.introducerNameLike","f.mineUserId","f.callerEmployeeId","f.assignedFrom","f.assignedUntil");
+        }
+    }
+
     private static BoundSql sql(String name, Map<String, Object> args) {
         return CONFIG.getMappedStatement(NAMESPACE + name).getBoundSql(args);
     }

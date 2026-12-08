@@ -2,7 +2,7 @@ import { clear, confirmAction, errorMessage, field, h, notice, select, table } f
 import { ApiError, refreshCsrf } from '../js/api.js';
 import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
 import { mobileRecordList } from './mobile-record-list.js';
-import { calendarPeriod, weekNavigation } from './report-view.js';
+import { seedQueryPeriod, calendarPeriod, weekNavigation } from './report-view.js';
 import { icon } from '../js/icons.js';
 
 const manage = '/api/programs/callingManage';
@@ -150,8 +150,8 @@ function buildFilters(ctx, options, isStats, submit) {
     if (ageUnknown.checked) ageFrom.value = ageTo.value = '';
     ageTo.setCustomValidity('');
   } }) : null;
-  const previousPeriod=ctx.viewState?.get('query-period','all');
-  let active = ['all','today','yesterday','week','month',''].includes(previousPeriod)?previousPeriod:'all';
+  const previousPeriod=ctx.viewState?.get('query-period','week');
+  let active = ['all','today','yesterday','week','month',''].includes(previousPeriod)?previousPeriod:'week';
   const periods = [['today', '오늘'], ['yesterday', '어제'], ['week', '금주'], ['month', '금월'], ['all', '전체']];
   const submitFilters = () => {
     to.setCustomValidity(from.value && to.value && from.value > to.value ? '종료일은 시작일과 같거나 이후여야 합니다.' : '');
@@ -193,15 +193,20 @@ function buildFilters(ctx, options, isStats, submit) {
       h('label', { class: 'calling-age-unknown' }, ageUnknown, h('span', { text: '나이 미상만' }))) : null,
     h('button', { type: 'submit', class: 'btn primary', text: '조회' })),
   h('div', { class: 'calling-filter-foot' }, presets, button('초기화', () => {
-    search.value = from.value = to.value = caller.value = district.value = '';
+    search.value = caller.value = district.value = '';
+    seedQueryPeriod(ctx,'query-filters',{from,to},options);
     if (round) round.value = '';
     if (ageFrom) { ageFrom.value = ageTo.value = ''; ageUnknown.checked = false; ageFrom.disabled = ageTo.disabled = false; ageTo.setCustomValidity(''); }
     results.reset();
-    setPeriod('all');
+    setPeriod('week');
     remembered?.capture();submitFilters();
   }, 'small ghost')));
   const syncAges=()=>{if(ageUnknown){ageFrom.disabled=ageTo.disabled=ageUnknown.checked;if(ageUnknown.checked)ageFrom.value=ageTo.value='';}};
+  seedQueryPeriod(ctx,'query-filters',{from,to},options);
   const remembered=ctx.viewState?.bind('query-filters',{search,from,to,caller,district,...(round?{round}:{}),...(ageFrom?{ageFrom,ageTo,ageUnknown}:{})},{afterRestore:syncAges});
+  const defaultRange=presetDates('week',options);
+  if(from.value===defaultRange[0]&&to.value===defaultRange[1])active='week';
+  else if(active==='all'&&(from.value||to.value))active='';
   syncAges();setPeriod(active);
   return { form, caller, updateResults: results.update, query() {
     const params = new URLSearchParams();

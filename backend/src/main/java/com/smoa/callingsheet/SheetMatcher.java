@@ -65,10 +65,28 @@ public final class SheetMatcher {
         if (f.phoneLast4() != null && !f.phoneLast4().equals(r.phoneLast4())) {
             return false;
         }
+        var assignment = f.assignment();
+        if (assignment.active() && r.rounds().stream().noneMatch(round -> {
+            if (f.roundCode() != null && !f.roundCode().equals(round.code())) return false;
+            if ((assignment.employeeId() != null || assignment.userId() != null)
+                    && !(assignment.employeeId() != null && assignment.employeeId().equals(round.callerEmployeeId()))
+                    && !(assignment.userId() != null && assignment.userId().equals(round.callerUserId()))) return false;
+            if (assignment.from() == null && assignment.to() == null) return true;
+            if (round.assignedAt() == null || round.assignedAt().isBlank()) return false;
+            Instant at = Instant.parse(round.assignedAt());
+            return (assignment.fromUtc() == null || !at.isBefore(assignment.fromUtc().toInstant(ZoneOffset.UTC)))
+                    && (assignment.untilUtc() == null || at.isBefore(assignment.untilUtc().toInstant(ZoneOffset.UTC)));
+        })) return false;
+        if (f.targetName() != null && !contains(r.targetName(),f.targetName())) return false;
+        if (f.introducerName() != null && !contains(r.introducerName(),f.introducerName())) return false;
         if (f.q() != null && !matchesText(r, f.q())) {
             return false;
         }
         return f.columns().stream().allMatch(column -> column.matches(r));
+    }
+
+    private static boolean contains(String actual,String requested) {
+        return actual != null && actual.toLowerCase(Locale.ROOT).contains(requested.toLowerCase(Locale.ROOT));
     }
 
     private static boolean matchesStatus(String actual, String requested) {

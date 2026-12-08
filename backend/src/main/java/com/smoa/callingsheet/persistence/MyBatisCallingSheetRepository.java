@@ -27,6 +27,12 @@ import com.smoa.common.ApiException;
 @Repository
 @Profile({"local", "prod"})
 public class MyBatisCallingSheetRepository implements CallingSheetRepository {
+    @Override
+    public Optional<Lookup> selfMember(String accountId, String name, ScopeSpec scope) {
+        String id = mapper.selectAccountEmployeeId(accountId);
+        if (id != null && !id.isBlank()) return member(id, scope);
+        return CallingSheetRepository.super.selfMember(accountId, name, scope);
+    }
     private static final int ROUND_PAGE_SIZE = 500;
     private static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
     private final CallingSheetMapper mapper;
@@ -253,7 +259,7 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
                 String label = str(round, "label");
                 rounds.computeIfAbsent(id, ignored -> new ArrayList<>()).add(new RoundEntry(code,
                         label == null ? RoundEntry.defaultLabel(code) : label, str(round, "callerUserId"),
-                        str(round, "callerName"), str(round, "callerEmployeeId")));
+                        str(round, "callerName"), str(round, "callerEmployeeId"), str(round,"assignedAt")));
             }
         }
         return rows.stream().map(row -> toSheet(row, rounds.get(num(row.get("id"))))).toList();
@@ -274,6 +280,8 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
     private static Map<String, Object> filters(SheetQuery q) {
         Map<String, Object> filters = new HashMap<>();
         filters.put("qLike", like(q.q()));
+        filters.put("targetNameLike",like(q.targetName()));
+        filters.put("introducerNameLike",like(q.introducerName()));
         filters.put("qLast4", q.q() != null && q.q().matches("[0-9]{4}") ? q.q() : null);
         filters.put("regionCode", q.regionCode());
         filters.put("districtCode", q.districtCode());
@@ -291,6 +299,12 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
         filters.put("sort", q.sort());
         filters.put("desc", q.desc());
         filters.put("trash", q.trash());
+        var assignment = q.assignment();
+        filters.put("assignmentActive", assignment.active());
+        filters.put("callerEmployeeId", assignment.employeeId());
+        filters.put("mineUserId", assignment.userId());
+        filters.put("assignedFrom", assignment.fromUtc());
+        filters.put("assignedUntil", assignment.untilUtc());
         filters.put("columns", q.columns().stream().map(com.smoa.callingsheet.SheetColumnFilter::sql).toList());
         return filters;
     }

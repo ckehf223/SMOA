@@ -177,7 +177,7 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
         Map<SheetField, Object> v = sheet.values();
         SheetRow base = new SheetRow(id, null, "", null, "", "", null, "", null, null, "", "", "", "", "", "", null, "",
                 null, "", null, List.of(), 1L, false, now, now, null, null);
-        SheetRow created = base.with(v, sheet.rounds(), secrets.phone() != null,
+        SheetRow created = base.with(v, sheet.rounds().stream().map(round -> round.withAssignedAt(now)).toList(), secrets.phone() != null,
                 secrets.phone() == null ? null : secrets.phone().last4(), secrets.sourceEnc() != null,
                 secrets.sourceEnc(), 1L, now);
         rows.put(id, created);
@@ -198,7 +198,7 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
         Map<String, RoundEntry> merged = new LinkedHashMap<>();
         cur.rounds().forEach(r -> merged.put(r.code(), r));
         u.roundRemovals().forEach(merged::remove);
-        u.roundUpserts().forEach(r -> merged.put(r.code(), r));
+        u.roundUpserts().forEach(r -> merged.put(r.code(), r.withAssignedAt(UTC.format(stamp.utcNow()))));
         SheetRow next = cur.with(u.changes(), new ArrayList<>(merged.values()), u.phoneChange(),
                 u.phone() == null ? null : u.phone().last4(), u.sourceChange(), u.sourceEnc(), cur.rowVersion() + 1,
                 UTC.format(stamp.utcNow()));

@@ -389,6 +389,7 @@ export async function mount(ctx) {
   const calendar = await ctx.api.get('/api/auth/calendar').catch(() => null) || {};
   if(!ctx.container.isConnected)return;
   return mountData(ctx, {
+    periodDefaults: calendar,
     xlsx: 'goals.xlsx', exportHost: ctx.pageActions,
     fields: (data, values) => [
       reportPeriod(input('from',values.from,{type:'date'}),input('to',values.to,{type:'date'}),{...calendar,all:true}),

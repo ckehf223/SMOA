@@ -90,6 +90,13 @@ public interface CallingSheetRepository {
         return false;
     }
 
+    /** A unique scoped roster match is a convenience filter, never an authorization grant. */
+    default Optional<Lookup> selfMember(String accountId, String name, ScopeSpec scope) {
+        var matches = members(name, scope, 200).stream().filter(row -> row.name().strip().equals(name.strip()))
+                .collect(java.util.stream.Collectors.toMap(Lookup::id, row -> row, (first, second) -> first));
+        return matches.size() == 1 ? Optional.of(matches.values().iterator().next()) : Optional.empty();
+    }
+
     Page search(SheetQuery query, ScopeSpec scope);
 
     /** 내보내기: 같은 필터의 전체 행(최대 max). 페이지 조건은 무시한다. */

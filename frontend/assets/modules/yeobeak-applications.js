@@ -4,7 +4,7 @@ import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/t
 import { badge, clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { mobileRecordList } from './mobile-record-list.js';
-import { calendarPeriod, weekNavigation } from './report-view.js';
+import { seedQueryPeriod, calendarPeriod, weekNavigation } from './report-view.js';
 
 
 const PLACES = ['잠실', '건대', '군자', '천호'];
@@ -112,6 +112,7 @@ export async function mount(ctx) {
     to.min = from.value;
   };
   [from, to].forEach((input) => input.addEventListener('input', updateBounds));
+  seedQueryPeriod(ctx,'application-query',{from,to},calendar);
   const remembered=ctx.viewState?.bind('application-query',{from,to,search,assigned,place},{afterRestore:updateBounds});
   updateBounds();
 
@@ -126,6 +127,7 @@ export async function mount(ctx) {
   }
   const reset = button('초기화', () => {
     form.reset();
+    seedQueryPeriod(ctx,'application-query',{from,to},calendar);
     assigned.value=ctx.programId==='applicationReview'?'unassigned':'all';
     updateBounds();
     void load(1, queryValues());

@@ -1,5 +1,6 @@
 import { clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
+import { queryPeriodDefaults } from './report-view.js';
 
 export const column = (key, label, render) => ({ key, label, render });
 export const input = (name, value = '', attrs = {}) => h('input', { name, value, ...attrs });
@@ -33,6 +34,16 @@ export async function mountData(ctx, view) {
   const base = `/api/programs/${ctx.programId}`;
   const clientKeys = view.clientKeys || [];
   const stateKey = view.searchStateKey || 'business.filters';
+  if(view.periodDefaults) {
+    const range=queryPeriodDefaults(view.periodDefaults);
+    view.defaults={...view.defaults,...range};
+    view.resetDefaults={...view.resetDefaults,...range};
+    const marker=stateKey+'.period-default-v2';
+    if(ctx.viewState && !ctx.viewState.get(marker,false)) {
+      ctx.viewState.set(stateKey,{...(ctx.viewState.get(stateKey,{})||{}),...range,allPeriod:'false'});
+      ctx.viewState.set(marker,true);
+    }
+  }
   // This list belongs only to mountData's read filters, never editor fields.
   const searchNames = new Set(['from','to','scope','regionCode','districtCode','programId','q','socialStatus',
     'className','employment','classification2','classification','allPeriod','ageFrom','ageTo','ageUnknown',
@@ -174,6 +185,7 @@ export async function mountData(ctx, view) {
     const registered = Object.fromEntries([...form.querySelectorAll('input[name],select[name]')]
       .filter(control => searchNames.has(control.name) && !['hidden','password','file'].includes(control.type))
       .map(control => [control.name,control]));
+    if(ctx.initialQuery?.size)ctx.viewState?.set(stateKey,Object.fromEntries(Object.entries(registered).map(([key,control])=>[key,control.type==='checkbox'?control.checked:control.value])));
     filterBinding = ctx.viewState?.bind(stateKey, registered, { afterRestore() {
       const from = form.elements.namedItem('from'), to = form.elements.namedItem('to');
       if (from && to) { from.max = to.value; to.min = from.value; }

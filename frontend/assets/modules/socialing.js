@@ -126,8 +126,9 @@ export async function mount(ctx) {
   useReportLayout(ctx.container);
   ctx.container.classList.add('socialing-page');
   return mountData(ctx, {
+    periodDefaults: calendar,
     errorTitle: stats ? '모임별 유입과 전환' : '소셜링 명단',
-    defaults: stats ? { from: dates.month, to: dates.to } : {},
+    defaults: {},
     xlsx: stats ? 'socialing-stats.xlsx' : 'socialing.xlsx', exportHost: ctx.pageActions,
     fields: (data, values) => [
       socialPeriod(values, calendar.weekStart),

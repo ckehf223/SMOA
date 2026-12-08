@@ -3,7 +3,7 @@ import { mobileRecordList } from './mobile-record-list.js';
 import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
 import { clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
-import { calendarPeriod, weekNavigation } from './report-view.js';
+import { seedQueryPeriod, calendarPeriod, weekNavigation } from './report-view.js';
 
 const LABELS = { ORGANIZER: '주관자', PARTICIPANT: '활동자' };
 const SCORES = [['1', '1 아니다'], ['2', '2 때때로'], ['3', '3 그렇다']];
@@ -122,6 +122,7 @@ export async function mount(ctx) {
   let activeView = views.some(([key]) => key === rememberedView) ? rememberedView : defaultView;
   const weekStart = (await ctx.api.get('/api/auth/calendar').catch(() => null))?.weekStart ?? 0;
   if (!root.isConnected) return;
+  seedQueryPeriod(ctx,'after.filters',{from,to},{weekStart});
   let applied = {};
   let requestId = 0;
   const sizeKey = `${ctx.programId}:사후 보고 목록`;
@@ -207,13 +208,14 @@ export async function mount(ctx) {
     }, 'small'))),
   h('div',{class:'actions after-report-query-actions'},
     h('button', { type: 'submit', class: 'btn primary' }, icon('search'), '조회'),
-    action('초기화', () => { filters.reset(); apply(); }))));
+    action('초기화', () => { filters.reset(); seedQueryPeriod(ctx,'after.filters',{from,to},{weekStart}); apply(); }))));
+  const filterBinding = ctx.viewState?.bind('after.filters',{from,to,scope,...(name?{name}:{})},{afterRestore(){from.max=to.value;to.min=from.value;}});
   if (ctx.initialQuery) {
     for (const [key,control] of [['from',from],['to',to],['name',name]]) if (control && ctx.initialQuery.has(key)) control.value = ctx.initialQuery.get(key);
     const region=ctx.initialQuery.get('regionCode'), district=ctx.initialQuery.get('districtCode');
     if (region && district && districtLabels.has(JSON.stringify([region,district]))) scope.value=JSON.stringify([region,district]);
   }
-  const filterBinding = ctx.viewState?.bind('after.filters',{from,to,scope,...(name?{name}:{})},{afterRestore(){from.max=to.value;to.min=from.value;}});
+  from.max=to.value;to.min=from.value;filterBinding?.capture();
   applied = queryValues(filters);
   if (canWrite) {
     const add = action('보고 등록', (event) => {

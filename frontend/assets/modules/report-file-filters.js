@@ -1,6 +1,6 @@
 import { field, h, select } from '../js/ui.js';
 import { icon } from '../js/icons.js';
-import { calendarPeriod, weekNavigation } from './report-view.js';
+import { seedQueryPeriod, calendarPeriod, weekNavigation } from './report-view.js';
 
 export function reportFilters(calendar = {}, ctx = {}) {
   const now = new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10);
@@ -45,6 +45,7 @@ export function reportFilters(calendar = {}, ctx = {}) {
     if(control.tagName==='SELECT'&&![...control.options].some(option=>option.value===value))continue;
     control.value=value;
   }
+  seedQueryPeriod(ctx,'file.filters',{from,to},calendar);
   binding=ctx.viewState?.bind('file.filters',controls,{afterRestore(){from.max=to.value;to.min=from.value;}});
   return { element, value: () => ({from:from.value,to:to.value,basis:basis.value,classification2:classification.value,
     q:search.value.trim(),status:status.value,className:className.value.trim(),employment:employment.value.trim()}) };

@@ -7,7 +7,12 @@ import java.util.regex.Pattern;
  * 콜링시트의 회차별 현재 담당자. 이름은 배정 당시의 조직 명부 표시명이다.
  * 이전 계정 연결은 보존하고 새 운영 배정은 직원 ID를 사용한다.
  */
-public record RoundEntry(String code, String label, String callerUserId, String callerName, String callerEmployeeId) {
+public record RoundEntry(String code, String label, String callerUserId, String callerName, String callerEmployeeId,
+        String assignedAt) {
+    public RoundEntry(String code, String label, String callerUserId, String callerName, String callerEmployeeId) {
+        this(code,label,callerUserId,callerName,callerEmployeeId,null);
+    }
+    public RoundEntry withAssignedAt(String time) { return new RoundEntry(code,label,callerUserId,callerName,callerEmployeeId,time); }
 
     public static final Pattern CODE = Pattern.compile("[0-9A-Za-z_\\-\\p{IsHangul}]{1,30}");
     public static final int MAX_ROUNDS = 20;

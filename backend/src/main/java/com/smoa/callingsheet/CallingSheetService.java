@@ -127,6 +127,8 @@ public class CallingSheetService {
         result.put("assignmentOnly", assignmentOnly);
         result.put("canWrite", write);
         result.put("canDelete", write);
+        result.put("today", LocalDate.now(java.time.ZoneId.of("Asia/Seoul")).toString());
+        result.put("myMember", repository.selfMember(grant.account().id(), grant.account().displayName(), scope).orElse(null));
         result.put("canExport", grant.can(PROGRAM_ID, ProgramAction.EXPORT));
         result.put("sortKeys", new TreeSet<>(SheetQuery.SORT_KEYS));
         result.put("fields", java.util.Arrays.stream(SheetField.values())
@@ -259,7 +261,7 @@ public class CallingSheetService {
     }
 
     public List<Lookup> members(AccessGrant grant, String q, int limit) {
-        requireAction(grant, ProgramAction.WRITE);
+        requireAction(grant, ProgramAction.READ);
         return repository.members(trimOrNull(q, 100), ScopeSpec.of(grant, reference), clamp(limit, 1, 30, 20));
     }
 
@@ -648,7 +650,7 @@ public class CallingSheetService {
                 }
                 Lookup member = repository.member(in.employeeId(), scope)
                         .orElseThrow(() -> ApiException.badRequest("INVALID_MEMBER", "연결할 콜링자를 조직 명부에서 찾을 수 없습니다."));
-                RoundEntry next = new RoundEntry(in.code(), label, null, PhoneMasker.mask(member.name()).text(), member.id());
+                RoundEntry next = new RoundEntry(in.code(), label, null, PhoneMasker.mask(member.name()).text(), member.id(), old == null ? null : old.assignedAt());
                 if (!next.equals(old)) {
                     byCode.put(in.code(), next);
                     upserts.add(next);
@@ -672,7 +674,7 @@ public class CallingSheetService {
                 }
                 continue;
             }
-            RoundEntry next = new RoundEntry(in.code(), label, userId, name == null ? "" : name);
+            RoundEntry next = new RoundEntry(in.code(), label, userId, name == null ? "" : name, null, old == null ? null : old.assignedAt());
             if (!next.equals(old)) {
                 byCode.put(in.code(), next);
                 upserts.add(next);
@@ -892,13 +894,27 @@ public class CallingSheetService {
         if (paged && offset > Integer.MAX_VALUE) {
             throw ApiException.badRequest("INVALID_QUERY", "페이지 범위가 올바르지 않습니다.");
         }
+        String callerEmployeeId = trimOrNull(params.get("callerEmployeeId"), 64);
+        var scope = ScopeSpec.of(grant, reference);
+        if (callerEmployeeId != null && repository.member(callerEmployeeId, scope).isEmpty())
+            throw ApiException.badRequest("INVALID_MEMBER", "조회할 담당자를 권한 내 명부에서 선택하세요.");
+        boolean mine = "true".equals(params.get("mine"));
+        if (mine && callerEmployeeId == null) callerEmployeeId = repository.selfMember(grant.account().id(), grant.account().displayName(), scope)
+                .map(Lookup::id).orElse(null);
+        LocalDate assignedFrom = date(params.get("assignedFrom")), assignedTo = date(params.get("assignedTo"));
+        if (assignedFrom != null && assignedTo != null && assignedFrom.isAfter(assignedTo))
+            throw ApiException.badRequest("INVALID_QUERY", "배정기간 종료일은 시작일 이후여야 합니다.");
+        if (assignedTo != null && assignedTo.equals(LocalDate.MAX))
+            throw ApiException.badRequest("INVALID_QUERY", "배정기간 날짜가 올바르지 않습니다.");
         return new SheetQuery(q, region, district, trimOrNull(params.get("callStatus"), 60),
                 callResult, date(params.get("foundFrom")), date(params.get("foundTo")),
                 date(params.get("createdFrom")), trimOrNull(params.get("assignedUserId"), 50),
                 enumParam(params.get("assigned")), enumParam(params.get("manpik")), roundCode,
                 roundCode == null ? null : "none".equals(params.get("roundState")) ? "none" : "has", last4, trash,
                 sort == null ? "foundDate" : sort, desc, paged ? (int) offset : 0, paged ? size : 0)
-                .withColumns(SheetColumnFilter.parse(params.get("columns")));
+                .withColumns(SheetColumnFilter.parse(params.get("columns")))
+                .withAssignment(new SheetAssignmentQuery(callerEmployeeId, mine ? grant.account().id() : null, assignedFrom, assignedTo))
+                .withNames(trimOrNull(params.get("targetName"),100), trimOrNull(params.get("introducerName"),100));
     }
 
     private static String enumParam(String value) {

@@ -8,6 +8,7 @@ import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface CallingSheetMapper {
+    String selectAccountEmployeeId(@Param("userId") String userId);
     List<Map<String,Object>> selectColumnValues(@Param("f") Map<String,Object> filters,
             @Param("scopeUnassigned") boolean unassigned, @Param("districts") List<Map<String,String>> districts,
             @Param("column") Map<String,Object> column, @Param("valueSearch") String search, @Param("limit") int limit);

@@ -1,4 +1,22 @@
 .calling-sheet-module { min-width: 0; }
+.calling-sheet-module { --calling-sheet-filter-count:2; }
+.calling-sheet-views .calling-sheet-view-tabs { flex-wrap:wrap; overflow:visible; }
+.calling-sheet-module .calling-sheet-filters { display:flex; flex-direction:column; align-items:stretch; gap:12px; }
+.calling-sheet-assigned-period { margin:0; padding:0; border:0; min-width:0; }
+.calling-sheet-assigned-period > legend { font-size:12px; font-weight:700; margin-bottom:5px; }
+.calling-sheet-date-pair { display:grid; grid-template-columns:repeat(2,minmax(0,180px)); gap:8px; }
+.calling-sheet-periods { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; }
+.calling-sheet-filters .calling-sheet-filter-actions { justify-content:flex-start; }
+.calling-sheet-assignee-choice { width:100%; justify-content:flex-start; }
+.calling-sheet-assignee-dialog { width:min(480px,calc(100% - 24px)); }
+.calling-sheet-card-management { display:flex; justify-content:flex-end; align-items:center; gap:8px; border-top:1px solid var(--line); padding-top:8px; margin-top:8px; }
+.calling-sheet-module .calling-sheet-grid > thead > tr > [data-width="manage"] { --grid-default-width:70; }
+@media(max-width:600px) {
+  .calling-sheet-date-pair { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .calling-sheet-assigned-period input { min-width:0; width:100%; }
+  .calling-sheet-card-management .btn { min-height:44px; }
+}
+@media(max-width:360px) { .calling-sheet-date-pair { grid-template-columns:1fr; } }
 .calling-sheet-views {
   display: grid;
   gap: 4px;

@@ -45,6 +45,24 @@ export function calendarPeriod(kind, weekStart = 0, day = new Date(Date.now() + 
   return [start, end].map(date => date.toISOString().slice(0, 10));
 }
 
+export function queryPeriodDefaults(calendar = {}, kind = 'week') {
+  const [from,to] = calendarPeriod(kind,calendar.weekStart,calendar.today);
+  return {from,to};
+}
+
+// Adopt the new default once, preserving other saved filters and subsequent explicit period choices.
+export function seedQueryPeriod(ctx,key,{from,to},calendar = {},kind = 'week') {
+  const range = queryPeriodDefaults(calendar,kind);
+  from.value = from.defaultValue = range.from;
+  to.value = to.defaultValue = range.to;
+  const marker = key+'.period-default-v2';
+  if(ctx.viewState && !ctx.viewState.get(marker,false)) {
+    ctx.viewState.set(key,{...(ctx.viewState.get(key,{})||{}),...range});
+    ctx.viewState.set(marker,true);
+  }
+  return range;
+}
+
 // A quick preset chooses a period relative to today; navigation moves from the selected week.
 export function adjacentWeek(from, to, direction, weekStart = 0, today) {
   const [first] = calendarPeriod('week', weekStart, from || to || today);

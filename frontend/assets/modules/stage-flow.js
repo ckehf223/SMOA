@@ -18,7 +18,7 @@ export async function mountStageFlow(ctx, districts) {
     document.head.append(h('link', { rel: 'stylesheet', href: '/assets/css/stage-flow.css' }));
   }
   const today = seoulToday();
-  const from = h('input', { type: 'date', value: today.slice(0, 8) + '01', max: today });
+  const from = h('input', { type: 'date', value: today, max: today });
   const to = h('input', { type: 'date', value: today, max: today });
   const district = select([['', '권한 내 전체 구역'],
     ...districts.map((d) => [JSON.stringify([d.regionCode, d.districtCode]), d.name])], '');
@@ -79,7 +79,7 @@ export async function mountStageFlow(ctx, districts) {
     h('div', { class: 'record-period-bar' }, shortcuts, h('button', { type: 'button', class: 'btn small ghost', text: '조건 초기화', onclick: () => {
       for (const el of [term, district, className, employment, classification, stage, state, place, before, after]) el.value = '';
       basis.value = 'stage';
-      from.value = today.slice(0, 8) + '01';
+      from.value = today;
       to.value = today;
       introducer.refresh('');
       updateLimits();

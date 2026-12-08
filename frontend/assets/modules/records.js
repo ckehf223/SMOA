@@ -10,7 +10,7 @@ import { mobileRecordList } from './mobile-record-list.js';
 import { icon } from '../js/icons.js';
 import { openTargetEditor } from './target-editor.js';
 import { editActivityTime } from './activity-time-editor.js';
-import { adjacentWeek, calendarPeriod } from './report-view.js';
+import { seedQueryPeriod, adjacentWeek, calendarPeriod } from './report-view.js';
 
 const STATUS_LABEL = { active: '진행', dropped: '탈락' };
 const HISTORY_LABEL = {
@@ -692,6 +692,7 @@ async function mountPeople(ctx) {
     Object.assign(filters, { q: q.value.trim(), stageId: stage.value, status: status.value, district: district.value, phoneLast4: last4.value.trim(),
       foundFrom: from.value, foundTo: to.value, includeDeleted: deleted.checked });
   };
+  seedQueryPeriod(ctx,'people-query',{from,to},{today:today()},'today');
   const remembered=ctx.viewState?.bind('people-query',{q,stage,status,district,last4,from,to,deleted},{afterRestore:readFilters});
   readFilters();
   const apply = () => {
@@ -884,6 +885,7 @@ async function mountActivities(ctx) {
   const readFilters=()=>{
     Object.assign(filters, search.values(), { personId: personFilter.value, district: districtFilter.value, from: from.value, to: to.value });
   };
+  seedQueryPeriod(ctx,'activities-query',{from,to},{today:today()},'today');
   const remembered=ctx.viewState?.bind('activities-query',{person:personFilter,district:districtFilter,...search.controls,from,to},{afterRestore:readFilters});
   readFilters();
   const apply = () => {
@@ -991,6 +993,7 @@ async function mountActivityTimes(ctx, options) {
   const yesterday = calendarPeriod('yesterday',0,now)[0];
   const presets = [[now, now, '오늘'], [yesterday,yesterday,'어제'], [pastWeek, now, '최근 7일'], ['', '', '전체 기간']].map(([start, end, text]) =>
     [start, end, action(text, () => useDates(start, end), 'small', { 'aria-pressed': 'false' })]);
+  seedQueryPeriod(ctx,'activity-time-query',{from,to},{today:today()},'today');
   const remembered=ctx.viewState?.bind('activity-time-query',{district,...search.controls,from,to});
 
   function apply() {
@@ -1042,6 +1045,7 @@ async function mountHistory(ctx) {
   const kind = select([['', '전체'], ...Object.entries(KIND_LABEL)], '');
   let filter = new URLSearchParams();
   const readFilters=()=>{filter=new URLSearchParams(Object.entries({personId:personFilter.value.trim(),from:from.value,to:to.value,kind:kind.value}).filter(([,value])=>value));};
+  seedQueryPeriod(ctx,'history-query',{from,to},{today:today()},'today');
   const remembered=ctx.viewState?.bind('history-query',{person:personFilter,from,to,kind},{afterRestore:readFilters});
   readFilters();
   const pages = pageList(ctx, host, () => new URLSearchParams(filter), '건', (entries) => table([
@@ -1075,6 +1079,7 @@ async function mountStages(ctx) {
 
   const from = h('input', { type: 'date' });
   const to = h('input', { type: 'date' });
+  seedQueryPeriod(ctx,'legacy-stage-query',{from,to},{today:today()},'today');
   const remembered=ctx.viewState?.bind('legacy-stage-query',{from,to});
   const host = h('div');
   async function load() {

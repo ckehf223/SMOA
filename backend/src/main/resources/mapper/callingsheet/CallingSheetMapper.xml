@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.smoa.callingsheet.persistence.CallingSheetMapper">
+    <select id="selectAccountEmployeeId" resultType="string">
+        SELECT NULLIF(TRIM(EMPL_ID),'') FROM USERMSTR WHERE USER_ID=#{userId} AND USE_IND='Y'
+    </select>
     <sql id="unseparatedNotionRemarks">
         S.APPLICATION_ID IS NULL AND S.SYS_RUSR_ID = 'notion-calling-import' AND S.SHEET_MEMO IS NULL
     </sql>
@@ -119,6 +122,8 @@
     <sql id="filters">
         WHERE 1 = 1
         <include refid="scope"/>
+        <if test="f.targetNameLike != null">AND S.PERSON_NAME LIKE #{f.targetNameLike} ESCAPE '!'</if>
+        <if test="f.introducerNameLike != null">AND S.EMPL_NAME_HAN LIKE #{f.introducerNameLike} ESCAPE '!'</if>
         <if test="f.regionCode != null">
           AND S.ORG_MSTR_CODE = #{f.regionCode} AND S.ORG_CODE = #{f.districtCode}
         </if>
@@ -133,6 +138,18 @@
         <if test="f.foundTo != null"> AND S.FIND_DATE &lt;= DATE_FORMAT(#{f.foundTo}, '%Y%m%d') </if>
         <if test="f.createdFrom != null"> AND COALESCE(S.APPLIED_DTTM, S.SYS_RUSR_DTTM) &gt;= #{f.createdFrom} </if>
         <if test="f.assignedUserId != null"> AND S.OWNER_USER_ID = #{f.assignedUserId} </if>
+        <if test="f.assignmentActive">
+            AND EXISTS (SELECT 1 FROM CALLING_ASSIGN M WHERE M.SHEET_ID=S.SHEET_ID
+                <if test="f.roundCode != null">AND M.CALL_SEQ=#{f.roundCode}</if>
+                <if test="f.mineUserId != null or f.callerEmployeeId != null">
+                    AND (1=0
+                        <if test="f.mineUserId != null">OR M.CALL_USER_ID=#{f.mineUserId}</if>
+                        <if test="f.callerEmployeeId != null">OR M.CALL_EMPL_ID=#{f.callerEmployeeId}</if>)
+                </if>
+                <if test="f.assignedFrom != null">AND M.SYS_MUSR_DTTM &gt;= #{f.assignedFrom}</if>
+                <if test="f.assignedUntil != null">AND M.SYS_MUSR_DTTM &lt; #{f.assignedUntil}</if>
+            )
+        </if>
         <choose>
             <when test="f.assigned == 'any'"> AND S.OWNER_USER_ID IS NOT NULL </when>
             <when test="f.assigned == 'none'"> AND S.OWNER_USER_ID IS NULL </when>
@@ -248,7 +265,8 @@
     </update>
     <select id="selectRounds" resultType="map">
         SELECT R.SHEET_ID AS sheetId, R.CALL_SEQ AS code, C.CODE_NAME_HAN AS label,
-               R.CALL_USER_ID AS callerUserId, R.CALL_USER_NAME AS callerName, CAST(R.CALL_EMPL_ID AS CHAR) AS callerEmployeeId
+               R.CALL_USER_ID AS callerUserId, R.CALL_USER_NAME AS callerName, CAST(R.CALL_EMPL_ID AS CHAR) AS callerEmployeeId,
+               DATE_FORMAT(R.SYS_MUSR_DTTM,'%Y-%m-%dT%H:%i:%sZ') AS assignedAt
         FROM CALLING_ASSIGN R JOIN CALLING_SHEET S ON S.SHEET_ID = R.SHEET_ID
         LEFT JOIN CDBASE C ON C.PATTERN_ID = 'CA01' AND C.BASE_CODE = R.CALL_SEQ
         <choose>
