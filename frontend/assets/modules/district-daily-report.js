@@ -252,7 +252,7 @@ export async function mount(ctx) {
       ctx.viewState?.set('district-report.scope', { regionCode: '', districtCode: '' });
       ctx.viewState?.set('district-report.chart', { period: 'day', metric: 'findB' });
       void load();
-    }, 'ghost'), today, yesterday, submit));
+    }, 'ghost'), yesterday, today, submit));
   region.addEventListener('change', () => updateDistricts());
   clear(ctx.container).append(form, ariaStatus, reports);
   await load(scope);

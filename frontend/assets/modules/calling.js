@@ -152,7 +152,7 @@ function buildFilters(ctx, options, isStats, submit) {
   } }) : null;
   const previousPeriod=ctx.viewState?.get('query-period','week');
   let active = ['all','today','yesterday','week','month',''].includes(previousPeriod)?previousPeriod:'week';
-  const periods = [['today', '오늘'], ['yesterday', '어제'], ['week', '금주'], ['month', '금월'], ['all', '전체']];
+  const periods = [['yesterday', '어제'], ['today', '오늘'], ['week', '금주'], ['month', '금월'], ['all', '전체']];
   const submitFilters = () => {
     to.setCustomValidity(from.value && to.value && from.value > to.value ? '종료일은 시작일과 같거나 이후여야 합니다.' : '');
     if (ageTo) ageTo.setCustomValidity(ageFrom.value !== '' && ageTo.value !== '' && Number(ageFrom.value) > Number(ageTo.value)

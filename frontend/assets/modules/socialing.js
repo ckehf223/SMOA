@@ -36,7 +36,7 @@ function socialPeriod(values, weekStart) {
     h('div', { class: 'report-date-pair' }, field('시작일', from), field('종료일', to)),
     h('div', { class: 'report-presets' },
       ...weekNavigation(from, to, { weekStart }),
-      preset('오늘', 'to'), preset('어제', 'yesterday'), preset('금주', 'week'), preset('금월', 'month'), preset('전체', '')));
+      preset('어제', 'yesterday'), preset('오늘', 'to'), preset('금주', 'week'), preset('금월', 'month'), preset('전체', '')));
 }
 
 function summary(data) {

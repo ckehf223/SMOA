@@ -29,7 +29,7 @@ export function reportFilters(calendar = {}, ctx = {}) {
       basis.value = 'registered';
       dates(...calendarPeriod('week',calendar.weekStart,now));
     } else if (label === '오늘') dates(now,now);
-    else if (label === '전일') dates(yesterday,yesterday);
+    else if (label === '어제') dates(yesterday,yesterday);
     else dates(...calendarPeriod(({ 금주:'week',금월:'month',전체:'all' })[label],calendar.weekStart,now));
   }
   preset('조건 초기화');
@@ -37,7 +37,7 @@ export function reportFilters(calendar = {}, ctx = {}) {
     h('div', { class:'file-filter-main' }, search, basis,
       h('div', { class:'file-filter-dates' }, from, h('span', { 'aria-hidden':'true',text:'—' }), to), field('분류2', classification), toggle),
     more, h('div', {class:'file-filter-foot'}, ...weekNavigation(from, to, calendar, () => dates(from.value, to.value)),
-      ...['오늘','전일','금주','금월','전체','조건 초기화'].map(label =>
+      ...['어제','오늘','금주','금월','전체','조건 초기화'].map(label =>
       h('button',{type:'button',class:'btn',text:label,onclick:()=>preset(label)})),hint));
   const controls={from,to,basis,q:search,classification2:classification,status,className,employment};
   for(const [key,control]of Object.entries(controls))if(ctx.initialQuery?.has(key)){

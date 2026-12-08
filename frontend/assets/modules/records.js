@@ -196,7 +196,7 @@ function dateShortcuts(ctx, from, to) {
   const change = () => { revision++; mark(''); };
   from.addEventListener('input', change);
   to.addEventListener('input', change);
-  const presets = [['previousWeek', '이전 주'], ['nextWeek', '다음 주'], ['today', '오늘'], ['yesterday', '전일'], ['week', '금주'], ['month', '금월'], ['all', '전체']];
+  const presets = [['previousWeek', '이전 주'], ['nextWeek', '다음 주'], ['yesterday', '어제'], ['today', '오늘'], ['week', '금주'], ['month', '금월'], ['all', '전체']];
   for (const [key, label] of presets) {
     controls.set(key, action(label, run(ctx, async () => {
       const request = ++revision;
@@ -991,7 +991,7 @@ async function mountActivityTimes(ctx, options) {
   }
 
   const yesterday = calendarPeriod('yesterday',0,now)[0];
-  const presets = [[now, now, '오늘'], [yesterday,yesterday,'어제'], [pastWeek, now, '최근 7일'], ['', '', '전체 기간']].map(([start, end, text]) =>
+  const presets = [[yesterday,yesterday,'어제'], [now, now, '오늘'], [pastWeek, now, '최근 7일'], ['', '', '전체 기간']].map(([start, end, text]) =>
     [start, end, action(text, () => useDates(start, end), 'small', { 'aria-pressed': 'false' })]);
   seedQueryPeriod(ctx,'activity-time-query',{from,to},{today:today()},'today');
   const remembered=ctx.viewState?.bind('activity-time-query',{district,...search.controls,from,to});

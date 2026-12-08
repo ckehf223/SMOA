@@ -639,7 +639,7 @@ export async function mount(ctx) {
       h('button', { class: 'btn primary', type: 'submit', text: '조회', 'data-regional-control': 'range-submit' }),
       h('div', { class: 'actions', 'aria-label': '빠른 기간 선택' },
         ...weekNavigation(from, to, calendar),
-        ...[['week', '금주'], ['month', '금월'], ['today', '오늘'], ['yesterday','어제']].map(([kind, label]) =>
+        ...[['week', '금주'], ['month', '금월'], ['yesterday','어제'], ['today', '오늘']].map(([kind, label]) =>
           pageButton(label, '', () => {
             [from.value, to.value] = calendarPeriod(kind, calendar.weekStart, data.today);
             for(const control of [from,to])control.dispatchEvent(new Event('input',{bubbles:true}));

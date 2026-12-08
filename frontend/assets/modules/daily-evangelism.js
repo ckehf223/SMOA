@@ -100,7 +100,7 @@ export async function mount(ctx) {
     if (!sameScope) focusedTarget = '';
     scopeBinding?.capture();
     void load({ date: date.value, regionCode, districtCode }, { keepDraft: sameScope });
-  } }, field('일보 일자', date), districtField, h('div', { class: 'daily-report-filter-actions' }, today, yesterday, query));
+  } }, field('일보 일자', date), districtField, h('div', { class: 'daily-report-filter-actions' }, yesterday, today, query));
   const confirmation = h('div', {class:'daily-confirm-controls'});
   const tabButtons = views.map(([key, label], index) => h('button', { type: 'button', id: `daily-report-tab-${key}`,
     class: 'btn', role: 'tab', 'aria-controls': content.id, onclick: () => activateTab(index),

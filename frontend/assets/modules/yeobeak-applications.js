@@ -141,7 +141,7 @@ export async function mount(ctx) {
   h('div', { class: 'ya-filter-actions' }, submit, reset),
   h('div', { class: 'ya-period-buttons', role: 'group', 'aria-label': '조회 기간 빠른 선택' },
       ...weekNavigation(from, to, calendar, () => { updateBounds(); form.requestSubmit(); }),
-      [['today','오늘'],['yesterday','어제'],['week','금주'],['month','금월'],['all','전체']].map(([period,label]) => button(label, () => {
+      [['yesterday','어제'],['today','오늘'],['week','금주'],['month','금월'],['all','전체']].map(([period,label]) => button(label, () => {
         [from.value,to.value]=calendarPeriod(period,calendar?.weekStart,calendar?.today);
         for(const control of [from,to])control.dispatchEvent(new Event('input',{bubbles:true}));
         updateBounds();form.requestSubmit();
