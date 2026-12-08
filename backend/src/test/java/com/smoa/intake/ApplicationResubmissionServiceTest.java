@@ -150,11 +150,66 @@ class ApplicationResubmissionServiceTest {
         assertThat(service.resubmitHold(grant(true),"HLD1_77",input)).isEqualTo(result);verify(store,times(1)).insertPerson(anyMap());
         verifyNoInteractions(applications);
     }
-    @Test void missingSourceAndReadOnlyPermissionsCannotCreateBusinessRows(){
+    @Test void deletedOriginalPersonCanBeResubmittedFromThePreservedApplicationButReadOnlyCannotWrite(){
         assertCode(()->service.resubmit(grant(false),ID,request("unused")),"RESUBMISSION_DENIED");
-        people.remove(77L);var view=service.view(grant(true),ID);assertThat(view.canResubmit()).isFalse();
-        assertCode(()->service.resubmit(grant(true),ID,request(view.revision())),"APPLICATION_NOT_RESUBMITTABLE");
+        people.remove(77L);var view=service.view(grant(true),ID);assertThat(view.canResubmit()).isTrue();
+        assertThat(service.resubmit(grant(true),ID,request(view.revision())).applicationId()).isEqualTo(ID);
+        verify(intake,never()).insertConsent(anyMap());verify(intake,never()).archiveApplication(anyString());
+    }
+
+    @Test void editedTargetFieldsAndSelectedStageReachTheNewPersonSheetAndReportOnly(){
+        var before=new HashMap<>(original);var personBefore=new HashMap<>(people.get(77L));
+        var view=service.view(grant(true),ID);
+        assertThat(view.form()).containsEntry("name","가상 원신청자").containsEntry("phone","010-0000-1111");
+        var edits=Map.of("name","수정된 가상 이름","phone","010-0000-2222","stageCode","HA","findDate",today.toString(),
+                "age","23","residence","새 거주지","teacher","가상 교사","habADate",today.toString());
+        var result=service.resubmit(grant(true),ID,new Request(REQUEST,view.revision(),today.toString(),"R1","D1","88","가상 재상신",edits));
+        assertThat(inserted.getFirst()).containsEntry("name","수정된 가상 이름").containsEntry("stageCode","HA")
+                .containsEntry("age","23").containsEntry("habADate",today.toString().replace("-",""));
+        verify(store).insertFinding(argThat(row->"HA".equals(row.get("stageCode"))));
+        verify(store).setPersonPhone(argThat(row->vault.openText(row.get("personPhoneEnvelope").toString(),"SMOA:v1:PERSON_MSTR:"+result.personId()+":PHONE_ENC").equals("010-0000-2222")));
+        assertThat(original).isEqualTo(before);assertThat(people.get(77L)).isEqualTo(personBefore);
+    }
+
+    @Test void invalidStageAndMilestoneDatesCannotCreateRows(){
+        String revision=service.view(grant(true),ID).revision();
+        for(var form:List.of(Map.of("stageCode","INVALID"),Map.of("manpikDate",today.plusDays(1).toString()),
+                Map.of("findDate",today.toString(),"habADate",today.minusDays(1).toString())))
+            assertCode(()->service.resubmit(grant(true),ID,new Request(REQUEST,revision,today.toString(),"R1","D1","88","재상신",form)),"INVALID_RESUBMISSION");
         verify(store,never()).insertPerson(anyMap());
+    }
+
+    @Test void anInitialDropAndPeopleOnlyStageAreStoredWithTheirOwnReportEvent(){
+        when(store.insertDrop(anyMap())).thenReturn(1);
+        String date=today.toString(),dbDate=date.replace("-","");
+        var edits=Map.of("stageCode","SC","failDate",date,"dropReason","가상 탈락 사유");
+        var result=service.resubmit(grant(true),ID,new Request(REQUEST,service.view(grant(true),ID).revision(),date,"R1","D1","88","재상신",edits));
+        assertThat(inserted.getFirst()).containsEntry("stageCode","SC").containsEntry("cardReceivedDate",dbDate).containsEntry("failDate",dbDate);
+        verify(store).insertDrop(argThat(row->row.get("personId").toString().equals(result.personId())&&row.get("dropReason").equals("가상 탈락 사유")));
+    }
+    @Test void bothProductionBokStageCodesSetTheSharedMilestoneDate(){
+        when(reference.displayCodes("JD01")).thenReturn(Map.of("CB","찾B","BB","복B","BA","복A"));
+        for(String stage:List.of("BB","BA")){
+            var input=new Request(UUID.randomUUID().toString(),service.view(grant(true),ID).revision(),today.toString(),"R1","D1","88","재상신",Map.of("stageCode",stage));
+            service.resubmit(grant(true),ID,input);
+            assertThat(inserted.getLast()).containsEntry("stageCode",stage).containsEntry("bokshinDate",today.toString().replace("-",""));
+        }
+    }
+
+    @Test void districtRestoreUsesTodayAndSavedIntroducerWithoutApplicationReviewPermissionAndIsIdempotent(){
+        var day=today.minusDays(1);
+        var head=new DailyHoldData.Header("HELD","77",day.toString(),"R1","D1",ID,"restore-v1",true,"protected");
+        var held=new DailyHoldService.Source("HLD1_77","HLD1_77",head,Map.of("name","가상 보류","employeeId","88","findDate",day.toString()));
+        when(holds.sourceForResubmit(any(),eq(held.holdId()))).thenReturn(held);
+        when(holds.lockForResubmit(any(),eq(held.holdId()),eq(head.revision()))).thenReturn(held);
+        var districtOnly=new AccessGrant(null,"district","district",true,false,Map.of("dailyEvangelism",new ActionPermission(true,true,true,false)),Map.of(),DataScope.org(List.of(DISTRICT)));
+        var input=new Restore(REQUEST,head.revision());var result=service.restoreHold(districtOnly,held.holdId(),input);
+        assertThat(result.date()).isEqualTo(today.toString());
+        assertThat(inserted.getFirst()).containsEntry("stageCode","CB").containsEntry("findDate",today.toString().replace("-",""))
+                .containsEntry("employeeId",88L).containsEntry("name","가상 보류");
+        assertThat(service.restoreHold(districtOnly,held.holdId(),input)).isEqualTo(result);verify(store,times(1)).insertPerson(anyMap());
+        assertCode(()->service.restoreHold(grant(false),held.holdId(),input),"HOLD_RESTORE_DENIED");
+        verifyNoInteractions(applications);
     }
     @Test void manualChildrenKeepTheRootHoldLedgerAcrossSeparateCycles(){
         var head=new DailyHoldData.Header("HELD","77",today.toString(),"R1","D1",null,"first-hold",true,"protected");

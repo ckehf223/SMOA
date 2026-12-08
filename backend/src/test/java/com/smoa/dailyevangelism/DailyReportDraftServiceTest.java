@@ -69,7 +69,9 @@ class DailyReportDraftServiceTest {
         assertThat(confirmed.confirmed()).isTrue();
         assertThat(person.stageCode()).isEqualTo("MP");
         assertThat(editor.read(district,"people","R1","D1",Long.parseLong(person.personId())))
-                .containsEntry("tool","가상 도구").containsEntry("phone","010-0000-0123");
+                .containsEntry("tool","가상 도구").containsEntry("phoneLast4","0123").doesNotContainKey("phone");
+        assertThat(editor.read(district,"dailyEvangelism","R1","D1",Long.parseLong(person.personId())))
+                .containsEntry("phone","010-0000-0123");
         assertThat(drafts.confirm(admin,scope(DAY)).targets()).isEqualTo(confirmed.targets());
         drafts.confirm(admin,new ConfirmRequest(DAY,"R1","D2"));
         new DailyFinalizationService(repo,daily).finalizeRegion(admin,new DailyFinalizationService.Request(DAY,"R1"),true);

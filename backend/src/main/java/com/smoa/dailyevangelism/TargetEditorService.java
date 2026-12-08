@@ -137,6 +137,10 @@ public class TargetEditorService {
         } catch (ContactCryptoException invalid) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,"CONTACT_UNAVAILABLE","저장된 연락처를 열 수 없습니다.");
         }
+        if("people".equals(program)) {
+            String phone=Objects.toString(row.remove("phone"),"").replaceAll("\\D","");
+            row.put("phoneLast4",phone.length()<4?"":phone.substring(phone.length()-4));
+        }
         for (String key : MILESTONES) {
             var milestone = DailyEvangelismRules.storedDate(row.get(key));
             row.put(key,milestone == null ? "" : milestone.toString());

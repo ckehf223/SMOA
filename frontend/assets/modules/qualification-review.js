@@ -1,7 +1,8 @@
 import {clear,errorMessage,field,h,notice,select} from '../js/ui.js';
 import {qualificationBadge,qualificationCheckBadge,qualificationAdviceBadge} from './qualification-badge.js';
 import {programLinkAttrs} from '../js/app-route.js';
-const statuses={PENDING:'보류건',HELD:'보류건',RESUBMITTED:'신규 찾B로 재상신됨',ASSIGNED:'배정 완료',CANCELLED:'신청 취소 · 원본 보관',UNASSESSED:'판별 전',LEGACY_ASSIGNED:'기존 배정 자료',LEGACY_CANCELLED:'기존 취소 · 원본 보관'};
+import {targetInformationFields,milestones} from './target-editor.js';
+const statuses={PENDING:'검토·배정 대기',HELD:'구역 보류함',RESUBMITTED:'재상신됨',ASSIGNED:'배정 완료',CANCELLED:'신청 취소 · 원본 보관',UNASSESSED:'판별 전',LEGACY_ASSIGNED:'기존 배정 자료',LEGACY_CANCELLED:'기존 취소 · 원본 보관'};
 const today=()=>new Date(Date.now()+9*3600000).toISOString().slice(0,10);
 export async function mountQualificationReview(ctx,container,application,onChanged) {
   const base='/api/programs/'+ctx.programId,endpoint=base+'/items/'+encodeURIComponent(application.applicationId);
@@ -122,27 +123,42 @@ export async function mountQualificationReview(ctx,container,application,onChang
   try{current=await ctx.api.get(endpoint+'/qualification');render();}catch(e){root.append(notice('error',errorMessage(e)));}
 }
 
-/** Sends only cycle/assignment identifiers. Application answers stay on the server. */
-export function createResubmissionForm(ctx,{endpoint,optionsEndpoint,applicationId,revision,initialDate=today(),onSuccess,onRefresh}) {
+/** Edited work fields are stored on the new target; original application answers stay intact. */
+export function createResubmissionForm(ctx,{endpoint,optionsEndpoint,applicationId,revision,person={},targetOptions={},initialDate=today(),onSuccess,onRefresh}) {
   const date=h('input',{type:'date',value:initialDate,max:today(),required:true}),
     district=select([['','구역 선택']],'',{required:true}),employee=select([['','인도자 선택']],'',{required:true}),
     reason=h('textarea',{required:true,maxlength:1000,rows:2,placeholder:'다시 상신하는 사유'}),
     optionsMessage=h('p',{class:'muted',role:'status'}),feedback=h('div',{role:'status'}),
-    fields=h('fieldset',{class:'resubmission-fields'}),submit=h('button',{type:'submit',class:'btn primary',text:'신규 찾B로 재상신',disabled:true});
+    fields=h('fieldset',{class:'resubmission-fields'}),submit=h('button',{type:'submit',class:'btn primary',text:'재상신',disabled:true});
+  const information=h('div',{class:'target-entry-grid'},
+    field('찾은 날짜 *',h('input',{name:'findDate',type:'date',value:initialDate,max:initialDate,required:true})),
+    targetInformationFields(person,targetOptions),
+    field('단계 *',select((targetOptions.stages||[]).map(s=>[s.code,s.name]),person.stageCode||'CB',{name:'stageCode',required:true})),
+    h('fieldset',{class:'target-editor-milestones'},h('legend',{text:'단계별 최초 도달일'}),h('div',{class:'grid2'},milestones.map(([key,label])=>
+      field(label,h('input',{name:key,type:'date',min:initialDate,max:initialDate}))))),
+    field('탈락 사유',h('input',{name:'dropReason',maxlength:255})),field('교사',h('input',{name:'teacher',maxlength:100,value:person.teacher||''})),
+    field('탈락 여부 *',select([['active','아니오 · 진행'],['dropped','예 · 탈락']],'active',{'data-lifecycle':'true'})),
+    field('탈락일자',h('input',{name:'failDate',type:'date',min:initialDate,max:initialDate,disabled:true})),
+    h('div',{class:'target-editor-full'},field('메모',h('textarea',{name:'notes',maxlength:250,rows:2},person.notes||''))));
+  const lifecycle=information.querySelector('[data-lifecycle]'),failDate=information.querySelector('[name="failDate"]');
+  failDate.closest('.field').hidden=true;
+  lifecycle.addEventListener('change',()=>{const dropped=lifecycle.value==='dropped';failDate.disabled=!dropped;failDate.required=dropped;
+    failDate.closest('.field').hidden=!dropped;if(dropped)failDate.value=date.value;});
   let seq=0,validOptions=false,touched=false,recommendationAttempted=false,saving=false,pendingRequest=null;
   const form=h('form',{class:'resubmission-form',onsubmit:async event=>{
     event.preventDefault();if(saving)return;
     if(!pendingRequest){
       if(!validOptions||!district.value||!employee.value){optionsMessage.textContent='선택한 일자의 구역과 인도자를 확인해 주세요.';return;}
       const[regionCode,districtCode]=JSON.parse(district.value);
-      pendingRequest={requestId:crypto.randomUUID(),revision,date:date.value,regionCode,districtCode,employeeId:employee.value,reason:reason.value.trim()};
+      const entered=Object.fromEntries(new FormData(form));
+      pendingRequest={requestId:crypto.randomUUID(),revision,date:date.value,regionCode,districtCode,employeeId:employee.value,reason:reason.value.trim(),form:entered};
     }
     saving=true;form.setAttribute('aria-busy','true');fields.disabled=true;submit.disabled=true;submit.textContent='재상신 중…';clear(feedback);
     try{
       const result=await ctx.api.post(endpoint,pendingRequest);
       if(!form.isConnected)return;
       submit.hidden=true;
-      clear(feedback).append(notice('info','신규 찾B로 재상신했습니다. 이전 대상자·탈락·보류 이력은 보존되며, 이후 단계는 새 대상자에서 변경합니다.'),resubmissionTargetLink(ctx,result));
+      clear(feedback).append(notice('info','입력한 정보와 단계로 재상신했습니다.'),resubmissionTargetLink(ctx,result));
       try{await onSuccess?.(result);}catch(error){ctx.toast?.('재상신은 완료했습니다. 화면을 다시 조회해 주세요.','warn');}
     }catch(error){
       if(!form.isConnected)return;
@@ -151,7 +167,7 @@ export function createResubmissionForm(ctx,{endpoint,optionsEndpoint,application
       clear(feedback).append(notice('error',errorMessage(error)),
         h('p',{class:'muted',text:uncertain?'완료 여부를 확인하지 못했습니다. 같은 요청으로 다시 시도하면 중복 상신을 방지합니다.':'입력 내용을 확인해 주세요. 상태가 변경되었다면 다시 조회한 뒤 진행해 주세요.'}),
         !uncertain&&onRefresh?h('button',{type:'button',class:'btn',text:'상태 다시 확인',onclick:()=>void onRefresh()}):null);
-      submit.textContent=uncertain?'같은 요청으로 재시도':'신규 찾B로 재상신';submit.disabled=false;
+      submit.textContent=uncertain?'같은 요청으로 재시도':'재상신';submit.disabled=false;
     }finally{saving=false;form.setAttribute('aria-busy','false');}
   }});
   async function options(){
@@ -181,12 +197,16 @@ export function createResubmissionForm(ctx,{endpoint,optionsEndpoint,application
       validOptions=true;employee.disabled=false;submit.disabled=false;
     }catch(error){if(request!==seq||!form.isConnected)return;optionsMessage.textContent=errorMessage(error);}
   }
-  date.addEventListener('change',()=>void options());
+  date.addEventListener('change',()=>{
+    information.querySelectorAll('input[type="date"]').forEach(control=>{control.max=date.value;if(control.name!=='findDate')control.min=date.value;});
+    information.querySelector('[name="findDate"]').value=date.value;
+    void options();
+  });
   district.addEventListener('change',()=>{touched=true;employee.value='';void options();});
   employee.addEventListener('change',()=>{touched=true;});
-  fields.append(h('div',{class:'qualification-grid resubmission-grid'},field('재상신일',date),field('배정 구역',district),field('인도자',employee)),optionsMessage,
+  fields.append(h('div',{class:'qualification-grid resubmission-grid'},field('재상신일',date),field('배정 구역',district),field('인도자 *',employee)),optionsMessage,information,
     h('button',{type:'button',class:'btn resubmission-roster-retry',text:'명부 다시 확인',onclick:()=>void options()}),field('재상신 사유',reason));
-  form.append(h('p',{class:'resubmission-note muted',text:'기존 내용을 바탕으로 새 대상자·콜링시트·신규 찾B를 만듭니다. 이전 대상자와 신청 원본, 보류·탈락 이력은 보존됩니다.'}),fields,feedback,h('div',{class:'actions'},submit));
+  form.append(h('p',{class:'resubmission-note muted',text:'입력한 정보와 단계로 새 대상자·콜링시트·전도일보를 만듭니다.'}),fields,feedback,h('div',{class:'actions'},submit));
   queueMicrotask(()=>void options());
   return form;
 }
@@ -204,14 +224,14 @@ export async function mountApplicationResubmission(ctx,container,application,onC
   if(!permission?.access||!permission.read||!permission.write)return;
   const endpoint='/api/programs/applicationReview/items/'+encodeURIComponent(application.applicationId),
     section=h('section',{class:'ya-detail-group application-resubmission'}),body=h('div');
-  section.append(h('h4',{text:'기존 내용으로 재상신'}),body);container.append(section);
+  section.append(h('h4',{text:'대상자 정보 입력 · 재상신'}),body);container.append(section);
   async function load(){
     clear(body).append(notice('info','재상신 가능 여부를 확인하고 있습니다.'));
     try{
       const data=await ctx.api.get(endpoint+'/resubmission');if(!section.isConnected)return;
-      clear(body).append(h('p',{class:'muted',text:data.reason||'신청 취소·배정·대상자 단계와 관계없이 기존 신청 내용으로 새 찾B를 상신할 수 있습니다. 이전 대상자와 이력은 보존됩니다.'}));
+      clear(body).append(h('p',{class:'muted',text:data.reason||'신청 취소·배정·대상자 단계와 관계없이 기존 신청 내용으로 새 대상자를 상신할 수 있습니다. 이전 대상자와 이력은 보존됩니다.'}));
       if(data.canResubmit)body.append(createResubmissionForm(ctx,{endpoint:endpoint+'/resubmit',optionsEndpoint:'/api/programs/applicationReview/assignment-options',
-        applicationId:application.applicationId,revision:data.revision,onRefresh:load,onSuccess:result=>onChanged?.({resubmitted:result})}));
+        applicationId:application.applicationId,revision:data.revision,person:data.form,targetOptions:data.options,onRefresh:load,onSuccess:result=>onChanged?.({resubmitted:result})}));
       if(data.history?.length)body.append(h('details',{},h('summary',{text:'재상신 이력 '+data.history.length+'건'}),
         h('ul',{},data.history.map(item=>h('li',{text:[item.date,item.reason].filter(Boolean).join(' · ')})))));
     }catch(error){if(section.isConnected)clear(body).append(notice('error',errorMessage(error)),h('button',{type:'button',class:'btn',text:'다시 확인',onclick:()=>void load()}));}

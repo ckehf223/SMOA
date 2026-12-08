@@ -101,8 +101,6 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
                 ? !((java.util.List<?>)query.getOrDefault("sheetIds",java.util.List.of())).contains(Long.parseLong(row.get("sheetId").toString()))
                 : Long.parseLong(row.get("personId").toString())!=id)))
             throw ApiException.conflict("DELETE_LINK_CONFLICT","콜링이 다른 콜링시트에 연결되어 있어 삭제할 수 없습니다.");
-        if(events.stream().anyMatch(row -> !"NEW".equals(row.get("EVENT_KIND")) || !"CB".equals(row.get("TO_STAGE"))))
-            throw ApiException.conflict("ONLY_NEW_FIND_B","단계 변경·탈락·복귀 이력이 있는 대상자는 찾B 신규 삭제를 할 수 없습니다.");
         return List.of(people,sheets,calls,deletionMapper.assignments(query),deletionMapper.sheetCalls(query),events,owners);
     }
     @Override public String deletionFingerprint(DistrictKey district,long id) { return DailyDeletionData.digest(deletionState(id)); }

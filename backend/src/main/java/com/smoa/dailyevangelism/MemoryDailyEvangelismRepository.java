@@ -124,8 +124,6 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
     }
     @Override public synchronized String deletionFingerprint(DistrictKey district,long id) {
         var events=changes.stream().filter(r -> r.change().personId().equals(Long.toString(id))).toList();
-        if(events.stream().anyMatch(r -> !"NEW".equals(r.change().action()) || !"CB".equals(r.change().toStage())))
-            throw ApiException.conflict("ONLY_NEW_FIND_B","다음 단계 이력이 있는 대상자는 삭제할 수 없습니다.");
         return DailyDeletionData.digest(List.of(people.get(id),profiles.getOrDefault(id,Map.of()),events));
     }
     @Override public synchronized Map<String,Long> deletionImpact(long id) {

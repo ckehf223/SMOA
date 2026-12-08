@@ -474,7 +474,6 @@ async function mountPeople(ctx) {
       { label: '대상자명', render: (p) => action(p.name || '이름 미입력', () => showDetail(p), 'record-person-link') },
       { label: '찾B 날짜', render: (p) => p.dateUnknown ? '미기록' : p.foundDate },
       { label: '찾은 시간', key: 'foundTime' }, { label: '거주지', key: 'residence' }, { label: '성별', key: 'gender' },
-      { label: '연락처 뒷4자리', key: 'phoneLast4' },
       ...(canWrite ? [{ label: '관리', render: rowActions }] : []),
     ], people, '대상자 목록', '조건에 맞는 대상자가 없습니다.', 7, (p) => canWrite && !p.deleted ? showForm(p) : showDetail(p)),
     '대상자 목록', canWrite ? '이름을 누르면 상세정보를 보고, 행을 더블클릭하면 수정할 수 있습니다.' : '이름을 누르면 대상자의 상세정보와 단계 기록을 볼 수 있습니다.');

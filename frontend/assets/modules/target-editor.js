@@ -2,10 +2,30 @@ import { icon } from '../js/icons.js';
 import { clear, errorMessage, field, h, select } from '../js/ui.js';
 import { editor, input } from './business-ui.js';
 
-const milestones = [
+export const milestones = [
   ['manpikDate', '만픽일'], ['findADate', '찾A일'], ['habBDate', '합B일'], ['habADate', '합A(육따)일'],
   ['youngTtaDate', '영따일'], ['bokshinDate', '복신일'], ['cardReceivedDate', '신카접수일'], ['centerRegisteredDate', '센터등록일'],
 ];
+
+/** Shared fields for target registration and application resubmission. */
+export function targetInformationFields(person,options,{maskedPhone=false}={}) {
+  const text=(key,label,attrs={})=>field(label,input(key,person[key]??'',attrs));
+  const choice=(key,label,rows,fallback=[])=>{
+    const choices=(rows?.length?rows:fallback).map(row=>[String(row.code??row.id),row.name]);
+    const value=person[key]||'';if(value&&!choices.some(([code])=>code===value))choices.push([value,value]);
+    return field(label,select([['','미입력'],...choices],value,{name:key}));
+  };
+  return [
+    text('foundTime','시간',{type:'time'}),choice('type1','분류1',options.type1),
+    choice('type2','분류2',options.type2,['노방','소셜링','온라인','세미나','기타'].map(name=>({code:name,name}))),
+    text('place','찾기 장소',{maxlength:80}),text('tool','사용 도구',{maxlength:100}),
+    text('name','대상자명 *',{required:true,maxlength:100}),
+    maskedPhone?field('연락처 뒤 4자리',h('input',{value:person.phoneLast4||'',readOnly:true,'aria-label':'연락처 뒤 4자리'})):
+      text('phone','휴대폰 번호',{type:'tel',autocomplete:'off',maxlength:30}),
+    choice('gender','성별',options.genders,['남','여','기타'].map(name=>({code:name,name}))),
+    text('age','나이',{maxlength:50}),text('residence','거주지',{maxlength:120}),
+  ];
+}
 
 function memberPicker(ctx, members, person, required) {
   const initial = String(person.employeeId || '');
@@ -143,17 +163,7 @@ export async function openTargetEditor(ctx, initial, id, refresh) {
       field(id && !person.findDate ? '찾은 날짜 · 원본 미기록' : '찾은 날짜 *',
         input('findDate', id ? person.findDate || '' : date, { type: 'date', max: date,
           required: !id || Boolean(person.findDate), readOnly: daily && Boolean(id) })),
-      text('foundTime', '시간', { type: 'time' }),
-      field('분류1', choices('type1', options.type1)),
-      field('분류2', choices('type2', options.type2.length ? options.type2 :
-        ['노방', '소셜링', '온라인', '세미나', '기타'].map(name => ({ name, code: name })))),
-      text('place', '찾기 장소', { maxlength: 80 }), text('tool', '사용 도구', { maxlength: 100 }),
-      text('name', '대상자명 *', { required: true, maxlength: 100 }),
-      text('phone', '휴대폰 번호', { type: 'tel', autocomplete: 'off', maxlength: 30 }),
-      field('성별', choices('gender', options.genders.length ? options.genders :
-        ['남', '여', '기타'].map(name => ({ name, code: name })))),
-      text('age', '나이', { maxlength: 50 }),
-      text('residence', '거주지', { maxlength: 120 }),
+      ...targetInformationFields(person,options,{maskedPhone:!daily&&Boolean(id)}),
       h('div', { class: 'target-editor-assignment' }, worker.element, picker && field('구역', picker)),
       field('단계 *', stage), stageDateField,
       h('fieldset', { class: 'target-editor-milestones' }, h('legend', { text: '단계별 최초 도달일' }),

@@ -31,6 +31,34 @@ public class DailyDeletionService {
         return grant != null && grant.account().active() && grant.superAdmin() && grant.account().usernameKey().equals("admin");
     }
 
+    /** District writers remove only a current, active finding-B. Keep the application and consent. */
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public synchronized DailyDeletionData.View delete(AccessGrant grant,String personId,DailyDeletionData.Submit input) {
+        DailyEvangelismService.require(grant,ProgramAction.WRITE);
+        if(input==null) throw ApiException.badRequest("INVALID_DELETE_REQUEST","삭제할 대상자를 확인해 주세요.");
+        var day=DailyEvangelismRules.date(input.date(),false);
+        var selected=DailyEvangelismService.district(daily.districts(grant),input.regionCode(),input.districtCode());
+        var district=DailyEvangelismService.key(selected);
+        String reason=input.reason()==null?"":input.reason().strip();
+        if(reason.length()>500) throw ApiException.badRequest("INVALID_DELETE_REASON","삭제 사유는 500자 이내로 입력해 주세요.");
+        reason=com.smoa.callingsheet.PhoneMasker.mask(reason).text();
+        records.lockDeletionWrites();records.lockDistrict(district);daily.requireEditable(district,day);
+        var target=candidate(grant,district,day,personId,false);
+        if(input.revision()!=null&&!Objects.equals(input.revision(),target.revision())) throw DailyEvangelismService.stale();
+        var request=new DailyDeletionData.Request(UUID.randomUUID().toString(),day,district.regionCode(),district.districtCode(),
+                selected.regionName()+" / "+selected.name(),personId,target.name(),target.introducer(),reason,"APPROVED",
+                grant.accountId(),grant.account().displayName(),Instant.now(),fingerprint(district,day,target),
+                grant.accountId(),grant.account().displayName(),Instant.now(),"구역에서 직접 삭제");
+        long id=Long.parseLong(personId);
+        if(id<0) records.saveDraft(district,day,records.draft(district,day).stream().filter(e->e.id()!=id).toList(),AuditStamp.current());
+        else records.deleteNewFinding(district,id,AuditStamp.current());
+        for(var pending:records.deletionRequests()) if(pending.status().equals("PENDING")&&pending.personId().equals(personId)
+                &&key(pending).equals(district)&&(id>0||pending.date().equals(day)))
+            records.saveDeletionRequest(pending.reviewed("APPROVED","구역에서 직접 삭제",grant),false);
+        records.saveDeletionRequest(request,true);
+        return request.view();
+    }
+
     @Transactional(readOnly=true)
     public List<DailyDeletionData.View> list(AccessGrant grant, String status) {
         DailyEvangelismService.requireReportAdmin(grant);
@@ -119,23 +147,26 @@ public class DailyDeletionService {
         DailyEvangelismService.district(daily.districts(grant),found.regionCode(),found.districtCode()); return found;
     }
     private DailyEvangelismData.Target candidate(AccessGrant grant,DistrictKey key,LocalDate day,String personId) {
+        return candidate(grant,key,day,personId,true);
+    }
+    private DailyEvangelismData.Target candidate(AccessGrant grant,DistrictKey key,LocalDate day,String personId,boolean newOnly) {
         if (personId==null || !personId.matches("-?[1-9][0-9]{0,17}"))
             throw ApiException.badRequest("INVALID_TARGET_ID","대상자를 확인해 주세요.");
         var target=drafts.context(grant,day.toString(),key.regionCode(),key.districtCode()).targets().stream()
                 .filter(t -> t.personId().equals(personId)).findFirst()
                 .orElseThrow(() -> ApiException.notFound("해당 일보의 대상자를 찾을 수 없습니다."));
-        if (!"CB".equals(target.stageCode()) || !"NEW".equals(target.reportGroup()) || !"ACTIVE".equals(target.status()))
+        if (!"CB".equals(target.stageCode()) || newOnly&&!"NEW".equals(target.reportGroup()) || !"ACTIVE".equals(target.status()))
             throw ApiException.conflict("ONLY_NEW_FIND_B","찾B 신규 건만 삭제 상신할 수 있습니다.");
         long id=Long.parseLong(personId);
         if (id>0) {
             var original=daily.context(grant,day.toString(),key.regionCode(),key.districtCode()).targets().stream()
                     .filter(t -> t.personId().equals(personId)).findFirst().orElse(null);
-            if (original==null || !"CB".equals(original.stageCode()) || !"NEW".equals(original.reportGroup()))
+            if (original==null || !"CB".equals(original.stageCode()) || newOnly&&!"NEW".equals(original.reportGroup()))
                 throw ApiException.conflict("ONLY_NEW_FIND_B","기존 유지 대상자의 임시 변경으로는 신규 삭제를 상신할 수 없습니다.");
             var live=records.readTargetForm(key,id);
             if (live==null || !"CB".equals(live.get("stageCode")) || !Objects.toString(live.get("failDate"),"").isBlank())
                 throw ApiException.conflict("DELETE_TARGET_CHANGED","현재 단계가 변경되었거나 탈락한 대상자는 삭제할 수 없습니다.");
-            for (String milestone : List.of("manpikDate","findADate","habBDate","habADate","youngTtaDate","bokshinDate","cardReceivedDate","centerRegisteredDate"))
+            for (String milestone : newOnly?List.of("manpikDate","findADate","habBDate","habADate","youngTtaDate","bokshinDate","cardReceivedDate","centerRegisteredDate"):List.<String>of())
                 if (!Objects.toString(live.get(milestone),"").isBlank())
                     throw ApiException.conflict("ONLY_NEW_FIND_B","다음 단계 이력이 있는 대상자는 찾B 신규 삭제를 할 수 없습니다.");
         }

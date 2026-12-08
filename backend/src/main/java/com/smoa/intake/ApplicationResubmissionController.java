@@ -23,6 +23,10 @@ public class ApplicationResubmissionController {
     public ApplicationResubmissionService.Result resubmitHold(@PathVariable String id,@RequestBody ApplicationResubmissionService.Request input){
         return service.resubmitHold(CurrentAccount.require(),id,input);
     }
+    @PostMapping("/api/programs/dailyEvangelism/data/holds/{id}/restore")
+    public ApplicationResubmissionService.Result restoreHold(@PathVariable String id,@RequestBody ApplicationResubmissionService.Restore input){
+        return service.restoreHold(CurrentAccount.require(),id,input);
+    }
     @GetMapping("/api/programs/dailyEvangelism/data/holds/{id}/resubmission-options")
     public AssignmentOptions options(@PathVariable String id,@RequestParam String date,@RequestParam(required=false) String regionCode,@RequestParam(required=false) String districtCode){
         return service.holdOptions(CurrentAccount.require(),id,date,regionCode,districtCode);

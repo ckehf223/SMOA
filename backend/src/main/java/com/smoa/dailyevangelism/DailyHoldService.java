@@ -255,7 +255,8 @@ public class DailyHoldService {
         return reason(raw,500);
     }
     private static String reason(String raw,int max) {
-        if (raw==null || raw.strip().isEmpty() || raw.strip().length()>max) throw invalid();return raw.strip();
+        String value=raw==null?"":raw.strip();
+        if (value.length()>max) throw invalid();return value;
     }
     private static boolean validKey(String key) {
         if (key==null) return false;

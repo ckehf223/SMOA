@@ -51,12 +51,19 @@ public class ApplicationResubmissionService {
         this.store=store;this.intake=intake;this.locks=locks;this.applications=applications;this.daily=daily;this.holds=holds;
         this.reference=reference;this.vault=vault;this.json=json;this.tx=tx;this.library=library.id();
     }
-    public record Request(String requestId,String revision,String date,String regionCode,String districtCode,String employeeId,String reason) {
+    public record Request(String requestId,String revision,String date,String regionCode,String districtCode,String employeeId,String reason,Map<String,String> form) {
+        public Request(String requestId,String revision,String date,String regionCode,String districtCode,String employeeId,String reason){
+            this(requestId,revision,date,regionCode,districtCode,employeeId,reason,Map.of());
+        }
         @Override public String toString(){return "ResubmissionRequest[protected]";}
     }
     public record Result(String personId,String cycleId,String date,String regionCode,String districtCode,String applicationId) {}
     public record Event(String at,String actor,String reason,String personId,String cycleId,String date,String regionCode,String districtCode) {}
-    public record View(String revision,boolean canResubmit,String reason,String originPersonId,String latestPersonId,String latestCycleId,List<Event> history) {}
+    public record View(String revision,boolean canResubmit,String reason,String originPersonId,String latestPersonId,String latestCycleId,List<Event> history,
+            Map<String,String> form,Map<String,Object> options) {
+        @Override public String toString(){return "ResubmissionView[protected]";}
+    }
+    public record Restore(String requestId,String revision) {}
     public record Ledger(String revision,String latestPersonId,String latestCycleId,String latestDate,String latestRegionCode,String latestDistrictCode,String detail) {}
     public record Receipt(String source,String fingerprint,Result result) {}
     private record Projection(Map<String,String> form,LocalDate day) {
@@ -76,7 +83,38 @@ public class ApplicationResubmissionService {
         var latest=ledger==null?null:person(ledger.latestPersonId(),false);
         String why=unavailableReason(original,latest,ledger);
         return new View(revision(id,original,latest,ledger),why==null,why,text(source,"originPersonId"),
-                ledger==null?null:ledger.latestPersonId(),ledger==null?null:ledger.latestCycleId(),history(id,ledger));
+                ledger==null?null:ledger.latestPersonId(),ledger==null?null:ledger.latestCycleId(),history(id,ledger),
+                initialForm(material(source,id)),Map.of("stages",stageOptions(),"type1",codeOptions("AT03"),"type2",codeOptions("AT02"),"genders",codeOptions("PS04")));
+    }
+
+    /** The district hold tray restores its saved snapshot, with today's finding-B date. */
+    public Result restoreHold(AccessGrant grant,String holdId,Restore input) {
+        if(!grant.canAll("dailyEvangelism",ProgramAction.ACCESS,ProgramAction.READ,ProgramAction.WRITE))
+            throw ApiException.forbidden("HOLD_RESTORE_DENIED","구역 보류함 복귀에는 전도일보 수정 권한이 필요합니다.");
+        if(input==null)throw invalid();
+        var source=holds.sourceForResubmit(grant,holdId);
+        var head=source.header();
+        return resubmitHold(grant,holdId,new Request(input.requestId(),input.revision(),LocalDate.now(KOREA).toString(),
+                head.regionCode(),head.districtCode(),source.form().get("employeeId"),"구역 보류함에서 복귀",Map.of("stageCode","CB")));
+    }
+
+    private List<Map<String,String>> codeOptions(String group){return reference.displayCodes(group).entrySet().stream()
+            .map(e->Map.of("code",e.getKey(),"name",e.getValue())).toList();}
+    private List<Map<String,String>> stageOptions(){
+        var configured=codeOptions("JD01").stream().filter(e->!"NEW".equals(e.get("code"))).toList();
+        return configured.isEmpty()?List.of(Map.of("code","CB","name","찾B"),Map.of("code","MP","name","만픽"),
+                Map.of("code","CA","name","찾A"),Map.of("code","HB","name","합B"),Map.of("code","HA","name","합A"),
+                Map.of("code","YD","name","영따"),Map.of("code","BB","name","복B"),Map.of("code","BA","name","복A"),
+                Map.of("code","SC","name","신카접수"),Map.of("code","SD","name","센터등록")):configured;
+    }
+    private Map<String,String> initialForm(Material source){
+        var row=businessRow(source,null,new Request(UUID.randomUUID().toString(),"initial",LocalDate.now(KOREA).toString(),"", "", "", "미리보기"),
+                Map.of(),UUID.randomUUID().toString(),source.originId(),AuditStamp.current());
+        var form=new HashMap<String,String>();
+        for(String key:List.of("name","age","residence","gender","foundTime","type1","type2","tool","teacher","notes"))
+            form.put(key,Objects.toString(row.get(key),""));
+        form.put("place",Objects.toString(row.get("foundPlace"),""));form.put("phone",Objects.toString(source.phone(),""));form.put("stageCode","CB");
+        return Map.copyOf(form);
     }
 
     public Result resubmit(AccessGrant grant,String applicationId,Request input) {
@@ -151,7 +189,18 @@ public class ApplicationResubmissionService {
                         &&destination.regionCode().equals(m.get("regionCode"))&&destination.districtCode().equals(m.get("districtCode")))
                 .findFirst().orElseThrow(()->ApiException.badRequest("INVALID_INTRODUCER","재상신 일자의 구역 명부에서 인도자를 선택해 주세요."));
         var material=origin==null?material(held):material(raw,origin);
-        if(origin!=null&&held!=null)material=projected(material,held);
+        if(held!=null)material=projected(material,held);
+        var submitted=validatedForm(input);
+        LocalDate found=submitted.containsKey("findDate")?day(submitted.get("findDate")):date;
+        if(!found.equals(date)&&!daily.lockUnconfirmedDay(destination,found))
+            throw ApiException.conflict("REPORT_CONFIRMED","찾은 날짜의 전도일보가 확정되어 등록할 수 없습니다.");
+        if(!submitted.isEmpty()) {
+            var fields=new HashMap<String,String>();
+            if(material.projected()!=null)fields.putAll(material.projected().form());
+            fields.putAll(submitted);
+            material=new Material(material.row(),material.answers(),submitted.containsKey("phone")?submitted.get("phone"):material.phone(),
+                    material.originalDay(),material.originId(),new Projection(Map.copyOf(fields),date));
+        }
         if(date.isBefore(material.originalDay()) || before!=null&&date.isBefore(LocalDate.parse(before.latestDate())))throw invalid();
         if(held!=null&&date.isBefore(LocalDate.parse(held.header().holdDate())))throw invalid();
         var prior=before==null?original:latest;
@@ -169,6 +218,7 @@ public class ApplicationResubmissionService {
             if(store.setPersonPhone(values)!=1)throw stale();
         }
         if(store.insertSheet(values)!=1 || store.insertFinding(values)!=1)throw stale();
+        if(values.get("failDate")!=null&&store.insertDrop(values)!=1)throw stale();
         var result=new Result(personId,cycleId,date.toString(),destination.regionCode(),destination.districtCode(),origin);
         var events=new ArrayList<>(history(sourceId,before));
         events.add(new Event(Instant.now().toString(),stamp.userId(),reason(input.reason()),personId,cycleId,date.toString(),destination.regionCode(),destination.districtCode()));
@@ -205,6 +255,16 @@ public class ApplicationResubmissionService {
         row.put("employeeId",employee.get("memberId"));row.put("employeeName",employee.get("name"));
         for(String key:List.of("regionName","districtName","className"))row.put(key,employee.get(key));
         row.put("stamp",stamp);
+        var entered=validatedForm(input);
+        if(entered.containsKey("age"))row.put("age",safe(entered.get("age")));
+        row.put("stageCode",entered.getOrDefault("stageCode","CB"));
+        row.put("findDate",entered.getOrDefault("findDate",selected.toString()).replace("-",""));
+        var stageMilestones=Map.of("MP","manpikDate","CA","findADate","HB","habBDate","HA","habADate","YD","youngTtaDate",
+                "BS","bokshinDate","BB","bokshinDate","BA","bokshinDate","SC","cardReceivedDate","SD","centerRegisteredDate");
+        for(String key:stageMilestones.values()) row.put(key,entered.getOrDefault(key,"").isBlank()?null:entered.get(key).replace("-",""));
+        String milestone=stageMilestones.get(row.get("stageCode"));if(milestone!=null&&row.get(milestone)==null)row.put(milestone,row.get("date"));
+        row.put("failDate",entered.getOrDefault("failDate","").isBlank()?null:entered.get("failDate").replace("-",""));
+        row.put("dropReason",safe(entered.getOrDefault("dropReason","")));
         String phone=source.phone();row.put("phoneEnvelope",phone==null||phone.isBlank()?null:vault.sealText(phone,YeobeakIntakeService.aad(cycleId,"PHONE_ENC")));
         String digits=phone==null?"":phone.replaceAll("\\D","");row.put("phoneLast4",digits.length()<7||digits.length()>15?null:digits.substring(digits.length()-4));
         var provenance=new LinkedHashMap<String,Object>();provenance.put("originApplicationId",source.originId());provenance.put("source",sourceId);
@@ -261,14 +321,13 @@ public class ApplicationResubmissionService {
     private Map<String,Object> source(String id){var row=store.application(id);if(row==null)throw ApiException.notFound("원신청서를 찾을 수 없습니다.");return row;}
     private Map<String,Object> person(Object id,boolean lock){if(id==null)return null;try{return store.person(Long.parseLong(id.toString()),library,lock);}catch(NumberFormatException e){throw unavailable();}}
     private String unavailableReason(Map<String,Object> original,Map<String,Object> latest,Ledger ledger) {
-        if(original==null)return "원대상자가 삭제되어 재상신할 수 없습니다.";
         if(truth(original,"deletionPending"))return "삭제 검토 중인 대상자는 재상신할 수 없습니다.";
         // An application can start another work cycle regardless of its current assignment or stage.
         return latestReason(latest,ledger,true);
     }
     private String latestReason(Map<String,Object> latest,Ledger ledger,boolean allowActive){
         if(ledger==null)return null;
-        if(latest==null)return "직전 재상신 대상자가 삭제되어 관리자 확인이 필요합니다.";
+        if(latest==null)return allowActive?null:"직전 재상신 대상자가 삭제되어 관리자 확인이 필요합니다.";
         if(truth(latest,"deletionPending"))return "직전 재상신 대상자가 삭제 검토 중입니다.";
         return allowActive||inactive(latest)?null:"직전 재상신 대상자가 진행 중이므로 다시 등록할 수 없습니다.";
     }
@@ -305,6 +364,31 @@ public class ApplicationResubmissionService {
     private static String uuid(String raw){try{String id=UUID.fromString(raw).toString();if(!id.equals(raw))throw invalid();return id;}catch(IllegalArgumentException|NullPointerException e){throw invalid();}}
     private static LocalDate day(String raw){try{var d=LocalDate.parse(raw);if(d.getYear()<2000||d.isAfter(LocalDate.now(KOREA)))throw invalid();return d;}catch(java.time.DateTimeException|NullPointerException e){throw invalid();}}
     private static String reason(String raw){if(raw==null||raw.isBlank()||raw.length()>1000)throw ApiException.badRequest("RESUBMIT_REASON_REQUIRED","재상신 사유를 1~1000자로 입력해 주세요.");return PhoneMasker.mask(raw.strip()).text();}
+    private Map<String,String> validatedForm(Request request){
+        if(request.form()==null||request.form().isEmpty())return Map.of();
+        var limits=Map.ofEntries(Map.entry("name",100),Map.entry("age",50),Map.entry("residence",120),Map.entry("gender",20),
+                Map.entry("foundTime",5),Map.entry("type1",20),Map.entry("type2",20),Map.entry("tool",100),Map.entry("place",80),
+                Map.entry("teacher",100),Map.entry("notes",250),Map.entry("phone",30),Map.entry("dropReason",255));
+        var dates=Set.of("findDate","manpikDate","findADate","habBDate","habADate","youngTtaDate","bokshinDate","cardReceivedDate","centerRegisteredDate","failDate");
+        var result=new HashMap<String,String>();
+        for(var entry:request.form().entrySet()) {
+            String key=entry.getKey(),value=Objects.toString(entry.getValue(),"").strip();
+            if(limits.containsKey(key)){if(value.length()>limits.get(key)||value.indexOf('\0')>=0)throw invalid();}
+            else if(dates.contains(key)){if(!value.isBlank()&&day(value).isAfter(day(request.date())))throw invalid();}
+            else if(!"stageCode".equals(key))throw invalid();
+            result.put(key,value);
+        }
+        if(result.containsKey("name")&&result.get("name").isBlank())throw invalid();
+        String stage=result.getOrDefault("stageCode","CB");
+        if(stageOptions().stream().noneMatch(s->s.get("code").equals(stage)))throw invalid();
+        LocalDate found=result.getOrDefault("findDate","").isBlank()?day(request.date()):day(result.get("findDate"));
+        result.put("findDate",found.toString());
+        for(String field:dates)if(!result.getOrDefault(field,"").isBlank()&&day(result.get(field)).isBefore(found))throw invalid();
+        String time=result.getOrDefault("foundTime","");if(!time.isBlank()&&!time.matches("([01][0-9]|2[0-3]):[0-5][0-9]"))throw invalid();
+        if(!result.getOrDefault("phone","").isBlank())ContactVault.digitsOf(result.get("phone"));
+        if(!result.getOrDefault("failDate","").isBlank()&&result.getOrDefault("dropReason","").isBlank())throw invalid();
+        return Map.copyOf(result);
+    }
     private static void validate(Request input){if(input==null)throw invalid();uuid(input.requestId());day(input.date());reason(input.reason());if(input.revision()==null||input.revision().isBlank()||input.revision().length()>200)throw invalid();}
     private static void require(AccessGrant grant){if(!grant.canAll(PROGRAM,ProgramAction.ACCESS,ProgramAction.READ,ProgramAction.WRITE))throw ApiException.forbidden("RESUBMISSION_DENIED","신청서 검토·배정 권한이 필요합니다.");}
     private static ApiException invalid(){return ApiException.badRequest("INVALID_RESUBMISSION","재상신 일자와 배정 정보를 확인해 주세요.");}

@@ -40,14 +40,16 @@
  <insert id="insertPerson" useGeneratedKeys="true" keyProperty="personId" keyColumn="PERSON_ID">
   INSERT INTO PERSON_MSTR(NAME,AGE,RESIDENCE,FIND_TIME,TYPE1,TYPE2,FIND_TOOL,FIND_PLACE,TEACHER_NAME,REMARK,STATUS_CODE,
    EMPL_ID,FIND_DATE,SEX_CODE,INTRO_ORG_MSTR_CODE,INTRO_ORG_CODE,INTRO_ORG_NAME,INTRO_DISTRICT_NAME,INTRO_EMPL_NAME,INTRO_CLASS_NAME,
+   MP_DATE,CA_DATE,HB_DATE,HA_DATE,YD_DATE,BS_DATE,SC_DATE,SD_DATE,FAIL_DATE,FAIL_RSN,
    SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
-  VALUES(#{name},#{age},#{residence},#{foundTime},#{type1},#{type2},#{tool},#{foundPlace},#{teacher},#{notes},'CB',
-   #{employeeId},#{date},#{gender},#{regionCode},#{districtCode},#{regionName},#{districtName},#{employeeName},#{className},
+  VALUES(#{name},#{age},#{residence},#{foundTime},#{type1},#{type2},#{tool},#{foundPlace},#{teacher},#{notes},#{stageCode},
+   #{employeeId},#{findDate},#{gender},#{regionCode},#{districtCode},#{regionName},#{districtName},#{employeeName},#{className},
+   #{manpikDate},#{findADate},#{habBDate},#{habADate},#{youngTtaDate},#{bokshinDate},#{cardReceivedDate},#{centerRegisteredDate},#{failDate},#{dropReason},
    #{stamp.userId},#{stamp.ip},#{stamp.utcNow},#{stamp.userId},#{stamp.ip},#{stamp.utcNow})
  </insert>
  <update id="setPersonPhone">
   UPDATE PERSON_MSTR SET PHONE_ENC=#{personPhoneEnvelope},PHONE_LAST4=#{phoneLast4},PHONE=NULL
-  WHERE PERSON_ID=#{personId} AND SYS_RUSR_ID=#{stamp.userId} AND STATUS_CODE='CB'
+  WHERE PERSON_ID=#{personId} AND SYS_RUSR_ID=#{stamp.userId} AND STATUS_CODE=#{stageCode}
  </update>
  <insert id="insertSheet">
   INSERT INTO CALLING_SHEET(APPLICATION_ID,PERSON_ID,APPLIED_DTTM,PERSON_NAME,SEX_CODE,BIRTH_DATE,AGE,RESIDENCE,
@@ -56,13 +58,19 @@
    SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
   VALUES(#{cycleId},#{personId},#{appliedAt},#{name},#{gender},#{birthDate},#{age},#{residence},
    #{referral},#{place},#{notes},#{consultTopic},#{phoneEnvelope},#{phoneLast4},#{applicationDetail},
-   #{consentInd},#{consentVersion},#{consentedAt},'NEW',#{employeeId},#{employeeName},#{regionCode},#{districtCode},#{date},
+   #{consentInd},#{consentVersion},#{consentedAt},'NEW',#{employeeId},#{employeeName},#{regionCode},#{districtCode},#{findDate},
    #{stamp.userId},#{stamp.ip},#{stamp.utcNow},#{stamp.userId},#{stamp.ip},#{stamp.utcNow})
  </insert>
  <insert id="insertFinding">
   INSERT INTO DAILY_EVANGELISM_TARGET_LOG(PERSON_ID,BASE_DATE,ORG_MSTR_CODE,ORG_CODE,EVENT_KIND,PERSON_NAME,EMPL_NAME_HAN,BAN_CODE,
    FIND_DATE,TYPE1,TYPE2,TO_STAGE,SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
   VALUES(#{personId},#{date},#{regionCode},#{districtCode},'NEW',#{name},#{employeeName},#{className},
-   #{date},#{type1},#{type2},'CB',#{stamp.userId},#{stamp.ip},#{stamp.utcNow},#{stamp.userId},#{stamp.ip},#{stamp.utcNow})
+   #{findDate},#{type1},#{type2},#{stageCode},#{stamp.userId},#{stamp.ip},#{stamp.utcNow},#{stamp.userId},#{stamp.ip},#{stamp.utcNow})
+ </insert>
+ <insert id="insertDrop">
+  INSERT INTO DAILY_EVANGELISM_TARGET_LOG(PERSON_ID,BASE_DATE,ORG_MSTR_CODE,ORG_CODE,EVENT_KIND,PERSON_NAME,EMPL_NAME_HAN,BAN_CODE,
+   FIND_DATE,TYPE1,TYPE2,FROM_STAGE,TO_STAGE,FAIL_RSN,SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
+  VALUES(#{personId},#{failDate},#{regionCode},#{districtCode},'DROP',#{name},#{employeeName},#{className},
+   #{findDate},#{type1},#{type2},#{stageCode},#{stageCode},#{dropReason},#{stamp.userId},#{stamp.ip},#{stamp.utcNow},#{stamp.userId},#{stamp.ip},#{stamp.utcNow})
  </insert>
 </mapper>

@@ -18,4 +18,5 @@ public interface ApplicationResubmissionMapper {
     int setPersonPhone(Map<String,Object> row);
     int insertSheet(Map<String,Object> row);
     int insertFinding(Map<String,Object> row);
+    int insertDrop(Map<String,Object> row);
 }

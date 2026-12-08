@@ -4,11 +4,10 @@ import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/t
 import { badge, clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { mobileRecordList } from './mobile-record-list.js';
-import { programLinkAttrs } from '../js/app-route.js';
 
 
 const PLACES = ['잠실', '건대', '군자', '천호'];
-const ASSIGNMENTS = [['all', '전체'], ['assigned', '배정됨'], ['unassigned', '보류건'], ['cancelled', '신규 취소·원본 보관']];
+const ASSIGNMENTS = [['all', '전체'], ['assigned', '배정됨'], ['unassigned', '검토·배정 대기'], ['cancelled', '신규 취소·원본 보관']];
 const dateTimeFormat = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul', year: 'numeric', month: 'short', day: 'numeric',
   hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
@@ -31,10 +30,10 @@ function dateText(value) {
 }
 
 function assignment(row) {
-  if (row.qualificationStatus === 'HELD') return badge('보류건', 'warn');
+  if (row.qualificationStatus === 'HELD') return badge('구역 보류함', 'warn');
   if (row.qualificationStatus === 'CANCELLED') return badge('신청 취소 · 원본 보관', 'warn');
   if (row.findingCancelled) return badge(`원본 보관 · ${display(row.districtName || row.districtCode)}`, 'warn');
-  const label = row.assigned ? display(row.districtName || row.districtCode) : '보류건';
+  const label = row.assigned ? display(row.districtName || row.districtCode) : '검토·배정 대기';
   return row.assigned ? label : badge(label, 'warn');
 }
 
@@ -204,7 +203,8 @@ export async function mount(ctx) {
       { label: '선호 장소', render: (row) => display(row.location) },
       { label: '연락처', render: (row) => row.phone || contact(row.phoneLast4) },
       { label: '배정 구역', render: assignment },
-      { label: '합자 판별', render: row => qualificationBadge(row.qualificationDecision) },
+      { label: '합자 판별', render: row => h('button',{class:'btn small',type:'button','aria-label':display(row.name)+' 합자 판별 보기',onclick:event=>openDetail(row,event.currentTarget,'qualification')},qualificationBadge(row.qualificationDecision)) },
+      ...((ctx.programId==='applicationReview'?ctx.permissions:ctx.me?.permissions?.applicationReview)?.write ? [{label:'재상신',render:row=>h('button',{class:'btn small',type:'button',text:'재상신',onclick:event=>openDetail(row,event.currentTarget,'resubmission')})}] : []),
     ], items), 0);
     grid.classList.add('ya-table');
     grid.dataset.tablePaging = 'external';
@@ -214,12 +214,11 @@ export async function mount(ctx) {
       label: '신청서 목록 페이지', onPage: value => load(value, criteria, true) }));
   }
 
-  function openDetail(row, trigger) {
+  function openDetail(row, trigger, mode='detail') {
     if(!root.isConnected)return;
-    const title = h('h3', { id: 'yeobeak-application-title', text: row.name?display(row.name)+' 신청서':'신청서 상세' });
+    const title = h('h3', { id: 'yeobeak-application-title', text: row.name?display(row.name)+(mode==='qualification'?' 합자 판별':mode==='resubmission'?' 재상신':' 신청서'):'신청서 상세' });
     const submittedLabel=h('p',{text:row.submittedAt?submitted(row.submittedAt):''});
     const content = h('div', { class: 'ya-dialog-content' });
-    let completedResubmission;
     const dialog = h('dialog', { class: 'panel ya-dialog', 'aria-labelledby': title.id, onclose: () => {
       clear(content);
       dialog.remove();
@@ -238,26 +237,17 @@ export async function mount(ctx) {
       try {
         const data = await ctx.api.get(BASE + '/items/' + encodeURIComponent(row.applicationId));
         if (dialog.open && dialog.isConnected) {
-          title.textContent=display(data.name)+' 신청서';submittedLabel.textContent=submitted(data.submittedAt);
-          const [overview,...additional]=applicationDetails(data);
-          clear(content).append(overview);
+          title.textContent=display(data.name)+(mode==='qualification'?' 합자 판별':mode==='resubmission'?' 재상신':' 신청서');
+          submittedLabel.textContent=submitted(data.submittedAt);
+          clear(content);
           const changed=async outcome=>{
-            if(outcome?.resubmitted)completedResubmission=outcome.resubmitted;
             await load(1,activeCriteria || queryValues());
+            if(outcome?.resubmitted)return;
             if(outcome?.refreshDetail!==false&&dialog.open&&dialog.isConnected)await fetchDetail();
           };
-          await mountQualificationReview(ctx, content, data, changed);
-          if(!dialog.open||!dialog.isConnected)return;
-          if(completedResubmission){
-            const result=completedResubmission;
-            content.append(h('div',{class:'ya-resubmission-success',role:'status'},
-              notice('info','신규 찾B로 재상신했습니다. 이후 단계는 새 대상자에서 변경할 수 있습니다.'),
-              ctx.me?.permissions?.dailyEvangelism?.read?h('a',{class:'btn primary',text:'전도일보에서 새 대상자 보기',...programLinkAttrs('dailyEvangelism',{
-                tab:'targets',date:result.date,regionCode:result.regionCode,districtCode:result.districtCode,targetId:result.personId,
-              })}):null));
-          }
-          await mountApplicationResubmission(ctx,content,data,changed);
-          if(dialog.open&&dialog.isConnected)content.append(...additional);
+          if(mode==='qualification')await mountQualificationReview(ctx,content,data,changed);
+          else if(mode==='resubmission')await mountApplicationResubmission(ctx,content,data,changed);
+          else content.append(...applicationDetails(data));
         }
       } catch (error) {
         if (dialog.open && dialog.isConnected) clear(content).append(notice('error', errorMessage(error)),

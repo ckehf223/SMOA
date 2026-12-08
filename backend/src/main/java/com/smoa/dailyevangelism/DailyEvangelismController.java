@@ -132,6 +132,11 @@ public class DailyEvangelismController {
         return deletions.submit(CurrentAccount.require(),personId,input);
     }
 
+    @PostMapping("/data/targets/{personId}/delete")
+    public DailyDeletionData.View deleteFinding(@PathVariable String personId,@RequestBody DailyDeletionData.Submit input) {
+        return deletions.delete(CurrentAccount.require(),personId,input);
+    }
+
     @GetMapping("/data/deletion-requests/{id}")
     public DailyDeletionData.Detail deletionRequest(@PathVariable String id) {
         return deletions.detail(CurrentAccount.require(),id);

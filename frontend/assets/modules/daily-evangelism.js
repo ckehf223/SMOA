@@ -3,13 +3,11 @@ import { icon } from '../js/icons.js';
 import { openTargetEditor } from './target-editor.js';
 import { action, anyText, districtKey, districtSelect, editor, input } from './business-ui.js';
 import { reportScopeFromQuery } from './report-view.js';
-import { deletionList, openDeletion, submitDeletion } from './daily-deletions.js';
-import { programLinkAttrs } from '../js/app-route.js';
-import { createResubmissionForm } from './qualification-review.js';
+import { deletionList, submitDeletion } from './daily-deletions.js';
 
 const API = '/api/programs/dailyEvangelism';
 const ACTIVITY = [['1', '적극적 활동자'], ['2', '전도비 후원자'], ['3', '소극적 활동자'], ['4', '비활동자']];
-const VIEWS = [['activities', '구성원 활동'], ['targets', '대상자'], ['report', '일보·주간 보고'], ['deletions','삭제 상신']];
+const VIEWS = [['activities', '구성원 활동'], ['targets', '대상자'], ['report', '일보·주간 보고'], ['deletions','삭제 내역']];
 const TARGET_ACTION = { NEW: '신규 등록', STAGE: '단계 변경', DROP: '탈락', RETURN: '복귀', DETAIL: '정보 수정' };
 const changeKind = row => row.action === 'STAGE' && !row.toStage ? 'RETURN' : row.action;
 const seoulDay = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
@@ -317,56 +315,35 @@ export async function mount(ctx) {
   }
 
   function renderPendingIntake() {
-    const heldPeople=new Set(holdRows.map(row=>String(row.personId)));
-    const pending = (context.pendingIntake || []).filter(row=>!heldPeople.has(String(row.personId)));
-    if (!pending.length&&!holdRows.length) return null;
-    const available = canWrite && scope.districtCode && context.members.length;
-    const districtName = context.districts.find((row) => districtKey(row) === districtKey(scope))?.name;
-    const assign = (target) => {
-      const assignee = select([['', '인도자 선택'], ...context.members.map(({ employeeId, name, className }) =>
-        [employeeId, [name, className].filter(Boolean).join(' · ')])], '', { name: 'employeeId', required: true });
-      editor(ctx, '신청서 배정', [
-        h('p', { class: 'muted', text: `${target.name} · ${districtName}` }),
-        field('인도자', assignee),
-      ], ({ employeeId }) => ctx.api.put(API + '/data/targets/' + encodeURIComponent(target.personId) + '/intake-assignment', {
-        ...scope, employeeId, revision: target.revision,
-      }), () => load(scope, { keepDraft: true }),{submitText:'일보에 임시 저장'});
-    };
-    const applicationPermission=ctx.me?.permissions?.applicationReview;
-    const canReviewApplication=Boolean(applicationPermission?.read&&applicationPermission?.write);
-    const applicationLink=(applicationId,label)=>h('a',{class:'btn small',text:label,...programLinkAttrs('applicationReview',applicationId?{applicationId}:{})});
-    return h('section', { class: 'panel daily-held-panel' }, heading('보류건', h('span', { class: 'table-title-count', text: `${count(pending.length+holdRows.length)}건` })),
-      h('p',{class:'muted',text:'보류 원본과 이전 이력은 보관합니다. 신규 찾B로 재상신하면 새 대상자·콜링시트·일보가 생성됩니다.'}),
-      canWrite && !available ? h('p', { class: 'muted', text: '인도자를 지정할 수 있는 구역과 일자를 조회하세요.' }) : null,
-      h('ul', { class: 'daily-report-list' }, pending.map((target) => h('li', {}, h('div', {}, h('strong', { text: target.name })),
-        target.source === 'APPLICATION_REVIEW' ? (ctx.me?.permissions?.applicationReview?.read
-          ? applicationLink(target.applicationId,'신청서 검토·배정')
-          : h('span', { class: 'muted', text: '신청서 검토 권한자의 확인이 필요합니다.' }))
-          : available ? action('인도자 배정', () => assign(target), 'small') : null)),
-        holdRows.map(held=>h('li',{},h('div',{},h('strong',{text:held.name}),badge('보류건','warn'),
-          h('span',{class:'muted',text:'보류일 '+held.date}),h('p',{class:'daily-held-reason',text:held.reason})),
-          h('div',{class:'actions daily-report-target-actions'},
-            held.applicationId&&applicationPermission?.read?applicationLink(held.applicationId,canReviewApplication?'신청서에서 재상신':'신청서 보기'):null,
-            held.canResubmit&&writeGranted&&(!held.applicationId||!canReviewApplication)?action('신규 찾B로 재상신',()=>resubmitHold(held),'small primary'):null)))));
+    if (!holdRows.length) return null;
+    return h('section', { class: 'panel daily-held-panel' }, heading('구역 보류함', h('span', { class: 'table-title-count', text: count(holdRows.length)+'건' })),
+      h('p',{class:'muted',text:'구역에서 직접 보류한 대상자입니다. 복귀하면 오늘 날짜의 찾B로 등록됩니다.'}),
+      h('ul',{class:'daily-report-list'},holdRows.map(held=>h('li',{},
+        h('div',{},h('strong',{text:held.name}),badge('보류','warn'),h('span',{class:'muted',text:'보류일 '+held.date}),
+          held.reason?h('p',{class:'daily-held-reason',text:held.reason}):null),
+        writeGranted?action('찾B로 복귀',()=>restoreHold(held),'small primary'):null))));
   }
 
-  function resubmitHold(held){
-    const heading=h('h3',{text:held.name+' · 신규 찾B로 재상신'});
-    const dialog=h('dialog',{class:'panel daily-resubmission-dialog','aria-label':'보류건 재상신',onclose:()=>dialog.remove()},
-      h('header',{class:'daily-report-heading'},heading,action('닫기',()=>dialog.close())),
-      createResubmissionForm(ctx,{endpoint:API+'/data/holds/'+encodeURIComponent(held.holdId)+'/resubmit',
-        optionsEndpoint:API+'/data/holds/'+encodeURIComponent(held.holdId)+'/resubmission-options',revision:held.revision,
-        onRefresh:async()=>{dialog.close();await load(scope,{keepDraft:true});},
-        onSuccess:async()=>{await load(scope,{keepDraft:true});}}));
-    ctx.container.append(dialog);dialog.showModal();heading.tabIndex=-1;heading.focus({preventScroll:true});
+  async function restoreHold(held){
+    if(!confirmAction(held.name+' 대상을 오늘('+seoulDay()+') 날짜의 찾B로 복귀하시겠습니까?'))return;
+    const request={requestId:crypto.randomUUID(),revision:held.revision};
+    try{
+      const result=await ctx.api.post(API+'/data/holds/'+encodeURIComponent(held.holdId)+'/restore',request);
+      ctx.toast?.('구역 보류함에서 찾B로 복귀했습니다.','success');
+      const sameDay=scope.date===result.date;
+      if(!sameDay&&activityDraft.size){
+        ctx.toast?.('오늘 날짜로 복귀했습니다. 작성 중인 활동 상태는 유지했습니다. 오늘 일자로 조회하면 대상자를 볼 수 있습니다.','info');
+        await load(scope,{keepDraft:true});
+      }else await load({...scope,date:result.date,regionCode:result.regionCode,districtCode:result.districtCode},{keepDraft:sameDay});
+    }catch(error){ctx.toast(errorMessage(error),'error');await load(scope,{keepDraft:true});}
   }
 
   function holdTarget(target){
-    const reason=h('textarea',{required:true,maxlength:1000,rows:3,placeholder:'보류 사유'}),feedback=h('div',{role:'status'}),
+    const reason=h('textarea',{maxlength:500,rows:3,placeholder:'보류 사유 (선택)'}),feedback=h('div',{role:'status'}),
       submit=h('button',{type:'submit',class:'btn primary',text:'보류로 이동'}),cancel=action('닫기',()=>dialog.close()),
       fields=h('fieldset',{class:'resubmission-fields'},
         h('p',{text:scope.date+' · '+target.name}),
-        h('p',{class:'muted',text:'현재 신규 찾B를 보류건으로 옮깁니다. 신청 원본과 이전 이력은 보존하며, 다시 상신할 때에는 새 찾B가 만들어집니다.'}),field('보류 사유',reason));
+        h('p',{class:'muted',text:'현재 신규 찾B를 구역 보류함으로 옮깁니다. 보류함에서 복귀하면 복귀 당일의 찾B로 등록됩니다.'}),field('보류 사유 (선택)',reason));
     const heldScope={...scope};let request=null,busy=false;
     const form=h('form',{class:'resubmission-form',onsubmit:async event=>{
       event.preventDefault();if(busy)return;
@@ -400,17 +377,14 @@ export async function mount(ctx) {
     const rows = context.targets.filter((target) => !focusedTarget || target.personId === focusedTarget).map((target) => {
       const dropped = target.status === 'DROPPED';
       const pending = context.pendingChanges?.includes(target.personId);
-      const requestable=isAdmin&&canWrite&&target.stageCode==='CB'&&target.reportGroup==='NEW'&&!dropped;
+      const requestable=canWrite&&target.stageCode==='CB'&&!dropped;
       const holdable=canWrite&&target.stageCode==='CB'&&target.reportGroup==='NEW'&&!dropped;
-      const waiting=deletionRows.find(r=>r.status==='PENDING'&&r.personId===target.personId&&r.regionCode===scope.regionCode&&r.districtCode===scope.districtCode&&
-        (Number(target.personId)>0||r.date===scope.date));
       const actions = canWrite || requestable ? h('div', { class: 'actions daily-report-target-actions' },
         canWrite ? action('정보 수정', () => editTarget('edit',target), 'small') : null,
         canWrite && !dropped && context.stages.some(({ code }) => code !== target.stageCode) ? action('단계 변경', () => editTarget('stage', target), 'small') : null,
         canWrite ? (dropped ? action('복귀', () => editTarget('return',target), 'small') : action('탈락', () => editTarget('drop', target), 'small danger')) : null,
         holdable?action('보류로 이동',()=>holdTarget(target),'small'):null,
-        requestable ? action(waiting?'삭제 검토 대기':'삭제 상신',()=>waiting?openDeletion(ctx,waiting.id,()=>load(scope,{keepDraft:true})):
-          submitDeletion(ctx,scope,target,()=>load(scope,{keepDraft:true})),'small danger') : null,
+        requestable ? action('삭제',()=>submitDeletion(ctx,scope,target,()=>load(scope,{keepDraft:true})),'small danger') : null,
         canWrite && pending && Number(target.personId)>0 ? action('이 일보의 변경 되돌리기', async () => {
           if (!confirmAction(target.name + '의 이 일보에서 작성한 미확정 변경을 모두 되돌리시겠습니까? 대상자 원본과 확정된 이력은 유지됩니다.')) return;
           try {
@@ -645,7 +619,7 @@ export async function mount(ctx) {
       if (index === 0) button.textContent = activityDraft.size ? `구성원 활동 (${count(activityDraft.size)})` : VIEWS[0][1];
       if (views[index][0] === 'deletions') {
         const pending=deletionRows.filter(r=>r.status==='PENDING').length;
-        button.textContent=pending?`삭제 상신 (${count(pending)})`:'삭제 상신';
+        button.textContent=pending?`삭제 내역 (검토 대기 ${count(pending)})`:'삭제 내역';
       }
       if (active) content.setAttribute('aria-labelledby', button.id);
     });

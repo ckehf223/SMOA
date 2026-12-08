@@ -57,9 +57,9 @@
         <if test="f.place != null"> AND A.PREFERRED_PLACE = #{f.place} </if>
         <if test="f.assignment == 'assigned'"> AND COALESCE(RS.ORG_MSTR_CODE,S.ORG_MSTR_CODE) IS NOT NULL
             AND COALESCE(RS.ORG_CODE,S.ORG_CODE) IS NOT NULL AND COALESCE(JSON_VALUE(HLD.CONFIG_VALUE,'$.state'),'') != 'HELD' </if>
-        <if test="f.assignment == 'unassigned'"> AND (JSON_VALUE(HLD.CONFIG_VALUE,'$.state')='HELD' OR (
+        <if test="f.assignment == 'unassigned'"> AND (
             S.ORG_MSTR_CODE IS NULL AND S.ORG_CODE IS NULL AND R.CONFIG_CODE IS NULL AND WF.CONFIG_CODE IS NULL
-            AND COALESCE(JSON_VALUE(Q.CONFIG_VALUE,'$.status'),'') != 'CANCELLED')) </if>
+            AND COALESCE(JSON_VALUE(Q.CONFIG_VALUE,'$.status'),'') != 'CANCELLED') </if>
         <if test="f.assignment == 'cancelled'"> AND WF.CONFIG_CODE IS NULL AND ((R.CONFIG_CODE IS NOT NULL AND S.SHEET_ID IS NULL) OR JSON_VALUE(Q.CONFIG_VALUE,'$.status')='CANCELLED') </if>
     </sql>
 

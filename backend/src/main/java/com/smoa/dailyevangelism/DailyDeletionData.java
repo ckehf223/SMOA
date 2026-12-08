@@ -6,7 +6,9 @@ import java.util.Map;
 
 public final class DailyDeletionData {
     private DailyDeletionData() {}
-    public record Submit(String date, String regionCode, String districtCode, String reason) {}
+    public record Submit(String date, String regionCode, String districtCode, String reason,String revision) {
+        public Submit(String date,String regionCode,String districtCode,String reason){this(date,regionCode,districtCode,reason,null);}
+    }
     public record Review(String decision, String note) {}
     public record Request(String id, LocalDate date, String regionCode, String districtCode, String districtName,
             String personId, String name, String introducer, String reason, String status,

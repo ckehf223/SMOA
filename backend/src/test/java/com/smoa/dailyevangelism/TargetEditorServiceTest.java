@@ -182,7 +182,7 @@ class TargetEditorServiceTest {
         fields.put("manpikDate","2026-11-27");
         long id = Long.parseLong(editor.save(writer,"dailyEvangelism",null,fields));
         var form = editor.read(writer,"people","R1","D1",id);
-        assertThat(form).containsEntry("phone","010-0000-1234").containsEntry("foundTime","12:35")
+        assertThat(form).containsEntry("phoneLast4","1234").doesNotContainKey("phone").containsEntry("foundTime","12:35")
                 .containsEntry("manpikDate","2026-11-27").containsEntry("age","20000101").containsEntry("className","1B")
                 .doesNotContainKeys("intakePhone","phoneEnc","legacyPhone","migKey");
         assertThat(repository.targetForm(district,id).get("phoneEnc")).isNotEqualTo("010-0000-1234");

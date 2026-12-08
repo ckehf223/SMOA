@@ -76,6 +76,12 @@ class DailyHoldServiceTest {
         assertThat(service.hold(grant,id,request)).isEqualTo(item);
         verify(mapper,times(1)).insert(anyMap());
     }
+    @Test void aDistrictHoldAcceptsABlankReason(){
+        String id=drafts.saveForm(grant,null,form("가상 선택사유"));
+        var old=request(id);
+        var item=service.hold(grant,id,new DailyHoldData.Submit(old.date(),old.regionCode(),old.districtCode(),old.revision(),"",old.requestId()));
+        assertThat(item.reason()).isEmpty();assertThat(service.list(grant,"R1","D1").items()).containsExactly(item);
+    }
 
     @Test void positiveHoldPreservesOriginalPersonAndNewLogWhileRemovingOnlyThePendingEdit() {
         String id=editor.save(grant,"people",null,form("가상 원본"));
