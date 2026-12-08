@@ -3,6 +3,7 @@ html .shell-body :is(.panel,.grid2,.row,.actions,fieldset,details,.field) { min-
 html .shell-body :is(.field,.row,.grid2,fieldset) > :is(input,select,textarea) { min-inline-size: 0; }
 html .shell-body .field :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea) { inline-size: 100%; max-inline-size: 100%; }
 html .shell-body .field-label { display: block; line-height: 1.5; overflow-wrap: anywhere; }
+.operator-password { display: block; margin-top: 4px; font-size: 12px; color: inherit; text-decoration: underline; }
 html .shell-body fieldset { margin-inline: 0; max-inline-size: 100%; }
 html .shell-body legend { max-inline-size: 100%; line-height: 1.5; white-space: normal; }
 html .shell-body :is(.panel,dialog) > :first-child { margin-block-start: 0; }

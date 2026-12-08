@@ -23,9 +23,12 @@ import com.smoa.permission.PermissionPackage;
 @Service
 public class AccountAdminService {
 
+    public static final String INITIAL_PASSWORD = "kd12000@";
+
     private static final Logger log = LoggerFactory.getLogger(AccountAdminService.class);
 
     public record CreateCommand(String username, String displayName, String password, String packageId, Boolean active) {
+        @Override public String toString() { return "CreateCommand[credentials=redacted]"; }
     }
 
     /** null 인 필드는 변경하지 않는다. username 은 수정할 수 없다. */
@@ -68,7 +71,7 @@ public class AccountAdminService {
             if (!repository.findAll().isEmpty()) {
                 throw ApiException.conflict("ALREADY_INITIALIZED", "이미 계정이 있어 최초 총관리자를 만들 수 없습니다.");
             }
-            Account created = createUnchecked(new CreateCommand(username, username, password, systemPackageId, true));
+            Account created = createUnchecked(new CreateCommand(username, username, password, systemPackageId, true), false);
             log.info("최초 총관리자 생성 target={}", created.id());
             return created;
         });
@@ -115,24 +118,24 @@ public class AccountAdminService {
         });
     }
 
-    public void resetPassword(AccessGrant actor, String id, String newPassword) {
+    public void resetPassword(AccessGrant actor, String id) {
         requireSuperAdmin(actor);
         lock.run(() -> {
             Account target = repository.findById(id).orElseThrow(() -> ApiException.notFound("계정을 찾을 수 없습니다."));
-            PasswordPolicy.validatePassword(target.username(), newPassword);
-            repository.update(target.withPassword(encoder.encode(newPassword)));
+            repository.update(target.withPassword(encoder.encode(INITIAL_PASSWORD), true));
             log.info("비밀번호 초기화 actor={} target={}", actor.accountId(), id);
             return null;
         });
     }
 
     private Account createInternal(CreateCommand cmd) {
-        return lock.run(() -> createUnchecked(cmd));
+        return lock.run(() -> createUnchecked(cmd, true));
     }
 
-    private Account createUnchecked(CreateCommand cmd) {
+    private Account createUnchecked(CreateCommand cmd, boolean requireChange) {
         PasswordPolicy.validateUsername(cmd.username());
-        PasswordPolicy.validatePassword(cmd.username(), cmd.password());
+        String initialPassword = cmd.password() == null || cmd.password().isBlank() ? INITIAL_PASSWORD : cmd.password();
+        PasswordPolicy.validatePassword(INITIAL_PASSWORD.equals(initialPassword) ? null : cmd.username(), initialPassword);
         String displayName = validDisplayName(cmd.displayName());
         if (cmd.packageId() == null || cmd.packageId().isBlank()) {
             throw ApiException.badRequest("PACKAGE_REQUIRED", "권한 패키지를 하나 선택해야 합니다.");
@@ -142,7 +145,7 @@ public class AccountAdminService {
             throw duplicate();
         }
         Account account = new Account(UUID.randomUUID().toString(), cmd.username(), displayName, cmd.packageId(),
-                encoder.encode(cmd.password()), cmd.active() == null || cmd.active(), 1L);
+                encoder.encode(initialPassword), cmd.active() == null || cmd.active(), 1L, requireChange);
         try {
             repository.insert(account);
         } catch (DuplicateKeyException e) {

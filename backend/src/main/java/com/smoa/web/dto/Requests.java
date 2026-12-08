@@ -85,7 +85,7 @@ public final class Requests {
     public record CreateAccountRequest(
             @NotBlank @Pattern(regexp = "[A-Za-z0-9._-]{3,32}", message = "로그인 ID 는 영문·숫자·._- 3~32자여야 합니다.") String username,
             @NotBlank @Size(max = 50) String displayName,
-            @NotBlank @Size(max = 128) String password,
+            @Size(max = 128) String password,
             @NotBlank @Size(max = 64) String packageId,
             Boolean active) {
 
@@ -101,11 +101,4 @@ public final class Requests {
             @Size(max = 64) String packageId) {
     }
 
-    public record ResetPasswordRequest(@NotBlank @Size(max = 128) String newPassword) {
-
-        @Override
-        public String toString() {
-            return "ResetPasswordRequest[***]";
-        }
-    }
 }

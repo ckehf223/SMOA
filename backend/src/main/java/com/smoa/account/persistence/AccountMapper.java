@@ -35,4 +35,8 @@ public interface AccountMapper {
     int updateAccount(AccountRow row);
 
     int deleteAccount(@Param("id") String id);
+
+    int savePasswordChangeRequired(AccountRow row);
+
+    int clearPasswordChangeRequired(@Param("id") String id);
 }

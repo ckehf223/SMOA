@@ -28,7 +28,7 @@ class AuthFlowTest extends ApiTestBase {
         TestClient client = client();
         var login = client.login(account.username(), PASSWORD).andExpect(status().isOk());
         String body = login.andReturn().getResponse().getContentAsString();
-        assertThat(body).doesNotContain(PASSWORD, "$2a$", "passwordHash", "password", "credentialVersion");
+        assertThat(body).doesNotContain(PASSWORD, "$2a$", "passwordHash", "\"password\"", "credentialVersion");
         client.refreshCsrf();
 
         client.get("/api/auth/calendar").andExpect(status().isOk()).andExpect(jsonPath("$.weekStart").isNumber());

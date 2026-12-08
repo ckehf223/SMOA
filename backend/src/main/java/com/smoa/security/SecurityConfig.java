@@ -79,7 +79,7 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
                 .sessionManagement(session -> session.sessionFixation(fixation -> fixation.changeSessionId()))
                 .exceptionHandling(ex -> ex.authenticationEntryPoint((request, response, error) -> {
-                    if (requireShellSession && isBrowserEntry(request)) {
+                    if (isBrowserEntry(request) && (requireShellSession || request.getRequestURI().endsWith("/password.html"))) {
                         response.sendRedirect(request.getContextPath() + "/login.html");
                     } else {
                         handlers.commence(request, response, error);
@@ -113,6 +113,8 @@ public class SecurityConfig {
                     auth.requestMatchers(HttpMethod.GET, "/api/auth/csrf", "/api/auth/otp-policy").permitAll();
                     auth.requestMatchers(HttpMethod.POST, LoginThrottleFilter.LOGIN_PATH, "/api/auth/logout").permitAll();
                     auth.requestMatchers(HttpMethod.GET, "/api/auth/me", "/api/auth/calendar").authenticated();
+                    auth.requestMatchers(HttpMethod.GET, "/password.html").authenticated();
+                    auth.requestMatchers(HttpMethod.POST, "/api/auth/password").authenticated();
                     if (requireShellSession) {
                         auth.requestMatchers("/index.html").authenticated();
                         auth.requestMatchers(HttpMethod.GET, "/login.html").permitAll();
@@ -134,7 +136,7 @@ public class SecurityConfig {
     private static boolean isBrowserEntry(HttpServletRequest request) {
         String path = request.getRequestURI().substring(request.getContextPath().length());
         String accept = request.getHeader("Accept");
-        return HttpMethod.GET.matches(request.getMethod()) && "/index.html".equals(path)
+        return HttpMethod.GET.matches(request.getMethod()) && ("/index.html".equals(path) || "/password.html".equals(path))
                 && accept != null && accept.contains(MediaType.TEXT_HTML_VALUE);
     }
 }

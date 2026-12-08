@@ -35,6 +35,7 @@ let navigationScrollTop = 0;
 const initialRoute = legacyRoute(location.hash);
 history.replaceState(history.state, '', '/');
 let current = null; // 로그인한 me 응답
+window.addEventListener('smoa:password-change-required', () => window.location.replace('/password.html'));
 let renderToken = 0;
 let pageRequest;
 let routeState;
@@ -287,6 +288,7 @@ function markLocation(item) {
 async function refreshMenus() {
   const previous = current;
   const next = await fetchMe();
+  if (next.passwordChangeRequired) { window.location.replace('/password.html'); return; }
   const changed = JSON.stringify([previous.permissions, previous.dataScope, previous.menus]) !==
     JSON.stringify([next.permissions, next.dataScope, next.menus]);
   if (previous.accountId !== next.accountId) clearViewState();
@@ -441,6 +443,7 @@ async function start() {
     window.location.replace('/login.html');
     return;
   }
+  if (current.passwordChangeRequired) { window.location.replace('/password.html'); return; }
   document.getElementById('who').textContent = current.displayName;
   viewStateStore = makeViewStateStore();
   document.getElementById('avatar').textContent = current.displayName?.trim().slice(0, 1) || 'S';

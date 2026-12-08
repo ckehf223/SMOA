@@ -63,7 +63,28 @@ public final class AccountStateFilter extends OncePerRequestFilter {
                         AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS")));
             }
             SecurityContextHolder.setContext(context);
+            if (fresh.isPresent() && fresh.get().passwordChangeRequired() && !passwordChangePath(request)) {
+                String path = request.getRequestURI().substring(request.getContextPath().length());
+                if ("GET".equals(request.getMethod()) && !path.startsWith("/api/")) {
+                    response.sendRedirect(request.getContextPath() + "/password.html");
+                } else {
+                    response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                    response.setContentType("application/json");
+                    response.setCharacterEncoding("UTF-8");
+                    response.getWriter().write("{\"code\":\"PASSWORD_CHANGE_REQUIRED\",\"message\":\"비밀번호를 변경한 후 이용해 주세요.\"}");
+                }
+                return;
+            }
         }
         chain.doFilter(request, response);
+    }
+
+    private static boolean passwordChangePath(HttpServletRequest request) {
+        String path = request.getRequestURI().substring(request.getContextPath().length());
+        if ("GET".equals(request.getMethod())) {
+            return path.equals("/password.html") || path.startsWith("/assets/") || path.equals("/favicon.ico")
+                    || path.equals("/api/auth/me") || path.equals("/api/auth/csrf") || path.equals("/api/auth/otp-policy");
+        }
+        return "POST".equals(request.getMethod()) && (path.equals("/api/auth/password") || path.equals("/api/auth/logout"));
     }
 }

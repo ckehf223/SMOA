@@ -49,9 +49,11 @@ export async function request(method, url, body, options = {}) {
   const response = await fetch(url, init);
   if (!response.ok) {
     handleUnauthorized(response.status);
+    const error = await parseError(response);
+    if (error.code === 'PASSWORD_CHANGE_REQUIRED') window.dispatchEvent(new CustomEvent('smoa:password-change-required'));
     // 세션 교체 등으로 토큰이 낡았을 수 있다: 다음 요청을 위해 갱신만 하고 이 요청은 재시도하지 않는다.
     if (response.status === 403 && method !== 'GET') refreshCsrf().catch(() => {});
-    throw await parseError(response);
+    throw error;
   }
   if (options.formData) return response.formData();
   if (options.blob) return response.blob();

@@ -12,6 +12,7 @@ public class AccountRow {
     public String passwordHash;
     public Boolean active;
     public Long credentialVersion;
+    public Boolean passwordChangeRequired;
     /** 서버가 채우는 감사 값(SYS_*). 조회 때는 쓰지 않는다. */
     public String sysUserId;
     public String sysIp;

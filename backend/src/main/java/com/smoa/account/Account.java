@@ -15,7 +15,13 @@ public record Account(
         String packageId,
         String passwordHash,
         boolean active,
-        long credentialVersion) {
+        long credentialVersion,
+        boolean passwordChangeRequired) {
+
+    public Account(String id, String username, String displayName, String packageId, String passwordHash,
+            boolean active, long credentialVersion) {
+        this(id, username, displayName, packageId, passwordHash, active, credentialVersion, false);
+    }
 
     public Account {
         Objects.requireNonNull(id, "id");
@@ -34,24 +40,28 @@ public record Account(
     }
 
     public Account withDisplayName(String value) {
-        return new Account(id, username, value, packageId, passwordHash, active, credentialVersion);
+        return new Account(id, username, value, packageId, passwordHash, active, credentialVersion, passwordChangeRequired);
     }
 
     public Account withActive(boolean value) {
-        return new Account(id, username, displayName, packageId, passwordHash, value, credentialVersion);
+        return new Account(id, username, displayName, packageId, passwordHash, value, credentialVersion, passwordChangeRequired);
     }
 
     public Account withPackageId(String value) {
-        return new Account(id, username, displayName, value, passwordHash, active, credentialVersion);
+        return new Account(id, username, displayName, value, passwordHash, active, credentialVersion, passwordChangeRequired);
     }
 
     public Account withPassword(String newHash) {
-        return new Account(id, username, displayName, packageId, newHash, active, credentialVersion + 1);
+        return withPassword(newHash, false);
+    }
+
+    public Account withPassword(String newHash, boolean requireChange) {
+        return new Account(id, username, displayName, packageId, newHash, active, credentialVersion + 1, requireChange);
     }
 
     /** 세션 무효화만 필요할 때(비활성화 등). */
     public Account withBumpedCredentialVersion() {
-        return new Account(id, username, displayName, packageId, passwordHash, active, credentialVersion + 1);
+        return new Account(id, username, displayName, packageId, passwordHash, active, credentialVersion + 1, passwordChangeRequired);
     }
 
     @Override

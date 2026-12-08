@@ -44,9 +44,14 @@ class AccountAdminApiTest extends ApiTestBase {
         String response = admin.post("/api/admin/accounts", request).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.packageId").value(pkg.packageId())).andExpect(jsonPath("$.packageName").value(pkg.name()))
                 .andExpect(jsonPath("$.active").value(true)).andReturn().getResponse().getContentAsString();
-        assertThat(response).doesNotContain(initialPassword, "$2a$", "passwordHash", "password");
+        assertThat(response).doesNotContain(initialPassword, "$2a$", "passwordHash", "\"password\"");
 
         TestClient user = client().loginOk(username, initialPassword);
+        user.get("/api/programs/people/options").andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("PASSWORD_CHANGE_REQUIRED"));
+        user.post("/api/auth/password", Map.of("currentPassword", initialPassword, "newPassword", PASSWORD, "confirmPassword", PASSWORD))
+                .andExpect(status().isNoContent());
+        user = client().loginOk(username, PASSWORD);
         user.get("/api/programs/people/options").andExpect(status().isOk());
         user.get("/api/programs/dashboard/module").andExpect(status().isForbidden());
 
@@ -134,15 +139,11 @@ class AccountAdminApiTest extends ApiTestBase {
         accounts.update(target.withPassword(encoder.encode(existingPassword)));
         TestClient session = client().loginOk(target.username(), existingPassword);
         session.get("/api/auth/me").andExpect(status().isOk());
-        admin.put("/api/admin/accounts/" + target.id() + "/password", Map.of("newPassword", "ResetOnly123"))
-                .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("WEAK_PASSWORD"));
-        session.get("/api/auth/me").andExpect(status().isOk());
-        String newPassword = "RESET1!X";
-        admin.put("/api/admin/accounts/" + target.id() + "/password", Map.of("newPassword", newPassword))
+        admin.put("/api/admin/accounts/" + target.id() + "/password", Map.of())
                 .andExpect(status().isNoContent());
         session.get("/api/auth/me").andExpect(status().isUnauthorized());
         client().login(target.username(), existingPassword).andExpect(status().isUnauthorized());
-        client().login(target.username(), newPassword).andExpect(status().isOk());
+        client().login(target.username(), com.smoa.account.AccountAdminService.INITIAL_PASSWORD).andExpect(status().isOk());
     }
 
     @Test

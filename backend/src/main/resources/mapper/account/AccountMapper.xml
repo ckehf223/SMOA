@@ -12,6 +12,7 @@
         <result property="passwordHash" column="passwordHash"/>
         <result property="active" column="active"/>
         <result property="credentialVersion" column="credentialVersion"/>
+        <result property="passwordChangeRequired" column="passwordChangeRequired"/>
     </resultMap>
 
     <sql id="accountColumns">
@@ -22,7 +23,10 @@
         U.AUTH_CODE AS packageId,
         U.PASSWORD_HASH AS passwordHash,
         (U.USE_IND = 'Y') AS active,
-        U.PWD_VERSION AS credentialVersion
+        U.PWD_VERSION AS credentialVersion,
+        EXISTS(SELECT P.CONFIG_CODE FROM SYSCFG P WHERE P.LIB_ID='SYSTEM' AND P.CONFIG_CODE=CONCAT('PWDCHG1_',U.USER_ID)
+            AND JSON_VALUE(P.CONFIG_VALUE,'$.required') IN ('true','1')
+            AND CAST(JSON_VALUE(P.CONFIG_VALUE,'$.credentialVersion') AS UNSIGNED)=U.PWD_VERSION) AS passwordChangeRequired
     </sql>
 
     <select id="selectAccountById" resultMap="accountRow">
@@ -97,5 +101,18 @@
 
     <delete id="deleteAccount">
         DELETE FROM USERMSTR WHERE USER_ID = #{id}
+    </delete>
+
+    <insert id="savePasswordChangeRequired">
+        INSERT INTO SYSCFG (LIB_ID,CONFIG_CODE,CONFIG_NAME,CONFIG_VALUE,
+            SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
+        VALUES ('SYSTEM',CONCAT('PWDCHG1_',#{id}),'계정 비밀번호 변경 필요',
+            JSON_OBJECT('required',TRUE,'credentialVersion',#{credentialVersion}),
+            #{sysUserId},#{sysIp},#{sysAt},#{sysUserId},#{sysIp},#{sysAt})
+        ON DUPLICATE KEY UPDATE CONFIG_VALUE=VALUES(CONFIG_VALUE),SYS_MUSR_ID=VALUES(SYS_MUSR_ID),
+            SYS_MUSR_IP=VALUES(SYS_MUSR_IP),SYS_MUSR_DTTM=VALUES(SYS_MUSR_DTTM)
+    </insert>
+    <delete id="clearPasswordChangeRequired">
+        DELETE FROM SYSCFG WHERE LIB_ID='SYSTEM' AND CONFIG_CODE=CONCAT('PWDCHG1_',#{id})
     </delete>
 </mapper>

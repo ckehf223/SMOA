@@ -8,23 +8,6 @@ import { mobileRecordList } from './mobile-record-list.js';
 
 const ACTION_LABEL = { access: '접근', read: '조회', write: '저장', export: '내보내기' };
 const normalize = (value) => String(value ?? '').normalize('NFKC').trim().toLocaleLowerCase('ko-KR');
-const PASSWORD_HINT = '8~64자, UTF-8 기준 72바이트 이하. 영문(대·소문자 중 하나), 숫자(0–9), 특수문자(기호·문장부호)를 각각 포함하고 로그인 ID는 빼 주세요.';
-
-function validateNewPassword(username, password) {
-  if (password.length > 64 || Array.from(password).length < 8) {
-    throw new Error('비밀번호는 8~64자로 입력해 주세요.');
-  }
-  if (new TextEncoder().encode(password).length > 72) {
-    throw new Error('비밀번호가 72바이트를 넘습니다. 한글이나 이모지를 줄이거나 비밀번호를 짧게 입력해 주세요.');
-  }
-  if (username && password.toLowerCase().includes(username.toLowerCase())) {
-    throw new Error('비밀번호에서 로그인 ID를 빼 주세요.');
-  }
-  if (!/[A-Za-z]/.test(password) || !/[0-9]/.test(password) || !/[\p{P}\p{S}]/u.test(password)) {
-    throw new Error('비밀번호에 영문, 숫자(0–9), 특수문자(기호·문장부호)를 각각 넣어 주세요.');
-  }
-}
-
 export async function mount(ctx) {
   const views = { programs: mountPrograms, permissions: mountPackages, users: mountAccounts };
   const view = views[ctx.programId];
@@ -268,7 +251,8 @@ async function mountAccounts(ctx) {
       columns: [
         { label: '로그인 ID', key: 'username' }, { label: '표시명', key: 'displayName' },
         { label: '권한 패키지', key: 'packageName' },
-        { label: '상태', render: (a) => badge(a.active ? '사용' : '비활성', a.active ? 'ok' : 'error') },
+        { label: '상태', render: (a) => h('span', {}, badge(a.active ? '사용' : '비활성', a.active ? 'ok' : 'error'),
+          a.passwordChangeRequired ? [' ', badge('비밀번호 변경 대기', 'warn')] : null) },
         ...otpColumn,
         { label: '관리', render: (a) => h('div', { class: 'actions' },
           h('button', { class: 'btn small', type: 'button', text: '수정', 'aria-label': a.username + ' 수정',
@@ -334,15 +318,14 @@ async function mountAccounts(ctx) {
       const editing = Boolean(account);
       const username = h('input', { type: 'text', maxlength: 32, value: account?.username || '', disabled: editing, autocomplete: 'off' });
       const displayName = h('input', { type: 'text', maxlength: 50, value: account?.displayName || '' });
-      const password = editing ? null : h('input', { type: 'password', autocomplete: 'new-password' });
       const pkgOptions = assignable.map((p) => [p.packageId, p.name]);
       if (editing && !assignable.some((p) => p.packageId === account.packageId)) pkgOptions.unshift([account.packageId, `${account.packageName} (비활성)`]);
       const pkg = select(pkgOptions, account?.packageId);
       const active = h('input', { type: 'checkbox', checked: account ? account.active : true });
       managementDialog(ctx, trigger, { title: editing ? `계정 수정 · ${account.username}` : '계정 추가', controls: [
         h('div', { class: 'grid2' }, field('로그인 ID', username), field('표시명', displayName),
-          password ? field('초기 비밀번호', password, PASSWORD_HINT) : null,
           field('권한 패키지(하나)', pkg)),
+        !editing ? notice('info', '초기 비밀번호가 자동 설정됩니다. 사용자는 첫 로그인 후 비밀번호를 변경해야 합니다.') : null,
         h('div', { class: 'check-list' }, h('label', {}, active, ' 사용(활성)'))],
         task: async () => {
           if (editing) {
@@ -350,25 +333,21 @@ async function mountAccounts(ctx) {
               { displayName: displayName.value, active: active.checked, packageId: pkg.value });
           } else {
             const loginId = username.value.trim();
-            validateNewPassword(loginId, password.value);
             await ctx.api.post('/api/admin/accounts', {
-              username: loginId, displayName: displayName.value, password: password.value,
+              username: loginId, displayName: displayName.value,
               packageId: pkg.value, active: active.checked,
             });
-            password.value = '';
           }
         }, success: '계정을 저장했습니다.', done: afterSave,
       });
     }
 
     function showReset(account, trigger) {
-      const password = h('input', { type: 'password', autocomplete: 'new-password' });
       managementDialog(ctx, trigger, { title: `비밀번호 초기화 · ${account.username}`, submitLabel: '초기화',
-        controls: [notice('warn', '초기화하면 이 계정의 로그인 세션이 모두 종료됩니다.'), field('새 비밀번호', password, PASSWORD_HINT)],
+        controls: [notice('warn', '초기화하면 이 계정의 로그인 세션이 모두 종료됩니다.'),
+          notice('info', '지정된 초기 비밀번호로 재설정됩니다. 사용자는 로그인 후 비밀번호를 변경하고 다시 로그인해야 합니다.')],
         task: async () => {
-          validateNewPassword(account.username, password.value);
-          await ctx.api.put(`/api/admin/accounts/${encodeURIComponent(account.id)}/password`, { newPassword: password.value });
-          password.value = '';
+          await ctx.api.put(`/api/admin/accounts/${encodeURIComponent(account.id)}/password`, {});
         }, success: '비밀번호를 초기화했습니다.', done: afterSave,
       });
     }

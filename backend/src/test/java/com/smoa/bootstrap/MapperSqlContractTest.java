@@ -469,6 +469,19 @@ class MapperSqlContractTest {
     }
 
     @Test
+    void 암호변경_표식은_전역_정확계정과_암호버전을_결합하고_암호를_저장하지않는다() {
+        String ns = "com.smoa.account.persistence.AccountMapper.";
+        assertThat(sql(ns + "selectAccountById", map("id", "test-id")))
+                .contains("P.LIB_ID='SYSTEM'", "CONCAT('PWDCHG1_',U.USER_ID)",
+                        "JSON_VALUE(P.CONFIG_VALUE,'$.credentialVersion')", "=U.PWD_VERSION", "AS passwordChangeRequired");
+        assertThat(sql(ns + "savePasswordChangeRequired", map()))
+                .contains("INSERT INTO SYSCFG", "'SYSTEM'", "CONCAT('PWDCHG1_',?)", "'credentialVersion',?", "ON DUPLICATE KEY UPDATE")
+                .doesNotContain("PASSWORD_HASH", "LOGIN_ID");
+        assertThat(sql(ns + "clearPasswordChangeRequired", map("id", "test-id")))
+                .isEqualTo("DELETE FROM SYSCFG WHERE LIB_ID='SYSTEM' AND CONFIG_CODE=CONCAT('PWDCHG1_',?)");
+    }
+
+    @Test
     void 패키지_SQL_은_구역_복합키를_저장하고_보호속성은_UPDATE_로_바꾸지_않는다() {
         String ns = "com.smoa.permission.persistence.PackageMapper.";
         assertThat(sql(ns + "insertDistrict", map())).contains("ORG_MSTR_CODE, ORG_CODE");

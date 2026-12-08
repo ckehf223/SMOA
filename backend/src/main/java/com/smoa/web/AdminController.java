@@ -26,7 +26,6 @@ import com.smoa.reference.ReferenceRepository;
 import com.smoa.web.dto.Requests.CreateAccountRequest;
 import com.smoa.web.dto.Requests.CreatePackageRequest;
 import com.smoa.web.dto.Requests.RegisterProgramRequest;
-import com.smoa.web.dto.Requests.ResetPasswordRequest;
 import com.smoa.web.dto.Requests.UpdateAccountRequest;
 import com.smoa.web.dto.Requests.UpdatePackageRequest;
 import com.smoa.web.dto.Requests.UpdateProgramRequest;
@@ -177,8 +176,8 @@ public class AdminController {
 
     @PutMapping("/accounts/{id}/password")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void resetPassword(@PathVariable String id, @Valid @RequestBody ResetPasswordRequest r) {
+    public void resetPassword(@PathVariable String id) {
         AccessGrant actor = AdminGuard.superAdmin();
-        accounts.resetPassword(actor, id, r.newPassword());
+        accounts.resetPassword(actor, id);
     }
 }

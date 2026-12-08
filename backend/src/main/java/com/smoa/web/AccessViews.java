@@ -76,14 +76,16 @@ public class AccessViews {
         Map<String, PermissionView> permissions = new LinkedHashMap<>();
         menu.forEach(p -> permissions.put(p.programId(), permission(grant.permissions().get(p.programId()))));
         return new MeResponse(account.id(), account.username(), account.displayName(),
-                new PackageRef(grant.packageId(), grant.packageName()), grant.packageActive(), grant.superAdmin(),
-                menus.isEmpty(), menus, layout.groups(), permissions, scope(grant.scope()), storage.mode(), storage.devMemory());
+                new PackageRef(grant.packageId(), grant.packageName()), grant.packageActive(), !account.passwordChangeRequired() && grant.superAdmin(),
+                account.passwordChangeRequired() || menus.isEmpty(), account.passwordChangeRequired() ? List.of() : menus,
+                account.passwordChangeRequired() ? List.of() : layout.groups(), account.passwordChangeRequired() ? Map.of() : permissions,
+                scope(grant.scope()), storage.mode(), storage.devMemory(), account.passwordChangeRequired());
     }
 
     public AccountView account(Account account) {
         String packageName = packages.findById(account.packageId()).map(PermissionPackage::name).orElse("");
         return new AccountView(account.id(), account.username(), account.displayName(), account.packageId(),
-                packageName, account.active(), otp.required() && otp.enrolled(account.id()));
+                packageName, account.active(), otp.required() && otp.enrolled(account.id()), account.passwordChangeRequired());
     }
 
     public PackageView pkg(PermissionPackage pkg, long accountCount) {
