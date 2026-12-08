@@ -13,7 +13,12 @@ public final class DailyHoldData {
             String reason, String revision, boolean canResubmit) {}
     public record ListView(List<Item> items) {}
     public record Header(String state, String personId, String holdDate, String regionCode, String districtCode,
-            String applicationId, String revision, boolean suppressOriginalFinding, String detail) {
+            String applicationId, String revision, boolean suppressOriginalFinding, String detail,List<String> sheetIds) {
+        public Header { sheetIds=sheetIds==null?List.of():List.copyOf(sheetIds); }
+        public Header(String state,String personId,String holdDate,String regionCode,String districtCode,
+                String applicationId,String revision,boolean suppressOriginalFinding,String detail) {
+            this(state,personId,holdDate,regionCode,districtCode,applicationId,revision,suppressOriginalFinding,detail,List.of());
+        }
         @Override public String toString() { return "DailyHoldHeader[state="+state+",detail=protected]"; }
     }
     public record Event(String at, String actorId, String actorName, String action, String reason,

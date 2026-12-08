@@ -77,10 +77,10 @@ public class DailyHoldService {
             throw ApiException.conflict("DELETE_REQUEST_PENDING","삭제 검토 중인 대상자는 보류할 수 없습니다.");
         var snapshot=drafts.snapshotForHold(grant,personId,input);
         String applicationId=null;
+        List<String> sheetIds=List.of();
         var form=new HashMap<>(snapshot.form());
         if (id>0) {
-            if (records.verifiedUnlinkedSheetCount(id)>0)
-                throw ApiException.conflict("HOLD_UNLINKED_CALLING_SHEET","동일한 대상자로 확인된 미연결 콜링시트가 있습니다. 콜링시트를 연결·정리한 뒤 보류해 주세요.");
+            sheetIds=records.verifiedUnlinkedSheetIds(id).stream().map(Object::toString).distinct().sorted().toList();
             var params=query(key);params.put("personId",id);params.put("draftCode",draftCode(pair,day));
             params.put("confirmedCode","DR1_"+draftCode(pair,day).substring(4));
             var conflicts=mapper.conflicts(params);
@@ -99,7 +99,7 @@ public class DailyHoldService {
         var history=List.of(event(grant,stamp,"HOLD",reason,null,null));
         var detail=new Detail(snapshot.target().name(),reason,requestId,input.revision(),Map.copyOf(form),snapshot.originalForm(),history);
         var head=new Header("HELD",personId,day.toString(),pair.regionCode(),pair.districtCode(),applicationId,
-                UUID.randomUUID().toString(),true,null);
+                UUID.randomUUID().toString(),true,null,sheetIds);
         head=sealed(key,head,detail);
         var params=query(key);params.put("value",encode(head));params.put("stamp",stamp);
         if (mapper.insert(params)!=1) throw unavailable();
@@ -160,7 +160,7 @@ public class DailyHoldService {
         var nextDetail=new Detail(detail.name(),detail.reason(),detail.requestId(),detail.sourceRevision(),
                 detail.form(),detail.originalForm(),List.copyOf(history));
         var next=new Header("RESUBMITTED",head.personId(),head.holdDate(),head.regionCode(),head.districtCode(),
-                head.applicationId(),UUID.randomUUID().toString(),true,null);
+                head.applicationId(),UUID.randomUUID().toString(),true,null,head.sheetIds());
         next=sealed(source.key(),next,nextDetail);
         var params=query(source.key());params.put("revision",head.revision());params.put("value",encode(next));params.put("stamp",stamp);
         if (mapper.update(params)!=1) throw stale();
@@ -177,6 +177,7 @@ public class DailyHoldService {
             var h=json.readValue(value,Header.class);
             if (!validKey(key) || h.personId()==null || !h.personId().matches("-?[1-9][0-9]{0,17}")
                     || h.state()==null || !List.of("HELD","RESUBMITTED").contains(h.state()) || !h.suppressOriginalFinding()
+                    || h.sheetIds().stream().anyMatch(id->!id.matches("[1-9][0-9]{0,18}"))
                     || !DistrictKey.valid(h.regionCode(),h.districtCode()) || h.revision()==null || h.detail()==null
                     || (Long.parseLong(h.personId())>0 && !key.equals("HLD1_"+h.personId()))
                     || (Long.parseLong(h.personId())<0 && !key.startsWith("HLD1_DRAFT_"))) throw unavailable();
@@ -193,7 +194,7 @@ public class DailyHoldService {
     }
     private Header sealed(String key,Header h,Detail detail) {
         return new Header(h.state(),h.personId(),h.holdDate(),h.regionCode(),h.districtCode(),h.applicationId(),
-                h.revision(),true,vault.sealText(encode(detail),aad(key,h)));
+                h.revision(),true,vault.sealText(encode(detail),aad(key,h)),h.sheetIds());
     }
     private Item item(String key,Header h,Detail detail,AccessGrant grant) {
         return new Item(key,h.personId(),h.applicationId(),DailyEvangelismService.safe(detail.name()),h.holdDate(),

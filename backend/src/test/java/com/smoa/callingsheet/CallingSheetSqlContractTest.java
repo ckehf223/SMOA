@@ -39,6 +39,19 @@ class CallingSheetSqlContractTest {
     }
 
     @Test
+    void linkedAndVerifiedUnlinkedHeldSheetsAreExcludedFromEverySheetReadPath() {
+        var params=new HashMap<String,Object>();
+        params.put("scopeUnassigned",false);params.put("districts",List.of(Map.of("regionCode","R1","districtCode","D1")));
+        params.put("f",Map.of("sort","targetName"));params.put("offset",0);params.put("limit",25);
+        params.put("id",91L);params.put("ids",List.of(91L));params.put("column",Map.of("key","targetName"));
+        for(String name:List.of("selectSheets","countSheets","selectSheetById","selectWorksheetSecrets","selectRounds",
+                "selectDistinctResults","selectColumnValues","selectStatsSummary","selectStatsByStatus","selectStatsByDistrict","selectStatsByResult")) {
+            assertThat(normalized(sql(name,params))).as(name).contains("CONCAT('HLD1_',S.PERSON_ID)",
+                    "JSON_QUOTE(CAST(S.SHEET_ID AS CHAR)),'$.sheetIds'","'$.suppressOriginalFinding'");
+        }
+    }
+
+    @Test
     void 목록과_집계는_같은_복합_범위와_필터를_바인딩하고_연락처_암호문을_읽지_않는다() {
         for (Method method : CallingSheetMapper.class.getDeclaredMethods()) {
             assertThat(CONFIG.hasStatement(NAMESPACE + method.getName())).as(method.getName()).isTrue();

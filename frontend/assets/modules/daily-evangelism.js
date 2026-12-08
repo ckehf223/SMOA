@@ -356,7 +356,8 @@ export async function mount(ctx) {
       }catch(error){
         const uncertain=!error.status||error.status>=500;
         if(!uncertain){request=null;fields.disabled=false;}
-        clear(feedback).append(notice('error',errorMessage(error)),uncertain?h('p',{class:'muted',text:'완료 여부를 확인하지 못했습니다. 같은 요청으로 다시 시도하면 중복 처리를 방지합니다.'}):null);
+        clear(feedback).append(notice('error',errorMessage(error)));
+        if(uncertain)feedback.append(h('p',{class:'muted',text:'완료 여부를 확인하지 못했습니다. 같은 요청으로 다시 시도하면 중복 처리를 방지합니다.'}));
         submit.textContent=uncertain?'같은 요청으로 재시도':'보류로 이동';submit.disabled=false;
       }finally{busy=false;cancel.disabled=false;}
     }},fields,feedback,h('div',{class:'actions'},cancel,submit));

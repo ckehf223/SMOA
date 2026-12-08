@@ -158,15 +158,16 @@ export function createResubmissionForm(ctx,{endpoint,optionsEndpoint,application
       const result=await ctx.api.post(endpoint,pendingRequest);
       if(!form.isConnected)return;
       submit.hidden=true;
-      clear(feedback).append(notice('info','입력한 정보와 단계로 재상신했습니다.'),resubmissionTargetLink(ctx,result));
+      clear(feedback).append(notice('info','입력한 정보와 단계로 재상신했습니다.'));
+      const targetLink=resubmissionTargetLink(ctx,result);if(targetLink)feedback.append(targetLink);
       try{await onSuccess?.(result);}catch(error){ctx.toast?.('재상신은 완료했습니다. 화면을 다시 조회해 주세요.','warn');}
     }catch(error){
       if(!form.isConnected)return;
       const uncertain=!error.status||error.status>=500;
       if(!uncertain){pendingRequest=null;fields.disabled=false;}
       clear(feedback).append(notice('error',errorMessage(error)),
-        h('p',{class:'muted',text:uncertain?'완료 여부를 확인하지 못했습니다. 같은 요청으로 다시 시도하면 중복 상신을 방지합니다.':'입력 내용을 확인해 주세요. 상태가 변경되었다면 다시 조회한 뒤 진행해 주세요.'}),
-        !uncertain&&onRefresh?h('button',{type:'button',class:'btn',text:'상태 다시 확인',onclick:()=>void onRefresh()}):null);
+        h('p',{class:'muted',text:uncertain?'완료 여부를 확인하지 못했습니다. 같은 요청으로 다시 시도하면 중복 상신을 방지합니다.':'입력 내용을 확인해 주세요. 상태가 변경되었다면 다시 조회한 뒤 진행해 주세요.'}));
+      if(!uncertain&&onRefresh)feedback.append(h('button',{type:'button',class:'btn',text:'상태 다시 확인',onclick:()=>void onRefresh()}));
       submit.textContent=uncertain?'같은 요청으로 재시도':'재상신';submit.disabled=false;
     }finally{saving=false;form.setAttribute('aria-busy','false');}
   }});

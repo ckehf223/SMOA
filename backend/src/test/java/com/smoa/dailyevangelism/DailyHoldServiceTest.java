@@ -82,6 +82,14 @@ class DailyHoldServiceTest {
         var item=service.hold(grant,id,new DailyHoldData.Submit(old.date(),old.regionCode(),old.districtCode(),old.revision(),"",old.requestId()));
         assertThat(item.reason()).isEmpty();assertThat(service.list(grant,"R1","D1").items()).containsExactly(item);
     }
+    @Test void olderHoldHeadersWithoutSheetIdsRemainReadable() throws Exception {
+        String id=drafts.saveForm(grant,null,form("가상 이전 보류"));
+        var item=service.hold(grant,id,request(id));
+        var header=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(stored.get(item.holdId()));
+        header.remove("sheetIds");stored.put(item.holdId(),json.writeValueAsString(header));
+        assertThat(service.sourceForResubmit(grant,item.holdId()).header().sheetIds()).isEmpty();
+        assertThat(service.list(grant,"R1","D1").items()).containsExactly(item);
+    }
 
     @Test void positiveHoldPreservesOriginalPersonAndNewLogWhileRemovingOnlyThePendingEdit() {
         String id=editor.save(grant,"people",null,form("가상 원본"));
@@ -215,7 +223,7 @@ class DailyHoldServiceTest {
         assertThat(service.lockForResubmit(appOnly,application.holdId(),application.revision()).header().applicationId()).isEqualTo(origin);
     }
 
-    @Test void aVerifiedUnlinkedLegacySheetBlocksBeforeAnyHoldWriteButMatchingOnlyTheLastFourDigitsDoesNot() {
+    @Test void verifiedLegacySheetsAreSuppressedTogetherWhileSameLastFourOnlyIsRetained() {
         var initial=form("가상 미연결 대상자");initial.put("phone","010-0000-1234");
         String id=editor.save(grant,"people",null,initial);
         var edited=new HashMap<>(initial);edited.put("place","천호역");
@@ -228,21 +236,21 @@ class DailyHoldServiceTest {
                 "PHONE_ENC",vault.sealText("010-0000-1234","SMOA:v1:PERSON_MSTR:"+id+":PHONE_ENC"))));
         var same=Map.<String,Object>of("SHEET_ID",91L,"PHONE_ENC",vault.sealText("01000001234",com.smoa.callingsheet.CallingSheetAad.phone("SYSTEM",91)));
         var different=Map.<String,Object>of("SHEET_ID",92L,"PHONE_ENC",vault.sealText("01099991234",com.smoa.callingsheet.CallingSheetAad.phone("SYSTEM",92)));
-        when(deletion.unlinkedSheets(anyMap())).thenReturn(List.of(same));
+        when(deletion.unlinkedSheets(anyMap())).thenReturn(List.of(same,different));
         var actualCheck=new MyBatisDailyEvangelismRepository(mock(DailyEvangelismMapper.class),library,
                 mock(com.smoa.reference.ReferenceRepository.class),mock(com.smoa.module.mapper.RecordsMapper.class),deletion,vault);
         var checkedRecords=mock(DailyEvangelismRepository.class,org.mockito.AdditionalAnswers.delegatesTo(repo));
-        doAnswer(c->actualCheck.verifiedUnlinkedSheetCount(c.getArgument(0))).when(checkedRecords).verifiedUnlinkedSheetCount(anyLong());
+        doAnswer(c->actualCheck.verifiedUnlinkedSheetIds(c.getArgument(0))).when(checkedRecords).verifiedUnlinkedSheetIds(anyLong());
         var checkedService=new DailyHoldService(mapper,checkedRecords,daily,drafts,json,vault,library);
-        assertThatThrownBy(()->checkedService.hold(grant,id,request)).isInstanceOf(ApiException.class)
-                .extracting("code").isEqualTo("HOLD_UNLINKED_CALLING_SHEET");
-        assertThat(stored).isEmpty();assertThat(repo.draft(PAIR,LocalDate.parse(DAY))).isNotEmpty();
-        assertThat(editor.read(grant,"people","R1","D1",Long.parseLong(id))).isEqualTo(before);
-        verify(mapper,never()).insert(anyMap());
-        when(deletion.unlinkedSheets(anyMap())).thenReturn(List.of(different));
-        assertThat(checkedService.hold(grant,id,request).personId()).isEqualTo(id);
+        var held=checkedService.hold(grant,id,request);
+        assertThat(held.personId()).isEqualTo(id);
+        assertThat(checkedService.sourceForResubmit(grant,held.holdId()).header().sheetIds()).containsExactly("91");
         assertThat(repo.draft(PAIR,LocalDate.parse(DAY))).isEmpty();
         assertThat(editor.read(grant,"people","R1","D1",Long.parseLong(id))).isEqualTo(before);
+        var source=checkedService.lockForResubmit(grant,held.holdId(),held.revision());
+        checkedService.markResubmitted(source,UUID.randomUUID().toString(),"987","보류함 복귀",AuditStamp.system());
+        assertThat(checkedService.sourceForResubmit(grant,held.holdId()).header().sheetIds()).containsExactly("91");
+        verify(mapper,times(1)).insert(anyMap());
         verify(deletion,never()).deleteSheets(anyMap());verify(deletion,never()).deletePerson(anyMap());verify(deletion,never()).deleteEvents(anyMap());
     }
 
