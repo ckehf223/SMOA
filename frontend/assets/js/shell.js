@@ -281,7 +281,7 @@ function markLocation(item) {
   group.hidden = false;
   document.getElementById('crumb-separator').hidden = false;
   document.getElementById('crumb').textContent = item.name;
-  document.title = `${item.name} · SMOA`;
+  document.title = 'SMOA';
 }
 
 async function refreshMenus() {
