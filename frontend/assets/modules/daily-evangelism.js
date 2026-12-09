@@ -169,6 +169,7 @@ export async function mount(ctx) {
       ++loadVersion;
       deletionRows=holdRows=null;
       deletionRequest=holdRequest=null;
+      holdOpen=false;
       context = data;
       canWrite = writeGranted && !data.confirmed;
       if (data.confirmed) activityDraft.clear();
@@ -365,12 +366,12 @@ export async function mount(ctx) {
   function renderHoldPanel() {
     if (!scope.districtCode) return null;
     const version=loadVersion, selected={...scope};
-    const total=h('span',{class:'muted daily-held-count',text:holdRows?count(holdRows.length)+'건':'열어서 조회'});
+    const total=h('span',{class:'muted daily-held-count','aria-live':'polite',text:holdRows?count(holdRows.length)+'건':'조회 중…'});
     const body=h('div',{class:'daily-held-body',role:'status'});
     const panel=h('details',{class:'panel daily-held-panel',open:holdOpen},
       h('summary',{},h('strong',{text:'구역 보류함'}),total),body);
     async function populate(){
-      if(!panel.open||!panel.isConnected)return;
+      if(!panel.isConnected)return;
       body.replaceChildren(notice('info','구역 보류함을 조회하는 중입니다.'));
       body.setAttribute('aria-busy','true');
       try{
@@ -391,10 +392,12 @@ export async function mount(ctx) {
         if(version!==loadVersion)return;
         holdRequest=null;
         if(!panel.isConnected)return;
+        total.textContent='조회 실패';
         body.replaceChildren(notice('error',errorMessage(error)),action('보류함 다시 조회',()=>void populate(),'small'));
       }finally{body.removeAttribute('aria-busy');}
     }
     panel.addEventListener('toggle',()=>{if(panel.isConnected){holdOpen=panel.open;if(panel.open)void populate();}});
+    queueMicrotask(()=>void populate());
     return panel;
   }
 
@@ -426,7 +429,6 @@ export async function mount(ctx) {
       try{
         await ctx.api.post(API+'/data/targets/'+encodeURIComponent(target.personId)+'/hold',request);
         dialog.close();ctx.toast?.('보류건으로 이동했습니다. 원본과 이력은 보관합니다.','success');
-        holdOpen=true;
         await load(heldScope,{keepDraft:true});
       }catch(error){
         const uncertain=!error.status||error.status>=500;

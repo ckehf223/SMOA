@@ -1,7 +1,9 @@
 import { api, login } from './api.js';
 import { icon } from './icons.js';
+import { mountPasswordVisibility } from './password-visibility.js';
 
 const form = document.getElementById('login-form');
+const hidePasswords = mountPasswordVisibility(form);
 const errorBox = document.getElementById('login-error');
 const submit = document.getElementById('login-submit');
 submit.prepend(icon('lock'));
@@ -33,6 +35,7 @@ function setOtpRequired(required) {
 form.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!otpPolicyReady || submit.disabled) return;
+  hidePasswords();
   errorBox.hidden = true;
   submit.disabled = true;
   const code = otp.disabled ? undefined : otp.value;
@@ -53,6 +56,7 @@ form.addEventListener('submit', async (event) => {
     } else if (error.status === 401) showError('로그인 ID 또는 비밀번호가 올바르지 않습니다.');
     else showError('로그인하지 못했습니다. 잠시 후 다시 시도해 주세요.');
   } finally {
+    hidePasswords();
     form.password.value = '';
     otp.value = '';
     submit.disabled = false;

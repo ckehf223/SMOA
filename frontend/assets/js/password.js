@@ -1,30 +1,14 @@
 import { api, logout } from './api.js';
 import { icon } from './icons.js';
+import { mountPasswordVisibility } from './password-visibility.js';
 
 const form = document.getElementById('password-form');
 const submit = document.getElementById('password-submit');
 const errorBox = document.getElementById('password-error');
 const controls = [...form.querySelectorAll('input, .password-visibility')];
-const visibilityButtons = [...form.querySelectorAll('.password-visibility')];
+const hidePasswords = mountPasswordVisibility(form);
 submit.prepend(icon('lock'));
 window.addEventListener('smoa:unauthorized', () => window.location.replace('/login.html'));
-
-function setVisibility(button, visible) {
-  const input = document.getElementById(button.getAttribute('aria-controls'));
-  input.type = visible ? 'text' : 'password';
-  const label = input.labels[0].textContent.trim() + (visible ? ' 숨기기' : ' 표시');
-  button.setAttribute('aria-label', label);
-  button.setAttribute('aria-pressed', String(visible));
-  button.title = label;
-  button.replaceChildren(icon(visible ? 'eyeOff' : 'eye'));
-}
-const hidePasswords = () => visibilityButtons.forEach(button => setVisibility(button, false));
-for (const button of visibilityButtons) {
-  setVisibility(button, false);
-  button.addEventListener('click', () => setVisibility(button, button.getAttribute('aria-pressed') !== 'true'));
-}
-form.addEventListener('reset', hidePasswords);
-window.addEventListener('pagehide', hidePasswords);
 
 function error(message) {
   errorBox.textContent = message;
@@ -67,7 +51,7 @@ document.getElementById('password-logout').addEventListener('click', async () =>
 
 try {
   const account = await api.get('/api/auth/me');
-  document.getElementById('password-account').textContent = account.displayName + ' · ' + account.username;
+  document.getElementById('password-account').textContent = account.username;
   document.getElementById('password-intro').textContent = account.passwordChangeRequired
     ? '초기화된 비밀번호로 로그인했습니다. 새 비밀번호로 변경해야 업무 화면을 이용할 수 있습니다.'
     : '변경을 완료하면 로그인 세션이 종료됩니다. 새 비밀번호로 다시 로그인해 주세요.';

@@ -8,6 +8,7 @@
   <link rel="icon" href="/assets/smoa.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/design/theme.css">
   <link rel="stylesheet" href="/assets/css/app.css">
+  <link rel="stylesheet" href="/assets/css/password-visibility.css">
   <script src="/assets/design/theme.js"></script>
 </head>
 <body class="login-body">
@@ -24,7 +25,7 @@
       <p id="login-message" class="notice ok" role="status" hidden></p>
       <form id="login-form" method="post" action="/api/auth/login" autocomplete="on">
         <label class="field" for="username"><span class="field-label">로그인 ID</span><input id="username" name="username" type="text" autocomplete="username" required maxlength="32"></label>
-        <label class="field" for="password"><span class="field-label">비밀번호</span><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="128"></label>
+        <div class="field"><label class="field-label" for="password">비밀번호</label><div class="password-input"><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="128"><button type="button" class="password-visibility" aria-label="비밀번호 표시" aria-controls="password" aria-pressed="false"></button></div></div>
         <label class="field" id="login-otp-field" for="otp" hidden>
           <span class="field-label">인증 앱 코드</span>
           <input id="otp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" aria-describedby="login-otp-hint" disabled>
