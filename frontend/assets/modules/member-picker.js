@@ -11,7 +11,7 @@ export function useMemberPickerStyles() {
 
 /** Names are searchable; organization details only distinguish people in the result list. */
 export function openMemberPicker({ host = document.body, title = '인도자 선택', selected = '', current,
-  emptyLabel = '전체 인도자', loadOptions, onSelect, trigger }) {
+  emptyLabel = '전체 인도자', loadOptions, onSelect, trigger, recentIds = [] }) {
   useMemberPickerStyles();
   const id = 'member-picker-title-' + ++nextId;
   const search = h('input', { type: 'search', maxlength: 100, autocomplete: 'off', placeholder: '이름을 입력하세요', 'aria-label': '이름 검색' });
@@ -43,6 +43,11 @@ export function openMemberPicker({ host = document.body, title = '인도자 선�
         collator.compare(a.group || '', b.group || '') || collator.compare(a.name, b.name) || collator.compare(a.id, b.id));
       status.textContent = `${found.length.toLocaleString('ko-KR')}명` + (rows.length >= 500 ? ' · 이름을 입력해 범위를 좁혀 주세요.' : '');
       if (emptyLabel) results.append(choice({ id: '', name: emptyLabel }));
+      if (!term && recentIds.length) {
+        const recent = recentIds.map(id => rows.find(row => String(row.id) === String(id))).filter(Boolean).slice(0, 5);
+        if (recent.length) results.append(h('section', { class: 'member-picker-recent' },
+          h('h4', { text: '최근 배정한 담당자' }), h('div', {}, recent.map(row => choice(row)))));
+      }
       let group, section;
       for (const row of found) {
         const label = row.group || '구역 미입력';

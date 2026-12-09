@@ -94,6 +94,16 @@ export async function mount(ctx) {
   const [opts,calendar] = await Promise.all([ctx.api.get(`${BASE}/options`),ctx.api.get('/api/auth/calendar').catch(()=>({}))]);
   const today = opts.today || dayInKorea();
   let selectedMember = ctx.viewState?.get('sheet-selected-member', null);
+  let recentCallers = ctx.viewState?.get('sheet-recent-callers-v1', []) || [];
+  recentCallers = Array.isArray(recentCallers) ? [...new Set(recentCallers.filter(id => typeof id === 'string'))].slice(0, 5) : [];
+  function rememberCallers(rows) {
+    for (const row of rows) {
+      const id = row.callerEmployeeId;
+      if (!id || row.remove) continue;
+      recentCallers = [String(id), ...recentCallers.filter(value => value !== String(id))].slice(0, 5);
+    }
+    ctx.viewState?.set('sheet-recent-callers-v1', recentCallers);
+  }
   if (!root.isConnected) return;
   root.classList.toggle('calling-sheet-round-preview', opts.roundResultsEnabled === true);
   const assignmentOnly = opts.assignmentOnly === true;
@@ -213,10 +223,8 @@ export async function mount(ctx) {
     for(const c of Object.values(controls))if(c.type==='checkbox')c.checked=false;else c.value='';
     controls.assignedFrom.value=controls.assignedTo.value=today;controls.sort.value='foundDate';controls.dir.value='desc';controls.roundState.value='has';
     selectedMember=null;headerFilters.reset();
-    assigneePicker.term.value = '';
     for(const control of [controls.assignedFrom,controls.assignedTo])control.dispatchEvent(new Event('input',{bubbles:true}));
     apply();
-    void assigneePicker.load();
   }
 
   function viewGroup(title, views, showTitle = true) {
@@ -233,18 +241,19 @@ export async function mount(ctx) {
 
   const basicFields = [['대상자명','targetName'],['구역','district'],['콜링 상태','callStatus']];
   const querySummary=h('small',{class:'muted',role:'status'});
-  const assigneePicker = lookup('members', '', () => {}, { empty: '전체 배정자', showCount: false });
-  assigneePicker.term.placeholder = '배정자 이름 검색';
-  assigneePicker.term.setAttribute('aria-label', '배정자 이름 검색');
-  assigneePicker.results.addEventListener('change', () => {
-    const member = assigneePicker.match() || (assigneePicker.results.value === selectedMember?.id ? selectedMember : null);
-    if (member) selectedMember = member;
-    activeView = mainViews[member ? 1 : 0];
-    apply();
-  });
-  assigneePicker.status.classList.add('calling-sheet-assignee-status');
-  const assigneeField = h('div', { class: 'calling-sheet-assignee-filter' },
-    field('배정자', assigneePicker.results), assigneePicker.search, assigneePicker.status);
+  useMemberPickerStyles();
+  const assigneeCaption = h('span');
+  const assigneeButton = button('', () => openMemberPicker({ host: root, title: '배정자 선택', trigger: assigneeButton,
+    selected: activeView.key === 'mine' ? selectedMember?.id || '' : '', emptyLabel: '전체 배정자', loadOptions: memberChoices,
+    onSelect: row => { selectedMember = row.id ? row : null; activeView = mainViews[row.id ? 1 : 0]; apply(); }
+  }), 'btn member-picker-control');
+  assigneeButton.append(assigneeCaption, icon('search')); assigneeButton.setAttribute('aria-haspopup','dialog');
+  const assigneePicker = { setSelected(row) {
+    assigneeCaption.textContent = row?.name || '전체 배정자';
+    assigneeButton.setAttribute('aria-label', '배정자 선택 · ' + assigneeCaption.textContent);
+  } };
+  const assigneeField = h('div', { class: 'field calling-sheet-assignee-filter', role:'group', 'aria-label':'배정자' },
+    h('span', { class:'field-label', text:'배정자' }), assigneeButton);
   const periodButtons=h('div',{class:'calling-sheet-periods',role:'group','aria-label':'배정기간 빠른 선택'},
     ...[['yesterday','어제'],['today','오늘'],['week','금주'],['all','전체 기간']].map(([kind,label])=>button(label,()=>{[controls.assignedFrom.value,controls.assignedTo.value]=calendarPeriod(kind,calendar.weekStart,today);for(const c of [controls.assignedFrom,controls.assignedTo])c.dispatchEvent(new Event('input',{bubbles:true}));apply();},'btn small')));
   const assignedPeriod=h('fieldset',{class:'calling-sheet-assigned-period'},h('legend',{text:'배정기간'}),h('div',{class:'calling-sheet-date-pair'},field('배정 시작일',controls.assignedFrom),field('배정 종료일',controls.assignedTo)),periodButtons);
@@ -304,6 +313,7 @@ export async function mount(ctx) {
     }));
     try {
       await ctx.api.post(BASE + '/items/batch', { items });
+      rememberCallers(items.flatMap(item => item.rounds || []));
       drafts.clear();
       ctx.toast('콜링시트 변경을 저장했습니다.', 'success');
       await load(undefined, scroll);
@@ -501,6 +511,7 @@ export async function mount(ctx) {
       const current = draftRound();
       const selected = current?.callerEmployeeId || (displayName(current) ? 'existing' : '');
       openMemberPicker({ host: root, title: row.targetName + ' · ' + pickerLabel + ' 선택', selected, trigger: edit,
+        recentIds: recentCallers,
         emptyLabel: '미배정', current: selected ? { id: selected, name: displayName(current), group: districtName(row), detail: '현재 담당자' } : null,
         loadOptions: memberChoices, onSelect: picked => {
         const value = picked.id;
@@ -792,6 +803,7 @@ export async function mount(ctx) {
     let matched;
     const caption = h('span', { text: currentName || '미배정' });
     const trigger = button('', () => openMemberPicker({ host: root, title, selected: results.value, trigger,
+      recentIds: recentCallers,
       emptyLabel: '미배정', current: results.value ? { id: results.value, name: caption.textContent, detail: '현재 담당자' } : null,
       loadOptions: memberChoices, onSelect: row => {
         matched = row.id ? row : null;
@@ -924,6 +936,7 @@ export async function mount(ctx) {
         if (rounds.length) body.rounds = rounds;
         if (editing) await ctx.api.patch(`${BASE}/items/${record.id}`, body);
         else await ctx.api.post(`${BASE}/items`, body);
+        rememberCallers(rounds);
         phone.value = '';
         closeEditor();
         ctx.toast('저장했습니다.', 'success');
@@ -946,5 +959,4 @@ export async function mount(ctx) {
   }
 
   apply();
-  void assigneePicker.load();
 }

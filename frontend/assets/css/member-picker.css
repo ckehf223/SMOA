@@ -13,6 +13,9 @@
 .member-picker-choice > span { min-inline-size: 0; display: grid; gap: 4px; overflow-wrap: anywhere; }
 .member-picker-choice small { font-weight: 400; color: var(--muted); }
 .member-picker-choice[aria-pressed="true"] { border-color: var(--primary); background: var(--design-table-row, var(--bg)); }
+.member-picker-recent h4 { margin: 6px 0 8px; font-size: 12px; color: var(--muted); }
+.member-picker-recent > div { display: flex; flex-wrap: wrap; gap: 7px; }
+.member-picker-recent .member-picker-choice { flex: 1 1 140px; }
 .member-picker-control { justify-content: space-between; inline-size: 100%; min-inline-size: 0; text-align: start; }
 .member-picker-control > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media(max-width: 620px) { .member-picker-dialog { padding: 14px; } .member-picker-dialog > input { font-size: 16px; } .member-picker-control { min-block-size: 44px; } }
