@@ -266,13 +266,13 @@
   flex-wrap: wrap;
   gap: 12px 20px;
   margin: 0 0 var(--workspace-gap);
-  padding: 18px clamp(14px, 2vw, 25px);
+  padding: 14px clamp(14px, 2vw, 22px);
   border-radius: var(--radius);
   background: linear-gradient(118deg, var(--design-hero-start), var(--design-hero-end));
   color: var(--design-hero-ink, var(--deep));
 }
 .page-head > div { min-inline-size: 0; }
-.page-head .page-title { margin: 0; font-size: clamp(22px, 2.1vw, 27px); line-height: 1.25; font-weight: 700; letter-spacing: 0; overflow-wrap: anywhere; }
+.page-head .page-title { margin: 0; font-size: clamp(20px, 1.9vw, 25px); line-height: 1.25; font-weight: 700; letter-spacing: 0; overflow-wrap: anywhere; }
 .program-page .page-head p { margin: 8px 0 0; color: var(--design-hero-label, var(--muted)); font-size: 12px; line-height: 1.55; }
 .page-head > .actions { align-items: center; gap: 8px; }
 .page-head > .actions:empty { display: none; }
@@ -420,8 +420,12 @@
   .sidebar-frame { display: contents; }
   .sidebar-scope { margin-block-end: 8px; }
   .sidebar #logout { min-block-size: 44px; padding-inline: 8px; }
-  .page-head > .actions { width: 100%; }
-  .page-head .btn { min-height: 44px; }
+  /* Keep the page header to one compact row on phones: title left, actions right. */
+  .program-page > .page-head { align-items: center; padding: 10px 12px; gap: 8px 12px; }
+  .page-head .page-title { font-size: 19px; }
+  .program-page .page-head p { display: none; }
+  .page-head > .actions { margin-inline-start: auto; }
+  .page-head .btn { min-height: 40px; padding-inline: 10px; }
   .shell-body .workarea {
     --workspace-inset: 12px;
     --workspace-gap: clamp(12px, 3vw, 18px);

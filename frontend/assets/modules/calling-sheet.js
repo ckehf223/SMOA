@@ -259,7 +259,7 @@ export async function mount(ctx) {
     h('span', { class:'field-label', text:'배정자' }), assigneeButton);
   const periodButtons=h('div',{class:'calling-sheet-periods',role:'group','aria-label':'배정기간 빠른 선택'},
     ...[['yesterday','어제'],['today','오늘'],['week','금주'],['all','전체 기간']].map(([kind,label])=>button(label,()=>{[controls.assignedFrom.value,controls.assignedTo.value]=calendarPeriod(kind,calendar.weekStart,today);for(const c of [controls.assignedFrom,controls.assignedTo])c.dispatchEvent(new Event('input',{bubbles:true}));apply();},'btn small')));
-  const assignedPeriod=h('fieldset',{class:'calling-sheet-assigned-period'},h('legend',{text:'배정기간'}),h('div',{class:'calling-sheet-date-pair'},field('배정 시작일',controls.assignedFrom),field('배정 종료일',controls.assignedTo)),periodButtons);
+  const assignedPeriod=h('fieldset',{class:'calling-sheet-assigned-period'},h('legend',{text:'배정기간'}),h('div',{class:'calling-sheet-date-pair'},field('시작일',controls.assignedFrom),field('종료일',controls.assignedTo)),periodButtons);
   const advancedFields = [
     ['인도자명','introducerName'],['콜링 결과','callResult'],
     ['찾기일 시작', 'foundFrom'], ['찾기일 종료', 'foundTo'], ['등록일 시작', 'createdFrom'],
@@ -275,8 +275,8 @@ export async function mount(ctx) {
   })) : null;
   const filters = h('form', { class: 'panel calling-sheet-filters', novalidate: true,
     onsubmit: (event) => { event.preventDefault(); apply(); } },
-    h('div', { class: 'calling-sheet-basic-fields' }, basicFields.map(([label, key]) => field(label, controls[key]))),
-    assigneeField,assignedPeriod,filterDetails,controls.callerEmployeeId,
+    h('div', { class: 'calling-sheet-basic-fields' }, basicFields.map(([label, key]) => field(label, controls[key])), assigneeField),
+    assignedPeriod,filterDetails,controls.callerEmployeeId,
     h('div', { class: 'row calling-sheet-filter-actions' }, h('button', { type: 'submit', class: 'btn primary' }, icon('search'), '조회'),
       button('초기화', resetFilters),querySummary,
       canDelete ? h('label', { class: 'calling-sheet-trash' }, controls.trash, ' 휴지통만 조회') : null));

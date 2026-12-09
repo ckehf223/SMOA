@@ -1,5 +1,4 @@
 .calling-sheet-module { min-width: 0; }
-.calling-sheet-module { --calling-sheet-filter-count:2; }
 .calling-sheet-views .calling-sheet-view-tabs { flex-wrap:wrap; overflow:visible; }
 .calling-sheet-module .calling-sheet-filters { display:flex; flex-direction:column; align-items:stretch; gap:12px; }
 .calling-sheet-assigned-period { margin:0; padding:0; border:0; min-width:0; }
@@ -7,14 +6,14 @@
 .calling-sheet-date-pair { display:grid; grid-template-columns:repeat(2,minmax(0,180px)); gap:8px; }
 .calling-sheet-periods { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; }
 .calling-sheet-filters .calling-sheet-filter-actions { justify-content:flex-start; }
-.calling-sheet-assignee-filter { display:grid; grid-template-columns:minmax(0,260px) minmax(0,360px); align-items:end; gap:10px 12px; }
+.calling-sheet-assignee-filter { display:grid; align-content:end; gap:4px; }
+.calling-sheet-assignee-filter .member-picker-control { inline-size:100%; justify-content:space-between; }
 .calling-sheet-assignee-filter .calling-sheet-person-search { margin:0; }
 .calling-sheet-assignee-status { grid-column:1 / -1; }
 .calling-sheet-assignee-status:empty { display:none; }
 .calling-sheet-card-management { display:flex; justify-content:flex-end; align-items:center; gap:8px; border-top:1px solid var(--line); padding-top:8px; margin-top:8px; }
 .calling-sheet-module .calling-sheet-grid > thead > tr > [data-width="manage"] { --grid-default-width:70; }
 @media(max-width:600px) {
-  .calling-sheet-assignee-filter { grid-template-columns:minmax(0,1fr); }
   .calling-sheet-date-pair { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .calling-sheet-assigned-period input { min-width:0; width:100%; }
   .calling-sheet-card-management .btn { min-height:44px; }
@@ -56,7 +55,7 @@
 }
 .calling-sheet-basic-fields {
   grid-column: 1 / -1;
-  grid-template-columns: minmax(12rem, 1.35fr) repeat(var(--calling-sheet-filter-count, 3), minmax(8rem, 1fr));
+  grid-template-columns: minmax(10rem, 1.35fr) repeat(3, minmax(0, 1fr));
 }
 .calling-sheet-advanced-fields { grid-template-columns: repeat(auto-fit, minmax(min(9.5rem, 100%), 1fr)); padding-block: 9px 2px; }
 .calling-sheet-filters .field { min-width: 0; margin: 0; }
@@ -240,16 +239,16 @@
 .calling-sheet-card-rounds .btn { width: 100%; white-space: normal; }
 .calling-sheet-editor .calling-sheet-card-rounds { margin-block: 12px; }
 
+/* Narrow screens: name and assignee take a full row, district and status share one. */
 @media (max-width: 980px) {
   .calling-sheet-basic-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .calling-sheet-basic-fields > :is(:first-child, :last-child) { grid-column: 1 / -1; }
 }
 @media (max-width: 480px) {
   .calling-sheet-views { padding-inline: 7px; }
   .calling-sheet-view-group { gap: 5px; }
   .calling-sheet-view-label { flex-basis: 3.3rem; font-size: 12px; }
   .calling-sheet-view-tabs .btn { padding-inline: 8px; }
-  .calling-sheet-basic-fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .calling-sheet-basic-fields > .field:first-child { grid-column: 1 / -1; }
   .calling-sheet-basic-fields .field :is(input, select) { padding-inline: 7px; }
   .calling-sheet-more-filters:not([open]) { align-content: center; min-block-size: 44px; padding-inline: 7px; }
   .calling-sheet-module :is(.calling-sheet-views, .calling-sheet-filters, .calling-sheet-results, .calling-sheet-editor) .btn {
@@ -340,13 +339,6 @@
 .calling-sheet-person-search { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; }
 .calling-sheet-person-search > [role="status"] { grid-column: 1 / -1; }
 @media (max-width: 600px) {
-  .program-page[data-program-id="callingSheet"] > .page-head {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-  }
-  .program-page[data-program-id="callingSheet"] > .page-head .actions { width: auto; }
   .calling-sheet-views .calling-sheet-view-group:has([aria-label="구역"]) { display: none; }
   .calling-sheet-dialog :is(input:not([type="checkbox"]), select, .btn),
   .calling-sheet-grid-actions .btn { min-height: 44px; }
