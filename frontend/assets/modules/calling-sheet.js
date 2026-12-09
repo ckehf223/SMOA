@@ -4,6 +4,7 @@ import { calendarPeriod } from './report-view.js';
 import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
 import { createRoundAttempts } from './calling-sheet-attempts.js';
 import { createColumnFilters } from './calling-sheet-filters.js';
+import { openMemberPicker, useMemberPickerStyles } from './member-picker.js';
 
 const BASE = '/api/programs/callingSheet';
 const REMARKS_LABEL = '비고(수정 불가)';
@@ -489,7 +490,6 @@ export async function mount(ctx) {
 
   function roundAssignmentCell(row, round) {
     const { code } = round;
-    const label = roundHeading(round);
     const pickerLabel = `${round.label} 콜링자`;
     const emptyLabel = attempts ? '담당' : '입력';
     const original = row.rounds.find(entry => entry.code === code);
@@ -500,17 +500,12 @@ export async function mount(ctx) {
       if (saving) return;
       const current = draftRound();
       const selected = current?.callerEmployeeId || (displayName(current) ? 'existing' : '');
-      const picker = lookup('members', selected, () => {}, { currentName: displayName(current), empty: '미배정' });
-      const dialog = h('dialog', { class: 'panel calling-sheet-dialog', 'aria-label': pickerLabel + ' 입력' });
-      const dismiss = () => dialog.close();
-      const form = h('form', { onsubmit: event => {
-        event.preventDefault();
-        const value = picker.results.value;
-        if (value === 'existing') {
-          dismiss();
-          return;
-        }
-        const next = picker.match();
+      openMemberPicker({ host: root, title: row.targetName + ' · ' + pickerLabel + ' 선택', selected, trigger: edit,
+        emptyLabel: '미배정', current: selected ? { id: selected, name: displayName(current), group: districtName(row), detail: '현재 담당자' } : null,
+        loadOptions: memberChoices, onSelect: picked => {
+        const value = picked.id;
+        if (value === 'existing') return;
+        const next = value ? picked : null;
         const draft = draftFor(row);
         if (!draft) return;
         if (value === (original?.callerEmployeeId || (displayName(original) ? 'existing' : ''))) {
@@ -520,22 +515,12 @@ export async function mount(ctx) {
         }
         changed(row, draft);
         for (const cell of root.querySelectorAll('[data-calling-round]')) {
-          if (cell.dataset.callingRound === code && cell.dataset.callingRow === row.id) {
+          if (cell.dataset.callingRound === code && cell.dataset.callingRow === String(row.id)) {
             cell.textContent = draftName() || emptyLabel;
             cell.title = draftName() || '담당자 선택';
           }
         }
-        dismiss();
-      } }, h('h3', { text: row.targetName + ' · ' + label }), picker.search, field('조직 명부', picker.results),
-      h('div', { class: 'row' }, h('button', { type: 'submit', class: 'btn primary', text: '적용' }), button('취소', dismiss)));
-      dialog.append(form);
-      root.append(dialog);
-      dialog.addEventListener('close', () => {
-        dialog.remove();
-        edit.focus();
-      }, { once: true });
-      dialog.showModal();
-      picker.term.focus();
+      } });
     }, 'btn small');
     edit.dataset.callingRound = code;
     edit.dataset.callingRow = row.id;
@@ -794,6 +779,29 @@ export async function mount(ctx) {
     });
   }
 
+  async function memberChoices(q) {
+    const rows = await ctx.api.get(`${BASE}/members?${parameters({ q, limit: 500 })}`);
+    return rows.map(row => ({ ...row, id: String(row.id), group: districtName(row),
+      detail: [districtName(row), row.code && '명부 코드 ' + row.code].filter(Boolean).join(' · ') }));
+  }
+
+  function roundMemberPicker(current, currentName, title) {
+    useMemberPickerStyles();
+    const results = choice(current ? [[current, currentName || '기존 담당자']] : [], '미배정', current);
+    results.hidden = true;
+    let matched;
+    const caption = h('span', { text: currentName || '미배정' });
+    const trigger = button('', () => openMemberPicker({ host: root, title, selected: results.value, trigger,
+      emptyLabel: '미배정', current: results.value ? { id: results.value, name: caption.textContent, detail: '현재 담당자' } : null,
+      loadOptions: memberChoices, onSelect: row => {
+        matched = row.id ? row : null;
+        results.replaceChildren(...choice(row.id ? [[row.id, row.name]] : [], '미배정', row.id).children);
+        results.value = row.id; caption.textContent = row.name;
+      } }), 'btn member-picker-control');
+    trigger.setAttribute('aria-label', title); trigger.setAttribute('aria-haspopup', 'dialog'); trigger.append(caption, icon('search'));
+    return { results, match: () => matched, element: h('div', {}, trigger, results) };
+  }
+
   function lookup(endpoint, current, setName, { currentName, empty = '미연결', showCount = true } = {}) {
     const term = input('search', { maxlength: 100, placeholder: '이름 검색', 'aria-label': '이름 검색' });
     const results = choice([], empty);
@@ -879,10 +887,9 @@ export async function mount(ctx) {
     for (const round of roundOptions) {
       const old = oldRounds.get(round.code);
       const current = old?.callerEmployeeId || (displayName(old) ? 'existing' : '');
-      const picker = lookup('members', current, () => {}, { currentName: displayName(old), empty: '미배정' });
+      const picker = roundMemberPicker(current, displayName(old), round.label + ' 콜링자 선택');
       roundEditors.set(round.code, { picker, current });
-      roundHost.append(h('fieldset', {}, h('legend', { text: roundHeading(round) }),
-        picker.search, field('조직 명부', picker.results)));
+      roundHost.append(h('fieldset', {}, h('legend', { text: roundHeading(round) }), picker.element));
     }
     const submit = h('button', { type: 'submit', class: 'btn primary', text: '저장' });
     const form = h('form', { onsubmit: async (event) => {

@@ -59,6 +59,7 @@ class SheetAssignmentSearchTest {
         var parsed=service.parseQuery(grant,Map.of("mine","true","mineUserId","spoofed","assignedFrom","2026-12-08","assignedTo","2026-12-08"),true);
         assertThat(parsed.assignment().userId()).isEqualTo("session-id");
         service.members(grant,"가상",20);verify(repo).members(eq("가상"),any(),eq(20));
+        service.members(grant,"가상",9999);verify(repo).members(eq("가상"),any(),eq(500));
         assertThatThrownBy(()->service.parseQuery(grant,Map.of("callerEmployeeId","outside"),true)).isInstanceOf(com.smoa.common.ApiException.class);
         assertThatThrownBy(()->service.parseQuery(grant,Map.of("assignedFrom","2026-12-09","assignedTo","2026-12-08"),true)).isInstanceOf(com.smoa.common.ApiException.class);
     }

@@ -1,4 +1,6 @@
 import { h, select } from '../js/ui.js';
+import { icon } from '../js/icons.js';
+import { openMemberPicker, useMemberPickerStyles } from './member-picker.js';
 
 import { calendarPeriod, reportNumber, reportTable } from './report-view.js';
 
@@ -115,25 +117,44 @@ export function dimensionSelects(options, selected = {}) {
 }
 
 export function introducerSelect(options, districts, controls, selected = '') {
+  useMemberPickerStyles();
   const { district, className, employment } = controls;
-  const member = select([['', '전체 인도자']], '', { name: 'member' });
+  const member = select([['', '전체 인도자']], '', { name: 'member', hidden: true });
+  let rows = [];
+  const caption = h('span');
+  const button = h('button', { type: 'button', class: 'btn member-picker-control', 'aria-haspopup': 'dialog', onclick: () =>
+    openMemberPicker({ host: element, title: '인도자 선택', selected: member.value, trigger: button,
+      loadOptions: () => rows, onSelect: row => {
+        member.value = row.id; updateCaption();
+        member.dispatchEvent(new Event('input', { bubbles: true }));
+        member.dispatchEvent(new Event('change', { bubbles: true }));
+      } }) }, caption, icon('search'));
+  const element = h('div', { class: 'field', role: 'group', 'aria-label': '인도자' }, h('span', { class: 'field-label', text: '인도자' }), button, member);
+  function updateCaption() {
+    caption.textContent = member.selectedOptions[0]?.textContent || '전체 인도자';
+    button.setAttribute('aria-label', '인도자 선택 · ' + caption.textContent);
+  }
   const names = new Map(districts.map((d) => [JSON.stringify([d.regionCode, d.districtCode]), d.name]));
   function refresh(value = member.value) {
     const choices = new Map();
+    rows = [];
     for (const row of options.members) {
       const pair = JSON.stringify([row.regionCode, row.districtCode]);
       if (district.value && district.value !== pair) continue;
       if (className.value && (row.className || '__unclassified__') !== className.value) continue;
       if (employment.value && (row.employment || '__unclassified__') !== employment.value) continue;
       choices.set(row.value, row.label + ' · ' + (names.get(pair) || '구역 미입력'));
+      rows.push({ id: row.value, name: row.label, group: names.get(pair) || '구역 미입력',
+        detail: [names.get(pair), row.className && (options.classes.find(c => c.value === row.className)?.label || row.className)].filter(Boolean).join(' · ') });
     }
     member.replaceChildren(h('option', { value: '', text: '전체 인도자' }), ...[...choices].map(([key, label]) =>
       h('option', { value: key, text: label })));
     member.value = choices.has(value) ? value : '';
+    updateCaption();
   }
   for (const control of [district, className, employment]) control.addEventListener('change', () => refresh());
   refresh(selected);
-  return { member, refresh };
+  return { member, element, refresh };
 }
 
 export function reportQuery({ from, to, district, className, employment, classification, member, ageFrom, ageTo, ageUnknown }) {

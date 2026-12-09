@@ -262,7 +262,7 @@ public class CallingSheetService {
 
     public List<Lookup> members(AccessGrant grant, String q, int limit) {
         requireAction(grant, ProgramAction.READ);
-        return repository.members(trimOrNull(q, 100), ScopeSpec.of(grant, reference), clamp(limit, 1, 30, 20));
+        return repository.members(trimOrNull(q, 100), ScopeSpec.of(grant, reference), clamp(limit, 1, 500, 20));
     }
 
     // ================= 쓰기 =================

@@ -65,7 +65,7 @@ export async function mountStageFlow(ctx, districts) {
       form.requestSubmit();
     } })));
   const more = h('details', { class: 'stage-flow-more' }, h('summary', {}, icon('filter'), '상세 조건'),
-    h('div', { class: 'stage-flow-fields' }, field('구역', district), field('인도자', introducer.member), field('반', className),
+    h('div', { class: 'stage-flow-fields' }, field('구역', district), introducer.element, field('반', className),
       field('직업 구분', employment), field('현재 단계', stage), field('진행 상태', state), field('찾기 장소', place),
       field('이동 전 단계', before), field('이동 후 단계', after)),
     h('p', { class: 'muted', text: '이동 전·후 단계는 일보에서 기록한 단계 변경 이력으로 조회합니다.' }));

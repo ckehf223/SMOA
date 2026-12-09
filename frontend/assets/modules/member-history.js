@@ -152,7 +152,7 @@ export async function mountFindingDetail(ctx, container) {
     onsubmit: (event) => { event.preventDefault(); void load(); } },
   dates, h('div', { class: 'finding-detail-lookup' }, submit), h('div', { class: 'performance-scope-filters' },
     field('구역', district), field('반', className), field('직업구분', employment), field('분류2', classification),
-    introducer ? field('인도자', introducer.member) : null), ages.element,
+    introducer?.element), ages.element,
   h('div', { class: 'report-filter-actions' }, dates.querySelector('.report-presets'),
     resetConditions(controls, introducer, load, period), reportExport(ctx, download, '찾기 상세 엑셀')));
   for (const control of Object.values(controls)) control.addEventListener?.('change', () => {
