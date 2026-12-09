@@ -4,7 +4,7 @@ const fs=require('node:fs/promises'),path=require('node:path'),assert=require('n
 const crypto=require('node:crypto'),{Readable}=require('node:stream'),Excel=require('exceljs');
 const root=path.resolve(__dirname,'..'),source=path.join(root,'data/transit-source');
 const {routes:approvedRoutes,broadAreas,stationAliases,mapSha256}=require('./gangdong-approved-areas.cjs');
-const VERSION='gangdong-20261207-v4',BUILT='2026-12-07',UPSTREAM='9bccc10ddd2d850585dceb01c2c42ee41785cda1';
+const VERSION='gangdong-20261209-v5',BUILT='2026-12-09',MAP_DATE='2026-12-07',UPSTREAM='9bccc10ddd2d850585dceb01c2c42ee41785cda1';
 const SLOTS=['MON_AM','MON_PM','WED_AM','WED_PM','FRI_AM','FRI_PM'];
 const normal=s=>String(s).normalize('NFKC').replace(/\([^)]*\)/g,'').replace(/\s/g,'').replace(/역$/,'');
 const hash=s=>crypto.createHash('sha256').update(s).digest('hex');
@@ -105,6 +105,21 @@ async function build(){
   const aliases=variants.flatMap(d=>[d,a.city+d,a.province+a.city+d,a.province.replace('특별시','').replace('광역시','')+a.city+d]);
   profile('baseline-area-'+hash(key).slice(0,14),key+' 대표권역',aliases,groupFor(representative(a.nodes)),0,key,'DONG');
  }
+ // Adjacent neighbourhoods without a station address need an explicit representative connection.
+ // Qualified Wirye answers stay separate because the new town spans three municipalities.
+ const neighbours=[
+  {id:'geumgwang',locality:'경기도 성남시 중원구 금광동',aliases:['금광동','금광','성남금광동','성남시금광동','성남중원구금광동','성남중원구금광'],stations:['단대오거리','남한산성입구'],line:'8'},
+  {id:'wirye-seongnam',locality:'경기도 성남시 수정구 위례동',aliases:['위례','위례동','위례신도시','성남위례','성남시위례','성남위례동','성남시위례동','성남수정구위례동','성남수정구위례'],stations:['남위례'],line:'8'},
+  {id:'wirye-hanam',locality:'경기도 하남시 학암동',aliases:['하남위례','하남시위례','하남위례동','하남시위례동','하남위례신도시','하남시위례신도시','학암동','학암'],stations:['남위례'],line:'8'},
+  {id:'wirye-songpa',locality:'서울특별시 송파구 위례동 장지동',aliases:['송파위례','송파구위례','송파위례동','송파구위례동','송파위례신도시','송파구위례신도시','서울위례','서울위례동','서울위례신도시'],stations:['장지'],line:'8'},
+ ];
+ for(const a of neighbours){
+  const candidates=a.stations.map(name=>{const node=nodes.find(n=>n.station_name===name&&n.line_key===a.line);assert(node,'Missing neighbouring station '+name);return node;});
+  const p=profile('baseline-neighbour-'+a.id,a.locality+' 대표역 연결',a.aliases,candidates,0,a.locality,'DONG');
+  p.basis.notes='지역명과 인근 대표역의 명시적 연결('+a.stations.join(' / ')+'). '+
+   (a.id==='wirye-seongnam'?'도시가 없는 위례 입력은 남위례역 대표값이며 성남·하남·송파의 상세주소는 구분. ':'')+
+   p.basis.notes.replace('동에 등록된 역 중심에 가까운 대표역 사용.','실제 주소별 최단 접근역을 검색한 값은 아님.');
+ }
  // Coarse unmarked districts use a representative estimate instead of an arbitrary station match.
  const districts=new Map();for(const a of areas.values()){
   const key=a.province+' '+a.city;let list=districts.get(key);if(!list){list=[];districts.set(key,list);}list.push(...a.nodes);
@@ -142,7 +157,8 @@ async function build(){
  }
  assert(calibration.length>=40,'Insufficient independent 5/8 line comparison');
  const data={schemaVersion:1,version:VERSION,generatedAt:BUILT,destination:'강동역',
-  approvedMap:{providedAt:BUILT,sha256:mapSha256,routes:approvedRoutes,policy:'Highlighted physical stations always pass travel. Dong/district answers map to a representative station; no whole-district unconditional approvals.'},
+  approvedMap:{providedAt:MAP_DATE,sha256:mapSha256,routes:approvedRoutes,policy:'Highlighted physical stations always pass travel. Dong/district answers map to a representative station; no whole-district unconditional approvals.'},
+  neighbourhoodSources:[{url:'https://www.seongnam.go.kr/contents/down/History/HistoryOfSeongnamCity_4.pdf',mapping:'금광동 → 단대오거리 / 남한산성입구(사용자 인근역 확인)'},{url:'https://www.songpa.go.kr/www/contents.do?key=2601',mapping:'위례신도시의 성남·하남·송파 행정구역 구분'},{url:'https://www.songpa.go.kr/child/contents.do?key=3667',mapping:'송파 위례 → 장지역 대표 연결'}],
   campusSources:[{url:'https://www.sungshin.ac.kr/main_kor/10962/subview.do',mappings:{수정캠퍼스:'성신여대입구',운정그린캠퍼스:'미아'}},{url:'https://hansung.ac.kr/edubank/5744/subview.do',mappings:{한성대학교:'한성대입구'}}],
   sources:[
    {title:'서울교통공사 역간거리 및 소요시간',url:'https://data.seoul.go.kr/dataList/OA-12034/A/1/datasetView.do',file:'official-station-times.csv',sha256:timesFile.sha256,dataDate:'2024-08-10'},
@@ -151,7 +167,7 @@ async function build(){
   attribution:'서울교통공사·행정안전부 공개 교통자료(공공누리 제1유형/출처표시) 및 minseok852/subway-etl 가공자료를 이용함. 시간표 기반 구간과 좌표 기반 추정 구간을 포함하며 실측 통계로 표시하지 않음.',
   assumptions:{stationAccessMinutes:0,dongAccessMinutes:0,districtMethod:'nearest station to centroid of registered stations; expands physical interchange nodes',firstWait:'half nominal headway rounded up',roundingMinutes:5,weekdaySessions:'single rough station-to-station estimate; not per-slot measured statistics',removedNonTimeTransferPenaltySeconds:180,routeModes:'rail local only; residential access excluded; >45min estimate requires review',expiry:'static versioned baseline and map approval remain until replaced; observed map profiles keep their validity period'},
   validation:{officialAdjacentPairs:calibration.length,maxDifferenceSeconds:Math.max(...calibration.map(r=>r.deltaSeconds)),calibration},
-  counts:{nodes:nodes.length,edges:edges.length,stationProfiles:groups.length,dongProfiles:areas.size,districtProfiles:districts.size,approvedProfiles:profiles.filter(p=>p.basis.type==='MAP_APPROVED').length,approvedStations:groups.filter(g=>g.some(n=>approvedIds.has(n.id))).length,profiles:profiles.length},profiles};
+  counts:{nodes:nodes.length,edges:edges.length,stationProfiles:groups.length,dongProfiles:areas.size+neighbours.length,districtProfiles:districts.size,approvedProfiles:profiles.filter(p=>p.basis.type==='MAP_APPROVED').length,approvedStations:groups.filter(g=>g.some(n=>approvedIds.has(n.id))).length,profiles:profiles.length},profiles};
  const out=path.join(root,'backend/src/main/resources/data/gangdong-travel-baseline-20261207.json');await fs.mkdir(path.dirname(out),{recursive:true});await fs.writeFile(out,JSON.stringify(data,null,2)+'\n');
  const examples=['강동역','천호역','군자역','오금역','잠실역','강남역','광화문역','하남검단산역','오금동'];
  console.log(JSON.stringify({counts:data.counts,bytes:(await fs.stat(out)).size,unmappedAddressStations:[...new Set(unmapped)],examples:examples.map(alias=>{const p=profiles.find(p=>p.aliases.includes(alias));return {input:alias,am:p?.samples[0].minutes,pm:p?.samples[1].minutes,path:p?.basis.path};})}));

@@ -201,7 +201,7 @@ class QualificationServiceTest {
         var d=QualificationRules.defaults();
         var input=new QualificationRules(d.enabled(),d.ages(),45,90,d.blockedStudentFields(),d.blockedJobs(),List.of(),List.of(),TravelBaselineTest.profiles(),d.revision());
         var saved=service.saveSettings(grant(true,DataScope.all()),input);
-        assertThat(saved.rules().travelProfiles()).hasSize(977);
+        assertThat(saved.rules().travelProfiles()).hasSize(981);
         assertThat(saved.rules().fieldProfiles()).hasSize(QualificationRules.defaults().fieldProfiles().size());
         assertThat(service.rules()).isEqualTo(saved.rules());
     }

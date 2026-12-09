@@ -182,6 +182,17 @@ class YeobeakApplicationServiceTest {
         assertThat(original.originalBirthDate()).isEqualTo("90. 1. 2");
         assertThat(original.age()).isEqualTo("37세");
 
+        row.put("applicationDetail", vault.sealText("{\"birthDate\":\"04.02\"}",
+                YeobeakIntakeService.aad(ID, "APPLICATION_DETAIL_ENC")));
+        var partial = service.detail(grant(DataScope.all()), ID);
+        assertThat(partial.originalBirthDate()).isEqualTo("04.02");
+        assertThat(partial.age()).isEqualTo("23세");
+        assertThat(partial.summary().birthDate()).isNull();
+        row.put("applicationDetail", vault.sealText("{\"birthDate\":\"나중에 확인할게요\"}",
+                YeobeakIntakeService.aad(ID, "APPLICATION_DETAIL_ENC")));
+        assertThat(service.detail(grant(DataScope.all()), ID).originalBirthDate()).isEqualTo("나중에 확인할게요");
+        assertThat(service.detail(grant(DataScope.all()), ID).age()).isNull();
+
         row.put("applicationDetail", vault.sealText("{\"birthDate\":\"010-0000-1234\"}",
                 YeobeakIntakeService.aad(ID, "APPLICATION_DETAIL_ENC")));
         assertThat(service.detail(grant(DataScope.all()), ID).originalBirthDate()).isEqualTo("***-****-1234");

@@ -8,7 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smoa.intake.qualification.QualificationRules.*;
 
 class TravelBaselineTest {
-    static final LocalDate DAY=LocalDate.of(2026,12,7);
+    static final LocalDate DAY=LocalDate.of(2026,12,9);
     static List<TravelProfile> profiles() throws Exception {
         var json=new ObjectMapper().findAndRegisterModules();
         try(var in=TravelBaselineTest.class.getResourceAsStream("/data/gangdong-travel-baseline-20261207.json")) {
@@ -19,14 +19,27 @@ class TravelBaselineTest {
     static Facts facts(String residence,Map<String,Boolean> slots) {return new Facts("2000","학생","경영학","",residence,slots,null);}
     static Result evaluate(String place,Map<String,Boolean> slots) throws Exception {return QualificationEngine.evaluate(rules(),facts(place,slots),DAY);}
     @Test void catalogueSeparatesPolicyApprovalsFromTraceableRoughEstimates() throws Exception {
-        var p=profiles();assertThat(p).hasSize(977);assertThat(p.stream().map(TravelProfile::id).distinct().count()).isEqualTo(977);
+        var p=profiles();assertThat(p).hasSize(981);assertThat(p.stream().map(TravelProfile::id).distinct().count()).isEqualTo(981);
         assertThat(p.stream().filter(TravelProfile::approved)).hasSize(113).allSatisfy(t->{
             assertThat(t.samples()).isEmpty();assertThat(t.sourceUrl()).isEmpty();assertThat(t.basis().notes()).contains("실측 소요분을 뜻하지 않음");
         });
-        assertThat(p.stream().filter(TravelProfile::estimated)).hasSize(864).allSatisfy(t->{
+        assertThat(p.stream().filter(TravelProfile::estimated)).hasSize(868).allSatisfy(t->{
             assertThat(t.sourceUrl()).startsWith("https://data.seoul.go.kr/");assertThat(t.samples()).extracting(TravelSample::slot).containsExactlyElementsOf(QualificationRules.SLOTS);
             assertThat(t.basis().upperMinutes()).isGreaterThanOrEqualTo(t.basis().lowerMinutes());assertThat(t.basis().path()).isNotBlank();
         });
+    }
+    @Test void goldAndWiryeNeighbourhoodsResolveWithoutApprovingOtherCities() throws Exception {
+        for(String place:List.of("금광동","금광","성남 금광동","경기도 성남시 중원구 금광2동","성남 중원구 금광1동",
+                "위례","위례동","위례신도시","성남시 수정구 위례동","하남 위례동","경기도 하남시 위례신도시","하남 학암동","송파구 위례동","서울 위례동")) {
+            var p=QualificationEngine.travelProfile(rules(),facts(place,Map.of()));
+            assertThat(p).as(place).isNotNull();
+            assertThat(evaluate(place,Map.of()).decision()).as(place).isEqualTo("O");
+        }
+        var gold=profiles().stream().filter(p->p.id().equals("baseline-neighbour-geumgwang")).findFirst().orElseThrow();
+        assertThat(gold.basis().upperMinutes()).isEqualTo(35);
+        assertThat(gold.basis().station()).isIn("단대오거리","남한산성입구");
+        for(String place:List.of("부산 금광동","고양 위례동","수원 금광동","서울 중구 위례동","성남 금광동에서 버스 30분"))
+            assertThat(evaluate(place,Map.of()).decision()).as(place).isEqualTo("REVIEW");
     }
     @Test void everyMarkedBoundaryAndInterchangePassesTravelWithoutAClaimedMinuteValue() throws Exception {
         for(String place:List.of("동대문역사문화공원역","사당역","고속터미널역","오금역","태릉입구역","별내역","모란역","마천역","하남검단산역","중앙보훈병원역","도곡역","군자역","강남역")) {

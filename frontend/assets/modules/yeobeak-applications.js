@@ -60,8 +60,8 @@ function applicationDetails(row) {
   return [h('div',{class:'ya-detail-overview'},
     h('div',{class:'ya-applicant-column'},detailGroup('신청자 정보', [
       ['이름', row.name], ['성별', gender(row.gender)],
-      ['한국나이', row.age], ['연락처', row.phone || contact(row.phoneLast4)],
-      ['생년월일·나이 응답', row.originalBirthDate ?? dateText(row.birthDate)],
+      ['생년월일·나이 원문', row.originalBirthDate ?? dateText(row.birthDate)],
+      ['한국나이', row.age || '해석되지 않음 — 원문 확인'], ['연락처', row.phone || contact(row.phoneLast4)],
       ['거주지', row.residence],
     ],'ya-applicant-information'),detailGroup('신청 정보',extras,'ya-application-information')),
     detailGroup('신청 응답', [

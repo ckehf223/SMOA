@@ -23,6 +23,12 @@ public record AgeAnswer(LocalDate birthDate, Integer birthYear, Integer koreanAg
                 if(date.matches())birth=LocalDate.of(year(date.group(1),reference),Integer.parseInt(date.group(2)),Integer.parseInt(date.group(3)));
             }
             if(birth!=null)return birth.isAfter(reference)?UNKNOWN:born(birth,birth.getYear(),reference);
+            // A partial birth answer such as 04.02 supplies a year, never an invented day.
+            var partial=Pattern.compile("([0-9]{2}|[0-9]{4})[./년-]([0-9]{1,2})[.월]?").matcher(s);
+            if(partial.matches()) {
+                int month=Integer.parseInt(partial.group(2));
+                return month>=1&&month<=12?born(null,year(partial.group(1),reference),reference):UNKNOWN;
+            }
             var born=Pattern.compile("([0-9]{4})(?:년생?|생)?|([0-9]{2})(?:년생?|생)").matcher(s);
             if(born.matches())return born(null,year(born.group(1)!=null?born.group(1):born.group(2),reference),reference);
             // Bare 00~09 are birth years; bare 10~120 are ages. Other two-digit years require 년생.

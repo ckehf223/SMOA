@@ -208,7 +208,8 @@
   margin-top: 6px;
 }
 
-.after-report-insights { display: grid; gap: 12px; padding: 14px; }
+.after-report-insights { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 14px; min-inline-size: 0; }
+.after-report-insights > *, .after-report-checklist-sections > * { min-inline-size: 0; }
 .after-report-insights > section, .after-report-detail-section {
   padding: 12px;
   border: 1px solid var(--line);
@@ -230,6 +231,24 @@
 .after-report-check-results li { padding-block: 4px; }
 .after-report-check-results li > strong { margin-inline-start: 6px; }
 .after-report-opinion { white-space: pre-wrap; overflow-wrap: anywhere; }
+.after-report-analysis-note { margin: 0; font-size: 12px; line-height: 1.7; }
+.after-report-review-points { display: grid; gap: 8px; margin: 10px 0 0; padding-inline-start: 20px; font-size: 13px; line-height: 1.7; }
+.after-report-check-distribution { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-block: 12px; }
+.after-report-check-distribution article { display: grid; gap: 9px; padding: 12px; min-inline-size: 0; border: 1px solid var(--line); border-radius: var(--radius); font-size: 13px; }
+.after-report-check-distribution progress { inline-size: 100%; block-size: 8px; accent-color: var(--primary); }
+.after-report-check-stats { display: flex; flex-wrap: wrap; gap: 5px 14px; color: var(--muted); font-size: 12px; }
+.after-report-check-stats > strong { margin-inline-start: auto; color: var(--text); }
+.after-report-score-track { display: flex; block-size: 9px; border-radius: 6px; overflow: hidden; background: var(--line); }
+.after-report-score-track > span { min-inline-size: 0; flex-basis: 0; }
+.after-report-score-1 { background: var(--muted); }
+.after-report-score-2 { background: #bba368; }
+.after-report-score-3 { background: var(--primary); }
+.after-report-opinion-list { display: grid; gap: 10px; margin-block-start: 12px; }
+.after-report-opinion-list > article { padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); }
+.after-report-opinion-list header { display: flex; flex-wrap: wrap; gap: 5px 14px; align-items: baseline; font-size: 12px; }
+.after-report-opinion-list .after-report-opinion { font-size: 13px; line-height: 1.75; margin-block: 8px; }
+.after-report-checklist-sections { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 12px; min-inline-size: 0; }
+@media (max-width: 620px) { .after-report-check-distribution { grid-template-columns: minmax(0, 1fr); } }
 .after-report-dialog .after-report-name-fields { min-inline-size: 0; margin: 12px 0; padding: 0; border: 0; display: grid; gap: 10px; }
 .after-report-name-fields :is(input,select) { inline-size: 100%; min-inline-size: 0; max-inline-size: 100%; }
 .after-report-name-before { overflow-wrap: anywhere; font-weight: 600; }

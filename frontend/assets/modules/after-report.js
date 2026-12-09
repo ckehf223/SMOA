@@ -17,11 +17,13 @@ const MAX_RANGES = 24;
 const MAX_COUNT = 9_999_999_999_999;
 const CSS_PATH = '/assets/css/after-report.css';
 const VIEWS = {
-  opinions: '의견 종합',
+  opinions: '분석 요약',
   records: '전체 기록',
   daily: '일별 활동 집계',
   monthly: '월별 찾기 실적',
   checklist: '체크리스트 분석',
+  locations: '장소별 비교',
+  slots: '타임별 비교',
 };
 const number = new Intl.NumberFormat('ko-KR');
 const percent = new Intl.NumberFormat('ko-KR', { style: 'percent', maximumFractionDigits: 1 });
@@ -53,6 +55,7 @@ function reportTable(columns, rows, label, emptyMessage) {
 }
 
 function analysisTable(view, data) {
+  if (view === 'locations' || view === 'slots') return breakdownTable(data[view] || [], VIEWS[view]);
   if (view === 'opinions') {
     const total = (key) => data.daily.reduce((sum, row) => sum + (row[key] || 0), 0);
     const questions = data.checklist.filter(row => row.total);
@@ -61,33 +64,53 @@ function analysisTable(view, data) {
     const followUp = ordered.at(-1);
     const themes = data.opinionThemes || [];
     const opinionCount = data.opinionCount || 0;
+    const overview = data.overview || {};
     const rate = (question) => percent.format(question.score3Rate / 100);
     return h('div', { class: 'after-report-insights' },
       h('div', { class: 'after-report-insight-cards' }, [
-        ['주관자 보고', total('organizerReports')], ['활동자 보고', total('participantReports')],
+        ['활동일', overview.activeDays ?? data.daily.length, '일'], ['주관자 보고', total('organizerReports')], ['활동자 보고', total('participantReports')],
         ['주관자 보고의 전체 찾기', total('organizerFindings')], ['활동자 보고의 본인 찾기', total('participantFindings')],
-      ].map(([label, value]) => h('article', {}, h('span', { text: label }), h('strong', { text: number.format(value) + '건' })))),
+        ['활동자 누적 활동시간', timeText(overview.participantMinutes), ''],
+      ].map(([label, value, unit = '건']) => h('article', {}, h('span', { text: label }), h('strong', { text: typeof value === 'string' ? value : number.format(value) + unit })))),
+      h('p', { class: 'muted after-report-analysis-note', text: '주관자의 전체 찾기와 활동자의 본인 찾기는 같은 실적이 포함될 수 있어 합산하지 않습니다. 활동시간은 보고된 시간 구간의 합계입니다.' }),
+      h('section', {}, h('h4', { text: '함께 확인할 내용' }), h('ul', { class: 'after-report-review-points' },
+        h('li', { text: `찾기 0건으로 보고한 주관자 ${number.format(overview.zeroFindingOrganizerReports || 0)}건, 활동자 ${number.format(overview.zeroFindingParticipantReports || 0)}건입니다. 아래 실제 의견과 함께 활동 상황을 확인하세요.` }),
+        overview.personalFindingReports ? h('li', { text: `주관자 본인 찾기는 입력된 보고 ${number.format(overview.personalFindingReports)}건에서 ${number.format(overview.organizerPersonalFindings || 0)}건입니다. 전체 찾기와 구분해 집계했습니다.` }) : null,
+        overview.unassignedReports ? h('li', { text: `구역이 연결되지 않은 보고 ${number.format(overview.unassignedReports)}건이 있습니다. 전체 기록에서 이름과 소속을 확인할 수 있습니다.` }) : null,
+        overview.missingTimeReports ? h('li', { text: `유효한 활동시간이 없는 보고 ${number.format(overview.missingTimeReports)}건이 있습니다. 시간당 실적은 시간 입력을 확인한 뒤 비교하세요.` }) : null)),
+      h('section', {}, h('h4', { text: '장소별 실적' }), breakdownTable((data.locations || []).slice(0, 6), '장소별 실적 상위 6곳'),
+        h('p', { class: 'muted', text: '주관자 전체 찾기 순으로 표시합니다. 전체 장소와 타임은 각각의 비교 탭에서 볼 수 있습니다.' })),
+      organizerChecks(data.organizerChecklist || []),
       h('section', {}, h('h4', { text: '활동자 체크리스트 해석' }),
         strongest ? h('p', { text: `‘${strongest.label}’에서 ‘그렇다’ 응답이 ${rate(strongest)}로 가장 높았습니다(응답 ${number.format(strongest.total)}건).` })
           : h('p', { class: 'muted', text: '조회 기간에 체크리스트 응답이 없습니다.' }),
         followUp && followUp.score3Rate < strongest.score3Rate ? h('p', {
           text: `‘${followUp.label}’의 ‘그렇다’ 비율은 ${rate(followUp)}입니다(응답 ${number.format(followUp.total)}건). 다음 활동 전에 이 항목의 진행 방식을 함께 점검해 보세요.`,
-        }) : null),
+        }) : null, checklistDistribution(questions)),
       h('section', {}, h('h4', { text: '특이사항·비고의 주요 주제' }),
         h('p', { class: 'muted', text: opinionCount ? `의견이 입력된 보고 ${number.format(opinionCount)}건에서 정해진 주제별 키워드를 집계했습니다. 같은 보고가 여러 주제에 포함될 수 있습니다.` : '조회 기간에 입력된 의견이 없습니다.' }),
         themes.length ? h('ul', {}, themes.map(theme => h('li', {}, h('strong', { text: theme.label }), ' ',
           h('span', { text: number.format(theme.reports) + '건' })))) :
-          opinionCount ? h('p', { class: 'muted', text: '반복해서 확인할 수 있는 분류 키워드가 없습니다.' }) : null));
+          opinionCount ? h('p', { class: 'muted', text: '반복해서 확인할 수 있는 분류 키워드가 없습니다.' }) : null,
+        overview.unclassifiedOpinionReports ? h('p', { class: 'muted', text: `키워드로 분류되지 않은 의견 ${number.format(overview.unclassifiedOpinionReports)}건도 아래 원문에 포함됩니다.` }) : null),
+      h('section', {}, h('h4', { text: '실제 활동 의견' }),
+        h('p', { class: 'muted', text: '최근 활동일 순으로 최대 12건을 표시합니다. 의견은 작성된 내용이며, 긴 의견은 전체 기록에서 확인할 수 있습니다.' }),
+        data.opinions?.length ? h('div', { class: 'after-report-opinion-list' }, data.opinions.map(row => h('article', {},
+          h('header', {}, h('strong', { text: `${row.date} ${LABELS[row.role] || ''}` }), h('span', { class: 'muted', text: row.location || '장소 미입력' })),
+          h('p', { class: 'after-report-opinion', text: row.text }),
+          row.themes?.length ? h('small', { class: 'muted', text: row.themes.join(' · ') }) : null)))
+          : h('p', { class: 'muted', text: '조회 기간에 작성된 활동 의견이 없습니다.' })));
   }
   const count = (key, label) => ({ label, render: (row) => h('span', { class: 'numeric', text: number.format(row[key]) }) });
   if (view === 'checklist') {
-    return reportTable([
+    return h('div', { class: 'after-report-checklist-sections' }, organizerChecks(data.organizerChecklist || []),
+      h('section', {}, h('h4', { text: '활동자 응답 분포' }), checklistDistribution(data.checklist || []), reportTable([
       { label: '체크리스트 항목', key: 'label' },
       count('score1', '아니다'), count('score2', '때때로'), count('score3', '그렇다'), count('total', '응답 수'),
       { label: '그렇다 비율', render: ({ score3Rate }) => h('span', {
         class: 'numeric', text: score3Rate == null ? '—' : percent.format(score3Rate / 100),
       }) },
-    ], data.checklist.some(({ total }) => total > 0) ? data.checklist : [], VIEWS[view], '조회 조건에 맞는 활동자 응답이 없습니다.');
+    ], data.checklist.some(({ total }) => total > 0) ? data.checklist : [], VIEWS[view], '조회 조건에 맞는 활동자 응답이 없습니다.')));
   }
   const daily = view === 'daily';
   return reportTable([
@@ -96,6 +119,45 @@ function analysisTable(view, data) {
     count('organizerReports', '주관자 보고 수'), count('participantReports', '활동자 보고 수'),
     ...(daily ? [count('headcount', '실제 참여 인원')] : []),
   ], data[view], VIEWS[view], '조회 조건에 맞는 활동 집계가 없습니다.');
+}
+
+function timeText(minutes) {
+  if (!minutes) return '—';
+  const hours = Math.floor(minutes / 60), rest = minutes % 60;
+  return [hours ? number.format(hours) + '시간' : '', rest ? rest + '분' : ''].filter(Boolean).join(' ');
+}
+
+function breakdownTable(rows, label) {
+  return reportTable([
+    { key: 'label', label: '장소 / 타임' },
+    { label: '주관자 보고', render: row => number.format(row.organizerReports) + '건' },
+    { label: '전체 찾기', render: row => number.format(row.organizerFindings) + '건' },
+    { label: '활동자 보고', render: row => number.format(row.participantReports) + '건' },
+    { label: '본인 찾기', render: row => number.format(row.participantFindings) + '건' },
+    { label: '활동자 누적 시간', render: row => timeText(row.participantMinutes) },
+    { label: '활동자 시간당 찾기', render: row => row.participantMinutes > 0 && row.participantTimedReports === row.participantReports
+      ? number.format(Math.round(row.participantFindings * 600 / row.participantMinutes) / 10) + '건' : '—' },
+  ], rows, label, '조회 조건에 맞는 사후 보고가 없습니다.');
+}
+
+function organizerChecks(rows) {
+  return h('section', { class: 'after-report-organizer-checks' }, h('h4', { text: '주관자 준비와 진행' }),
+    rows.some(row => row.total) ? h('div', { class: 'after-report-check-distribution' }, rows.map(row => h('article', {},
+      h('strong', { text: row.label }),
+      h('div', { class: 'after-report-check-stats' }, h('span', { text: `예 ${number.format(row.yes)}건` }), h('span', { text: `아니오 ${number.format(row.no)}건` }),
+        row.unanswered ? h('span', { text: `미응답 ${number.format(row.unanswered)}건` }) : null,
+        h('strong', { text: row.yesRate == null ? '응답 없음' : percent.format(row.yesRate / 100) })),
+      h('progress', { value: row.yes || 0, max: Math.max(1, row.yes + row.no), 'aria-label': row.label + ' 예 응답 비율' }))))
+      : h('p', { class: 'muted', text: '조회 기간에 주관자 체크리스트 응답이 없습니다.' }));
+}
+
+function checklistDistribution(rows) {
+  return h('div', { class: 'after-report-check-distribution' }, rows.filter(row => row.total).map(row => h('article', {},
+    h('strong', { text: row.label }), h('div', { class: 'after-report-check-stats' },
+      h('span', { text: `아니다 ${number.format(row.score1)}건` }), h('span', { text: `때때로 ${number.format(row.score2)}건` }),
+      h('span', { text: `그렇다 ${number.format(row.score3)}건` })),
+    h('div', { class: 'after-report-score-track', role: 'img', 'aria-label': `응답 ${row.total}건 중 그렇다 ${row.score3}건` },
+      [row.score1, row.score2, row.score3].map((count, index) => h('span', { class: `after-report-score-${index + 1}`, style: `flex-grow:${count};`, title: `${SCORES[index][1]} ${count}건` }))))));
 }
 
 export async function mount(ctx) {

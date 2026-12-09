@@ -80,7 +80,23 @@ public final class AfterReportData {
     }
 
     public record Analysis(List<PeriodTotals> daily, List<PeriodTotals> monthly,
-            List<ChecklistTotals> checklist, long opinionCount, List<OpinionTheme> opinionThemes) {}
+            List<ChecklistTotals> checklist, long opinionCount, List<OpinionTheme> opinionThemes,
+            Overview overview, List<BreakdownTotals> locations, List<BreakdownTotals> slots,
+            List<OrganizerChecklistTotals> organizerChecklist, List<OpinionDetail> opinions) {}
+
+    public record Overview(int activeDays, long organizerMinutes, long participantMinutes,
+            long organizerPersonalFindings, long personalFindingReports, long unassignedReports,
+            long missingTimeReports, long zeroFindingOrganizerReports, long zeroFindingParticipantReports,
+            long unclassifiedOpinionReports) {}
+    public record BreakdownTotals(String label, long organizerReports, long participantReports,
+            long organizerFindings, long participantFindings, long organizerMinutes, long participantMinutes,
+            long participantTimedReports) {}
+    public record OrganizerChecklistTotals(String label, long yes, long no, long unanswered, long total,
+            Double yesRate) {}
+    public record OpinionDetail(String id, Role role, LocalDate date, String location, String text,
+            List<String> themes) {
+        @Override public String toString() { return "AfterReportOpinion[id=" + id + "]"; }
+    }
 
     public record OpinionTheme(String label, long reports) {}
 

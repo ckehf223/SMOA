@@ -104,7 +104,7 @@ public class AfterReportService {
         }
         permit(grant, programId, false);
         Filter filter = filter(grant, from, to, regionCode, districtCode, null, null, 1, 1);
-        var totals = new AfterReportAnalysis(PARTICIPANT_CHECKS);
+        var totals = new AfterReportAnalysis(PARTICIPANT_CHECKS, ORGANIZER_CHECKS);
         if (filter.hasScope()) {
             repository.visit(filter, totals::add);
         }

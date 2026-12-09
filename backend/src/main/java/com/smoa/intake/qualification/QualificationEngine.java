@@ -155,6 +155,9 @@ public final class QualificationEngine {
             if(automatic&&at>0){String prefix=shortRegion(residence.substring(0,at));
                 if(prefix.length()<2||!shortRegion(profile.basis().locality()).contains(prefix))continue;}
             String location=automatic?residence.replace(key,""):residence;
+            // A city/district estimate must not erase a more specific, unmatched neighbourhood.
+            if(automatic&&"AREA".equals(profile.basis().scope())
+                    &&Pattern.compile("[가-힣0-9]+(?:동|읍|면)").matcher(location).find())continue;
             if(automatic&&"STATION".equals(profile.basis().scope()))
                 location=location.replace(normalize(profile.basis().station())+"역","").replace(normalize(profile.basis().station()),"");
             if(automatic&&!localityMatches(location,profile.basis().locality()))continue;

@@ -3,7 +3,12 @@ html .shell-body :is(.panel,.grid2,.row,.actions,fieldset,details,.field) { min-
 html .shell-body :is(.field,.row,.grid2,fieldset) > :is(input,select,textarea) { min-inline-size: 0; }
 html .shell-body .field :is(input:not([type="checkbox"]):not([type="radio"]),select,textarea) { inline-size: 100%; max-inline-size: 100%; }
 html .shell-body .field-label { display: block; line-height: 1.5; overflow-wrap: anywhere; }
-.operator-password { display: block; margin-top: 4px; font-size: 12px; color: inherit; text-decoration: underline; }
+.sidebar .operator { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 9px 10px; align-items: center; }
+.operator-actions { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 6px; }
+.sidebar .operator-actions :is(.btn, .operator-password) { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 36px; margin: 0; padding: 7px 6px; color: var(--design-nav-ink, var(--text)); font-size: 11px; line-height: 1.3; white-space: nowrap; text-decoration: none; border: 1px solid var(--design-nav-line, var(--line)); background: var(--design-nav-control, transparent); border-radius: 7px; }
+.sidebar .operator-actions :is(.btn, .operator-password):hover { background: var(--design-nav-active, var(--primary)); color: var(--design-nav-active-ink, var(--primary-text)); }
+.operator-actions :is(.btn, .operator-password):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+@media (max-width: 760px) { .sidebar .operator-actions :is(.btn, .operator-password) { min-height: 44px; font-size: 12px; } }
 html .shell-body fieldset { margin-inline: 0; max-inline-size: 100%; }
 html .shell-body legend { max-inline-size: 100%; line-height: 1.5; white-space: normal; }
 html .shell-body :is(.panel,dialog) > :first-child { margin-block-start: 0; }
