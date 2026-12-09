@@ -122,7 +122,8 @@
 }
 .detail-analysis .detail-presets { align-self: end; }
 .detail-analysis .detail-actions { justify-content: flex-end; }
-.detail-analysis .finding-filters .detail-presets { grid-column: 1; grid-row: 2; }
+.detail-analysis .finding-filters .detail-presets { grid-column: 1 / -1; grid-row: 2; flex-wrap: wrap; gap: 6px; }
+.detail-analysis .detail-presets > .btn { white-space: nowrap; }
 .detail-analysis .finding-filters .detail-actions { grid-column: 3; grid-row: 1; }
 .detail-analysis .detail-local-filters {
   display: grid;

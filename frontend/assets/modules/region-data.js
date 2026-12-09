@@ -53,6 +53,12 @@ function findingChange(row, peak) {
 
 function findingSummary(data, district, districtLabel) {
   const comparing = Boolean(data.previousFrom && data.previousTo);
+  const runningNote = (value) => {
+    const span = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 86400000) + 1;
+    const compared = span(value.previousFrom, value.previousTo);
+    return compared < span(value.from, value.to)
+      ? h('small', { class: 'region-summary-running', text: `진행 중인 기간이라 지나간 ${compared}일만 비교합니다.` }) : null;
+  };
   const rows = data.items.filter((row) => row.findings > 0 || comparing && row.previous > 0)
     .sort((left, right) => Math.abs(right.change ?? 0) - Math.abs(left.change ?? 0)
       || right.findings - left.findings || districtOrder.compare(districtLabel(left), districtLabel(right)));
@@ -77,7 +83,7 @@ function findingSummary(data, district, districtLabel) {
           : null,
         comparing
           ? h('span', { class: 'region-summary-baseline' }, `직전 ${reportNumber(data.total.previous)}건`, h('br'),
-            `${data.previousFrom} ~ ${data.previousTo}`)
+            `${data.previousFrom} ~ ${data.previousTo}`, runningNote(data))
           : h('span', { class: 'region-summary-baseline', text: '시작일과 종료일을 선택하면 직전 기간과 비교합니다.' })),
       rows.length ? h('div', { class: 'region-summary-results' }, reportGrid(title, columns, rows)) : h('p', { class: 'region-summary-empty',
         text: comparing ? '두 기간 모두 조회 조건에 해당하는 찾기 기록이 없습니다.' : '조회 조건에 해당하는 찾기 기록이 없습니다.' })));

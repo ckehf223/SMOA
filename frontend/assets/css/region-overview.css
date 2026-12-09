@@ -193,6 +193,7 @@
   font-size: 14px;
 }
 
+.region-summary-running { display: block; margin-block-start: 4px; color: var(--design-warning, var(--muted)); font-size: 11px; line-height: 1.4; }
 .region-summary-baseline {
   margin-block-start: 6px;
   color: var(--muted);

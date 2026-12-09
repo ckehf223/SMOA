@@ -202,6 +202,10 @@
   background: color-mix(in srgb, var(--d-soft) 28%, var(--d-surface));
 }
 .dashboard-delta-tiles article[data-direction="down"] { --delta-ink: var(--dashboard-prior); }
+/* Direction is shown by an arrow and a side accent, not by colour alone. */
+.dashboard-delta-tiles article { border-inline-start: 3px solid var(--delta-ink); }
+.dashboard-delta-tiles article[data-direction="up"] .dashboard-delta-value::before { content: "▲ "; font-size: .75em; }
+.dashboard-delta-tiles article[data-direction="down"] .dashboard-delta-value::before { content: "▼ "; font-size: .75em; }
 .dashboard-delta-tiles article > div { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .dashboard-delta-tiles .dashboard-delta-value { color: var(--delta-ink); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dashboard-delta-tiles article p { margin: 6px 0 0; color: var(--d-muted); font-size: 12px; overflow-wrap: anywhere; }

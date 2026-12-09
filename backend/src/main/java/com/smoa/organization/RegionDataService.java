@@ -104,7 +104,12 @@ public class RegionDataService {
         boolean sparse = !compare || period > 3660;
         String selectedClassification = "all".equals(request.classification2()) ? null : BusinessService.optional(request.classification2(), 60);
         LocalDate previousFrom = compare ? from.minusDays(period) : null;
-        LocalDate previousTo = compare ? from.minusDays(1) : null;
+        // A period that is still running (end date after today) is compared with the same number of elapsed days
+        // of the previous period, so a half-finished week is not shown as a large drop against a full week.
+        LocalDate today = LocalDate.now(BusinessService.SEOUL);
+        long comparedDays = compare && to.isAfter(today) && !from.isAfter(today)
+                ? java.time.temporal.ChronoUnit.DAYS.between(from, today) + 1 : period;
+        LocalDate previousTo = compare ? previousFrom.plusDays(comparedDays - 1) : null;
         var scope = enforcer.effectiveScope(grant);
         String regionCode = BusinessService.optional(request.regionCode(), 60);
         String districtCode = BusinessService.optional(request.districtCode(), 60);
