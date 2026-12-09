@@ -33,6 +33,10 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
     public record EditInput(Long rowVersion, String roundCode, String callingId, Long callingVersion,
             String date, String time, String caller, String result, String notes) {}
     public record ResetInput(Long rowVersion, String roundCode, String revision) {}
+    public record Pending(String action, String roundCode, String requestId, String callingId, Long callingVersion,
+            String revision, String date, String time, String caller, String result, String notes) {}
+    public record BundleRow(Long id, Long rowVersion, Map<String,Object> fields,
+            List<Map<String,Object>> rounds, List<Pending> attempts) {}
     private static final Comparator<CallingRecord> NEWEST = CallingAttempts.NEWEST
             .thenComparing(r -> new BigInteger(r.id()), Comparator.reverseOrder());
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -61,6 +65,50 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
     public List<Map<String, Object>> history(AccessGrant grant, long id) {
         var sheet = sheets.get(grant, id, false);
         return rows(enforcer.effectiveScope(grant), sheet).stream().map(CallingSheetAttemptsService::view).toList();
+    }
+
+    /** Assignments, row edits and round outcomes are committed together, including a multi-row save. */
+    public Map<String,Object> bundle(AccessGrant grant, List<BundleRow> items) {
+        if (!canWrite(grant)) throw ApiException.forbidden("ACCESS_DENIED","콜링시트와 콜링 관리의 쓰기 권한이 필요합니다.");
+        if (items==null || items.isEmpty() || items.size()>CallingSheetService.MAX_BATCH) throw CallingRules.invalid("한 번에 1~100개 행을 저장하세요.");
+        return calling.serialized(() -> work.execute(() -> sheetRepository.executeBatch(() -> calling.atomic(() -> {
+            calling.lock();
+            var patches = new java.util.ArrayList<Map<String,Object>>();
+            for (var item : items) {
+                if(item==null || item.id()==null || item.id()<1 || item.rowVersion()==null) throw CallingRules.invalid("저장할 행을 다시 조회하세요.");
+                var patch = new LinkedHashMap<String,Object>(item.fields()==null?Map.of():item.fields());
+                if(patch.keySet().stream().anyMatch(java.util.Set.of("id","rowVersion","rounds","attempts")::contains)) throw CallingRules.invalid("저장 항목을 확인하세요.");
+                patch.put("id",item.id());patch.put("rowVersion",item.rowVersion());
+                if(item.rounds()!=null) patch.put("rounds",item.rounds());
+                patches.add(patch);
+                if(item.attempts()!=null && (item.attempts().size()>RoundEntry.MAX_ROUNDS || item.attempts().stream().anyMatch(Objects::isNull)))
+                    throw CallingRules.invalid("차수별 결과를 확인하세요.");
+            }
+            // The enclosing DB transaction / memory snapshots roll this back if any outcome fails validation.
+            sheets.batch(grant,patches);
+            int count=0;
+            for(var item:items) {
+                var seen = new java.util.HashSet<String>();
+                for(var pending:item.attempts()==null?List.<Pending>of():item.attempts()) {
+                    if(!seen.add(pending.roundCode())) throw CallingRules.invalid("같은 차수 결과가 중복되었습니다.");
+                    var sheet=sheets.get(grant,item.id(),false);
+                    if(!"reset".equals(pending.action()) && sheet.rounds().stream().noneMatch(round -> Objects.equals(round.code(),pending.roundCode())
+                            && round.callerName()!=null && !round.callerName().isBlank()))
+                        throw ApiException.badRequest("CALLER_REQUIRED","이 차수의 담당자를 먼저 선택하세요.");
+                    switch(Objects.toString(pending.action(),"")) {
+                        case "create" -> {
+                            if(rows(enforcer.effectiveScope(grant),sheet).stream().anyMatch(row -> Objects.equals(code(row),pending.roundCode()))) throw stale();
+                            save(grant,item.id(),new Input(sheet.rowVersion(),pending.requestId(),pending.roundCode(),pending.date(),pending.time(),pending.caller(),pending.result(),pending.notes()));
+                        }
+                        case "edit" -> edit(grant,item.id(),new EditInput(sheet.rowVersion(),pending.roundCode(),pending.callingId(),pending.callingVersion(),pending.date(),pending.time(),pending.caller(),pending.result(),pending.notes()));
+                        case "reset" -> reset(grant,item.id(),new ResetInput(sheet.rowVersion(),pending.roundCode(),pending.revision()));
+                        default -> throw CallingRules.invalid("결과 저장 작업을 확인하세요.");
+                    }
+                    count++;
+                }
+            }
+            return Map.of("saved",items.size(),"resultsSaved",count);
+        }))));
     }
 
     public Map<String, Object> save(AccessGrant grant, long id, Input input) {

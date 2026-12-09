@@ -65,6 +65,22 @@ class MemoryCallingRepository implements CallingRepository {
     }
 
     @Override
+    public synchronized <T> T atomic(Supplier<T> work) {
+        var beforeRows = new LinkedHashMap<>(rows);
+        var beforeLinks = new LinkedHashMap<>(sheetLinks);
+        var beforeReceipts = new LinkedHashMap<>(receipts);
+        long beforeId = nextId;
+        try { return work.get(); }
+        catch (RuntimeException | Error failure) {
+            rows.clear(); rows.putAll(beforeRows);
+            sheetLinks.clear(); sheetLinks.putAll(beforeLinks);
+            receipts.clear(); receipts.putAll(beforeReceipts);
+            nextId = beforeId;
+            throw failure;
+        }
+    }
+
+    @Override
     public synchronized String insert(CallingRecord record) {
         String id = Long.toString(nextId++);
         rows.put(id, record.identity(id, 1));

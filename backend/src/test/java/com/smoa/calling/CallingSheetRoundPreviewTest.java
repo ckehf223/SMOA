@@ -20,6 +20,57 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
     private static final String MANAGE = "/api/programs/callingManage";
 
     @Test
+    void combinedSaveAssignsAndRecordsMultipleRoundsThenEditsAndResetsWithoutDuplicates() throws Exception {
+        var admin=loggedInAdmin();var sheet=create(admin,"가상 통합 저장","R1");String id=sheet.path("id").asText();
+        var six=new LinkedHashMap<String,Object>(body(sheet,"6","2026-12-09","17:00","부재"));six.remove("rowVersion");six.put("action","create");
+        var zero=new LinkedHashMap<String,Object>(body(sheet,"0","2026-12-09","23:00","만픽"));zero.remove("rowVersion");zero.put("action","create");
+        var item=Map.of("id",id,"rowVersion",sheet.path("rowVersion").asLong(),"fields",Map.of("notes","함께 저장한 메모"),
+                "rounds",java.util.List.of(Map.of("code","6","callerEmployeeId","E-VIRT-2"),Map.of("code","0","callerEmployeeId","E-VIRT-2")),
+                "attempts",java.util.List.of(six,zero));
+        admin.post(BASE+"/items/with-results",Map.of("items",java.util.List.of(item))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.resultsSaved").value(2));
+        admin.post(BASE+"/items/with-results",Map.of("items",java.util.List.of(item))).andExpect(status().isConflict());
+        var page=admin.json(admin.get(BASE+"/worksheet?q=가상 통합 저장").andExpect(status().isOk())).path("items").get(0);
+        assertThat(page.path("attemptCount").asInt()).isEqualTo(2);
+        assertThat(page.path("roundResults").path("6").path("time").asText()).isEqualTo("17:00");
+        assertThat(page.path("roundResults").path("0").path("time").asText()).isEqualTo("23:00");
+        assertThat(page.path("notes").asText()).isEqualTo("함께 저장한 메모");
+        var prior=page.path("roundResults").path("6");
+        var edit=Map.of("action","edit","roundCode","6","callingId",prior.path("id").asText(),"callingVersion",prior.path("rowVersion").asLong(),
+                "date","2026-12-09","time","18:00","caller","가상 콜링자","result","재통화");
+        admin.post(BASE+"/items/with-results",Map.of("items",java.util.List.of(Map.of("id",id,"rowVersion",page.path("rowVersion").asLong(),
+                "fields",Map.of("notes","수정도 함께"),"attempts",java.util.List.of(edit))))).andExpect(status().isOk());
+        admin.get(MANAGE+"/items/"+prior.path("id").asText()).andExpect(jsonPath("$.result").value("재통화"));
+        page=admin.json(admin.get(BASE+"/worksheet?q=가상 통합 저장").andExpect(status().isOk())).path("items").get(0);
+        var reset=Map.of("action","reset","roundCode","6","revision",page.path("roundRevisions").path("6").asText());
+        admin.post(BASE+"/items/with-results",Map.of("items",java.util.List.of(Map.of("id",id,"rowVersion",page.path("rowVersion").asLong(),
+                "rounds",java.util.List.of(Map.of("code","6","callerEmployeeId","E-VIRT-1")),"attempts",java.util.List.of(reset)))))
+                .andExpect(status().isOk());
+        admin.get(BASE+"/worksheet?q=가상 통합 저장").andExpect(jsonPath("$.items[0].attemptCount").value(1))
+                .andExpect(jsonPath("$.items[0].roundResults.0.result").value("만픽"))
+                .andExpect(jsonPath("$.items[0].rounds[1].callerEmployeeId").value("E-VIRT-1"));
+        admin.get(MANAGE+"/page?search=가상 통합 저장").andExpect(jsonPath("$.total").value(1));
+    }
+
+    @Test
+    void combinedSaveRequiresAssignmentAndRollsBackAllRowsAndReceiptsOnLateFailure() throws Exception {
+        var admin=loggedInAdmin();var one=create(admin,"가상 묶음 첫째","R1");var two=create(admin,"가상 묶음 둘째","R1");
+        var result=new LinkedHashMap<String,Object>(body(one,"6","2026-12-09","17:00","부재"));result.remove("rowVersion");result.put("action","create");
+        var noCaller=Map.of("id",one.path("id").asText(),"rowVersion",one.path("rowVersion").asLong(),"fields",Map.of("notes","실패 시 보존"),"attempts",java.util.List.of(result));
+        admin.post(BASE+"/items/with-results",Map.of("items",java.util.List.of(noCaller))).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("CALLER_REQUIRED"));
+        var first=Map.of("id",one.path("id").asText(),"rowVersion",one.path("rowVersion").asLong(),"rounds",java.util.List.of(Map.of("code","6","callerEmployeeId","E-VIRT-2")),"attempts",java.util.List.of(result));
+        var bad=new LinkedHashMap<>(result);bad.put("requestId",UUID.randomUUID().toString());bad.put("result","");
+        var second=Map.of("id",two.path("id").asText(),"rowVersion",two.path("rowVersion").asLong(),"rounds",java.util.List.of(Map.of("code","6","callerEmployeeId","E-VIRT-2")),"attempts",java.util.List.of(bad));
+        admin.post(BASE+"/items/with-results",Map.of("items",java.util.List.of(first,second))).andExpect(status().isBadRequest());
+        admin.get(BASE+"/items/"+one.path("id").asText()).andExpect(jsonPath("$.rowVersion").value(1))
+                .andExpect(jsonPath("$.rounds.length()").value(0)).andExpect(jsonPath("$.notes").value(""));
+        admin.get(MANAGE+"/page?search=가상 묶음").andExpect(jsonPath("$.total").value(0));
+        admin.post(BASE+"/items/with-results",Map.of("items",java.util.List.of(first))).andExpect(status().isOk());
+        admin.get(MANAGE+"/page?search=가상 묶음").andExpect(jsonPath("$.total").value(1));
+    }
+
+    @Test
     void sheetEditAndWholeRoundResetUseCanonicalRowsAndRejectStaleVersions() throws Exception {
         var admin=loggedInAdmin();
         var sheet=create(admin,"가상 수정 초기화","R1");
@@ -223,6 +274,9 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
                 .andExpect(jsonPath("$.canRecordAttempts").value(false));
         sheetOnly.post(path, body).andExpect(status().isForbidden());
         sheetOnly.put(path, Map.of()).andExpect(status().isForbidden());
+        sheetOnly.post(BASE+"/items/with-results",Map.of("items",java.util.List.of(Map.of("id",visible.path("id").asText(),"rowVersion",1)))).andExpect(status().isForbidden());
+        writer.post(BASE+"/items/with-results",Map.of("items",java.util.List.of(Map.of("id",hidden.path("id").asText(),"rowVersion",1)))).andExpect(status().isNotFound());
+        writer.postWithoutCsrf(BASE+"/items/with-results",Map.of()).andExpect(status().isForbidden());
         sheetOnly.post(path+"/reset",Map.of()).andExpect(status().isForbidden());
         writer.put(hiddenPath,Map.of("rowVersion",1,"roundCode","1")).andExpect(status().isNotFound());
         writer.post(hiddenPath+"/reset",Map.of("rowVersion",1,"roundCode","1")).andExpect(status().isNotFound());

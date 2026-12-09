@@ -33,6 +33,13 @@ async function changeTablePage(nav, onPage, target) {
   if (nav.getAttribute('aria-busy') === 'true') return;
   const parent = nav.parentElement;
   if (!parent) return;
+  nav.setAttribute('aria-busy', 'true');
+  try { await preserveScrollPosition(parent, () => onPage(target), nav); }
+  finally { nav.removeAttribute('aria-busy'); }
+}
+
+/** Preserve the surrounding view while a table is saved, refreshed or paged. */
+export async function preserveScrollPosition(parent, operation, interaction = parent) {
   const position = { x: window.scrollX, y: window.scrollY };
   const ancestors = [];
   for (let node = parent; node && node !== document.body; node = node.parentElement) {
@@ -43,15 +50,14 @@ async function changeTablePage(nav, onPage, target) {
   for (const {node} of holds) node.style.setProperty('min-height', node.getBoundingClientRect().height + 'px');
   let interrupted = false;
   const cancel = () => { interrupted = true; };
-  const pointer = event => { if (!nav.contains(event.target)) cancel(); };
+  const pointer = event => { if (!interaction.contains(event.target)) cancel(); };
   const keys = event => { if (['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)) cancel(); };
   window.addEventListener('wheel', cancel, {passive:true});
   window.addEventListener('touchstart', cancel, {passive:true});
   window.addEventListener('keydown', keys);
   window.addEventListener('pointerdown', pointer);
-  nav.setAttribute('aria-busy', 'true');
   try {
-    await onPage(target);
+    await operation();
     // Allow table observers and responsive column sizing to finish first.
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
   } finally {
@@ -63,7 +69,6 @@ async function changeTablePage(nav, onPage, target) {
       for (const {node,top,left} of ancestors.reverse()) if (node.isConnected) node.scrollTo({top,left,behavior:'instant'});
       window.scrollTo({left:position.x, top:position.y, behavior:'instant'});
     }
-    nav.removeAttribute('aria-busy');
     window.removeEventListener('wheel', cancel);
     window.removeEventListener('touchstart', cancel);
     window.removeEventListener('keydown', keys);

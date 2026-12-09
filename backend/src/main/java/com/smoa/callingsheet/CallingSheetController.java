@@ -44,6 +44,14 @@ public class CallingSheetController {
 
     public record BatchBody(List<Map<String, Object>> items) {
     }
+    public record ResultBatchBody(List<com.smoa.calling.CallingSheetAttemptsService.BundleRow> items) {}
+
+    @PostMapping("/items/with-results")
+    public Map<String,Object> saveWithResults(@RequestBody ResultBatchBody body) {
+        var results = roundPreview.getIfAvailable();
+        if(results==null) throw new com.smoa.common.ApiException(HttpStatus.SERVICE_UNAVAILABLE,"RESULTS_UNAVAILABLE","차수별 결과 저장을 사용할 수 없습니다.");
+        return results.bundle(grant(),body==null?null:body.items());
+    }
 
     private final CallingSheetService service;
     private final CallingSheetXlsx xlsx;

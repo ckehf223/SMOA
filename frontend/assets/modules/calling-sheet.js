@@ -1,7 +1,7 @@
 import { clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { calendarPeriod } from './report-view.js';
-import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
+import { readTablePageSize, tablePageSizeSelect, tablePagination, preserveScrollPosition } from '../js/table-viewport.js';
 import { createRoundAttempts } from './calling-sheet-attempts.js';
 import { createColumnFilters } from './calling-sheet-filters.js';
 import { openMemberPicker, useMemberPickerStyles } from './member-picker.js';
@@ -79,7 +79,7 @@ function sheetTable(columns, rows, emptyText, sortKeys, applied, sort, headerFil
   if (!rows.length) body.append(h('tr', {}, h('td', {
     colspan: columns.length, class: 'calling-sheet-empty muted', text: emptyText,
   })));
-  return h('div', { class: 'calling-sheet-scroll', role: 'region', 'data-table-paging': 'external', 'data-table-key': 'calling-sheet-grid-v4',
+  return h('div', { class: 'calling-sheet-scroll', role: 'region', 'data-table-paging': 'external', 'data-table-key': 'calling-sheet-grid-v5',
     'aria-label': '콜링시트 조회 결과', tabindex: 0 },
   h('table', { class: 'data calling-sheet-grid', 'data-grid-pin-first': '4', 'data-grid-last-key': 'management' }, head, body));
 }
@@ -92,6 +92,9 @@ export async function mount(ctx) {
   }
   root.append(notice('info', '콜링시트 설정을 불러오는 중입니다.'));
   const [opts,calendar] = await Promise.all([ctx.api.get(`${BASE}/options`),ctx.api.get('/api/auth/calendar').catch(()=>({}))]);
+  const sameDayFirst = rounds => [...rounds].sort((a,b) => Number(b.code === '6') - Number(a.code === '6'));
+  opts.defaultRounds = sameDayFirst(opts.defaultRounds);
+  if (opts.rounds) opts.rounds = sameDayFirst(opts.rounds);
   const today = opts.today || dayInKorea();
   let selectedMember = ctx.viewState?.get('sheet-selected-member', null);
   let recentCallers = ctx.viewState?.get('sheet-recent-callers-v1', []) || [];
@@ -287,14 +290,21 @@ export async function mount(ctx) {
   }
   const drafts = new Map();
   const attempts = opts.roundResultsEnabled ? createRoundAttempts({ ctx, opts, root,
-    hasDraft: id => drafts.has(id), reload: () => load(undefined, gridPosition()) }) : null;
+    getAssigned: (row,code) => drafts.get(row.id)?.rounds.get(code) || row.rounds.find(round => round.code === code),
+    getDraft: (row,code) => drafts.get(row.id)?.attempts.get(code),
+    setDraft: (row,code,value) => {
+      const draft = draftFor(row);
+      if (!draft) return false;
+      if (value) draft.attempts.set(code,value); else draft.attempts.delete(code);
+      changed(row,draft); attempts.refresh(row,code); return true;
+    } }) : null;
   let saving = false;
   const saveChanges = button('저장', () => persist(), 'btn primary');
   const discardChanges = button('변경 취소', () => {
     if (drafts.size && !saving && confirmAction('저장하지 않은 변경을 취소하시겠습니까?')) {
       drafts.clear();
       updateActions();
-      void load();
+      void preserveScrollPosition(listHost,()=>load('save',gridPosition()));
     }
   });
   function updateActions() {
@@ -308,15 +318,22 @@ export async function mount(ctx) {
     saving = true;
     listHost.inert = true;
     updateActions();
-    const items = [...drafts.values()].map(({ id, rowVersion, fields, rounds }) => ({
+    const pending = [...drafts.values()];
+    const items = pending.map(({ id, rowVersion, fields, rounds }) => ({
       id, rowVersion, ...fields, ...(rounds.size ? { rounds: [...rounds.values()].map(({ callerName, ...change }) => change) } : {}),
     }));
     try {
-      await ctx.api.post(BASE + '/items/batch', { items });
+      await preserveScrollPosition(listHost,async () => {
+      if (pending.some(row => row.attempts.size)) await ctx.api.post(BASE + '/items/with-results', {
+        items: pending.map(({id,rowVersion,fields,rounds,attempts}) => ({id,rowVersion,fields,
+          rounds:[...rounds.values()].map(({callerName,...value})=>value),attempts:[...attempts.values()]})),
+      });
+      else await ctx.api.post(BASE + '/items/batch', { items });
       rememberCallers(items.flatMap(item => item.rounds || []));
       drafts.clear();
       ctx.toast('콜링시트 변경을 저장했습니다.', 'success');
-      await load(undefined, scroll);
+      await load('save', scroll);
+      });
     } catch (err) {
       ctx.toast(errorMessage(err), 'error');
     } finally {
@@ -332,12 +349,12 @@ export async function mount(ctx) {
         ctx.toast('변경한 100개 행을 먼저 저장하세요.', 'warn');
         return null;
       }
-      drafts.set(row.id, { id: row.id, rowVersion: row.rowVersion, fields: {}, rounds: new Map() });
+      drafts.set(row.id, { id: row.id, rowVersion: row.rowVersion, fields: {}, rounds: new Map(), attempts: new Map() });
     }
     return drafts.get(row.id);
   }
   function changed(row, draft) {
-    if (!Object.keys(draft.fields).length && !draft.rounds.size) drafts.delete(row.id);
+    if (!Object.keys(draft.fields).length && !draft.rounds.size && !draft.attempts.size) drafts.delete(row.id);
     updateActions();
   }
   const register = opts.canWrite ? button('대상자 등록', (event) => {
@@ -378,7 +395,7 @@ export async function mount(ctx) {
   async function load(focusTarget, scroll) {
     const token = ++request;
     const chart = activeView.mode === 'chart';
-    const preserveList = Boolean((focusTarget === 'page' || focusTarget === 'sort' || focusTarget?.startsWith('filter:')) && !chart && visibleResult);
+    const preserveList = Boolean((focusTarget === 'save' || focusTarget === 'page' || focusTarget === 'sort' || focusTarget?.startsWith('filter:')) && !chart && visibleResult);
     const summary = preserveList ? listHost.querySelector('.calling-sheet-list-summary p[role="status"]') : null;
     const previousSummary = summary?.textContent.replace(/ · (정렬|필터 적용) 중…$/, '');
     listHost.querySelector('[data-calling-refresh-error]')?.remove();
@@ -584,7 +601,7 @@ export async function mount(ctx) {
         h('div',{class:'table-section-title'},h('h3',{text:resultLabel}),h('span',{class:'table-title-count',role:'status',text:result.total.toLocaleString('ko-KR')+'건'})),
         h('div', { class: 'row calling-sheet-list-actions' }, presentation, sizeControl)),
       headerFilters.summary(),
-      opts.canWrite && !applied.trash ? h('div', { class: 'row calling-sheet-grid-actions' }, saveChanges, discardChanges, register) : null,
+      opts.canWrite && !applied.trash ? h('div', { class: 'row calling-sheet-grid-actions' }, register, saveChanges, discardChanges) : null,
       !cardView && result.items.length ? h('p', { class: 'calling-sheet-scroll-hint muted', text: '표를 좌우로 밀면 더 많은 열을 볼 수 있습니다.' }) : null,
       grid, pager,
       narrowed && !result.items.length ? h('div', { class: 'calling-sheet-retry' }, button('조회 조건 초기화', resetFilters)) : null));

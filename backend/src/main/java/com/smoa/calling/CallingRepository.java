@@ -48,4 +48,7 @@ interface CallingRepository {
     default <T> T serialized(Supplier<T> work) {
         return work.get();
     }
+
+    /** Database writes use UnitOfWork; the memory preview snapshots its calling rows. */
+    default <T> T atomic(Supplier<T> work) { return work.get(); }
 }
