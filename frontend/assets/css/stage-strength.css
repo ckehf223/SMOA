@@ -150,3 +150,17 @@
 .stage-strength-scope select { width: 100%; }
 .stage-strength-display-controls { padding: 12px 0 0; }
 .stage-strength .report-block { margin: 0; padding: clamp(12px, 1.7vw, 22px); border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+
+/* Wide stage table: pinned district column and quiet zero cells. */
+.stage-strength .table-scroll-viewport > .smoa-grid > :is(thead, tbody) > tr > :is(th, td):first-child {
+  position: sticky !important;
+  inset-inline-start: 0;
+  z-index: 1;
+  background: var(--panel);
+  box-shadow: 1px 0 0 var(--line);
+}
+.stage-strength .table-scroll-viewport > .smoa-grid > :is(thead, thead) > tr > :is(th, td):first-child { z-index: 6 !important; }
+.stage-strength .table-scroll-viewport > .smoa-grid > thead > tr > th:first-child { background: var(--design-table-head); }
+.stage-strength .table-scroll-viewport > .smoa-grid > tbody > tr:nth-child(even) > td:first-child { background: var(--design-table-row); }
+.stage-strength .table-scroll-viewport > .smoa-grid > tbody > tr:hover > td:first-child { background: var(--design-table-hover); }
+.stage-strength .stage-strength-cell:has(> strong) { opacity: .5; }

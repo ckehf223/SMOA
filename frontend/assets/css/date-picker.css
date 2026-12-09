@@ -134,3 +134,9 @@ html .shell-body .smoa-date-control > input.smoa-date-text:focus-visible { outli
   html .shell-body .smoa-date-control > input.smoa-date-text { font-size: 16px; min-block-size: 42px; }
   .smoa-calendar .smoa-calendar-week > button { min-block-size: 40px; }
 }
+
+/* 320-360px phones: give the typed date the room it needs (two dates share one row). */
+@media (max-width: 360px) {
+  .smoa-date-control { grid-template-columns: minmax(0, 1fr) 32px; }
+  html .shell-body .smoa-date-control > input.smoa-date-text { padding-inline: 8px 0; letter-spacing: -.045em; }
+}

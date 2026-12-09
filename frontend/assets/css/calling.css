@@ -350,3 +350,9 @@
   .program-page[data-program-id="callingStats"] .calling-filter-ages,
   .program-page[data-program-id="callingStats"] .calling-filter-fields > button[type="submit"] { grid-column: 1 / -1; }
 }
+
+/* Very narrow phones: stack the two dates so neither is cut off. */
+@media (max-width: 360px) {
+  .calling-date-range { grid-template-columns: minmax(0, 1fr); }
+  .calling-date-range > span:not(.smoa-date-control) { display: none; }
+}
