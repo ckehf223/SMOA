@@ -63,7 +63,8 @@ function columnGroups(table, count) {
 export function createGridColumns(table) {
   const originalStart = new WeakMap();
   const headers = new Map();
-  const pinFirst = table.hasAttribute('data-grid-pin-first');
+  const pinnedCount = table.hasAttribute('data-grid-pin-first') ? Math.max(1, Number(table.dataset.gridPinFirst) || 1) : 0;
+  const lastKey = table.dataset.gridLastKey;
   let width = 0, order = [], rows = [], spans = [];
   const shortRows = new Map();
 
@@ -122,7 +123,9 @@ export function createGridColumns(table) {
 
   function valid(candidate) {
     if (!Array.isArray(candidate) || candidate.length !== width || columns.cols.length !== width) return false;
-    if (pinFirst && candidate[0] !== 0) return false;
+    if (candidate.slice(0, pinnedCount).some((leaf, i) => leaf !== i)) return false;
+    const lastHeader = lastKey && [...headers.keys()].find(cell => cell.dataset.gridColumnKey === lastKey);
+    if (lastHeader && candidate.at(-1) !== originalStart.get(lastHeader)) return false;
     const positions = [];
     for (let i = 0; i < width; i++) {
       const leaf = candidate[i];
@@ -191,6 +194,7 @@ export function createGridColumns(table) {
   return {
     headers, cols: columns.cols, get order() { return order.slice(); }, apply, step,
     columnOf(cell) { return originalStart.get(cell); },
+    isPinned(cell) { return headers.get(cell)?.some(i => i < pinnedCount) || false; },
     canMove(source, target, side = 'before') {
       const next = insertion(source, target, side);
       return valid(next) && next.some((leaf, i) => leaf !== order[i]);

@@ -22,4 +22,12 @@ public class CallingSheetAttemptsController {
     public ResponseEntity<Map<String, Object>> save(@PathVariable long id, @RequestBody CallingSheetAttemptsService.Input input) {
         return ResponseEntity.status(201).cacheControl(CacheControl.noStore()).body(preview.save(CurrentAccount.require(), id, input));
     }
+    @PutMapping
+    public ResponseEntity<Map<String,Object>> edit(@PathVariable long id, @RequestBody CallingSheetAttemptsService.EditInput input) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(preview.edit(CurrentAccount.require(), id, input));
+    }
+    @PostMapping("/reset")
+    public ResponseEntity<Map<String,Object>> reset(@PathVariable long id, @RequestBody CallingSheetAttemptsService.ResetInput input) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(preview.reset(CurrentAccount.require(), id, input));
+    }
 }

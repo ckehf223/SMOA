@@ -27,7 +27,51 @@ export function tablePageSizeSelect(key, size, onChange, allowedSizes = TABLE_PA
   return h('label', { class: 'table-page-size' }, h('span', { text: '표시 행 수' }), field);
 }
 
-/** Page numbers are one-based, including callbacks for server-backed lists. */
+// Keep space while an async list is loading, then restore the document and any
+// surrounding scroll panels. onPage must return its loading promise.
+async function changeTablePage(nav, onPage, target) {
+  if (nav.getAttribute('aria-busy') === 'true') return;
+  const parent = nav.parentElement;
+  if (!parent) return;
+  const position = { x: window.scrollX, y: window.scrollY };
+  const ancestors = [];
+  for (let node = parent; node && node !== document.body; node = node.parentElement) {
+    ancestors.push({ node, top: node.scrollTop, left: node.scrollLeft });
+  }
+  const holds = [...new Set([parent, document.body])].map(node => ({ node,
+    value: node.style.getPropertyValue('min-height'), priority: node.style.getPropertyPriority('min-height') }));
+  for (const {node} of holds) node.style.setProperty('min-height', node.getBoundingClientRect().height + 'px');
+  let interrupted = false;
+  const cancel = () => { interrupted = true; };
+  const pointer = event => { if (!nav.contains(event.target)) cancel(); };
+  const keys = event => { if (['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)) cancel(); };
+  window.addEventListener('wheel', cancel, {passive:true});
+  window.addEventListener('touchstart', cancel, {passive:true});
+  window.addEventListener('keydown', keys);
+  window.addEventListener('pointerdown', pointer);
+  nav.setAttribute('aria-busy', 'true');
+  try {
+    await onPage(target);
+    // Allow table observers and responsive column sizing to finish first.
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  } finally {
+    for (const {node,value,priority} of holds) {
+      if (value) node.style.setProperty('min-height', value, priority);
+      else node.style.removeProperty('min-height');
+    }
+    if (!interrupted && (parent.isConnected || ancestors.some(({node}) => node.isConnected))) {
+      for (const {node,top,left} of ancestors.reverse()) if (node.isConnected) node.scrollTo({top,left,behavior:'instant'});
+      window.scrollTo({left:position.x, top:position.y, behavior:'instant'});
+    }
+    nav.removeAttribute('aria-busy');
+    window.removeEventListener('wheel', cancel);
+    window.removeEventListener('touchstart', cancel);
+    window.removeEventListener('keydown', keys);
+    window.removeEventListener('pointerdown', pointer);
+  }
+}
+
+/** Page numbers are one-based. Async callbacks return the complete load promise. */
 export function tablePagination({ page, pages, onPage, label = '표 페이지 이동', controls }) {
   const nav = h('nav', { class: 'table-view-pagination', 'aria-label': label, hidden: pages < 2 });
   if (pages < 2) return nav;
@@ -35,7 +79,7 @@ export function tablePagination({ page, pages, onPage, label = '표 페이지 �
     const current = text === String(page) && target === page;
     return h('button', { type: 'button', class: 'btn small' + (extra ? ' table-page-extra' : ''), text,
       'aria-label': name, 'aria-controls': controls, 'aria-current': current ? 'page' : null,
-      disabled: target < 1 || target > pages, onclick: () => { if (target !== page) onPage(target); } });
+      disabled: target < 1 || target > pages, onclick: () => { if (target !== page) void changeTablePage(nav, onPage, target); } });
   }
   const number = (target, extra = false) => button(target, String(target), target + '페이지', extra);
   const gap = () => h('span', { class: 'table-page-extra table-page-gap', 'aria-hidden': 'true', text: '…' });

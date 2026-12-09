@@ -1,11 +1,12 @@
-import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
+import { clear, confirmAction, errorMessage, field, h, notice, select } from '../js/ui.js';
 
 const BASE = '/api/programs/callingSheet/items';
-const ROUNDS = [['0', '신규'], ['1', '1차'], ['2', '2차'], ['3', '3차'], ['4', '4차'], ['5', '5차']];
 const button = (text, onclick, cls = 'btn') => h('button', { type: 'button', class: cls, text, onclick });
 const stamp = r => [r.date, r.time?.slice(0, 5)].filter(Boolean).join(' ');
+let nextTimeId = 0;
 
 export function createRoundAttempts({ ctx, opts, root, hasDraft, reload }) {
+  const rounds = opts.defaultRounds.map(({code, label}) => [code, label]);
   function openDialog(title, opener) {
     const dialog = h('dialog', { class: 'panel calling-sheet-dialog calling-sheet-attempt-dialog', 'aria-label': title });
     const dismiss = () => { if (!dialog.querySelector('[aria-busy="true"]')) dialog.close(); };
@@ -25,63 +26,74 @@ export function createRoundAttempts({ ctx, opts, root, hasDraft, reload }) {
       ctx.toast('이 행의 변경을 먼저 저장한 뒤 결과를 입력하세요.', 'warn');
       return;
     }
-    const title = `${row.targetName} · 차수별 결과 입력`;
+    const previous = row.roundResults?.[code];
+    const roundLabel = rounds.find(([value]) => value === code)?.[1] || code;
+    const title = `${row.targetName} · ${roundLabel} 결과 ${previous ? '수정' : '입력'}`;
     const { dialog, dismiss } = openDialog(title, opener);
     const messages = h('div', { role: 'status', tabindex: '-1' });
-    const round = select(ROUNDS, code, { 'aria-label': '콜링 차수' });
+    const round = h('input', { type:'text', value:roundLabel, readonly:true, 'aria-label':'콜링 차수' });
     const parts = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Seoul' }).format(new Date()).split(' ');
-    const date = h('input', { type: 'date', required: true, min: '1900-01-01', max: '2100-12-31', value: parts[0] });
-    const time = h('input', { type: 'time', value: parts[1] });
+    const date = h('input', { type: 'date', required: true, min: '1900-01-01', max: '2100-12-31', value: previous?.date || parts[0] });
+    const clock = (previous ? previous.time : parts[1]) || '';
+    const hoursId = 'calling-hours-' + ++nextTimeId;
+    const hour = h('input', {type:'text', inputmode:'numeric', maxlength:2, pattern:'(?:[01]?[0-9]|2[0-3])',
+      list:hoursId, value:clock.split(':')[0], placeholder:'00~23', 'aria-label':'콜링 시 (24시간제)'});
+    const minute = h('input', {type:'number', min:0, max:59, step:1, value:clock.split(':')[1] || '', placeholder:'00', 'aria-label':'콜링 분'});
+    const time = h('div', {class:'calling-sheet-clock', role:'group', 'aria-label':'콜링 시간 (24시간제)'}, hour,h('span',{text:'시'}),minute,h('span',{text:'분'}),
+      h('datalist',{id:hoursId},Array.from({length:24},(_,i)=>h('option',{value:String(i).padStart(2,'0'),label:i+'시'}))));
+    const timeValue = () => hour.value.trim() ? hour.value.trim().padStart(2,'0')+':'+(minute.value || '0').padStart(2,'0') : '';
     const assigned = row.rounds?.find(r => r.code === code)?.callerName;
-    const caller = h('input', { type: 'text', maxlength: 100, required: true, value: assigned || opts.defaultCaller || '' });
-    const result = h('input', { type: 'text', maxlength: 100, required: true, autocomplete: 'off', placeholder: '예: 부재, 재통화, 만픽' });
-    const notes = h('textarea', { rows: 4, maxlength: 2000, class: 'calling-sheet-attempt-notes', placeholder: '이번 콜링에서 확인한 내용을 입력하세요.' });
+    const caller = h('input', { type: 'text', maxlength: 100, required: true, value: previous?.caller || assigned || opts.defaultCaller || '' });
+    const result = h('input', { type: 'text', maxlength: 100, required: true, autocomplete: 'off', value:previous?.result || '', placeholder: '예: 부재, 재통화, 만픽' });
+    const notes = h('textarea', { rows: 3, maxlength: 2000, value:previous?.notes || '', class: 'calling-sheet-attempt-notes', placeholder: '이번 콜링에서 확인한 내용을 입력하세요.' });
     const prior = h('div', { class: 'calling-sheet-attempt-prior' });
-    const priorHistory = button('이 차수 이력 보기', event => history(row, event.currentTarget, round.value), 'btn small');
+    const priorHistory = button('이 차수 이력 보기', event => history(row, event.currentTarget, code), 'btn small');
     const updatePrior = () => {
-      const previous = row.roundResults?.[round.value];
       clear(prior).append(previous ? h('p', {}, h('strong', { text: `이 차수 최근 결과: ${previous.result}` }),
         h('small', { text: `${stamp(previous)} · ${previous.caller}` }))
         : h('p', { class: 'muted', text: '이 차수에 저장된 결과가 없습니다.' }));
       if (previous) prior.append(priorHistory);
     };
-    round.addEventListener('change', () => {
-      const name = row.rounds?.find(r => r.code === round.value)?.callerName;
-      caller.value = name || opts.defaultCaller || '';
-      updatePrior();
-    });
     updatePrior();
     const requestId = crypto.randomUUID();
-    const save = h('button', { type: 'submit', class: 'btn primary', text: '결과 저장 · 콜링 관리 등록' });
+    const save = h('button', { type: 'submit', class: 'btn primary', text: previous ? '수정 저장' : '결과 저장' });
     const cancel = button('취소', dismiss);
-    const form = h('form', { onsubmit: async event => {
-      event.preventDefault();
-      if (save.disabled || !form.reportValidity()) return;
+    const reset = previous ? button('이 차수 초기화', () => {
+      const count = row.roundAttemptCounts?.[code] || 1;
+      if (confirmAction(`${roundLabel} 결과 ${count}건을 초기화할까요?\n연결된 콜링 관리 기록도 ${count}건 삭제됩니다. 다른 차수의 결과와 담당 배정은 유지됩니다.`)) void persist(true);
+    },'btn danger') : null;
+    async function persist(resetAll = false) {
+      if (save.disabled) return;
       const controls = [...form.querySelectorAll('input, select, textarea, button')];
       controls.forEach(control => { control.disabled = true; });
       form.setAttribute('aria-busy', 'true');
-      clear(messages).append(notice('info', '결과를 저장하고 있습니다.'));
+      clear(messages).append(notice('info', resetAll ? '이 차수 결과를 초기화하고 있습니다.' : '결과를 저장하고 있습니다.'));
       try {
-        await ctx.api.post(`${BASE}/${row.id}/attempts`, { rowVersion: row.rowVersion, requestId,
-          roundCode: round.value, date: date.value, time: time.value, caller: caller.value.trim(), result: result.value.trim(), notes: notes.value });
-        form.removeAttribute('aria-busy');
-        dialog.close();
-        ctx.toast('차수별 결과와 콜링 관리 기록을 저장했습니다.', 'success');
+        if (resetAll) await ctx.api.post(`${BASE}/${row.id}/attempts/reset`,{rowVersion:row.rowVersion,roundCode:code,revision:row.roundRevisions?.[code]});
+        else {
+          const body = {rowVersion:row.rowVersion,roundCode:code,date:date.value,time:timeValue(),caller:caller.value.trim(),result:result.value.trim(),notes:notes.value};
+          if (previous) await ctx.api.put(`${BASE}/${row.id}/attempts`,{...body,callingId:previous.id,callingVersion:previous.rowVersion});
+          else await ctx.api.post(`${BASE}/${row.id}/attempts`,{...body,requestId});
+        }
+        form.removeAttribute('aria-busy'); dialog.close();
+        ctx.toast(resetAll ? '이 차수 결과와 연결된 콜링 관리 기록을 초기화했습니다.' : '결과와 콜링 관리 기록을 저장했습니다.','success');
         await reload();
-      } catch (err) {
-        clear(messages).append(notice('error', errorMessage(err)));
-        messages.focus();
-      } finally {
-        form.removeAttribute('aria-busy');
-        controls.forEach(control => { control.disabled = false; });
-      }
+      } catch(err) {clear(messages).append(notice('error',errorMessage(err)));messages.focus();}
+      finally {form.removeAttribute('aria-busy');controls.forEach(control=>{control.disabled=false;});}
+    }
+    const form = h('form', { onsubmit: async event => {
+      event.preventDefault();
+      if (save.disabled || !form.reportValidity()) return;
+      if (minute.value && !hour.value.trim()) {hour.setCustomValidity('시(00~23)를 함께 입력하세요.');hour.reportValidity();return;}
+      await persist();
     } }, h('header', { class: 'calling-sheet-attempt-heading' }, h('h3', { text: title }),
-      h('p', { class: 'muted', text: '저장할 때마다 이력이 추가됩니다. 최신 결과는 콜링 날짜·시간 기준으로 표시합니다.' })),
+      h('p', { class: 'muted', text: previous ? '기존 최신 결과를 수정합니다. 콜링 관리의 같은 기록에도 반영됩니다.' : '선택한 차수에 결과를 저장합니다. 콜링 관리에도 함께 등록됩니다.' })),
     messages, h('div', { class: 'calling-sheet-attempt-fields' }, field('차수', round), field('콜링자', caller),
       field('콜링 날짜', date), field('콜링 시간', time)), prior, field('콜링 결과', result),
     field('이번 콜링 특이사항', notes),
-    h('p', { class: 'muted calling-sheet-attempt-help', text: '신청 비고와 행의 공통 특이사항은 유지됩니다. 이 입력 내용은 콜링 관리에 새 기록으로 등록됩니다.' }),
-    h('div', { class: 'row calling-sheet-attempt-actions' }, save, cancel));
+    h('div', { class: 'row calling-sheet-attempt-actions' }, reset, save, cancel));
+    hour.addEventListener('input',()=>hour.setCustomValidity(''));
+    minute.addEventListener('input',()=>hour.setCustomValidity(''));
     dialog.append(form);
     dialog.showModal();
     result.focus();
@@ -90,7 +102,7 @@ export function createRoundAttempts({ ctx, opts, root, hasDraft, reload }) {
   async function history(row, opener, code = '') {
     const { dialog, dismiss } = openDialog(`${row.targetName} · 콜링 이력`, opener);
     const body = h('div', { class: 'calling-sheet-attempt-history' }, notice('info', '콜링 이력을 불러오는 중입니다.'));
-    const round = select([['', '전체 차수'], ...ROUNDS], code, { 'aria-label': '이력 차수' });
+    const round = select([['', '전체 차수'], ...rounds], code, { 'aria-label': '이력 차수' });
     dialog.append(h('h3', { text: `${row.targetName} · 콜링 이력` }),
       h('p', { class: 'muted', text: '최근 날짜·시간 순입니다. 같은 차수의 여러 기록도 함께 보관합니다.' }),
       field('차수별 보기', round), body, button('닫기', dismiss));

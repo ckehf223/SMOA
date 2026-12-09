@@ -9,7 +9,7 @@ const clamp = (width) => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(widt
 export function attachHeaderGrid(table, key) {
   const model = createGridColumns(table);
   const sorting = createHeaderSort(table, model);
-  const pinFirst = table.hasAttribute('data-grid-pin-first');
+  const pinnedCount = table.hasAttribute('data-grid-pin-first') ? Math.max(1, Number(table.dataset.gridPinFirst) || 1) : 0;
   const storageKey = table.dataset.reportColumnsKey || 'smoa.grid.columns.' + key;
   let saved;
   try { saved = JSON.parse(localStorage.getItem(storageKey)); } catch {}
@@ -85,6 +85,19 @@ export function attachHeaderGrid(table, key) {
       if (col.style.width !== css) col.style.width = css;
     });
     table.style.width = Math.max(preferred, available) + change + 'px';
+    // Leave room to read moving columns on narrow screens; the mobile card view
+    // remains the default. Column identities/order stay fixed at every width.
+    const pinnedWidth = renderedWidths.slice(0, pinnedCount).reduce((sum, width) => sum + width, 0);
+    const stickyCount = pinnedCount > 1 && pinnedWidth + 100 > viewport.clientWidth ? 1 : pinnedCount;
+    let left = 0;
+    const offsets = renderedWidths.map((width, i) => { const offset = left; if (i < stickyCount) left += width; return offset; });
+    for (const cell of table.querySelectorAll('tr > th, tr > td')) {
+      const index = model.columnOf(cell);
+      const sticky = index < stickyCount && cell.colSpan === 1;
+      if (cell.hasAttribute('data-grid-sticky') !== sticky) cell.toggleAttribute('data-grid-sticky', sticky);
+      if (sticky) cell.style.setProperty('--grid-sticky-left', offsets[index] + 'px');
+      else cell.style.removeProperty('--grid-sticky-left');
+    }
     const lastColumn = model.order.at(-1);
     for (const [cell, { handle }] of headings) {
       const ids = model.headers.get(cell);
@@ -150,7 +163,7 @@ export function attachHeaderGrid(table, key) {
       handle.setAttribute('aria-valuemin', String(MIN_WIDTH * ids.length));
       handle.setAttribute('aria-valuemax', String(MAX_WIDTH * ids.length));
       handle.title = '끌어서 너비 조절 · 두 번 클릭하면 기본 너비';
-      heading.title = label + ' · 클릭하여 정렬' + (pinFirst && ids.includes(0) ? '' : ' · 끌어서 열 이동 (Alt + ←/→)');
+      heading.title = label + ' · 클릭하여 정렬' + (model.isPinned(cell) ? '' : ' · 끌어서 열 이동 (Alt + ←/→)');
       const clip = document.createElement('div');
       clip.className = 'grid-heading-clip';
       clip.append(heading);
@@ -242,7 +255,7 @@ export function attachHeaderGrid(table, key) {
     if (active || !event.isPrimary || event.button !== 0 || !model.headers.has(cell)) return;
     const resizing = event.target.closest('.grid-resizer');
     const ids = model.headers.get(cell);
-    const pinned = pinFirst && ids.includes(0);
+    const pinned = model.isPinned(cell);
     if (!resizing && pinned) return;
     if (!resizing && event.pointerType === 'touch') return;
     if (!resizing && event.target.closest('input, select, a, button:not(.report-column-sort, .grid-sort-button)')) return;

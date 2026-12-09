@@ -137,7 +137,9 @@ class CallingSheetApiTest extends ApiTestBase {
         restricted.get(BASE + "/options").andExpect(status().isOk())
                 .andExpect(jsonPath("$.defaultRounds[0].code").value("0"))
                 .andExpect(jsonPath("$.defaultRounds[5].code").value("5"))
-                .andExpect(jsonPath("$.defaultRounds.length()").value(6));
+                .andExpect(jsonPath("$.defaultRounds[6].code").value("6"))
+                .andExpect(jsonPath("$.defaultRounds[6].label").value("당일콜링"))
+                .andExpect(jsonPath("$.defaultRounds.length()").value(7));
         restricted.get(BASE + "/members").andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].name").value("가상인도자"))
@@ -156,6 +158,10 @@ class CallingSheetApiTest extends ApiTestBase {
                 .andExpect(jsonPath("$.rounds[0].callerName").value("가상인도자"))
                 .andExpect(jsonPath("$.rounds[0].label").value("신규"))
                 .andExpect(jsonPath("$.notes").value("명부 배정 확인"));
+        restricted.patch(url, Map.of("rowVersion", 2, "rounds", List.of(Map.of("code", "6", "callerEmployeeId", "E-VIRT-2"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.rounds[2].code").value("6"))
+                .andExpect(jsonPath("$.rounds[2].label").value("당일콜링"));
     }
 
     @Test

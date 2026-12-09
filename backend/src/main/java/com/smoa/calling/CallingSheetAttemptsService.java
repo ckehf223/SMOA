@@ -30,6 +30,9 @@ import com.smoa.program.ProgramAction;
 public class CallingSheetAttemptsService implements CallingSheetResultProjection {
     public record Input(Long rowVersion, String requestId, String roundCode, String date, String time,
             String caller, String result, String notes) {}
+    public record EditInput(Long rowVersion, String roundCode, String callingId, Long callingVersion,
+            String date, String time, String caller, String result, String notes) {}
+    public record ResetInput(Long rowVersion, String roundCode, String revision) {}
     private static final Comparator<CallingRecord> NEWEST = CallingAttempts.NEWEST
             .thenComparing(r -> new BigInteger(r.id()), Comparator.reverseOrder());
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -38,14 +41,16 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
     private final CallingRepository calling;
     private final ScopeEnforcer enforcer;
     private final UnitOfWork work;
+    private final CallingService management;
 
     public CallingSheetAttemptsService(CallingSheetService sheets, CallingSheetRepository sheetRepository,
-            CallingRepository calling, ScopeEnforcer enforcer, UnitOfWork work) {
+            CallingRepository calling, ScopeEnforcer enforcer, UnitOfWork work, CallingService management) {
         this.sheets = sheets;
         this.sheetRepository = sheetRepository;
         this.calling = calling;
         this.enforcer = enforcer;
         this.work = work;
+        this.management = management;
     }
 
     public boolean canWrite(AccessGrant grant) {
@@ -76,8 +81,8 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
             }
             if (input.rowVersion() == null || input.rowVersion() != sheet.rowVersion())
                 throw ApiException.conflict("STALE_CALLING_VERSION", "행이 변경되었습니다. 다시 조회한 뒤 입력해 주세요.");
-            if (input.roundCode() == null || !input.roundCode().matches("[0-5]"))
-                throw CallingRules.invalid("신규~5차 중에서 차수를 선택해 주세요.");
+            if (!RoundEntry.DEFAULT_CODES.contains(input.roundCode() == null ? "" : input.roundCode()))
+                throw CallingRules.invalid("신규~5차 또는 당일콜링 중에서 차수를 선택해 주세요.");
             LocalDate date = CallingRules.date(input.date(), true);
             if (date.getYear() < 1900 || date.getYear() > 2100) throw CallingRules.invalid("콜링 날짜를 확인해 주세요.");
             LocalTime time = CallingRules.time(input.time());
@@ -89,7 +94,8 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
                     sheet.foundDate() == null ? null : LocalDate.parse(sheet.foundDate()), false,
                     sheet.introducerId(), null, sheet.ageText());
             int number = Integer.parseInt(input.roundCode());
-            Round round = number == 5 ? new Round(5, "5차") : new Round(number, null);
+            Round round = number == 6 ? new Round(5, RoundEntry.SAME_DAY_LABEL)
+                    : number == 5 ? new Round(5, "5차") : new Round(number, null);
             var record = new CallingRecord(null, 0, subject, date, time, caller, round,
                     CallingRules.parseOutcome(result, false), notes.isBlank() ? null : notes);
             String callingId = calling.insert(record);
@@ -126,10 +132,78 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
             Map<String, Object> perRound = new LinkedHashMap<>();
             history.forEach(row -> perRound.putIfAbsent(code(row), view(row)));
             item.put("roundResults", perRound);
+            Map<String,Object> revisions = new LinkedHashMap<>(), counts = new LinkedHashMap<>();
+            perRound.keySet().forEach(code -> {
+                var records = history.stream().filter(row -> code.equals(code(row))).toList();
+                revisions.put(code, revision(records)); counts.put(code, records.size());
+            });
+            item.put("roundRevisions", revisions); item.put("roundAttemptCounts", counts);
             item.put("attemptCount", history.size());
             if (!history.isEmpty()) item.put("latestAttempt", view(history.getFirst()));
         }
         return page;
+    }
+
+    public Map<String,Object> edit(AccessGrant grant, long id, EditInput input) {
+        if (!canWrite(grant)) throw ApiException.forbidden("ACCESS_DENIED", "콜링시트와 콜링 관리의 쓰기 권한이 필요합니다.");
+        if (input == null) throw CallingRules.invalid("수정할 결과를 다시 열어 주세요.");
+        return calling.serialized(() -> work.execute(() -> sheetRepository.executeBatch(() -> {
+            calling.lock();
+            var sheet = checkedSheet(grant,id,input.rowVersion(),input.roundCode());
+            var scope = enforcer.effectiveScope(grant);
+            var latest = rows(scope,sheet).stream().filter(row -> input.roundCode().equals(code(row))).findFirst().orElseThrow(CallingSheetAttemptsService::stale);
+            if (!Objects.equals(latest.id(),input.callingId()) || !Objects.equals(latest.rowVersion(),input.callingVersion())) throw stale();
+            var date = CallingRules.date(input.date(),true);
+            if(date.getYear()<1900||date.getYear()>2100) throw CallingRules.invalid("콜링 날짜를 확인해 주세요.");
+            CallingRules.text(input.notes(),2000,"콜링 특이사항",false);
+            management.save(grant,latest.id(),new CallingService.Input(null,input.date(),input.time(),input.caller(),
+                    latest.round().label(),input.result(),input.notes(),input.callingVersion()));
+            touch(sheet,scope,Map.of());
+            return Map.of("callingId",latest.id(),"updated",true);
+        })));
+    }
+
+    public Map<String,Object> reset(AccessGrant grant, long id, ResetInput input) {
+        if (!canWrite(grant)) throw ApiException.forbidden("ACCESS_DENIED", "콜링시트와 콜링 관리의 쓰기 권한이 필요합니다.");
+        if (input == null) throw CallingRules.invalid("초기화할 차수를 다시 열어 주세요.");
+        return calling.serialized(() -> work.execute(() -> sheetRepository.executeBatch(() -> {
+            calling.lock();
+            var sheet = checkedSheet(grant,id,input.rowVersion(),input.roundCode());
+            var scope = enforcer.effectiveScope(grant);
+            var records = rows(scope,sheet).stream().filter(row -> input.roundCode().equals(code(row))).toList();
+            if (records.isEmpty() || !revision(records).equals(input.revision())) throw stale();
+            records.forEach(row -> management.delete(grant,row.id(),row.rowVersion()));
+            // If an old sheet-only result belongs to this same round, do not
+            // bring it back when its canonical records have all been cleared.
+            var remaining = sheets.get(grant,id,false);
+            String label = RoundEntry.defaultLabel(input.roundCode());
+            boolean sameLegacy = rows(scope,remaining).isEmpty() && (label.equals(remaining.callStatus())
+                    || "0".equals(input.roundCode()) && ("NEW".equals(remaining.callStatus()) || "0차".equals(remaining.callStatus()) || "신규".equals(remaining.callStatus())));
+            touch(sheet,scope,sameLegacy ? Map.of(SheetField.CALL_STATUS,"NEW",SheetField.CALL_RESULT,"") : Map.of());
+            return Map.of("resetCount",records.size(),"roundCode",input.roundCode());
+        })));
+    }
+
+    private SheetRow checkedSheet(AccessGrant grant,long id,Long version,String code) {
+        var sheet = sheets.get(grant,id,false);
+        if (version==null || version!=sheet.rowVersion()) throw stale();
+        if (!RoundEntry.DEFAULT_CODES.contains(code==null?"":code)) throw CallingRules.invalid("초기화 또는 수정할 차수를 확인해 주세요.");
+        return sheet;
+    }
+
+    private void touch(SheetRow sheet,DataScope scope,Map<SheetField,Object> changes) {
+        var update = new CallingSheetRepository.Update(changes,List.of(),List.of(),false,null,false,null);
+        var result = sheetRepository.update(sheet.id(),update,sheet.rowVersion(),
+                new ScopeSpec(scope.type()==com.smoa.permission.ScopeType.ALL,scope.districts()),AuditStamp.current());
+        if(result.outcome()!=CallingSheetRepository.Outcome.OK) throw stale();
+    }
+
+    private static ApiException stale() { return ApiException.conflict("STALE_CALLING_VERSION","결과가 변경되었습니다. 다시 조회한 뒤 입력해 주세요."); }
+
+    private static String revision(List<CallingRecord> rows) {
+        try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(JSON.writeValueAsBytes(
+                rows.stream().map(row -> row.id()+":"+row.rowVersion()).sorted().toList()))); }
+        catch(Exception failure) {throw new IllegalStateException("차수별 결과 버전을 확인하지 못했습니다.");}
     }
 
     @Override public SheetRow project(SheetRow row, ScopeSpec scope) {
@@ -146,7 +220,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
                 .filter(row -> Objects.equals(row.subject().district(), sheet.districtKey())).sorted(NEWEST).toList();
     }
     private static String status(CallingRecord row) { return row.round().number() == 0 ? "NEW" : row.round().label(); }
-    private static String code(CallingRecord row) { return row.round().name() == null && row.round().number() == 5 ? "EXTRA" : row.round().name() != null && !"5차".equals(row.round().label()) ? row.round().label() : Integer.toString(row.round().number()); }
+    private static String code(CallingRecord row) { return RoundEntry.SAME_DAY_LABEL.equals(row.round().label()) ? RoundEntry.SAME_DAY_CODE : row.round().name() == null && row.round().number() == 5 ? "EXTRA" : row.round().name() != null && !"5차".equals(row.round().label()) ? row.round().label() : Integer.toString(row.round().number()); }
     private static String hash(Input input) {
         try { return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(JSON.writeValueAsBytes(input))); }
         catch (Exception error) { throw new IllegalStateException("콜링 요청을 확인하지 못했습니다."); }
@@ -154,6 +228,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
     private static Map<String, Object> view(CallingRecord row) {
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("id", row.id()); result.put("roundCode", code(row)); result.put("roundLabel", row.round().label());
+        result.put("rowVersion", Long.toString(row.rowVersion()));
         result.put("date", row.date().toString()); result.put("time", row.time() == null ? "" : row.time().toString());
         result.put("caller", CallingRules.mask(row.caller())); result.put("result", CallingRules.mask(row.outcome().display()));
         result.put("notes", Objects.toString(CallingRules.mask(row.notes()), ""));

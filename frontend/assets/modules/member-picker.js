@@ -11,22 +11,23 @@ export function useMemberPickerStyles() {
 
 /** Names are searchable; organization details only distinguish people in the result list. */
 export function openMemberPicker({ host = document.body, title = '인도자 선택', selected = '', current,
-  emptyLabel = '전체 인도자', loadOptions, onSelect, trigger, recentIds = [] }) {
+  emptyLabel = '전체 인도자', loadOptions, onSelect, trigger, recentIds = [], compact = false }) {
   useMemberPickerStyles();
   const id = 'member-picker-title-' + ++nextId;
   const search = h('input', { type: 'search', maxlength: 100, autocomplete: 'off', placeholder: '이름을 입력하세요', 'aria-label': '이름 검색' });
   const status = h('p', { class: 'muted member-picker-count', role: 'status' });
   const results = h('div', { class: 'member-picker-results', role: 'group', 'aria-label': '구성원 선택 목록' });
-  const dialog = h('dialog', { class: 'panel member-picker-dialog', 'aria-labelledby': id, onclose: () => {
+  const dialog = h('dialog', { class: 'panel member-picker-dialog' + (compact ? ' member-picker-compact' : ''), 'aria-labelledby': id, onclose: () => {
     ++request; clearTimeout(timer); dialog.remove(); if (trigger?.isConnected) trigger.focus({ preventScroll: true });
   } }, h('header', { class: 'member-picker-head' }, h('h3', { id, text: title }),
     h('button', { type: 'button', class: 'btn small', 'aria-label': '선택 창 닫기', onclick: () => dialog.close() }, icon('close'))), search, status, results);
   let request = 0, timer;
   function choose(row) { onSelect(row); dialog.close(); }
-  function choice(row) {
-    return h('button', { type: 'button', class: 'btn member-picker-choice', 'data-member-id': String(row.id), 'aria-pressed': String(String(row.id) === String(selected)),
-      onclick: () => choose(row) }, h('span', {}, h('strong', { text: row.name }), row.detail ? h('small', { text: row.detail }) : null),
-    String(row.id) === String(selected) ? icon('check') : null);
+  function choice(row, shortcut = false) {
+    return h('button', { type: 'button', class: 'btn member-picker-choice' + (shortcut ? ' small member-picker-shortcut' : ''),
+      title: shortcut ? row.detail : null, 'data-member-id': String(row.id), 'aria-pressed': String(String(row.id) === String(selected)),
+      onclick: () => choose(row) }, h('span', {}, h('strong', { text: row.name }), !shortcut && row.detail ? h('small', { text: row.detail }) : null),
+    !shortcut && String(row.id) === String(selected) ? icon('check') : null);
   }
   async function load() {
     const token = ++request;
@@ -46,7 +47,7 @@ export function openMemberPicker({ host = document.body, title = '인도자 선�
       if (!term && recentIds.length) {
         const recent = recentIds.map(id => rows.find(row => String(row.id) === String(id))).filter(Boolean).slice(0, 5);
         if (recent.length) results.append(h('section', { class: 'member-picker-recent' },
-          h('h4', { text: '최근 배정한 담당자' }), h('div', {}, recent.map(row => choice(row)))));
+          h('h4', { text: '최근 배정한 담당자' }), h('div', {}, recent.map(row => choice(row, true)))));
       }
       let group, section;
       for (const row of found) {

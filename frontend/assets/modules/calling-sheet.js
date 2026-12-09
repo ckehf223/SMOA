@@ -14,7 +14,7 @@ const SORT_LABELS = {
   manpikConfirmedAt: '만픽 확정 날짜', createdAt: '등록일', updatedAt: '수정일',
 };
 const DISTRICT_SEPARATOR = '\u001f';
-const STATUSES = [['NEW', '신규'], ['1차', '1차'], ['2차', '2차'], ['3차', '3차'], ['4차', '4차'], ['5차', '5차']];
+const STATUSES = [['NEW', '신규'], ['1차', '1차'], ['2차', '2차'], ['3차', '3차'], ['4차', '4차'], ['5차', '5차'], ['당일콜링', '당일콜링']];
 const STATUS_LABELS = new Map(STATUSES);
 const short = (key, label, width) => ({ key, label, width });
 const button = (label, action, cls = 'btn') => h('button', { type: 'button', class: cls, text: label, onclick: action });
@@ -79,9 +79,9 @@ function sheetTable(columns, rows, emptyText, sortKeys, applied, sort, headerFil
   if (!rows.length) body.append(h('tr', {}, h('td', {
     colspan: columns.length, class: 'calling-sheet-empty muted', text: emptyText,
   })));
-  return h('div', { class: 'calling-sheet-scroll', role: 'region', 'data-table-paging': 'external', 'data-table-key': 'calling-sheet-grid-v3',
+  return h('div', { class: 'calling-sheet-scroll', role: 'region', 'data-table-paging': 'external', 'data-table-key': 'calling-sheet-grid-v4',
     'aria-label': '콜링시트 조회 결과', tabindex: 0 },
-  h('table', { class: 'data calling-sheet-grid', 'data-grid-pin-first': '' }, head, body));
+  h('table', { class: 'data calling-sheet-grid', 'data-grid-pin-first': '4', 'data-grid-last-key': 'management' }, head, body));
 }
 
 export async function mount(ctx) {
@@ -243,7 +243,7 @@ export async function mount(ctx) {
   const querySummary=h('small',{class:'muted',role:'status'});
   useMemberPickerStyles();
   const assigneeCaption = h('span');
-  const assigneeButton = button('', () => openMemberPicker({ host: root, title: '배정자 선택', trigger: assigneeButton,
+  const assigneeButton = button('', () => openMemberPicker({ host: root, compact: true, title: '배정자 선택', trigger: assigneeButton,
     selected: activeView.key === 'mine' ? selectedMember?.id || '' : '', emptyLabel: '전체 배정자', loadOptions: memberChoices,
     onSelect: row => { selectedMember = row.id ? row : null; activeView = mainViews[row.id ? 1 : 0]; apply(); }
   }), 'btn member-picker-control');
@@ -378,7 +378,7 @@ export async function mount(ctx) {
   async function load(focusTarget, scroll) {
     const token = ++request;
     const chart = activeView.mode === 'chart';
-    const preserveList = Boolean((focusTarget === 'sort' || focusTarget?.startsWith('filter:')) && !chart && visibleResult);
+    const preserveList = Boolean((focusTarget === 'page' || focusTarget === 'sort' || focusTarget?.startsWith('filter:')) && !chart && visibleResult);
     const summary = preserveList ? listHost.querySelector('.calling-sheet-list-summary p[role="status"]') : null;
     const previousSummary = summary?.textContent.replace(/ · (정렬|필터 적용) 중…$/, '');
     listHost.querySelector('[data-calling-refresh-error]')?.remove();
@@ -510,7 +510,7 @@ export async function mount(ctx) {
       if (saving) return;
       const current = draftRound();
       const selected = current?.callerEmployeeId || (displayName(current) ? 'existing' : '');
-      openMemberPicker({ host: root, title: row.targetName + ' · ' + pickerLabel + ' 선택', selected, trigger: edit,
+      openMemberPicker({ host: root, compact: true, title: row.targetName + ' · ' + pickerLabel + ' 선택', selected, trigger: edit,
         recentIds: recentCallers,
         emptyLabel: '미배정', current: selected ? { id: selected, name: displayName(current), group: districtName(row), detail: '현재 담당자' } : null,
         loadOptions: memberChoices, onSelect: picked => {
@@ -578,7 +578,7 @@ export async function mount(ctx) {
         return control;
       }));
     const pager = tablePagination({ page, pages: pageCount, controls: grid.id, label: '콜링시트 목록 페이지',
-      onPage: value => { page = value; void load('page', keepGridColumn()); } });
+      onPage: value => { page = value; return load('page', keepGridColumn()); } });
     clear(listHost).append(h('section', { class: 'panel calling-sheet-results', 'aria-label': '콜링시트 결과' },
       h('div', { class: 'list-summary calling-sheet-list-summary' },
         h('div',{class:'table-section-title'},h('h3',{text:resultLabel}),h('span',{class:'table-title-count',role:'status',text:result.total.toLocaleString('ko-KR')+'건'})),
@@ -802,7 +802,7 @@ export async function mount(ctx) {
     results.hidden = true;
     let matched;
     const caption = h('span', { text: currentName || '미배정' });
-    const trigger = button('', () => openMemberPicker({ host: root, title, selected: results.value, trigger,
+    const trigger = button('', () => openMemberPicker({ host: root, compact: true, title, selected: results.value, trigger,
       recentIds: recentCallers,
       emptyLabel: '미배정', current: results.value ? { id: results.value, name: caption.textContent, detail: '현재 담당자' } : null,
       loadOptions: memberChoices, onSelect: row => {

@@ -17,7 +17,9 @@ public record RoundEntry(String code, String label, String callerUserId, String 
     public static final Pattern CODE = Pattern.compile("[0-9A-Za-z_\\-\\p{IsHangul}]{1,30}");
     public static final int MAX_ROUNDS = 20;
     public static final String CODE_GROUP = "CA01";
-    public static final List<String> DEFAULT_CODES = List.of("0", "1", "2", "3", "4", "5");
+    public static final String SAME_DAY_CODE = "6";
+    public static final String SAME_DAY_LABEL = "당일콜링";
+    public static final List<String> DEFAULT_CODES = List.of("0", "1", "2", "3", "4", "5", SAME_DAY_CODE);
     public static final List<String> LOCAL_CODES = DEFAULT_CODES;
 
     public RoundEntry(String code, String label, String callerUserId, String callerName) {
@@ -25,7 +27,7 @@ public record RoundEntry(String code, String label, String callerUserId, String 
     }
 
     public static String defaultLabel(String code) {
-        return "0".equals(code) ? "신규" : LOCAL_CODES.contains(code) ? code + "차" : code;
+        return SAME_DAY_CODE.equals(code) ? SAME_DAY_LABEL : "0".equals(code) ? "신규" : LOCAL_CODES.contains(code) ? code + "차" : code;
     }
 
     /** 숫자 코드는 숫자 순, 그 밖은 코드 문자열 순(숫자 먼저). */
