@@ -4,9 +4,27 @@ import { icon } from './icons.js';
 const form = document.getElementById('password-form');
 const submit = document.getElementById('password-submit');
 const errorBox = document.getElementById('password-error');
-const controls = [...form.querySelectorAll('input')];
+const controls = [...form.querySelectorAll('input, .password-visibility')];
+const visibilityButtons = [...form.querySelectorAll('.password-visibility')];
 submit.prepend(icon('lock'));
 window.addEventListener('smoa:unauthorized', () => window.location.replace('/login.html'));
+
+function setVisibility(button, visible) {
+  const input = document.getElementById(button.getAttribute('aria-controls'));
+  input.type = visible ? 'text' : 'password';
+  const label = input.labels[0].textContent.trim() + (visible ? ' 숨기기' : ' 표시');
+  button.setAttribute('aria-label', label);
+  button.setAttribute('aria-pressed', String(visible));
+  button.title = label;
+  button.replaceChildren(icon(visible ? 'eyeOff' : 'eye'));
+}
+const hidePasswords = () => visibilityButtons.forEach(button => setVisibility(button, false));
+for (const button of visibilityButtons) {
+  setVisibility(button, false);
+  button.addEventListener('click', () => setVisibility(button, button.getAttribute('aria-pressed') !== 'true'));
+}
+form.addEventListener('reset', hidePasswords);
+window.addEventListener('pagehide', hidePasswords);
 
 function error(message) {
   errorBox.textContent = message;
@@ -21,6 +39,7 @@ for (const field of [form.newPassword, form.confirmPassword]) field.addEventList
 form.addEventListener('submit', async event => {
   event.preventDefault();
   if (submit.disabled || !form.reportValidity()) return;
+  hidePasswords();
   errorBox.hidden = true;
   submit.disabled = true;
   controls.forEach(control => { control.disabled = true; });

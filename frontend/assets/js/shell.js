@@ -446,7 +446,6 @@ async function start() {
   if (current.passwordChangeRequired) { window.location.replace('/password.html'); return; }
   document.getElementById('who').textContent = current.displayName;
   viewStateStore = makeViewStateStore();
-  document.getElementById('avatar').textContent = current.displayName?.trim().slice(0, 1) || 'S';
   document.getElementById('permission-package').textContent = current.pkg?.name || '';
   document.getElementById('dev-badge').hidden = !current.devMemory;
   if (!current.packageActive) {
