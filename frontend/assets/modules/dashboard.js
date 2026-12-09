@@ -384,6 +384,19 @@ export async function mount(ctx) {
         return;
       }
       const previous = prior.days || [];
+      // The stage tiles compare with the whole previous period. While the current period is still running, add a
+      // like-for-like line (same number of days) so the change is not misread. Only for the tile that matches this total.
+      const tile = performance.querySelector('.dashboard-wb-stage-scoreboard article:first-child .dashboard-wb-score-change');
+      const sameDays = prior.totals?.findings;
+      const tileValue = Number(performance.querySelector('.dashboard-wb-stage-scoreboard article:first-child .workbench-score-value strong')?.firstChild?.textContent);
+      if (tile && !tile.querySelector('[data-like-for-like]') && Number.isFinite(sameDays) && tileValue === data.totals.findings) {
+        const difference = data.totals.findings - sameDays;
+        const tone = difference > 0 ? 'positive' : difference < 0 ? 'negative' : 'neutral';
+        tile.append(h('div', { class: 'dashboard-wb-score-deltas', 'data-like-for-like': '' },
+          h('small', { class: 'dashboard-score-context', text: `같은 ${currentDays.length}일 ${comparison.label} ${number(sameDays)}건` }),
+          h('span', { class: 'dashboard-wb-delta', 'data-tone': tone, 'data-score-delta': '',
+            text: difference === 0 ? '변화 없음' : deltaText(difference) + '건' })));
+      }
       const byDistrict = new Map(prior.districts.map((row) => [districtIdentity(row), row.findings]));
       const ranked = data.districts.filter((row) => byDistrict.has(districtIdentity(row))).map((row) => ({
         ...row, prior: byDistrict.get(districtIdentity(row)), delta: row.findings - byDistrict.get(districtIdentity(row))
