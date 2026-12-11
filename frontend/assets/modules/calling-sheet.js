@@ -133,11 +133,10 @@ export async function mount(ctx) {
     targetName: input('search', { placeholder: '대상자 이름', maxlength: 100 }),
     introducerName: input('search',{placeholder:'인도자 이름',maxlength:100}),
     callerEmployeeId: input('text',{hidden:true}),
-    assignedFrom:input('date',{value:today}),assignedTo:input('date',{value:today}),
     district: choice(districts, '전체'),
     callStatus: choice([...STATUSES, ...otherStatuses], '전체'),
     callResult: input('text', { maxlength: 100, autocomplete: 'off', placeholder: '결과 내용 일부로 검색' }),
-    foundFrom: input('date'), foundTo: input('date'), createdFrom: input('date'),
+    foundFrom: input('date', { value: today }), foundTo: input('date', { value: today }), createdFrom: input('date'),
     assigned: choice([['none', '미지정'], ['any', '지정됨']], '전체'),
     manpik: choice([['any', '있음'], ['none', '없음']], '전체'),
     roundCode: choice(roundOptions.map(({ code, label }) => [code, roundHeading({ code, label })]), '전체'),
@@ -149,11 +148,11 @@ export async function mount(ctx) {
   };
 
   const mainViews = [
-    { key: 'all', label: '전체 배정' }, { key: 'mine', label: '내 배정' },
+    { key: 'all', label: '전체 콜링' }, { key: 'mine', label: '내 콜링' },
   ];
 
   let activeView = mainViews.find(view => view.key === ctx.viewState?.get('sheet-activev3', 'all')) || mainViews[0];
-  const remembered=ctx.viewState?.bind('sheet-queryv2',controls);
+  const remembered=ctx.viewState?.bind('sheet-queryv3-found',controls);
   const storedPresentation=ctx.viewState?.get('sheet-card-view',null);
   let cardView = typeof storedPresentation==='boolean'?storedPresentation:matchMedia('(max-width: 600px)').matches;
   let visibleResult;
@@ -193,9 +192,8 @@ export async function mount(ctx) {
   function apply() {
     controls.callerEmployeeId.value = activeView.key === 'mine' ? selectedMember?.id || '' : '';
     assigneePicker.setSelected(activeView.key === 'mine' ? selectedMember : null);
-    controls.assignedTo.setCustomValidity(controls.assignedFrom.value && controls.assignedTo.value && controls.assignedFrom.value>controls.assignedTo.value?'배정기간 종료일을 확인하세요.':'');
-    querySummary.textContent = (activeView.key === 'mine' ? (selectedMember?.name || '배정자 선택 필요') + ' · ' : '')
-      + (controls.assignedFrom.value || '전체') + ' ~ ' + (controls.assignedTo.value || '전체');
+    querySummary.textContent = (activeView.key === 'mine' ? (selectedMember?.name || '콜링자 선택 필요') + ' · ' : '')
+      + '찾기일 · ' + (controls.foundFrom.value || '전체') + ' ~ ' + (controls.foundTo.value || '전체');
     controls.foundTo.setCustomValidity(controls.foundFrom.value && controls.foundTo.value && controls.foundFrom.value > controls.foundTo.value
       ? '찾기일 종료는 시작과 같거나 이후여야 합니다.' : '');
     if (filterDetails.querySelector(':invalid')) filterDetails.open = true;
@@ -211,7 +209,7 @@ export async function mount(ctx) {
       ++request;
       visibleResult = null;
       if (exportResults) exportResults.disabled = true;
-      clear(listHost).append(notice('info', '배정자를 선택하면 해당 배정 내역을 조회합니다.'));
+      clear(listHost).append(notice('info', '콜링자를 선택하면 해당 콜링 내역을 조회합니다.'));
       return;
     }
     void load();
@@ -224,9 +222,9 @@ export async function mount(ctx) {
   function resetFilters(){
     activeView=mainViews[0];filters.reset();
     for(const c of Object.values(controls))if(c.type==='checkbox')c.checked=false;else c.value='';
-    controls.assignedFrom.value=controls.assignedTo.value=today;controls.sort.value='foundDate';controls.dir.value='desc';controls.roundState.value='has';
+    controls.foundFrom.value=controls.foundTo.value=today;controls.sort.value='foundDate';controls.dir.value='desc';controls.roundState.value='has';
     selectedMember=null;headerFilters.reset();
-    for(const control of [controls.assignedFrom,controls.assignedTo])control.dispatchEvent(new Event('input',{bubbles:true}));
+    for(const control of [controls.foundFrom,controls.foundTo])control.dispatchEvent(new Event('input',{bubbles:true}));
     apply();
   }
 
@@ -246,23 +244,24 @@ export async function mount(ctx) {
   const querySummary=h('small',{class:'muted',role:'status'});
   useMemberPickerStyles();
   const assigneeCaption = h('span');
-  const assigneeButton = button('', () => openMemberPicker({ host: root, compact: true, title: '배정자 선택', trigger: assigneeButton,
-    selected: activeView.key === 'mine' ? selectedMember?.id || '' : '', emptyLabel: '전체 배정자', loadOptions: memberChoices,
+  const assigneeButton = button('', () => openMemberPicker({ host: root, compact: true, title: '콜링자 선택', trigger: assigneeButton,
+    selected: activeView.key === 'mine' ? selectedMember?.id || '' : '', emptyLabel: '전체 콜링자', loadOptions: memberChoices,
     onSelect: row => { selectedMember = row.id ? row : null; activeView = mainViews[row.id ? 1 : 0]; apply(); }
   }), 'btn member-picker-control');
   assigneeButton.append(assigneeCaption, icon('search')); assigneeButton.setAttribute('aria-haspopup','dialog');
   const assigneePicker = { setSelected(row) {
-    assigneeCaption.textContent = row?.name || '전체 배정자';
-    assigneeButton.setAttribute('aria-label', '배정자 선택 · ' + assigneeCaption.textContent);
+    assigneeCaption.textContent = row?.name || '전체 콜링자';
+    assigneeButton.setAttribute('aria-label', '콜링자 선택 · ' + assigneeCaption.textContent);
   } };
-  const assigneeField = h('div', { class: 'field calling-sheet-assignee-filter', role:'group', 'aria-label':'배정자' },
-    h('span', { class:'field-label', text:'배정자' }), assigneeButton);
-  const periodButtons=h('div',{class:'calling-sheet-periods',role:'group','aria-label':'배정기간 빠른 선택'},
-    ...[['yesterday','어제'],['today','오늘'],['week','금주'],['all','전체 기간']].map(([kind,label])=>button(label,()=>{[controls.assignedFrom.value,controls.assignedTo.value]=calendarPeriod(kind,calendar.weekStart,today);for(const c of [controls.assignedFrom,controls.assignedTo])c.dispatchEvent(new Event('input',{bubbles:true}));apply();},'btn small')));
-  const assignedPeriod=h('fieldset',{class:'calling-sheet-assigned-period'},h('legend',{text:'배정기간'}),h('div',{class:'calling-sheet-date-pair'},field('시작일',controls.assignedFrom),field('종료일',controls.assignedTo)),periodButtons);
+  const assigneeField = h('div', { class: 'field calling-sheet-assignee-filter', role:'group', 'aria-label':'콜링자' },
+    h('span', { class:'field-label', text:'콜링자' }), assigneeButton);
+  const periodButtons=h('div',{class:'calling-sheet-periods',role:'group','aria-label':'찾기일 빠른 선택'},
+    ...[['yesterday','어제'],['today','오늘'],['week','금주'],['all','전체 기간']].map(([kind,label])=>button(label,()=>{[controls.foundFrom.value,controls.foundTo.value]=calendarPeriod(kind,calendar.weekStart,today);for(const c of [controls.foundFrom,controls.foundTo])c.dispatchEvent(new Event('input',{bubbles:true}));apply();},'btn small')));
+  const foundPeriod=h('fieldset',{class:'calling-sheet-assigned-period'},h('legend',{text:'찾기일'}),h('div',{class:'calling-sheet-date-pair'},field('시작일',controls.foundFrom),field('종료일',controls.foundTo)),periodButtons,
+    h('small', { class:'muted', text:'대상자를 찾은 날짜 기준으로 조회합니다.' }));
   const advancedFields = [
     ['인도자명','introducerName'],['콜링 결과','callResult'],
-    ['찾기일 시작', 'foundFrom'], ['찾기일 종료', 'foundTo'], ['등록일 시작', 'createdFrom'],
+    ['등록일 시작', 'createdFrom'],
     ['콜링 담당', 'assigned'],
     ['만픽 확정', 'manpik'], ['회차', 'roundCode'], ['회차 담당', 'roundState'], ['연락처 끝 4자리', 'phoneLast4'],
     ['정렬 기준', 'sort'], ['정렬 방향', 'dir'],
@@ -276,7 +275,7 @@ export async function mount(ctx) {
   const filters = h('form', { class: 'panel calling-sheet-filters', novalidate: true,
     onsubmit: (event) => { event.preventDefault(); apply(); } },
     h('div', { class: 'calling-sheet-basic-fields' }, basicFields.map(([label, key]) => field(label, controls[key])), assigneeField),
-    assignedPeriod,filterDetails,controls.callerEmployeeId,
+    foundPeriod,filterDetails,controls.callerEmployeeId,
     h('div', { class: 'row calling-sheet-filter-actions' }, h('button', { type: 'submit', class: 'btn primary' }, icon('search'), '조회'),
       button('초기화', resetFilters),querySummary,
       canDelete ? h('label', { class: 'calling-sheet-trash' }, controls.trash, ' 휴지통만 조회') : null));

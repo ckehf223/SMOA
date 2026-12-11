@@ -33,6 +33,18 @@ class SheetAssignmentSearchTest {
         assertThat(SheetMatcher.matches(row("가상","","",List.of(round("77","2026-12-07T14:59:59Z"),round("88","2026-12-08T00:00:00Z"))),q,scope)).isFalse();
         assertThat(q.withPage(50,25).withColumns(List.of()).assignment()).isEqualTo(q.assignment());
     }
+    @Test void findingPeriodIncludesAnImportWithoutAssignmentTimeAndExcludesOtherFindingDays(){
+        var day=LocalDate.of(2026,12,10);
+        var q=new SheetQuery(null,null,null,null,null,day,day,null,null,null,null,null,null,null,false,"id",true,0,25)
+                .withAssignment(new SheetAssignmentQuery("77",null,null,null));
+        var imported=new SheetRow(1,null,"1차","2026-12-10","부재","가상 대상",null,"가상 인도",null,null,"","","","","","",null,"",null,"",null,
+                List.of(new RoundEntry("1","1차",null,"가상 콜링자","77",null)),1,false,null,null,null,null);
+        assertThat(SheetMatcher.matches(imported,q,scope)).isTrue();
+        assertThat(SheetMatcher.matches(row("다른 찾기일","","",List.of(round("77","2026-12-10T00:00:00Z"))),q,scope)).isFalse();
+        assertThat(q.assignment().from()).isNull();
+        assertThat(q.assignment().to()).isNull();
+        assertThat(q.withPage(25,25).foundFrom()).isEqualTo(day);
+    }
     @Test void notesDoNotMakeAnOldAssignmentLookNew(){
         var repo=new com.smoa.callingsheet.memory.MemoryCallingSheetRepository(mock(com.smoa.records.RecordRepository.class));
         var first=new com.smoa.audit.AuditStamp("fixture","가상","127.0.0.1",java.time.LocalDateTime.parse("2026-12-07T15:00:00"));

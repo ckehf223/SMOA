@@ -241,6 +241,20 @@ class CallingSheetSqlContractTest {
         }
     }
 
+    @Test
+    void 찾기일과_콜링자_조회는_노션_수입시각을_기간으로_제한하지_않는다() {
+        var params=new HashMap<String,Object>();params.put("scopeUnassigned",true);params.put("districts",List.of());
+        params.put("f",Map.of("foundFrom","2026-12-10","foundTo","2026-12-10","assignmentActive",true,"callerEmployeeId","77"));
+        params.put("offset",0);params.put("limit",200);params.put("column",SheetColumnFilter.column("targetName").sql());
+        for(String statement:List.of("selectSheets","countSheets","selectColumnValues","selectStatsSummary","selectStatsByStatus","selectStatsByDistrict","selectStatsByResult")) {
+            var bound=sql(statement,params);
+            assertThat(normalized(bound)).contains("S.FIND_DATE >= DATE_FORMAT(?, '%Y%m%d')","S.FIND_DATE <= DATE_FORMAT(?, '%Y%m%d')","M.CALL_EMPL_ID=?")
+                    .doesNotContain("M.SYS_MUSR_DTTM >=", "M.SYS_MUSR_DTTM <");
+            assertThat(parameters(bound)).contains("f.foundFrom","f.foundTo","f.callerEmployeeId")
+                    .doesNotContain("f.assignedFrom","f.assignedUntil");
+        }
+    }
+
     private static BoundSql sql(String name, Map<String, Object> args) {
         return CONFIG.getMappedStatement(NAMESPACE + name).getBoundSql(args);
     }

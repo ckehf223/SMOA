@@ -897,7 +897,7 @@ public class CallingSheetService {
         String callerEmployeeId = trimOrNull(params.get("callerEmployeeId"), 64);
         var scope = ScopeSpec.of(grant, reference);
         if (callerEmployeeId != null && repository.member(callerEmployeeId, scope).isEmpty())
-            throw ApiException.badRequest("INVALID_MEMBER", "조회할 담당자를 권한 내 명부에서 선택하세요.");
+            throw ApiException.badRequest("INVALID_MEMBER", "조회할 콜링자를 권한 내 명부에서 선택하세요.");
         boolean mine = "true".equals(params.get("mine"));
         if (mine && callerEmployeeId == null) callerEmployeeId = repository.selfMember(grant.account().id(), grant.account().displayName(), scope)
                 .map(Lookup::id).orElse(null);
