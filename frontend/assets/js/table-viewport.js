@@ -211,9 +211,12 @@ function buildControls(table, viewport, title, key) {
     rows = updated;
     if (reordered) page = 0;
     draw(reordered);
-    // Insert beside the existing scroll element so the calling module retains its layout and row references.
+    // A report can opt into a shared heading row; other toolbars stay beside the scroll element.
     if (toolbar.hidden && !toolbar.isConnected) return;
-    if (toolbar.nextElementSibling !== viewport) viewport.before(toolbar);
+    const controlsHost = viewport.closest('section, article, dialog')?.querySelector(':scope > [data-table-controls-host]');
+    if (controlsHost) {
+      if (toolbar.parentElement !== controlsHost) controlsHost.append(toolbar);
+    } else if (toolbar.nextElementSibling !== viewport) viewport.before(toolbar);
     if (viewport.nextElementSibling !== pager) viewport.after(pager);
   }
   function remove() {

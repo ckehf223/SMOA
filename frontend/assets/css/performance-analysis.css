@@ -167,6 +167,23 @@
 [data-program-id="stagePerformance"] .performance-history-tabs [aria-selected="true"] { border-color: var(--line); background: var(--panel); color: var(--design-region-ink); font-weight: 700; }
 .performance-analysis .performance-history-filters { grid-template-columns: minmax(0, 1fr) auto; }
 .member-history-panel { margin-block: 14px; padding: 14px; min-width: 0; }
+.member-finding-score-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px 20px;
+  margin-block-end: 10px;
+}
+.member-finding-score-heading { flex: 1 1 24rem; min-inline-size: 0; }
+.member-finding-score-heading > h3 { margin: 0 0 6px; font-size: 16px; }
+.member-finding-score-heading > p { margin: 0; line-height: 1.6; }
+.performance-analysis .member-finding-score-header > .table-view-controls {
+  flex: 0 0 auto;
+  min-block-size: 0;
+  margin: 0 0 0 auto;
+  padding: 0;
+}
 .member-history-panel .table-scroll { max-width: 100%; overflow: auto; }
 .member-history-table { width: 100%; min-width: 1320px; border-collapse: collapse; font-size: 13px; }
 .member-history-table :is(th, td) { padding: 7px 8px; border: 1px solid var(--line); white-space: nowrap; }

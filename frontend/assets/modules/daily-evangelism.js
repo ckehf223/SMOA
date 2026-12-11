@@ -101,7 +101,6 @@ export async function mount(ctx) {
     if (!district.value || saving || loading) return;
     const [regionCode, districtCode] = JSON.parse(district.value);
     const sameScope = date.value === scope.date && regionCode === scope.regionCode && districtCode === scope.districtCode;
-    if (!sameScope && activityDraft.size && !confirmAction('저장하지 않은 활동 상태가 있습니다. 조회 조건을 바꾸시겠습니까?')) return;
     if (!sameScope) focusedTarget = '';
     scopeBinding?.capture();
     void load({ date: date.value, regionCode, districtCode }, { keepDraft: sameScope });
@@ -118,7 +117,7 @@ export async function mount(ctx) {
     } }, icon({ activities: 'activity', targets: 'people', report: 'file', deletions:'file' }[key]), label));
   const tabs = h('div', { class: 'daily-report-tabs', role: 'tablist', 'aria-label': '전도 일보 보기' }, tabButtons);
   styleStatusTabs(tabs);
-  clear(ctx.container).append(filter, status, tabs, confirmation, content);
+  clear(ctx.container).append(filter, status, confirmation, tabs, content);
 
   function activateTab(index, focus = false) {
     if (loading || saving) return;
@@ -691,8 +690,9 @@ export async function mount(ctx) {
 
   function renderConfirmationControls() {
     const region=confirmations.regions.find(r=>r.regionCode===scope.regionCode);
+    let selected;
     if(scope.districtCode&&context) {
-      const selected=h('section',{class:'panel daily-district-confirmation'},h('strong',{text:scope.date+' · '+(context.districts.find(d=>d.regionCode===scope.regionCode&&d.districtCode===scope.districtCode)?.name||'선택 구역')}));
+      selected=h('section',{class:'panel daily-district-confirmation'},h('strong',{text:scope.date+' · '+(context.districts.find(d=>d.regionCode===scope.regionCode&&d.districtCode===scope.districtCode)?.name||'선택 구역')}));
       if(context.confirmed) {
         selected.append(h('p',{class:'muted',text:isAdmin
           ? (region?.finalized?'최종 확정된 일보입니다. 관리자는 확정 상태를 유지한 채 수정할 수 있습니다.':'구역 일보가 확정되었습니다. 관리자는 확정을 취소하지 않고 수정할 수 있습니다.')+' '+targetDraftHelp()
@@ -703,7 +703,6 @@ export async function mount(ctx) {
         selected.append(h('p',{class:'muted',text:targetDraftHelp()+' 확정 취소는 이미 반영된 원본을 자동 복원하지 않습니다.'}));
         if(writeGranted) selected.append(action('구역 일보 확정',()=>changeConfirmation('confirm',scope,scope.date+' 구역 일보를 확정하시겠습니까? 확정 후에는 확정을 취소해야 수정할 수 있습니다.'),'primary'));
       }
-      confirmation.append(selected);
     }
     if(isAdmin) for(const region of confirmations.regions) {
       const done=region.districts.filter(d=>d.confirmed).length;
@@ -714,12 +713,12 @@ export async function mount(ctx) {
         h('header',{},h('div',{},h('strong',{text:region.name+' 확정 현황'}),h('p',{class:'muted',text:done+' / '+region.districts.length+'개 구역 확정'})),finalButton),
         h('div',{class:'daily-confirmation-districts'},region.districts.map(d=>action(d.name+' · '+(d.confirmed?'확정':'미확정'),()=>{
           if(saving||loading) return;
-          if(activityDraft.size&&!confirmAction('저장하지 않은 활동 상태가 있습니다. 조회 구역을 바꾸시겠습니까?')) return;
           focusedTarget='';
           void load({date:scope.date,regionCode:d.regionCode,districtCode:d.districtCode});
         },d.confirmed?'small daily-district-confirmed':'small ghost'))),
         region.finalized?badge('최종 확정','ok'):h('p',{class:'muted daily-finalization-help',text:'관리자는 구역별 확정 여부와 관계없이 저장된 자료를 최종 확정할 수 있습니다.'})));
     }
+    if(selected) confirmation.append(selected);
   }
 
   function renderView() {

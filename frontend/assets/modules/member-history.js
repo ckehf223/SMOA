@@ -184,16 +184,26 @@ export async function mountFindingDetail(ctx, container) {
   }
 }
 
-function findingBreakdown(data) {
-  return h('div', {}, h('div', { class: 'performance-result-scope' }, h('strong', { text: dateRange(data.period) })),
-    reportCards([['찾기 합계', `${reportNumber(data.findings)}건`], ['장소 미입력', `${reportNumber(data.missingPlaces)}건`],
-      ['시간 미입력', `${reportNumber(data.missingTimes)}건`]], '찾기 입력 현황'),
-    reportTable('장소·시간대·요일별 창출 점수', [
+function findingScoreTable(data) {
+  const block = reportTable('장소·시간대·요일별 창출 점수', [
       { key: 'place', label: '찾은 장소' }, { label: '시간대', render: row => hourText(row.hour) },
       { key: 'weekday', label: '요일' }, { key: 'findings', label: '찾B' }, { key: 'findA', label: '찾A' },
       { key: 'habB', label: '합B' }, { label: '점수', render: row => reportNumber(row.score) + '점' },
     ], data.scores || [], '조회 조건에 해당하는 찾기 기록이 없습니다.',
-    '기간 동안 찾은 대상자의 첫 찾기 장소·시간대·요일에 찾B 1점, 조회 종료일까지 도달한 찾A 2점과 합B 3점을 더합니다.'),
+    '기간 동안 찾은 대상자의 첫 찾기 장소·시간대·요일에 찾B 1점, 조회 종료일까지 도달한 찾A 2점과 합B 3점을 더합니다.');
+  block.classList.add('member-finding-score');
+  const title = block.querySelector(':scope > h3');
+  const description = block.querySelector(':scope > p');
+  block.prepend(h('header', { class: 'member-finding-score-header', 'data-table-controls-host': '' },
+    h('div', { class: 'member-finding-score-heading' }, title, description)));
+  return block;
+}
+
+function findingBreakdown(data) {
+  return h('div', {}, h('div', { class: 'performance-result-scope' }, h('strong', { text: dateRange(data.period) })),
+    reportCards([['찾기 합계', `${reportNumber(data.findings)}건`], ['장소 미입력', `${reportNumber(data.missingPlaces)}건`],
+      ['시간 미입력', `${reportNumber(data.missingTimes)}건`]], '찾기 입력 현황'),
+    findingScoreTable(data),
     h('section', { class: 'panel member-history-panel', 'aria-label': '요일별 찾기' },
       h('header', { class: 'performance-insight-head' }, h('div', {}, h('h2', { text: '요일별 찾기' }),
         h('p', { text: '요일을 펼치면 장소별 1시간 단위 기록을 볼 수 있습니다.' }))),
