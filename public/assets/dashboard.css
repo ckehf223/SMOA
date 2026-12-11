@@ -987,7 +987,7 @@
   .dashboard-period-navigation {
     flex-wrap: wrap;
   }
-  .dashboard-anchor > span {
+  .dashboard-anchor > span:not(.smoa-date-control) {
     display: none;
   }
   .dashboard-scope {

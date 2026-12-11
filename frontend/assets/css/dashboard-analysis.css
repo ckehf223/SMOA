@@ -134,9 +134,6 @@
 .dashboard-analysis .dashboard-bar-track::-moz-progress-bar { background: var(--d-accent); }
 
 @media (max-width: 760px) {
-  .dashboard-root.dashboard-analysis .dashboard-period-navigation:not(.dashboard-custom-period) {
-    grid-template-columns: 44px minmax(0, 1fr) 44px;
-  }
   .dashboard-analysis .dashboard-period-caption .btn { min-block-size: 44px; }
   .dashboard-analysis .dashboard-trend-inspector { grid-template-columns: minmax(0, 1fr); }
   .dashboard-analysis .dashboard-reading-detail summary,
@@ -239,10 +236,16 @@
 .dashboard-extra-panel > summary small { margin-inline-start: auto; color: var(--d-muted); font-weight: 500; }
 
 @media (max-width: 760px) {
-  .dashboard-analysis .dashboard-period-navigation:not(.dashboard-custom-period):not([hidden]) {
-    grid-template-columns: 38px minmax(0, 1fr) 38px auto;
+  .dashboard-root.dashboard-analysis .dashboard-period-navigation:not(.dashboard-custom-period):not([hidden]) {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px auto;
+    align-items: center;
+    gap: 6px;
   }
-  .dashboard-analysis .dashboard-period-navigation > button.icon { min-width: 38px; }
+  .dashboard-analysis .dashboard-period-navigation > button.icon { min-width: 44px; padding-inline: 0; }
+  .dashboard-analysis .dashboard-anchor { min-width: 0; }
+  .dashboard-analysis .dashboard-anchor > .smoa-date-control,
+  .dashboard-analysis .dashboard-anchor input { width: 100%; min-width: 0; }
   .dashboard-analysis .dashboard-current-period { padding-inline: 6px; }
   .dashboard-analysis .dashboard-trend-panel .panel-head { flex-wrap: wrap; }
 }
@@ -254,13 +257,18 @@
   .dashboard-analysis .dashboard-period-scope { text-align: start; }
 }
 
-@media (max-width: 760px) {
-  .dashboard-root.dashboard-analysis .dashboard-period-navigation:not(.dashboard-custom-period):not([hidden]) { grid-template-columns: 38px minmax(0, 1fr) 38px auto auto; }
-  .dashboard-root.dashboard-analysis .dashboard-period-navigation > .ghost { grid-column: auto; }
-}
 @media (max-width: 440px) {
-  .dashboard-root.dashboard-analysis .dashboard-period-navigation:not(.dashboard-custom-period):not([hidden]) { grid-template-columns: 38px minmax(0, 1fr) minmax(0, 1fr) 38px; }
-  .dashboard-analysis .dashboard-anchor { grid-column: 2 / 4; }
-  .dashboard-root.dashboard-analysis .dashboard-period-navigation > .ghost { grid-row: 2; grid-column: 2; justify-self: stretch; }
-  .dashboard-root.dashboard-analysis .dashboard-period-navigation > .dashboard-current-period { grid-column: 3; }
+  .dashboard-root.dashboard-analysis .dashboard-period-navigation:not(.dashboard-custom-period):not([hidden]) { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+  .dashboard-root.dashboard-analysis .dashboard-period-navigation > .dashboard-current-period { grid-column: 1 / -1; }
+}
+
+@container dashboard-controls (max-width: 570px) {
+  .dashboard-analysis .dashboard-scope {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: 100%;
+    gap: 8px;
+  }
+  .dashboard-analysis .dashboard-scope > select { grid-column: 1 / -1; width: 100%; min-width: 0; }
+  .dashboard-analysis .dashboard-scope > .btn { width: 100%; white-space: nowrap; }
 }

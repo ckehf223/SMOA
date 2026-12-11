@@ -40,22 +40,12 @@ h1, h2, h3 { letter-spacing: -.02em; }
 }
 .shell-body .panel { border-radius: var(--radius); }
 
-/* ---------- 버튼 ---------- */
-.btn {
-  border-radius: var(--radius-control);
-  box-shadow: var(--shadow-xs);
-  letter-spacing: -.003em;
-  transition:
-    background-color var(--motion-fast) ease, border-color var(--motion-fast) ease,
-    color var(--motion-fast) ease, box-shadow var(--motion-fast) ease, transform .08s ease;
+/* 버튼·태그의 크기·평면 표현은 기존 app.css와 각 업무 화면을 따른다.
+   새 팔레트는 유지하고, 새 본문 글꼴의 폭·자간이 조작 요소에 전파되지 않게 한다. */
+.btn, .badge {
+  font-family: "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  letter-spacing: normal;
 }
-.btn:active:enabled { transform: translateY(1px); box-shadow: none; }
-.btn.primary {
-  box-shadow: 0 1px 2px hsl(var(--shadow-color) / 14%), inset 0 1px 0 rgb(255 255 255 / 14%);
-}
-.btn.primary:hover:enabled { box-shadow: 0 2px 8px color-mix(in srgb, var(--design-action) 32%, transparent), inset 0 1px 0 rgb(255 255 255 / 14%); }
-.btn.ghost, .btn:disabled { box-shadow: none; }
-.btn.danger:hover:enabled { background: var(--error-bg); }
 html .shell-body .btn:focus-visible,
 .auth-card .btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 
@@ -91,8 +81,6 @@ table.data td { border-bottom-color: var(--hairline); }
 table.data tbody tr { transition: background-color var(--motion-fast) ease; }
 
 /* ---------- 배지·안내 ---------- */
-.badge { font-weight: 600; letter-spacing: -.003em; padding: 2px 9px; }
-.badge.warn, .badge.ok, .badge.error { box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 22%, transparent); }
 .notice { border-radius: var(--radius); }
 .notice:is(.warn, .error, .ok) {
   border-color: color-mix(in srgb, currentColor 26%, transparent);
@@ -226,7 +214,6 @@ table.data tbody tr { transition: background-color var(--motion-fast) ease; }
   box-shadow: var(--shadow-lg);
 }
 .auth-card h2 { letter-spacing: -.03em; }
-.auth-card .btn.primary { font-size: 13px; }
 
 /* ---------- 좌우 기준선 통일 ----------
  * 화면마다 카드 안쪽 여백이 14·16·20·22px로 달라 제목 띠·조회 조건·표 제목의 왼쪽 선이 어긋났다.
@@ -274,15 +261,6 @@ html[data-density] .shell-body .calling-module { --calling-inset: var(--card-ins
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 4.5%), var(--shadow-sm);
 }
 :root[data-theme="dark"] .shell-body dialog { box-shadow: inset 0 1px 0 rgb(255 255 255 / 5%), var(--shadow-lg), 0 0 0 1px color-mix(in srgb, var(--design-nav-marker) 14%, transparent); }
-:root[data-theme="dark"] .btn.primary {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--design-action) 86%, #ffffff), var(--design-action));
-  border-color: color-mix(in srgb, var(--design-action) 70%, #ffffff);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 28%), 0 2px 10px color-mix(in srgb, var(--design-action) 28%, transparent);
-}
-:root[data-theme="dark"] .btn.primary:hover:enabled {
-  background: linear-gradient(180deg, color-mix(in srgb, var(--design-action-hover) 86%, #ffffff), var(--design-action-hover));
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / 30%), 0 4px 22px color-mix(in srgb, var(--design-action) 45%, transparent);
-}
 :root[data-theme="dark"] .workarea .top-status {
   background: color-mix(in srgb, var(--panel) 62%, transparent);
   border-color: color-mix(in srgb, var(--line) 70%, var(--design-nav-marker));
@@ -339,11 +317,6 @@ html[data-density] .shell-body .calling-module { --calling-inset: var(--card-ins
     linear-gradient(135deg, #050505, #1b1b1b 62%, #0a0a0a);
 }
 :root[data-design="black"][data-theme="dark"] .program-page > .page-head { border-color: #2e2e2e; box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), 0 14px 40px rgb(0 0 0 / 60%); }
-:root[data-design="black"][data-theme="dark"] .btn.primary {
-  background: linear-gradient(180deg, #ffffff, #dcdcdc);
-  border-color: #ffffff;
-  box-shadow: 0 0 0 1px rgb(255 255 255 / 20%), 0 4px 18px rgb(255 255 255 / 14%);
-}
 :root[data-design="black"][data-theme="dark"] .sidenav a[aria-current="page"] {
   background: #f5f5f5; color: #000000; box-shadow: 0 0 20px rgb(255 255 255 / 12%);
 }
@@ -363,10 +336,6 @@ html[data-density] .shell-body .calling-module { --calling-inset: var(--card-ins
     radial-gradient(380px 220px at 30% 140%, rgb(110 231 183 / 40%), transparent 70%),
     linear-gradient(120deg, #0b3324 0%, #17704b 58%, #3aa775 100%);
 }
-:root[data-design="sage"]:not([data-theme="dark"]) .btn.primary {
-  background: linear-gradient(180deg, #2a8a62, #1b6a4b);
-  border-color: #17603f;
-}
 :root[data-design="sage"] .shell-body .panel:not(.workbench-scoreboard) { border-top-color: color-mix(in srgb, var(--green) 38%, var(--line)); }
 
 /* ---------- 따뜻한 샌드: 선셋 ---------- */
@@ -382,10 +351,6 @@ html[data-density] .shell-body .calling-module { --calling-inset: var(--card-ins
   background:
     radial-gradient(460px 220px at 92% -30%, rgb(253 224 71 / 45%), transparent 70%),
     linear-gradient(115deg, #4a170a 0%, #a7401a 42%, #dd7a35 78%, #efae5f 100%);
-}
-:root[data-design="sand"]:not([data-theme="dark"]) .btn.primary {
-  background: linear-gradient(180deg, #c8622d, #a7461d);
-  border-color: #933c18;
 }
 :root[data-design="sand"] .program-page > .page-head .page-title { letter-spacing: -.03em; }
 :root[data-design="sand"][data-theme="dark"] .program-page > .page-head .page-title,
@@ -405,16 +370,6 @@ html[data-density] .shell-body .calling-module { --calling-inset: var(--card-ins
     radial-gradient(420px 240px at 95% -20%, rgb(244 114 182 / 60%), transparent 70%),
     radial-gradient(380px 220px at 0% 130%, rgb(34 211 238 / 35%), transparent 72%),
     linear-gradient(118deg, #1e1b4b 0%, #4338ca 50%, #7c3aed 100%);
-}
-:root[data-design="slate"] .btn.primary {
-  background: linear-gradient(135deg, #5b50f0, #8b5cf6);
-  border-color: #5b50f0;
-  color: #ffffff;
-}
-:root[data-design="slate"][data-theme="dark"] .btn.primary {
-  background: linear-gradient(135deg, #8b7dff, #c084fc);
-  border-color: #a99bff;
-  color: #0c0828;
 }
 :root[data-design="slate"] .sidenav a[aria-current="page"] {
   color: var(--green);

@@ -6,14 +6,20 @@
 
 :root[data-theme="dark"] .region-analysis { --region-negative: #f4bc82; }
 
-.region-analysis .business-results:has(> .region-kpis) {
+html .shell-body .region-analysis .business-results:has(> .region-kpis) {
   padding: 0;
   border: 0;
   background: transparent;
+  box-shadow: none;
 }
 
-.region-analysis .region-summary-tabs { display: flex; flex-wrap: wrap; max-width: none; }
+.region-analysis .region-summary-tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: none; }
 .region-analysis .region-summary-tabs > .btn { flex: 0 1 auto; padding-inline: 13px; }
+.region-analysis .region-analysis-views { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+html .shell-body .region-analysis .detail-switch > .btn { border-color: transparent; background: transparent; box-shadow: none; }
+html .shell-body .region-analysis .detail-switch > .btn[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: transparent; }
+html .shell-body .region-analysis .detail-switch > .btn:not(.primary):not(.danger):not(.calling-target-link):hover:enabled { border-color: transparent; }
+html .shell-body .region-analysis .detail-switch > .btn[aria-pressed="true"]:not(.primary):hover:enabled { background: var(--primary); color: var(--primary-text); }
 .region-analysis .business-filters form.dashboard-reading-filters > .field { max-inline-size: none; min-width: 0; }
 .region-analysis .business-filters form .report-period { min-width: 0; inline-size: auto; }
 @container region-overview (min-width: 760px) {
@@ -291,6 +297,8 @@
 }
 
 @container region-overview (max-width: 560px) {
+  .region-analysis .region-summary-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .region-analysis .region-summary-tabs > .btn:last-child { grid-column: 1 / -1; }
   .region-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .region-kpi { min-block-size: 116px; padding: 10px; }
   .region-kpi-heading { gap: 4px; }

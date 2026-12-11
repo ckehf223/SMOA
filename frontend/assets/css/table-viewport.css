@@ -114,6 +114,9 @@
   vertical-align: middle;
   border-inline-end: 1px solid var(--line);
 }
+/* The viewport owns the outside edge; each cell draws only an internal divider. */
+.table-scroll-viewport > .smoa-grid > :is(thead, tbody, tfoot) > tr > :is(th, td):last-child { border-inline-end-width: 0; }
+.table-scroll-viewport > .smoa-grid > thead > tr > th { box-shadow: none; }
 .table-scroll-viewport > .smoa-grid > :is(tbody, tfoot) > tr > :is(th, td) {
   position: static !important;
   padding-inline: 6px;

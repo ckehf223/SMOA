@@ -2,14 +2,15 @@
 .district-report-filters { display: grid; grid-template-columns: minmax(9rem, 14rem) minmax(8rem, 14rem) minmax(8rem, 14rem) max-content; align-items: end; gap: 8px 12px; }
 .district-report-filters > .field { min-inline-size: 0; margin: 0; }
 .district-report-filters > .field :is(input, select) { inline-size: 100%; min-inline-size: 0; }
-.district-report-filter-actions { display: flex; gap: 6px; }
+.district-report-filter-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.district-report-filter-actions .btn { white-space: nowrap; }
 .district-report-filter-actions .btn { padding-inline: 12px; }
 .district-report-overview-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 9px 12px; }
 .district-report-overview-head .district-report-section-title { flex-direction: column; margin: 0; }
 .district-report-overview-head select { min-inline-size: min(12rem, 100%); }
 .district-report-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 12px 0 0; }
 .district-report-kpis > div { min-inline-size: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--design-table-row, var(--panel)); padding: 7px 9px; }
-.district-report-kpis dt { color: var(--muted); font-size: 13px; }
+.district-report-kpis dt { color: var(--muted); font-size: 13px; word-break: keep-all; overflow-wrap: anywhere; }
 .district-report-kpis dd { margin: 0; color: var(--text); font-size: 23px; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .district-report-sheet { min-inline-size: 0; margin-block: 0 14px; scroll-margin-block-start: 1rem; }
 .district-report-section-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 10px; margin-bottom: 8px; }
@@ -70,11 +71,16 @@
 .district-comparison-unknown { height: 9px; border: 1px dashed var(--line); border-radius: 4px; }
 .district-comparison-scale { margin: 8px 0 0; font-size: .8rem; }
 
+@media (min-width: 721px) and (max-width: 1200px) {
+  .district-report-filters { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .district-report-filter-actions { grid-column: 1 / -1; justify-content: flex-end; }
+}
+
 @media (max-width: 720px) {
   .district-report-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .district-report-date { grid-row: 1; }
-  .district-report-filter-actions { grid-column: 2; grid-row: 1; justify-content: flex-end; }
-  .district-report-filter-actions .btn { padding-inline: 9px; }
+  .district-report-date { grid-column: 1 / -1; }
+  .district-report-filter-actions { grid-column: 1 / -1; }
+  .district-report-filter-actions .btn { flex: 1 1 auto; padding-inline: 9px; }
   .district-daily-report :is(input, select), .district-report-filter-actions .btn { min-block-size: 44px; }
   .district-report-overview { display: grid; grid-template-areas: 'heading' 'kpis' 'jump' 'hint'; gap: 8px; }
   .district-report-overview-head { display: contents; }
