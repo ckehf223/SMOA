@@ -129,6 +129,62 @@
          WHERE PATTERN_ID = #{group} AND BASE_CODE = #{code} AND <include refid="codeVersion"/> = #{version}
     </update>
 
+    <select id="selectCodeForUpdate" resultType="map">
+        SELECT CODE_NAME_HAN AS name, <include refid="codeVersion"/> AS version
+          FROM CDBASE WHERE PATTERN_ID=#{group} AND BASE_CODE=#{code} FOR UPDATE
+    </select>
+
+    <select id="countCodeReferences" resultType="long">
+        SELECT
+        <choose>
+            <when test="group == 'CA01'">
+                (SELECT COUNT(*) FROM CALLING WHERE CALL_SEQ=#{code}) +
+                (SELECT COUNT(*) FROM CALLING_ASSIGN WHERE CALL_SEQ=#{code})
+            </when>
+            <when test="group == 'PS01'">(SELECT COUNT(*) FROM PSMSTR WHERE TITLE_CODE IN (#{code},#{name}))</when>
+            <when test="group == 'PS02'">
+                (SELECT COUNT(*) FROM PSMSTR WHERE BAN_CODE IN (#{code},#{name})) +
+                (SELECT COUNT(*) FROM ACTIVE_MSTR WHERE BAN_CODE IN (#{code},#{name})) +
+                (SELECT COUNT(*) FROM TARGET_VALUE WHERE BAN_CODE IN (#{code},#{name})) +
+                (SELECT COUNT(*) FROM DAILY_EVANGELISM_TARGET_LOG WHERE BAN_CODE IN (#{code},#{name})) +
+                (SELECT COUNT(*) FROM PERSON_MSTR WHERE TEACHER_BAN IN (#{code},#{name})
+                  OR INTRO_CLASS_NAME IN (#{code},#{name}) OR TEACHER_CLASS_NAME IN (#{code},#{name}))
+            </when>
+            <when test="group == 'PS03'">(SELECT COUNT(*) FROM PSMSTR WHERE JOB_CODE IN (#{code},#{name}))</when>
+            <when test="group == 'PS04'">
+                (SELECT COUNT(*) FROM PERSON_MSTR WHERE SEX_CODE IN (#{code},#{name})) +
+                (SELECT COUNT(*) FROM CALLING_SHEET WHERE SEX_CODE IN (#{code},#{name})) +
+                (SELECT COUNT(*) FROM YEOBEAK_APPLICATION WHERE SEX_CODE IN (#{code},#{name}))
+            </when>
+            <when test="group == 'AT01'">(SELECT COUNT(*) FROM LOCAL_ACTIVE_LOG WHERE ACTIVE_LOG_TYPE IN (#{code},#{name}))</when>
+            <when test="group == 'AT02'">
+                (SELECT COUNT(*) FROM PERSON_MSTR WHERE TYPE2 IN (#{code},#{name}) OR SOURCE_TYPE2 IN (#{code},#{name})) +
+                (SELECT COUNT(*) FROM DAILY_EVANGELISM_TARGET_LOG WHERE TYPE2 IN (#{code},#{name})) +
+                (SELECT COUNT(*) FROM ACTIVE_MSTR WHERE ACTIVE_TYPE IN (#{code},#{name}) OR ACTIVE_KIND_NAME IN (#{code},#{name}))
+            </when>
+            <when test="group == 'AT03'">
+                (SELECT COUNT(*) FROM PERSON_MSTR WHERE TYPE1 IN (#{code},#{name}) OR SOURCE_TYPE1 IN (#{code},#{name})) +
+                (SELECT COUNT(*) FROM DAILY_EVANGELISM_TARGET_LOG WHERE TYPE1 IN (#{code},#{name}))
+            </when>
+            <when test="group == 'AT04'">
+                (SELECT COUNT(*) FROM ACTIVE_REPORT WHERE TIME IN (#{code},#{name})) +
+                (SELECT COUNT(*) FROM MANAGER_REPORT WHERE TIME IN (#{code},#{name}))
+            </when>
+            <when test="group == 'AT05'">(SELECT COUNT(*) FROM TARGET_VALUE WHERE TYPE IN (#{code},#{name}))</when>
+            <when test="group == 'JD01'">
+                (SELECT COUNT(*) FROM PERSON_MSTR WHERE STATUS_CODE IN (#{code},#{name})) +
+                (SELECT COUNT(*) FROM DAILY_EVANGELISM_TARGET_LOG WHERE FROM_STAGE IN (#{code},#{name}) OR TO_STAGE IN (#{code},#{name})) +
+                (SELECT COUNT(*) FROM DISTRICT_DAILY_STOCK WHERE STOCK_CODE=#{code})
+            </when>
+            <otherwise>0</otherwise>
+        </choose>
+    </select>
+
+    <delete id="deleteCode">
+        DELETE FROM CDBASE
+         WHERE PATTERN_ID=#{group} AND BASE_CODE=#{code} AND <include refid="codeVersion"/>=#{version}
+    </delete>
+
     <sql id="goalVersion">
         SHA2(JSON_ARRAY(s.TARGET_ID, s.START_DATE, s.END_DATE, s.TYPE, s.BAN_CODE, s.ORG_MSTR_CODE, s.ORG_CODE,
                 s.CB_TARGET, s.MP_TARGET, s.CA_TARGET, s.HB_TARGET, s.HA_TARGET, s.YD_TARGET, s.BS_TARGET, s.SC_TARGET, s.SD_TARGET,

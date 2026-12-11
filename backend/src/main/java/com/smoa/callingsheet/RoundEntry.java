@@ -17,10 +17,19 @@ public record RoundEntry(String code, String label, String callerUserId, String 
     public static final Pattern CODE = Pattern.compile("[0-9A-Za-z_\\-\\p{IsHangul}]{1,30}");
     public static final int MAX_ROUNDS = 20;
     public static final String CODE_GROUP = "CA01";
-    public static final String SAME_DAY_CODE = "6";
+    public static final String SAME_DAY_CODE = "001";
     public static final String SAME_DAY_LABEL = "당일콜링";
     public static final List<String> DEFAULT_CODES = List.of("0", "1", "2", "3", "4", "5", SAME_DAY_CODE);
     public static final List<String> LOCAL_CODES = DEFAULT_CODES;
+
+    public static String canonicalCode(String code) {
+        return "6".equals(code) ? SAME_DAY_CODE : code;
+    }
+
+    public static boolean sameDay(String value) {
+        return value != null && List.of(SAME_DAY_CODE, "6", "당일", SAME_DAY_LABEL)
+                .contains(value.replaceAll("(?U)\\s+", ""));
+    }
 
     public RoundEntry(String code, String label, String callerUserId, String callerName) {
         this(code, label, callerUserId, callerName, null);

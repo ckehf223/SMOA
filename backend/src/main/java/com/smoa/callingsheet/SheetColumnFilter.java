@@ -18,7 +18,7 @@ public record SheetColumnFilter(String key, String roundCode, List<String> value
 
     public static SheetColumnFilter column(String key) {
         if (key != null && key.startsWith("round-")) {
-            String code = key.substring(6);
+            String code = RoundEntry.canonicalCode(key.substring(6));
             if (code.length() <= 20 && RoundEntry.CODE.matcher(code).matches())
                 return new SheetColumnFilter(key, code, List.of(), true);
         }

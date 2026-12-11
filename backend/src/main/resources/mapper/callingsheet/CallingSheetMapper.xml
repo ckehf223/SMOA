@@ -25,6 +25,7 @@
     <sql id="currentResult">(CASE WHEN A.CALL_ID IS NULL THEN COALESCE(S.CALL_RESULT, '')
         ELSE COALESCE(NULLIF(A.CALL_RESULT_RAW, ''), A.CALL_RESULT, '') END)</sql>
     <sql id="currentStatus">(CASE WHEN A.CALL_ID IS NULL THEN S.CALL_STATUS
+        WHEN A.CALL_SEQ IN ('001','6') THEN '당일콜링'
         WHEN A.CALL_SEQ = '0' THEN 'NEW'
         WHEN A.CALL_SEQ IN ('1','2','3','4','5') THEN CONCAT(A.CALL_SEQ, '차')
         WHEN A.CALL_SEQ = 'EXTRA' THEN '추가회차'

@@ -207,7 +207,8 @@ export function dateFields(values) {
   ];
 }
 
-export function editor(ctx, heading, fields, save, refresh, { framed = false, submitText = '저장' } = {}) {
+export function editor(ctx, heading, fields, save, refresh,
+  { framed = false, submitText = '저장', busyText = '저장 중…', successText = '저장되었습니다.' } = {}) {
   const status = h('p', { class: 'notice error', role: 'alert', hidden: true, tabindex: -1 });
   const submitLabel = h('span', { text: submitText });
   const submit = h('button', { type: 'submit', class: 'btn primary' }, framed && icon('check'), submitLabel);
@@ -223,7 +224,7 @@ export function editor(ctx, heading, fields, save, refresh, { framed = false, su
     cancel.disabled = true;
     if (close) close.disabled = true;
     form.setAttribute('aria-busy', 'true');
-    submitLabel.textContent = '저장 중…';
+    submitLabel.textContent = busyText;
     status.hidden = true;
     try {
       await save(queryValues(form));
@@ -239,7 +240,7 @@ export function editor(ctx, heading, fields, save, refresh, { framed = false, su
       return;
     }
     dialog.close();
-    ctx.toast('저장되었습니다.', 'ok');
+    ctx.toast(successText, 'ok');
     try { await refresh(); } catch (error) { ctx.toast(errorMessage(error), 'error'); }
   } },
   framed ? h('div', { class: 'business-editor-scroll' }, body, status) : [body, status],

@@ -31,6 +31,9 @@ import com.smoa.module.mapper.RecordsMapper;
 import com.smoa.organization.BusinessService.Filters;
 import com.smoa.organization.persistence.BusinessMapper;
 import com.smoa.permission.DistrictKey;
+import com.smoa.permission.ScopeType;
+import com.smoa.program.ProgramAction;
+import com.smoa.callingsheet.RoundEntry;
 import com.smoa.records.HistoryEntry;
 import com.smoa.records.RecordRepository;
 import com.smoa.scope.ScopeEnforcer;
@@ -76,6 +79,11 @@ public class BusinessWriteService {
         if (input.sortOrder() == null || input.sortOrder() < 0) {
             throw ApiException.badRequest("INVALID_CODE_ORDER", "표시 순서는 0 이상의 정수로 입력해 주세요.");
         }
+        if ("CA01".equalsIgnoreCase(group) && ("6".equals(code) || RoundEntry.sameDay(input.name()))
+                && !RoundEntry.SAME_DAY_CODE.equals(code)) {
+            throw ApiException.badRequest("SAME_DAY_CODE_REQUIRED", "당일콜링은 CA01의 001 코드를 사용해 주세요.");
+        }
+        records.lockBusinessWrites(library.id(), AuditStamp.current());
         var row = new LinkedHashMap<String, Object>();
         row.put("group", group);
         row.put("code", code);
@@ -88,6 +96,29 @@ public class BusinessWriteService {
         } catch (DuplicateKeyException error) {
             throw ApiException.conflict("CODE_EXISTS", "이 그룹에 같은 코드가 이미 있습니다.");
         }
+        return Map.of("groupCode", group, "code", code);
+    }
+
+    public Map<String, String> deleteCode(AccessGrant grant, String group, String code, String version) {
+        if (grant.scope().type() != ScopeType.ALL
+                || !grant.canAll("codes", ProgramAction.ACCESS, ProgramAction.READ, ProgramAction.WRITE))
+            throw ApiException.forbidden("CODE_DELETE_SCOPE", "전체 구역 범위와 공통코드 편집 권한이 필요합니다.");
+        if (group == null || code == null || !group.matches("[A-Za-z0-9_-]{1,60}")
+                || !code.matches("[A-Za-z0-9_-]{1,60}") || version == null || !version.matches("[a-fA-F0-9]{64}"))
+            throw ApiException.badRequest("INVALID_CODE", "삭제할 코드와 조회 정보를 확인해 주세요.");
+        group = group.toUpperCase(java.util.Locale.ROOT);
+        records.lockBusinessWrites(library.id(), AuditStamp.current());
+        var row = new LinkedHashMap<String, Object>();
+        row.put("group", group); row.put("code", code); row.put("version", version);
+        var current = mapper.selectCodeForUpdate(row);
+        if (current == null) throw ApiException.notFound("공통코드를 찾을 수 없습니다.");
+        if (!version.equals(text(current, "version"))) checkRows(0);
+        if ("CA01".equals(group) && RoundEntry.DEFAULT_CODES.contains(code))
+            throw ApiException.conflict("REQUIRED_CODE", "기본 콜링 차수는 삭제할 수 없습니다.");
+        row.put("name", current.get("name"));
+        if (mapper.countCodeReferences(row) > 0)
+            throw ApiException.conflict("CODE_IN_USE", "업무 자료에서 사용 중인 코드입니다. 참조 자료를 먼저 정리해 주세요.");
+        checkRows(mapper.deleteCode(row));
         return Map.of("groupCode", group, "code", code);
     }
 

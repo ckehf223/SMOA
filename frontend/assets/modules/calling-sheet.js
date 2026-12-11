@@ -94,12 +94,13 @@ export async function mount(ctx) {
   root.append(notice('info', '콜링시트 설정을 불러오는 중입니다.'));
   const [opts,calendar] = await Promise.all([ctx.api.get(`${BASE}/options`),ctx.api.get('/api/auth/calendar').catch(()=>({}))]);
   opts.sortKeys = opts.sortKeys.filter(key => key !== 'assignedUserName');
-  const sameDayFirst = rounds => [...rounds].sort((a,b) => Number(b.code === '6') - Number(a.code === '6'));
+  const sameDayFirst = rounds => [...rounds].sort((a,b) => Number(b.code === '001') - Number(a.code === '001'));
   opts.defaultRounds = sameDayFirst(opts.defaultRounds);
   if (opts.rounds) opts.rounds = sameDayFirst(opts.rounds);
   const today = opts.today || dayInKorea();
   let pinThrough = 'callResult';
   try { pinThrough = localStorage.getItem(PIN_STORAGE_KEY) ?? pinThrough; } catch {}
+  if (pinThrough === 'round-6') pinThrough = 'round-001';
   let selectedMember = ctx.viewState?.get('sheet-selected-member', null);
   let recentCallers = ctx.viewState?.get('sheet-recent-callers-v1', []) || [];
   recentCallers = Array.isArray(recentCallers) ? [...new Set(recentCallers.filter(id => typeof id === 'string'))].slice(0, 5) : [];
@@ -156,6 +157,8 @@ export async function mount(ctx) {
   ];
 
   let activeView = mainViews.find(view => view.key === ctx.viewState?.get('sheet-activev3', 'all')) || mainViews[0];
+  const previousQuery = ctx.viewState?.get('sheet-queryv3-found', {});
+  if (previousQuery?.roundCode === '6') ctx.viewState.set('sheet-queryv3-found', { ...previousQuery, roundCode:'001' });
   const remembered=ctx.viewState?.bind('sheet-queryv3-found',controls);
   let visibleResult;
   let page = 1;
@@ -165,6 +168,10 @@ export async function mount(ctx) {
   let applied = {};
   const savedColumns = Object.fromEntries(Object.entries(ctx.viewState?.get('sheet-columns',{}) || {})
     .filter(([key]) => key !== 'assignedUserName'));
+  if (savedColumns['round-6']) {
+    savedColumns['round-001'] ??= savedColumns['round-6'];
+    delete savedColumns['round-6'];
+  }
   const headerFilters=createColumnFilters({ctx,root,getQuery:()=>applied,initial:savedColumns,
     labelValue:(key,value)=>!value ? '(빈칸)' : key==='district' ? districtNames.get(value)||value.replace(DISTRICT_SEPARATOR,' · ')
       : key==='callStatus' ? statusLabel(value) : key==='phone' ? '끝 '+value : value,

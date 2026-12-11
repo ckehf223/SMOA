@@ -146,7 +146,10 @@ public class CallingSheetService {
     private Map<String, String> roundCodes() {
         Map<String, String> codes = new LinkedHashMap<>();
         reference.displayCodes(RoundEntry.CODE_GROUP).forEach((code, name) -> {
-            if (code.length() <= 20 && RoundEntry.CODE.matcher(code).matches()) codes.put(code, name);
+            if (code.length() <= 20 && RoundEntry.CODE.matcher(code).matches()) {
+                String canonical = RoundEntry.canonicalCode(code);
+                codes.put(canonical, RoundEntry.SAME_DAY_CODE.equals(canonical) ? RoundEntry.SAME_DAY_LABEL : name);
+            }
         });
         if (codes.isEmpty() && !repository.assignmentOnly()) {
             RoundEntry.LOCAL_CODES.forEach(code -> codes.put(code, RoundEntry.defaultLabel(code)));
@@ -578,7 +581,7 @@ public class CallingSheetService {
             if (!(codeRaw instanceof String code) || !RoundEntry.CODE.matcher(code.strip()).matches()) {
                 throw ApiException.badRequest("INVALID_ROUNDS", "회차 코드가 올바르지 않습니다(영문·숫자·한글·_- 30자).");
             }
-            code = code.strip();
+            code = RoundEntry.canonicalCode(code.strip());
             if (!codes.add(code)) {
                 throw ApiException.badRequest("INVALID_ROUNDS", "같은 회차 코드가 중복되었습니다.");
             }
@@ -870,7 +873,7 @@ public class CallingSheetService {
             throw ApiException.badRequest("INVALID_QUERY", "지역과 구역을 함께 지정하세요.");
         }
         String q = trimOrNull(params.get("q"), 100);
-        String roundCode = trimOrNull(params.get("roundCode"), 30);
+        String roundCode = RoundEntry.canonicalCode(trimOrNull(params.get("roundCode"), 30));
         if (roundCode != null && !RoundEntry.CODE.matcher(roundCode).matches()) {
             throw ApiException.badRequest("INVALID_QUERY", "회차 조건이 올바르지 않습니다.");
         }

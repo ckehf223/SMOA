@@ -21,6 +21,12 @@ public interface BusinessMapper {
 
     int updateCode(Map<String, Object> row);
 
+    Map<String, Object> selectCodeForUpdate(Map<String, Object> row);
+
+    long countCodeReferences(Map<String, Object> row);
+
+    int deleteCode(Map<String, Object> row);
+
     List<Map<String, Object>> selectGoals(Map<String, Object> query);
 
     List<Map<String, Object>> selectMatchingGoalPeriods(Map<String, Object> query);

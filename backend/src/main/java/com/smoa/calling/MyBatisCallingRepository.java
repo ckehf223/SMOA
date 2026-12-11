@@ -218,6 +218,8 @@ class MyBatisCallingRepository implements CallingRepository {
 
     private static Round round(Map<String, Object> row) {
         String code = value(row, "roundCode");
+        if (com.smoa.callingsheet.RoundEntry.sameDay(code))
+            return new Round(5, com.smoa.callingsheet.RoundEntry.SAME_DAY_LABEL);
         if ("EXTRA".equals(code)) return new Round(5, null);
         if ("5".equals(code)) return new Round(5, "5차");
         if (code != null && code.matches("[0-4]")) return new Round(Integer.parseInt(code), null);
@@ -227,6 +229,8 @@ class MyBatisCallingRepository implements CallingRepository {
     }
 
     private static String roundCode(Round round) {
+        if (com.smoa.callingsheet.RoundEntry.sameDay(round.name()))
+            return com.smoa.callingsheet.RoundEntry.SAME_DAY_CODE;
         if (round.name() == null) return round.number() == 5 ? "EXTRA" : Integer.toString(round.number());
         if ("5차".equals(round.name())) return "5";
         try {

@@ -29,12 +29,20 @@ import com.smoa.program.ProgramAction;
 @Profile({"local", "prod", "local-memory & calling-round-preview"})
 public class CallingSheetAttemptsService implements CallingSheetResultProjection {
     public record Input(Long rowVersion, String requestId, String roundCode, String date, String time,
-            String caller, String result, String notes) {}
+            String caller, String result, String notes) {
+        public Input { roundCode = RoundEntry.canonicalCode(roundCode); }
+    }
     public record EditInput(Long rowVersion, String roundCode, String callingId, Long callingVersion,
-            String date, String time, String caller, String result, String notes) {}
-    public record ResetInput(Long rowVersion, String roundCode, String revision) {}
+            String date, String time, String caller, String result, String notes) {
+        public EditInput { roundCode = RoundEntry.canonicalCode(roundCode); }
+    }
+    public record ResetInput(Long rowVersion, String roundCode, String revision) {
+        public ResetInput { roundCode = RoundEntry.canonicalCode(roundCode); }
+    }
     public record Pending(String action, String roundCode, String requestId, String callingId, Long callingVersion,
-            String revision, String date, String time, String caller, String result, String notes) {}
+            String revision, String date, String time, String caller, String result, String notes) {
+        public Pending { roundCode = RoundEntry.canonicalCode(roundCode); }
+    }
     public record BundleRow(Long id, Long rowVersion, Map<String,Object> fields,
             List<Map<String,Object>> rounds, List<Pending> attempts) {}
     private static final Comparator<CallingRecord> NEWEST = CallingAttempts.NEWEST
@@ -142,7 +150,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
                     sheet.foundDate() == null ? null : LocalDate.parse(sheet.foundDate()), false,
                     sheet.introducerId(), null, sheet.ageText());
             int number = Integer.parseInt(input.roundCode());
-            Round round = number == 6 ? new Round(5, RoundEntry.SAME_DAY_LABEL)
+            Round round = RoundEntry.SAME_DAY_CODE.equals(input.roundCode()) ? new Round(5, RoundEntry.SAME_DAY_LABEL)
                     : number == 5 ? new Round(5, "5차") : new Round(number, null);
             var record = new CallingRecord(null, 0, subject, date, time, caller, round,
                     CallingRules.parseOutcome(result, false), notes.isBlank() ? null : notes);

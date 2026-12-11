@@ -165,10 +165,15 @@ function codes(ctx) {
         }, refresh);
       };
       const canWrite = context.permissions?.write;
+      const remove = row => editor(context, '공통코드 삭제', [h('p', {
+        text: `${row.groupCode} / ${row.code} · ${row.name} 코드를 삭제하시겠습니까? 업무 자료에서 사용 중인 코드는 삭제할 수 없습니다.`,
+      })], () => context.api.del(`${endpoint}/${encodeURIComponent(row.groupCode)}/${encodeURIComponent(row.code)}?version=${encodeURIComponent(row.version)}`),
+      refresh, { submitText:'삭제', busyText:'삭제 중…', successText:'삭제되었습니다.' });
       const details = section(`${groupNames.get(values.group) || '공통코드'} (${items.length}건)`, [
           column('groupCode', '그룹', (row) => groupNames.get(row.groupCode) || row.groupCode),
           column('code', '코드'), column('name', '코드명'), column('sortOrder', '표시 순서'),
-          ...(canWrite ? [column('actions', '관리', row => action('수정', () => open(row), 'small'))] : []),
+          ...(canWrite ? [column('actions', '관리', row => h('div', { class:'actions' },
+            action('수정', () => open(row), 'small'), action('삭제', () => remove(row), 'small danger')))] : []),
         ], items);
       details.classList.add('panel', 'directory-detail');
       if (canWrite) details.firstElementChild.after(h('div', { class: 'actions' },

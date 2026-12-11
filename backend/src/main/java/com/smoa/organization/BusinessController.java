@@ -69,6 +69,12 @@ public class BusinessController {
         return write.saveCode(group, code, input, true);
     }
 
+    @DeleteMapping("/codes/data/items/{group}/{code}")
+    public Map<String, String> deleteCode(@PathVariable String group, @PathVariable String code,
+            @RequestParam String version) {
+        return write.deleteCode(CurrentAccount.require(), group, code, version);
+    }
+
     @GetMapping("/goals/data/list")
     public Map<String, Object> goals(@ModelAttribute Filters filters) {
         return service.goals(CurrentAccount.require(), filters);

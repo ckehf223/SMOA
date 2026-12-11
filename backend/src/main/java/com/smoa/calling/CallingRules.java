@@ -64,6 +64,8 @@ final class CallingRules {
             throw invalid("콜링 차수 또는 회차 이름을 확인해 주세요.");
         }
         String key = searchKey(label);
+        if (com.smoa.callingsheet.RoundEntry.sameDay(key))
+            return new Round(5, com.smoa.callingsheet.RoundEntry.SAME_DAY_LABEL);
         if (key.equals("추가") || legacyFifth && key.equals("5차")) return new Round(5, null);
         for (int i = 0; i < ROUNDS.size(); i++) {
             if (key.equals(Integer.toString(i)) || key.equals(ROUNDS.get(i))) return new Round(i, null);

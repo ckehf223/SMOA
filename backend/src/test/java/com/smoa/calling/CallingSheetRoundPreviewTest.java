@@ -22,29 +22,29 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
     @Test
     void combinedSaveAssignsAndRecordsMultipleRoundsThenEditsAndResetsWithoutDuplicates() throws Exception {
         var admin=loggedInAdmin();var sheet=create(admin,"가상 통합 저장","R1");String id=sheet.path("id").asText();
-        var six=new LinkedHashMap<String,Object>(body(sheet,"6","2026-12-09","17:00","부재"));six.remove("rowVersion");six.put("action","create");
+        var six=new LinkedHashMap<String,Object>(body(sheet,"001","2026-12-09","17:00","부재"));six.remove("rowVersion");six.put("action","create");
         var zero=new LinkedHashMap<String,Object>(body(sheet,"0","2026-12-09","23:00","만픽"));zero.remove("rowVersion");zero.put("action","create");
         var item=Map.of("id",id,"rowVersion",sheet.path("rowVersion").asLong(),"fields",Map.of("notes","함께 저장한 메모"),
-                "rounds",java.util.List.of(Map.of("code","6","callerEmployeeId","E-VIRT-2"),Map.of("code","0","callerEmployeeId","E-VIRT-2")),
+                "rounds",java.util.List.of(Map.of("code","001","callerEmployeeId","E-VIRT-2"),Map.of("code","0","callerEmployeeId","E-VIRT-2")),
                 "attempts",java.util.List.of(six,zero));
         admin.post(BASE+"/items/with-results",Map.of("items",java.util.List.of(item))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.resultsSaved").value(2));
         admin.post(BASE+"/items/with-results",Map.of("items",java.util.List.of(item))).andExpect(status().isConflict());
         var page=admin.json(admin.get(BASE+"/worksheet?q=가상 통합 저장").andExpect(status().isOk())).path("items").get(0);
         assertThat(page.path("attemptCount").asInt()).isEqualTo(2);
-        assertThat(page.path("roundResults").path("6").path("time").asText()).isEqualTo("17:00");
+        assertThat(page.path("roundResults").path("001").path("time").asText()).isEqualTo("17:00");
         assertThat(page.path("roundResults").path("0").path("time").asText()).isEqualTo("23:00");
         assertThat(page.path("notes").asText()).isEqualTo("함께 저장한 메모");
-        var prior=page.path("roundResults").path("6");
-        var edit=Map.of("action","edit","roundCode","6","callingId",prior.path("id").asText(),"callingVersion",prior.path("rowVersion").asLong(),
+        var prior=page.path("roundResults").path("001");
+        var edit=Map.of("action","edit","roundCode","001","callingId",prior.path("id").asText(),"callingVersion",prior.path("rowVersion").asLong(),
                 "date","2026-12-09","time","18:00","caller","가상 콜링자","result","재통화");
         admin.post(BASE+"/items/with-results",Map.of("items",java.util.List.of(Map.of("id",id,"rowVersion",page.path("rowVersion").asLong(),
                 "fields",Map.of("notes","수정도 함께"),"attempts",java.util.List.of(edit))))).andExpect(status().isOk());
         admin.get(MANAGE+"/items/"+prior.path("id").asText()).andExpect(jsonPath("$.result").value("재통화"));
         page=admin.json(admin.get(BASE+"/worksheet?q=가상 통합 저장").andExpect(status().isOk())).path("items").get(0);
-        var reset=Map.of("action","reset","roundCode","6","revision",page.path("roundRevisions").path("6").asText());
+        var reset=Map.of("action","reset","roundCode","001","revision",page.path("roundRevisions").path("001").asText());
         admin.post(BASE+"/items/with-results",Map.of("items",java.util.List.of(Map.of("id",id,"rowVersion",page.path("rowVersion").asLong(),
-                "rounds",java.util.List.of(Map.of("code","6","callerEmployeeId","E-VIRT-1")),"attempts",java.util.List.of(reset)))))
+                "rounds",java.util.List.of(Map.of("code","001","callerEmployeeId","E-VIRT-1")),"attempts",java.util.List.of(reset)))))
                 .andExpect(status().isOk());
         admin.get(BASE+"/worksheet?q=가상 통합 저장").andExpect(jsonPath("$.items[0].attemptCount").value(1))
                 .andExpect(jsonPath("$.items[0].roundResults.0.result").value("만픽"))
@@ -55,13 +55,13 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
     @Test
     void combinedSaveRequiresAssignmentAndRollsBackAllRowsAndReceiptsOnLateFailure() throws Exception {
         var admin=loggedInAdmin();var one=create(admin,"가상 묶음 첫째","R1");var two=create(admin,"가상 묶음 둘째","R1");
-        var result=new LinkedHashMap<String,Object>(body(one,"6","2026-12-09","17:00","부재"));result.remove("rowVersion");result.put("action","create");
+        var result=new LinkedHashMap<String,Object>(body(one,"001","2026-12-09","17:00","부재"));result.remove("rowVersion");result.put("action","create");
         var noCaller=Map.of("id",one.path("id").asText(),"rowVersion",one.path("rowVersion").asLong(),"fields",Map.of("notes","실패 시 보존"),"attempts",java.util.List.of(result));
         admin.post(BASE+"/items/with-results",Map.of("items",java.util.List.of(noCaller))).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("CALLER_REQUIRED"));
-        var first=Map.of("id",one.path("id").asText(),"rowVersion",one.path("rowVersion").asLong(),"rounds",java.util.List.of(Map.of("code","6","callerEmployeeId","E-VIRT-2")),"attempts",java.util.List.of(result));
+        var first=Map.of("id",one.path("id").asText(),"rowVersion",one.path("rowVersion").asLong(),"rounds",java.util.List.of(Map.of("code","001","callerEmployeeId","E-VIRT-2")),"attempts",java.util.List.of(result));
         var bad=new LinkedHashMap<>(result);bad.put("requestId",UUID.randomUUID().toString());bad.put("result","");
-        var second=Map.of("id",two.path("id").asText(),"rowVersion",two.path("rowVersion").asLong(),"rounds",java.util.List.of(Map.of("code","6","callerEmployeeId","E-VIRT-2")),"attempts",java.util.List.of(bad));
+        var second=Map.of("id",two.path("id").asText(),"rowVersion",two.path("rowVersion").asLong(),"rounds",java.util.List.of(Map.of("code","001","callerEmployeeId","E-VIRT-2")),"attempts",java.util.List.of(bad));
         admin.post(BASE+"/items/with-results",Map.of("items",java.util.List.of(first,second))).andExpect(status().isBadRequest());
         admin.get(BASE+"/items/"+one.path("id").asText()).andExpect(jsonPath("$.rowVersion").value(1))
                 .andExpect(jsonPath("$.rounds.length()").value(0)).andExpect(jsonPath("$.notes").value(""));
@@ -77,7 +77,7 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
         String id=sheet.path("id").asText();
         post(admin,sheet,"1","2026-12-08","17:23","부재");
         post(admin,item(admin,id),"1","2026-12-09","23:00","재통화");
-        post(admin,item(admin,id),"6","2026-12-08","18:00","만픽");
+        post(admin,item(admin,id),"001","2026-12-08","18:00","만픽");
         var page=admin.json(admin.get(BASE+"/worksheet?q=가상 수정 초기화").andExpect(status().isOk())).path("items").get(0);
         var prior=page.path("roundResults").path("1");
         String callId=prior.path("id").asText();
@@ -106,7 +106,7 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
         admin.get(MANAGE+"/items/"+callId).andExpect(status().isNotFound());
         admin.get(BASE+"/worksheet?q=가상 수정 초기화").andExpect(jsonPath("$.items[0].attemptCount").value(1))
                 .andExpect(jsonPath("$.items[0].callStatus").value("당일콜링"))
-                .andExpect(jsonPath("$.items[0].roundResults.6.result").value("만픽"))
+                .andExpect(jsonPath("$.items[0].roundResults.001.result").value("만픽"))
                 .andExpect(jsonPath("$.items[0].roundAttemptCounts.1").doesNotExist());
         admin.get(MANAGE+"/page?search=가상 수정 초기화").andExpect(jsonPath("$.total").value(1));
     }
@@ -133,14 +133,14 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
         var admin = loggedInAdmin();
         var sheet = create(admin, "가상 당일콜링", "R1");
         String id = sheet.path("id").asText();
-        var request = body(sheet, "6", "2026-12-09", "10:00", "부재");
+        var request = body(sheet, "001", "2026-12-09", "10:00", "부재");
         var receipt = admin.json(admin.post(BASE + "/items/" + id + "/attempts", request).andExpect(status().isCreated()));
         admin.post(BASE + "/items/" + id + "/attempts", request).andExpect(status().isCreated())
                 .andExpect(jsonPath("$.duplicate").value(true));
         admin.get(BASE + "/worksheet?q=가상 당일콜링").andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.items[0].attemptCount").value(1))
                 .andExpect(jsonPath("$.items[0].callStatus").value("당일콜링"))
-                .andExpect(jsonPath("$.items[0].roundResults.6.result").value("부재"));
+                .andExpect(jsonPath("$.items[0].roundResults.001.result").value("부재"));
         String callId = receipt.path("callingId").asText();
         var call = admin.json(admin.get(MANAGE + "/items/" + callId).andExpect(status().isOk()));
         assertThat(call.path("roundLabel").asText()).isEqualTo("당일콜링");
@@ -148,7 +148,7 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
                 "date","2026-12-09","caller","가상 콜링자","result","만픽","round","당일콜링"))
                 .andExpect(status().isOk());
         admin.get(BASE + "/items/" + id + "/attempts").andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].roundCode").value("6"))
+                .andExpect(jsonPath("$[0].roundCode").value("001"))
                 .andExpect(jsonPath("$[0].roundLabel").value("당일콜링"))
                 .andExpect(jsonPath("$[0].result").value("만픽"));
         admin.get(BASE + "/stats?q=가상 당일콜링&callStatus=당일콜링").andExpect(jsonPath("$.total").value(1));
