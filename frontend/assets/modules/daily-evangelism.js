@@ -1,5 +1,6 @@
 import { badge, clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
+import { programLinkAttrs } from '../js/app-route.js';
 import { openTargetEditor } from './target-editor.js';
 import { action, anyText, districtKey, districtSelect, editor, input } from './business-ui.js';
 import { calendarPeriod, reportScopeFromQuery } from './report-view.js';
@@ -383,11 +384,13 @@ export async function mount(ctx) {
         }
         if(!panel.isConnected)return;
         total.textContent=count(holdRows.length)+'건';
-        body.replaceChildren(h('p',{class:'muted',text:'구역에서 직접 보류한 대상자입니다. 복귀하면 오늘 날짜의 찾B로 등록됩니다.'}),
+        body.replaceChildren(h('p',{class:'muted',text:'구역에서 직접 보류한 건은 구역에서 복귀할 수 있습니다. 관리자승인 대기중인 신청은 조회만 가능하며 신청서 검토·배정에서 관리합니다.'}),
           holdRows.length?h('ul',{class:'daily-report-list'},holdRows.map(held=>h('li',{},
-        h('div',{},h('strong',{text:held.name}),badge('보류','warn'),h('span',{class:'muted',text:'보류일 '+held.date}),
-          held.reason?h('p',{class:'daily-held-reason',text:held.reason}):null),
-        writeGranted?action('찾B로 복귀',()=>restoreHold(held),'small primary'):null))):notice('info','구역에서 보류한 대상자가 없습니다.'));
+        h('div',{},h('strong',{text:held.name}),badge(held.kind==='QUALIFICATION_PENDING'?'관리자승인 대기중':'보류','warn'),h('span',{class:'muted',text:(held.kind==='QUALIFICATION_PENDING'?'신청일 ':'보류일 ')+held.date}),
+          held.reason?h('p',{class:'daily-held-reason',text:held.kind==='QUALIFICATION_PENDING'?'관리자 검토 후 승인되면 찾B로 등록됩니다.':held.reason}):null),
+        held.kind==='QUALIFICATION_PENDING' ? (ctx.me?.permissions?.applicationReview?.write ? h('a',{
+          class:'btn small',text:'관리자 검토',...programLinkAttrs('applicationReview',{applicationId:held.applicationId})}):null)
+          : writeGranted&&held.canResubmit?action('찾B로 복귀',()=>restoreHold(held),'small primary'):null))):notice('info','구역 보류 또는 관리자승인 대기중인 대상자가 없습니다.'));
       }catch(error){
         if(version!==loadVersion)return;
         holdRequest=null;
@@ -417,7 +420,7 @@ export async function mount(ctx) {
 
   function holdTarget(target){
     const reason=h('textarea',{maxlength:500,rows:3,placeholder:'보류 사유 (선택)'}),feedback=h('div',{role:'status'}),
-      submit=h('button',{type:'submit',class:'btn primary',text:'보류로 이동'}),cancel=action('닫기',()=>dialog.close()),
+      submit=h('button',{type:'submit',class:'btn primary',text:'보류'}),cancel=action('닫기',()=>dialog.close()),
       fields=h('fieldset',{class:'resubmission-fields'},
         h('p',{text:scope.date+' · '+target.name}),
         h('p',{class:'muted',text:'현재 신규 찾B를 구역 보류함으로 옮깁니다. 보류함에서 복귀하면 복귀 당일의 찾B로 등록됩니다.'}),field('보류 사유 (선택)',reason));
@@ -435,7 +438,7 @@ export async function mount(ctx) {
         if(!uncertain){request=null;fields.disabled=false;}
         clear(feedback).append(notice('error',errorMessage(error)));
         if(uncertain)feedback.append(h('p',{class:'muted',text:'완료 여부를 확인하지 못했습니다. 같은 요청으로 다시 시도하면 중복 처리를 방지합니다.'}));
-        submit.textContent=uncertain?'같은 요청으로 재시도':'보류로 이동';submit.disabled=false;
+        submit.textContent=uncertain?'같은 요청으로 재시도':'보류';submit.disabled=false;
       }finally{busy=false;cancel.disabled=false;}
     }},fields,feedback,h('div',{class:'actions'},cancel,submit));
     const dialog=h('dialog',{class:'panel daily-resubmission-dialog','aria-label':'신규 찾B 보류',oncancel:event=>{if(busy)event.preventDefault();},onclose:()=>dialog.remove()},
@@ -460,8 +463,8 @@ export async function mount(ctx) {
       const actions = canWrite || requestable ? h('div', { class: 'actions daily-report-target-actions' },
         canWrite ? action('정보 수정', () => editTarget('edit',target), 'small') : null,
         canWrite && !dropped && context.stages.some(({ code }) => code !== target.stageCode) ? action('단계 변경', () => editTarget('stage', target), 'small') : null,
-        canWrite ? (dropped ? action('복귀', () => editTarget('return',target), 'small') : action('탈락', () => editTarget('drop', target), 'small danger')) : null,
-        holdable?action('보류로 이동',()=>holdTarget(target),'small'):null,
+        canWrite ? (dropped ? action('복귀', () => editTarget('return',target), 'small') : !holdable ? action('탈락', () => editTarget('drop', target), 'small danger') : null) : null,
+        holdable?action('보류',()=>holdTarget(target),'small'):null,
         requestable ? action('삭제',()=>submitDeletion(ctx,scope,target,()=>load(scope,{keepDraft:true})),'small danger') : null,
         canWrite && pending && Number(target.personId)>0 ? action('이 일보의 변경 되돌리기', async () => {
           if (!confirmAction(target.name + '의 이 일보에서 작성한 미확정 변경을 모두 되돌리시겠습니까? 대상자 원본과 확정된 이력은 유지됩니다.')) return;

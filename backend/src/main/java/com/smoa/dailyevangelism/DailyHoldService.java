@@ -120,6 +120,12 @@ public class DailyHoldService {
             if (!pair.equals(pair(head)) || !head.state().equals("HELD")) throw unavailable();
             items.add(item(key,head,open(key,head),grant));
         }
+        for (var row:mapper.pendingApplications(params)) {
+            String applicationId=uuid(Objects.toString(row.get("applicationId"),""));
+            items.add(new Item("QAPP_"+applicationId,Objects.toString(row.get("personId"),""),applicationId,
+                    DailyEvangelismService.safe(Objects.toString(row.get("name"),"")),Objects.toString(row.get("date"),""),
+                    "관리자승인 대기중",Objects.toString(row.get("revision"),""),false,"QUALIFICATION_PENDING"));
+        }
         return new ListView(List.copyOf(items));
     }
 

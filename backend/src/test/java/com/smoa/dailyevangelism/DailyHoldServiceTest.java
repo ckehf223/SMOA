@@ -60,6 +60,17 @@ class DailyHoldServiceTest {
                 .map(e->Map.<String,Object>of("code",e.getKey(),"value",e.getValue())).toList());
     }
 
+    @Test void approvalWaitsAreVisibleButNeverRestoreableThroughDistrictHoldEndpoints() {
+        String id="9c3187bd-60ff-44fb-82dd-d0286a7610bd";
+        when(mapper.pendingApplications(anyMap())).thenReturn(List.of(Map.of("applicationId",id,"personId","77","name","가상 승인대기","date",DAY,"revision","pending-revision")));
+        var item=service.list(grant,"R1","D1").items().getFirst();
+        assertThat(item.kind()).isEqualTo("QUALIFICATION_PENDING");assertThat(item.canResubmit()).isFalse();
+        assertThat(item.reason()).isEqualTo("관리자승인 대기중");
+        assertThatThrownBy(()->service.sourceForResubmit(grant,item.holdId())).isInstanceOf(ApiException.class);
+        assertThatThrownBy(()->service.lockForResubmit(grant,item.holdId(),item.revision())).isInstanceOf(ApiException.class);
+        verify(mapper,never()).insert(anyMap());verify(mapper,never()).update(anyMap());
+        verify(mapper).pendingApplications(argThat(p->p.get("storageKey").equals("fixture")&&p.get("regionCode").equals("R1")&&p.get("districtCode").equals("D1")));
+    }
     @Test void negativeDraftIsSealedThenMovedWithoutCreatingOrDeletingAPersonAndRetriesAreIdempotent() throws Exception {
         var form=form("가상 보류");form.put("phone","010-0000-0123");
         String id=drafts.saveForm(grant,null,form);

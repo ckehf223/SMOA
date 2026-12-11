@@ -208,7 +208,10 @@ class YeobeakIntakeServiceTest {
         service.accept(request(VERSION),"");
         assertThat(stored.get()).containsEntry("autoAssigned",assigned).containsEntry("personAge","27").containsEntry("callingAge","27");
         if(assigned)verify(mapper).insertFinding(anyMap());else {verify(mapper,never()).insertFinding(anyMap());verifyNoInteractions(daily);}
-        verify(q).lockWrites();verify(q).saveInitial(eqId(),any(),org.mockito.ArgumentMatchers.eq(assessment),org.mockito.ArgumentMatchers.eq(assigned));
+        verify(q).lockWrites();
+        if(assigned)verify(q).saveInitial(eqId(),any(),org.mockito.ArgumentMatchers.eq(assessment),org.mockito.ArgumentMatchers.eq(true));
+        else verify(q).saveInitial(eqId(),any(),org.mockito.ArgumentMatchers.eq(assessment),org.mockito.ArgumentMatchers.eq(false),
+                org.mockito.ArgumentMatchers.argThat(p->p.regionCode().equals("R1")&&p.districtCode().equals("D3")&&p.employeeId().equals("88")&&p.date().equals("2026-11-29")));
     }
     @ParameterizedTest
     @CsvSource({"의예과,FAIL","개발자,UNKNOWN","알수없는분야,UNKNOWN"})

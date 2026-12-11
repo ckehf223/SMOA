@@ -20,9 +20,10 @@ class DailyHoldSqlTest {
                 "regionCode","R1","districtCode","D1","value","{}","revision","fixture-revision","draftCode","DD1_fixture","stamp",AuditStamp.system()));
         values.put("confirmedCode","DR1_fixture");
         values.put("applicationId","00000000-0000-0000-0000-000000000001");
-        for (String id:List.of("read","lock","list","insert","update","conflicts","applications","applicationSheets","applicationExists")) {
+        for (String id:List.of("read","lock","list","pendingApplications","insert","update","conflicts","applications","applicationSheets","applicationExists")) {
             String sql=config.getMappedStatement(DailyHoldMapper.class.getName()+'.'+id).getBoundSql(values).getSql().replaceAll("\\s+"," ").strip();
             assertThat(sql).doesNotContain("${",";","UPDATE PERSON_MSTR","UPDATE CALLING_SHEET","DELETE FROM","INSERT INTO PERSON_MSTR");
+            if (id.equals("pendingApplications")) assertThat(sql).contains("Q.LIB_ID=?","$.regionCode","$.districtCode","$.status","'PENDING'","P.STATUS_CODE='NEW'","S.EMPL_ID IS NULL","NOT EXISTS","YRS1_");
             if (id.equals("insert") || id.equals("update")) assertThat(sql).contains("SYSCFG");
             if (id.equals("update")) assertThat(sql).contains("$.revision","$.state","'HELD'");
             if (id.equals("conflicts")) {

@@ -44,8 +44,13 @@ public class QualificationService {
     public record Settings(QualificationRules rules,boolean writable,String engine) {}
     public record Assessment(boolean enabled,Result result) {}
     public record Event(String at,String actor,String action,String reason) {}
-    public record Stored(String status,Result automatic,Facts evidence,String finalDecision,List<Event> history) {}
-    public record Envelope(String status,String automaticDecision,String finalDecision,String revision,String detail) {}
+    public record PendingDistrict(String regionCode,String districtCode,String employeeId,String date) {}
+    public record Stored(String status,Result automatic,Facts evidence,String finalDecision,List<Event> history,PendingDistrict pendingDistrict) {
+        public Stored(String status,Result automatic,Facts evidence,String finalDecision,List<Event> history){this(status,automatic,evidence,finalDecision,history,null);}
+    }
+    public record Envelope(String status,String automaticDecision,String finalDecision,String revision,String detail,String regionCode,String districtCode) {
+        public Envelope(String status,String automaticDecision,String finalDecision,String revision,String detail){this(status,automaticDecision,finalDecision,revision,detail,null,null);}
+    }
     public record View(String status,String revision,Result automatic,Facts evidence,String finalDecision,List<Event> history,
             List<TravelProfile> travelProfiles,boolean writable,Result currentAssessment) {}
     public record EvaluateRequest(Facts facts,String revision,String reason) {}
@@ -78,8 +83,11 @@ public class QualificationService {
                 "판별 설정을 확인할 수 없어 관리자 검토가 필요합니다.")),List.of(),"unavailable",day));}
     }
     public void saveInitial(String id,Facts facts,Assessment assessment,boolean assigned) {
+        saveInitial(id,facts,assessment,assigned,null);
+    }
+    public void saveInitial(String id,Facts facts,Assessment assessment,boolean assigned,PendingDistrict pending) {
         save(id,new Stored(assigned?"ASSIGNED":"PENDING",assessment.result(),facts,assigned?"O":null,
-                List.of(event(assigned?"AUTO_ASSIGN":"AUTO_EVALUATE","접수 시 기준 판별"))),AuditStamp.current());
+                List.of(event(assigned?"AUTO_ASSIGN":"AUTO_EVALUATE","접수 시 기준 판별")),assigned?null:pending),AuditStamp.current());
     }
     public View view(AccessGrant grant,String program,String id) {
         var data=applications.detail(grant,program,id);var envelope=envelope(store.read(library,key(id)));
@@ -97,12 +105,12 @@ public class QualificationService {
             if(data.summary().assigned()||data.summary().findingCancelled()||Set.of("ASSIGNED","LEGACY_ASSIGNED","CANCELLED").contains(before.status()))
                 throw ApiException.conflict("APPLICATION_NOT_PENDING","배정되었거나 취소된 신청서는 재판별할 수 없습니다.");
             var result=assess(request.facts(),LocalDate.ofInstant(Instant.parse(data.summary().submittedAt()),KOREA));
-            var next=new Stored("PENDING",result.result(),request.facts(),null,history(before,"EVALUATE",request.reason()));
+            var next=new Stored("PENDING",result.result(),request.facts(),null,history(before,"EVALUATE",request.reason()),before.pendingDistrict());
             String version=save(id,next,AuditStamp.current());return view(next,version,grant);});
     }
     public View review(AccessGrant grant,String id,ReviewRequest request) {
         require(grant,REVIEW_PROGRAM,ProgramAction.WRITE);String why=reason(request.reason());
-        if(!Set.of("ASSIGN","CANCEL","RESTORE").contains(Objects.toString(request.action(),"")))throw invalid();
+        if(!Set.of("ASSIGN","CANCEL","RESTORE","HOLD").contains(Objects.toString(request.action(),"")))throw invalid();
         return tx.execute(()->{lockWrites();var data=applications.detail(grant,REVIEW_PROGRAM,id);var entry=locked(id,request.revision());
             requireNotResubmitted(id);
             Stored before=entry==null?new Stored("PENDING",null,original(data),null,List.of()):open(id,entry);
@@ -111,15 +119,22 @@ public class QualificationService {
             if(request.action().equals("RESTORE")) {
                 if(!before.status().equals("CANCELLED"))throw stale();
                 var assessment=assess(before.evidence(),LocalDate.ofInstant(Instant.parse(data.summary().submittedAt()),KOREA));
-                var next=new Stored("PENDING",assessment.result(),before.evidence(),null,history(before,"RESTORE",why));
+                var next=new Stored("PENDING",assessment.result(),before.evidence(),null,history(before,"RESTORE",why),before.pendingDistrict());
                 return view(next,save(id,next,AuditStamp.current()),grant);
             }
             if(before.status().equals("CANCELLED"))throw ApiException.conflict("APPLICATION_CANCELLED","취소된 신청서는 먼저 검토 상태로 복원해 주세요.");
             var pending=store.lockPending(id);if(pending==null)throw ApiException.conflict("APPLICATION_NOT_PENDING","미배정 신청서 상태가 변경되었습니다.");
+            if(request.action().equals("HOLD")) {
+                var pair=allowed(grant,request.regionCode(),request.districtCode());
+                LocalDate placed=day(request.date());
+                var next=new Stored("PENDING",before.automatic(),before.evidence(),null,history(before,"HOLD",why),
+                        new PendingDistrict(pair.regionCode(),pair.districtCode(),null,placed.toString()));
+                return view(next,save(id,next,AuditStamp.current()),grant);
+            }
             if(request.action().equals("ASSIGN"))assign(grant,id,request,pending,before.evidence(),
                     LocalDate.ofInstant(Instant.parse(data.summary().submittedAt()),KOREA));
             var next=new Stored(request.action().equals("ASSIGN")?"ASSIGNED":"CANCELLED",before.automatic(),before.evidence(),
-                    request.action().equals("ASSIGN")?"O":"X",history(before,request.action(),why));
+                    request.action().equals("ASSIGN")?"O":"X",history(before,request.action(),why),request.action().equals("ASSIGN")?null:before.pendingDistrict());
             return view(next,save(id,next,AuditStamp.current()),grant);
         });
     }
@@ -198,7 +213,8 @@ public class QualificationService {
     private String save(String id,Stored value,AuditStamp stamp) {
         String version=UUID.randomUUID().toString();String encrypted=vault.sealText(encode(value),aad(id));
         if(store.save(library,key(id),encode(new Envelope(value.status(),value.automatic()==null?null:value.automatic().decision(),
-                value.finalDecision(),version,encrypted)),stamp)<1)throw unavailable();return version;
+                value.finalDecision(),version,encrypted,value.pendingDistrict()==null?null:value.pendingDistrict().regionCode(),
+                value.pendingDistrict()==null?null:value.pendingDistrict().districtCode())),stamp)<1)throw unavailable();return version;
     }
     private static String key(String id){try{if(!UUID.fromString(id).toString().equals(id))throw invalid();return "QAPP_"+id;}catch(IllegalArgumentException e){throw invalid();}}
     private static String aad(String id){return "SMOA:v1:APPLICATION_QUALIFICATION:"+id;}

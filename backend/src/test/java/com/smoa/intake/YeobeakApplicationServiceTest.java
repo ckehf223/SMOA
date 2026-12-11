@@ -95,6 +95,18 @@ class YeobeakApplicationServiceTest {
     }
 
     @Test
+    void districtApprovalWaitAndItsCancellationAreNotMistakenForApprovedAssignment() {
+        when(reference.activeDistricts()).thenReturn(Set.of());
+        when(mapper.count(any(),eq(true),eq(List.of()),eq("SYSTEM"))).thenReturn(1L);
+        for(String status:List.of("PENDING","CANCELLED")) {
+            var data=row();data.put("qualificationStatus",status);
+            when(mapper.page(any(),eq(true),eq(List.of()),eq("SYSTEM"))).thenReturn(List.of(data));
+            var summary=service.page(grant(DataScope.all()),Map.of()).items().getFirst().summary();
+            assertThat(summary.regionCode()).isEqualTo("R1");assertThat(summary.districtCode()).isEqualTo("D1");
+            assertThat(summary.assigned()).isFalse();
+        }
+    }
+    @Test
     void applicationListOmitsPhoneWhileAuthorizedDetailRevealsItsDedicatedPhone() throws Exception {
         var data=row();
         data.put("phoneEnvelope",vault.sealText("01000001234",YeobeakIntakeService.aad(ID,"PHONE_ENC")));
@@ -246,8 +258,8 @@ class YeobeakApplicationServiceTest {
         for (String statement : List.of("page", "count", "detail")) {
             String sql = bound(config, statement, params);
             assertThat(sql).contains("S.APPLICATION_ID = A.APPLICATION_ID AND S.PERSON_ID = A.PERSON_ID",
-                    "COALESCE(RS.ORG_MSTR_CODE,S.ORG_MSTR_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.regionCode')) = ?",
-                    "COALESCE(RS.ORG_CODE,S.ORG_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.districtCode')) = ?", "R.LIB_ID=?")
+                    "COALESCE(RS.ORG_MSTR_CODE,S.ORG_MSTR_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.regionCode'),JSON_VALUE(Q.CONFIG_VALUE,'$.regionCode')) = ?",
+                    "COALESCE(RS.ORG_CODE,S.ORG_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.districtCode'),JSON_VALUE(Q.CONFIG_VALUE,'$.districtCode')) = ?", "R.LIB_ID=?")
                     .doesNotContain("S.ORG_MSTR_CODE IS NULL");
             if ("detail".equals(statement)) {
                 assertThat(sql).contains("WHERE A.APPLICATION_ID = ?", "A.APPLICATION_DETAIL_ENC", "A.PHONE_ENC AS phoneEnvelope");
@@ -261,8 +273,8 @@ class YeobeakApplicationServiceTest {
             }
         }
         params.put("unassigned", true);
-        assertThat(bound(config, "detail", params)).contains("COALESCE(RS.ORG_MSTR_CODE,S.ORG_MSTR_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.regionCode')) IS NULL",
-                "COALESCE(RS.ORG_CODE,S.ORG_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.districtCode')) IS NULL");
+        assertThat(bound(config, "detail", params)).contains("COALESCE(RS.ORG_MSTR_CODE,S.ORG_MSTR_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.regionCode'),JSON_VALUE(Q.CONFIG_VALUE,'$.regionCode')) IS NULL",
+                "COALESCE(RS.ORG_CODE,S.ORG_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.districtCode'),JSON_VALUE(Q.CONFIG_VALUE,'$.districtCode')) IS NULL");
         params.put("unassigned", false);
         params.put("districts", List.of());
         assertThat(bound(config, "detail", params)).contains("AND (1 = 0 )");

@@ -436,4 +436,6 @@
   .qualification-assignment .qualification-grid > .field:first-child { grid-column: 1 / -1; }
   .qualification-review .qualification-evidence .qualification-grid { grid-template-columns: minmax(0,1fr); }
   .qualification-review .actions .btn { flex: 1; }
+  .qualification-assignment .actions { display: grid; grid-template-columns: minmax(0,1fr); }
+  .qualification-assignment .actions .btn { width: 100%; white-space: nowrap; }
 }

@@ -123,6 +123,45 @@ class QualificationServiceTest {
         }
         verify(store,never()).save(anyString(),anyString(),anyString(),any());
     }
+    @Test void districtPlacementNeedsNoIntroducerAndKeepsBusinessRowsUntouchedThenApprovalRegistersOneFinding() throws Exception {
+        var g=grant(true,DataScope.org(Set.of(DISTRICT)));
+        var placed=service.review(g,ID,new ReviewRequest("HOLD","none","구역 지정 후 검토",LocalDate.now(ZoneId.of("Asia/Seoul")).toString(),"R1","D1",null));
+        assertThat(placed.status()).isEqualTo("PENDING");assertThat(placed.finalDecision()).isNull();
+        var envelope=jsonValue(values.get(KEY),Envelope.class);
+        assertThat(envelope.regionCode()).isEqualTo("R1");assertThat(envelope.districtCode()).isEqualTo("D1");
+        assertThat(values.get(KEY)).doesNotContain("구역 지정 후 검토");
+        verify(store,never()).assignPerson(anyMap());verify(store,never()).insertFinding(anyMap());verifyNoInteractions(daily);
+        var evaluated=service.evaluate(g,ID,new EvaluateRequest(facts(),placed.revision(),"확인한 응답"));
+        assertThat(jsonValue(values.get(KEY),Envelope.class).districtCode()).isEqualTo("D1");
+        var approved=service.review(g,ID,request("ASSIGN",evaluated.revision(),"R1"));
+        assertThat(approved.status()).isEqualTo("ASSIGNED");assertThat(jsonValue(values.get(KEY),Envelope.class).districtCode()).isNull();
+        verify(store,times(1)).insertFinding(anyMap());
+    }
+    @Test void districtPlacementChecksWritePermissionDestinationAndRevision() {
+        var allowed=grant(true,DataScope.org(Set.of(DISTRICT)));
+        assertThatThrownBy(()->service.review(grant(false,DataScope.all()),ID,request("HOLD","none","R1"))).isInstanceOf(ApiException.class);
+        assertThatThrownBy(()->service.review(allowed,ID,request("HOLD","none","R2"))).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.status().value()).isEqualTo(403));
+        assertThatThrownBy(()->service.review(allowed,ID,request("HOLD","stale","R1"))).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("QUALIFICATION_CHANGED"));
+        verify(store,never()).save(anyString(),anyString(),anyString(),any());verify(store,never()).assignPerson(anyMap());
+    }
+    @Test void cancelledDistrictWaitCanBeRestoredWithoutLosingItsDestination() {
+        var g=grant(true,DataScope.all());
+        var placed=service.review(g,ID,request("HOLD","none","R1"));
+        var cancelled=service.review(g,ID,request("CANCEL",placed.revision(),"R1"));
+        var restored=service.review(g,ID,request("RESTORE",cancelled.revision(),"R1"));
+        assertThat(restored.status()).isEqualTo("PENDING");
+        assertThat(jsonValue(values.get(KEY),Envelope.class).districtCode()).isEqualTo("D1");
+        verify(store,never()).insertFinding(anyMap());
+    }
+    @Test void mappedAutomaticFailureStoresOnlyRoutingMetadataOutsideEncryption() {
+        var assessment=new Assessment(true,new Result("X",40,List.of(),List.of(),"test",LocalDate.of(2026,12,7)));
+        service.saveInitial(ID,facts(),assessment,false,new PendingDistrict("R1","D1","88","2026-12-07"));
+        var envelope=jsonValue(values.get(KEY),Envelope.class);
+        assertThat(envelope.status()).isEqualTo("PENDING");assertThat(envelope.automaticDecision()).isEqualTo("X");
+        assertThat(envelope.regionCode()).isEqualTo("R1");assertThat(envelope.districtCode()).isEqualTo("D1");
+        assertThat(values.get(KEY)).doesNotContain("employeeId","birthAnswer","availability");
+        verify(store,never()).assignPerson(anyMap());verify(store,never()).insertFinding(anyMap());
+    }
     private void restoreRules(boolean enabled) throws Exception {
         var d=QualificationRules.defaults();
         var r=new QualificationRules(enabled,d.ages(),45,90,d.blockedStudentFields(),d.blockedJobs(),List.of(),List.of(),

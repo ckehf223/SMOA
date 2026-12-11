@@ -8,7 +8,7 @@ export async function mountQualificationReview(ctx,container,application,onChang
   const base='/api/programs/'+ctx.programId,endpoint=base+'/items/'+encodeURIComponent(application.applicationId);
   const root=h('section',{class:'qualification-review ya-detail-group'});container.append(root);
   let current,busy=false;
-  const assignmentDraft={date:today(),district:'',employee:'',reason:'',touched:false,recommendationAttempted:false};
+  const assignmentDraft={date:today(),district:application.regionCode&&application.districtCode?JSON.stringify([application.regionCode,application.districtCode]):'',employee:'',reason:'',touched:false,recommendationAttempted:false};
   const feedback=h('div',{role:'status'});
   async function run(action,{refreshDetail=true}={}){if(busy)return;busy=true;try{clear(feedback);current=await action();render();await onChanged?.({refreshDetail});}catch(e){clear(feedback).append(notice('error',errorMessage(e)));}finally{busy=false;}}
   function render(){
@@ -20,7 +20,7 @@ export async function mountQualificationReview(ctx,container,application,onChang
     const checks=(assessment?.checks||[]).filter(c=>['AGE','TRAVEL','TRAVEL_SOURCE','CONFIG','DISABLED'].includes(c.code));
     const fieldAdvice=(assessment?.checks||[]).find(c=>c.code==='FIELD');
     const heading=h('header',{class:'qualification-heading'},h('div',{class:'qualification-title'},h('h4',{text:current.currentAssessment?'합자 판별':'저장된 합자 판별'}),qualificationBadge(assessment?.decision)),
-      h('span',{class:'muted',text:statuses[status]||status}),
+      h('span',{class:'muted',text:status==='PENDING'&&application.regionCode&&application.districtCode?'관리자승인 대기중':statuses[status]||status}),
       current.finalDecision?h('div',{class:'qualification-final'},h('span',{text:'최종 판정'}),qualificationBadge(current.finalDecision)):null);
     const details=h('ul',{class:'qualification-checks'},checks.map(c=>h('li',{'data-verdict':c.verdict},
       h('div',{class:'qualification-check-head'},h('strong',{text:({AGE:'나이',TRAVEL:'거주지',TRAVEL_SOURCE:'거주지'}[c.code]||c.label)}),qualificationCheckBadge(c.verdict)),
@@ -42,7 +42,7 @@ export async function mountQualificationReview(ctx,container,application,onChang
     }
     if(current.history?.length)root.append(h('details',{},h('summary',{text:'판별·검토 이력 '+current.history.length+'건'}),
       h('ul',{},[...current.history].reverse().map(e=>h('li',{},new Date(e.at).toLocaleString('ko-KR')+' · '+
-        ({AUTO_ASSIGN:'자동 배정',AUTO_EVALUATE:'접수 시 판별',EVALUATE:'다시 판별',ASSIGN:'관리자 배정',CANCEL:'신청 취소',RESTORE:'검토 복원'}[e.action]||e.action)+' · '+e.reason)))));
+        ({AUTO_ASSIGN:'자동 배정',AUTO_EVALUATE:'접수 시 판별',EVALUATE:'다시 판별',HOLD:'구역 보류 배치',ASSIGN:'관리자 배정',CANCEL:'신청 취소',RESTORE:'검토 복원'}[e.action]||e.action)+' · '+e.reason)))));
   }
   function evidenceForm(){
     const f=current.evidence||{},birth=h('input',{value:f.birthAnswer||'',maxlength:64}),occupation=select(['학생','직장인','기타'],f.occupation||'기타'),
@@ -75,7 +75,7 @@ export async function mountQualificationReview(ctx,container,application,onChang
   function assignmentForm(){
     const date=h('input',{type:'date',value:assignmentDraft.date,max:today(),required:true}),district=select([['','구역 선택']],'',{required:true}),employee=select([['','인도자 선택']],'',{required:true}),
       why=h('textarea',{required:true,maxlength:1000,rows:2,placeholder:'배정 또는 취소 사유'},assignmentDraft.reason),message=h('p',{class:'muted',role:'status'}),
-      section=h('section',{class:'qualification-assignment'}),assign=h('button',{type:'submit',class:'btn primary',text:'확인 후 배정',disabled:true});
+      section=h('section',{class:'qualification-assignment'}),assign=h('button',{type:'submit',class:'btn primary',text:'승인 후 찾B 등록',disabled:true});
     let seq=0,validOptions=false;
     const remember=()=>Object.assign(assignmentDraft,{date:date.value,district:district.value,employee:employee.value,reason:why.value});
     async function options(){
@@ -110,14 +110,20 @@ export async function mountQualificationReview(ctx,container,application,onChang
     employee.addEventListener('change',()=>{assignmentDraft.touched=true;remember();});
     date.addEventListener('change',()=>{assignmentDraft.date=date.value;void options();});why.addEventListener('input',remember);
     queueMicrotask(()=>void options());
+    const hold=h('button',{type:'button',class:'btn',text:'구역 보류함에 넣기',onclick:()=>{
+      if(!date.reportValidity()||!district.reportValidity()||!why.reportValidity())return;
+      if(!validOptions){message.textContent='구역 목록을 먼저 확인해 주세요.';return;}
+      const[regionCode,districtCode]=JSON.parse(district.value);
+      void run(()=>ctx.api.put(endpoint+'/review',{action:'HOLD',revision:current.revision,reason:why.value,date:date.value,regionCode,districtCode}));
+    }});
     const cancel=h('button',{type:'button',class:'btn danger',text:'신청 취소',onclick:()=>{if(!why.reportValidity())return;void run(()=>ctx.api.put(endpoint+'/review',{action:'CANCEL',revision:current.revision,reason:why.value}));}});
     section.append(h('h4',{text:'검토 및 배정'}),
       ...((current.currentAssessment||current.automatic)?.decision!=='O'?[notice('warn','자동 O 판정이 아닙니다. 확인 후 배정하려면 사유를 남겨 주세요.')]:[]),
       h('form',{onsubmit:e=>{e.preventDefault();if(!validOptions){message.textContent='선택한 일자의 명부를 먼저 확인해 주세요.';return;}if(!district.value||!employee.value){message.textContent='구역과 인도자를 선택해 주세요.';return;}const[regionCode,districtCode]=JSON.parse(district.value);
         void run(()=>ctx.api.put(endpoint+'/review',{action:'ASSIGN',revision:current.revision,reason:why.value,date:date.value,regionCode,districtCode,employeeId:employee.value}));}},
       h('div',{class:'qualification-grid'},field('일보 등록일',date),field('배정 구역',district),field('인도자',employee)),message,field('검토 사유',why),
-      h('p',{class:'qualification-assignment-note muted',text:'배정 시 대상자·콜링시트·전도일보에 함께 반영합니다. 취소해도 신청 원본과 이력은 보관합니다.'}),
-      h('div',{class:'actions'},assign,cancel)));
+      h('p',{class:'qualification-assignment-note muted',text:'구역 보류함에 넣으면 관리자승인 대기중으로 조회만 가능합니다. 인도자 없이도 구역을 먼저 정할 수 있으며, 판별·확인 후 승인하면 찾B로 등록됩니다.'}),
+      h('div',{class:'actions'},hold,assign,cancel)));
     return section;
   }
   try{current=await ctx.api.get(endpoint+'/qualification');render();}catch(e){root.append(notice('error',errorMessage(e)));}

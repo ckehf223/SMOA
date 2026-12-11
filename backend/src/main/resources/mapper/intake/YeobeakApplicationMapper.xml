@@ -14,8 +14,8 @@
              WHEN WF.CONFIG_CODE IS NOT NULL THEN 'RESUBMITTED' ELSE JSON_VALUE(Q.CONFIG_VALUE,'$.status') END AS qualificationStatus,
         COALESCE(JSON_VALUE(Q.CONFIG_VALUE,'$.finalDecision'),JSON_VALUE(Q.CONFIG_VALUE,'$.automaticDecision')) AS qualificationDecision
     </sql>
-    <sql id="region">COALESCE(RS.ORG_MSTR_CODE,S.ORG_MSTR_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.regionCode'))</sql>
-    <sql id="district">COALESCE(RS.ORG_CODE,S.ORG_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.districtCode'))</sql>
+    <sql id="region">COALESCE(RS.ORG_MSTR_CODE,S.ORG_MSTR_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.regionCode'),JSON_VALUE(Q.CONFIG_VALUE,'$.regionCode'))</sql>
+    <sql id="district">COALESCE(RS.ORG_CODE,S.ORG_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.districtCode'),JSON_VALUE(Q.CONFIG_VALUE,'$.districtCode'))</sql>
 
     <sql id="fromApplications">
         FROM YEOBEAK_APPLICATION A

@@ -31,6 +31,7 @@ function dateText(value) {
 }
 
 function assignment(row) {
+  if (row.qualificationStatus === 'PENDING' && row.regionCode && row.districtCode) return badge(display(row.districtName || row.districtCode)+' · 관리자승인 대기중', 'warn');
   if (row.qualificationStatus === 'HELD') return badge('구역 보류함', 'warn');
   if (row.qualificationStatus === 'CANCELLED') return badge('신청 취소 · 원본 보관', 'warn');
   if (row.findingCancelled) return badge(`원본 보관 · ${display(row.districtName || row.districtCode)}`, 'warn');

@@ -153,7 +153,13 @@ class YeobeakIntakeService {
         if (Boolean.TRUE.equals(row.get("autoAssigned"))) saved(mapper.insertFinding(row));
         saved(mapper.insertConsent(row));
         saved(mapper.archiveApplication(applicationId));
-        if (qualification != null) qualification.saveInitial(applicationId,facts,assessment,Boolean.TRUE.equals(row.get("autoAssigned")));
+        if (qualification != null) {
+            boolean assigned=Boolean.TRUE.equals(row.get("autoAssigned"));
+            if (!assigned && assignable(introducer)) qualification.saveInitial(applicationId,facts,assessment,false,
+                    new com.smoa.intake.qualification.QualificationService.PendingDistrict((String)introducer.get("regionCode"),
+                        (String)introducer.get("districtCode"),Objects.toString(introducer.get("memberId")),day.toString()));
+            else qualification.saveInitial(applicationId,facts,assessment,assigned);
+        }
         return new Accepted(applicationId, true);
     }
 

@@ -9,6 +9,7 @@ public interface DailyHoldMapper {
     String read(Map<String,Object> query);
     String lock(Map<String,Object> query);
     List<Map<String,Object>> list(Map<String,Object> query);
+    List<Map<String,Object>> pendingApplications(Map<String,Object> query);
     int insert(Map<String,Object> values);
     int update(Map<String,Object> values);
     Map<String,Object> conflicts(Map<String,Object> query);

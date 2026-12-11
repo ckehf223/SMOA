@@ -164,7 +164,7 @@ public class YeobeakApplicationService {
         return new Summary(value(row, "applicationId"), value(row, "submittedAt"), masked(name),
                 last4 != null && last4.matches("[0-9]{4}") ? last4 : null, value(row, "gender"), value(row, "birthDate"),
                 masked(value(row, "location")), masked(region), masked(district), masked(value(row, "districtName")),
-                region != null && district != null && value(row,"personId") != null, value(row, "personId"),
+                region != null && district != null && value(row,"personId") != null && !Set.of("PENDING","CANCELLED").contains(Objects.toString(row.get("qualificationStatus"),"")),  value(row, "personId"),
                 List.of("1","true").contains(Objects.toString(row.get("findingCancelled"),"")), includePhone ? phone(row) : null, value(row,"qualificationStatus"), value(row,"qualificationDecision"));
     }
 
