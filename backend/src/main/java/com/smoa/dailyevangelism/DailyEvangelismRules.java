@@ -113,6 +113,19 @@ final class DailyEvangelismRules {
         return code != null && ("CB".equals(code) || "찾B".equalsIgnoreCase(code));
     }
 
+    static String stageTeacher(String teacher, String stage, List<Stage> stages) {
+        if (teacher == null) return null; // Missing fields preserve the current teacher.
+        if (blank(stage) || !(List.of("CA","HB","HA","YD","BB","BA","BS","SC","SD").contains(normalized(stage))
+                || List.of("찾A","합B","합A","육따","영따","따기","복B","복A","복음방","복신",
+                    "신카접수","수강신청서","수신서","센터등록").stream().map(DailyEvangelismRules::normalized)
+                    .toList().contains(normalized(displayStage(stage,stages)))))
+            throw ApiException.badRequest("INVALID_TEACHER_STAGE","교사명은 찾A 이상 단계변경에서 입력해 주세요.");
+        String value = field(teacher,100,"교사명",false);
+        if (value.codePoints().anyMatch(Character::isISOControl))
+            throw ApiException.badRequest("INVALID_REPORT_FIELD","교사명은 한 줄로 입력해 주세요.");
+        return value;
+    }
+
     private static String normalized(String value) {
         return value.replace(" ", "").toUpperCase(java.util.Locale.ROOT);
     }

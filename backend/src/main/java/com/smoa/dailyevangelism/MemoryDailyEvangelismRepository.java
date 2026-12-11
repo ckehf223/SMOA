@@ -54,7 +54,8 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
         Person before = stored.row();
         var row = new Person(id, (Long) values.get("employeeId"), (String) values.get("name"), (String) values.get("employeeName"),
                 (String) values.get("className"), before.stageCode(), DailyEvangelismRules.storedDate(values.get("findDate")), before.failDate(),
-                before.failReason(), before.source(), String.valueOf(Long.parseLong(before.revision()) + 1), (String) values.get("type1"), (String) values.get("type2"));
+                before.failReason(), before.source(), String.valueOf(Long.parseLong(before.revision()) + 1), (String) values.get("type1"), (String) values.get("type2"),
+                DailyEvangelismRules.blank((String)profile.get("teacher")) ? null : (String)profile.get("teacher"));
         people.put(id, new StoredPerson(stored.district(), row));
     }
     @Override
@@ -102,7 +103,7 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
                     Long.toString(id),p.name(),"STAGE",p.stageCode(),null,null,p.employeeName(),p.className(),p.findDate(),p.type1(),p.type2())));
         }
         people.put(id,new StoredPerson(stored.district(),new Person(id,p.employeeId(),p.name(),p.employeeName(),p.className(),
-                p.stageCode(),p.findDate(),next,reason,p.source(),Long.toString(Long.parseLong(p.revision())+1),p.type1(),p.type2())));
+                p.stageCode(),p.findDate(),next,reason,p.source(),Long.toString(Long.parseLong(p.revision())+1),p.type1(),p.type2(),p.teacher())));
     }
 
     private static final DistrictKey FIRST = new DistrictKey("R1", "D1");
@@ -235,7 +236,7 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
         if (!before.revision().equals(revision)) throw DailyEvangelismService.stale();
         var row = new Person(before.id(), employee.id(), before.name(), employee.name(), employee.className(),
                 before.stageCode(), before.findDate(), before.failDate(), before.failReason(), before.source(),
-                Long.toString(Long.parseLong(before.revision()) + 1), before.type1(), before.type2());
+                Long.toString(Long.parseLong(before.revision()) + 1), before.type1(), before.type2(),before.teacher());
         people.put(row.id(), new StoredPerson(district, row));
         return row;
     }
@@ -271,7 +272,9 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
                 drop || input.restore() || input.preserveStage() ? before.stageCode() : input.nextStage(), found,
                 input.preserveLifecycle() || !drop && !input.restore() ? before.failDate() : drop ? input.date() : null,
                 input.preserveLifecycle() || !drop && !input.restore() ? before.failReason() : input.dropReason(), before.source(),
-                Long.toString(Long.parseLong(before.revision()) + 1), before.type1(), before.type2());
+                Long.toString(Long.parseLong(before.revision()) + 1), before.type1(), before.type2(),
+                input.teacher()==null ? before.teacher() : DailyEvangelismRules.blank(input.teacher()) ? null : input.teacher());
+        if (input.teacher()!=null) profiles.computeIfAbsent(row.id(),ignored->new java.util.HashMap<>()).put("teacher",input.teacher());
         people.put(row.id(), new StoredPerson(input.district(), row));
         changes.add(new StoredChange(input.district(), new Change(input.date(), Long.toString(row.id()), row.name(),
                 drop ? "DROP" : "STAGE", input.person().stageCode(), drop || input.restore() ? null : input.nextStage(), input.dropReason(),

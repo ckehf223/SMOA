@@ -110,6 +110,7 @@
     <sql id="targetColumns">
         p.PERSON_ID AS personId, p.EMPL_ID AS employeeId, p.NAME AS name, p.STATUS_CODE AS stageCode,
         p.FIND_DATE AS findDate, p.FAIL_DATE AS failDate, p.FAIL_RSN AS dropReason, p.TYPE1 AS type1, p.TYPE2 AS type2,
+        p.TEACHER_NAME AS teacher,
         <include refid="introducerName"/> AS employeeName, r.BAN_CODE AS className,
         CONCAT(COALESCE(DATE_FORMAT(p.SYS_MUSR_DTTM, '%Y%m%d%H%i%s'), ''), ':', COALESCE(p.STATUS_CODE, ''),
             ':', COALESCE(p.FAIL_DATE, '')) AS revision,
@@ -382,6 +383,7 @@
                  </if>
              </otherwise>
          </choose>
+         <if test="teacher != null">TEACHER_NAME = NULLIF(#{teacher},''),</if>
          SYS_MUSR_ID = #{stamp.userId}, SYS_MUSR_IP = #{stamp.ip},
          SYS_MUSR_DTTM = GREATEST(#{stamp.utcNow}, DATE_ADD(COALESCE(SYS_MUSR_DTTM,'2000-01-01'), INTERVAL 1 SECOND))
          WHERE PERSON_ID = #{personId}

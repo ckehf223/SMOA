@@ -430,6 +430,7 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         values.put("preserveStage",input.preserveStage());
         values.put("preserveLifecycle",input.preserveLifecycle());
         values.put("dropReason", input.dropReason());
+        values.put("teacher",input.teacher());
         values.put("stamp", stamp);
         values.put("kind", drop ? "DROP" : "STAGE");
         if (input.restore()) {
@@ -518,7 +519,7 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         return new Person(number(row, "personId"), employee instanceof Number id ? id.longValue() : null,
                 text(row, "name"), text(row, "employeeName"), text(row, "className"), text(row, "stageCode"),
                 storedDate(row.get("findDate")), storedDate(row.get("failDate")), text(row, "dropReason"),
-                text(row, "source"), text(row, "revision"), text(row, "type1"), text(row, "type2"));
+                text(row, "source"), text(row, "revision"), text(row, "type1"), text(row, "type2"), text(row,"teacher"));
     }
 
     private static long number(Map<String, Object> row, String field) {

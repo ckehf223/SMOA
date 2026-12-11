@@ -69,7 +69,14 @@ public class DailyReportDraftService {
         if (edits.isEmpty()) return context;
         var targets = new LinkedHashMap<String,Target>();
         for (var target : context.targets()) targets.put(target.personId(),target);
-        for (var edit : edits) targets.put(edit.target().personId(),edit.target());
+        for (var edit : edits) {
+            var target = edit.target();
+            if (target.teacher()==null) {
+                var previous = targets.get(target.personId());
+                target = target.withTeacher(edit.values().getOrDefault("teacher",previous==null ? null : previous.teacher()));
+            }
+            targets.put(target.personId(),target);
+        }
         var pending = context.pendingIntake().stream().filter(target -> !targets.containsKey(target.personId())).toList();
         return new Context(context.date(),context.districts(),context.members(),List.copyOf(targets.values()),
                 context.stages(),pending,context.type1Options(),context.activityOptions(),false,
@@ -100,7 +107,8 @@ public class DailyReportDraftService {
                 old == null ? "DAILY_REPORT" : old.source(),
                 blank(values.get("findDate")) ? null : DailyEvangelismRules.date(values.get("findDate"),false),
                 UUID.randomUUID().toString(), employee == null ? (old == null ? null : old.introducer()) : safe(employee.name()),
-                dropped ? "DROP" : stageChanged ? "NEW" : "DROPPED".equals(old.status()) ? "KEEP" : old.reportGroup());
+                dropped ? "DROP" : stageChanged ? "NEW" : "DROPPED".equals(old.status()) ? "KEEP" : old.reportGroup(),
+                safe(values.get("teacher")));
         append(scope,edits,new DraftEdit(id,DraftAction.FORM,Map.copyOf(values),baseRevision(edits,id,old),target));
         return target.personId();
     }
@@ -123,6 +131,7 @@ public class DailyReportDraftService {
         for (var edit : edits) {
             if (edit.id() != id) continue;
             if (edit.action()==DraftAction.FORM) fields.putAll(openValues(scope,edit));
+            if (edit.action()==DraftAction.STAGE && edit.values().containsKey("teacher")) fields.put("teacher",edit.values().get("teacher"));
         }
         fields.put("name",projected.name());
         fields.put("employeeName",projected.introducer());
@@ -131,6 +140,7 @@ public class DailyReportDraftService {
         fields.put("dropReason",Objects.toString(projected.dropReason(),""));
         fields.put("failDate","DROPPED".equals(projected.status()) ? scope.day().toString() : "");
         fields.put("revision",projected.revision());
+        fields.put("teacher",Objects.toString(projected.teacher(),Objects.toString(fields.get("teacher"),"")));
         fields.remove("cardReceivedDate");
         fields.remove("centerRegisteredDate");
         return fields;
@@ -153,14 +163,19 @@ public class DailyReportDraftService {
         if (restore ? stageChange || drop : stageChange==drop)
             throw ApiException.badRequest("INVALID_TARGET_CHANGE","변경할 단계를 선택하거나 탈락 사유를 입력해 주세요.");
         String stage = stageChange ? DailyEvangelismRules.stage(input.stageCode(),daily.reportStages()) : old.stageCode();
+        String teacher = DailyEvangelismRules.stageTeacher(input.teacher(),stageChange ? stage : null,daily.reportStages());
         if (stageChange && stage.equals(old.stageCode())) return old;
         String reason = drop ? DailyEvangelismRules.dropReason(input.dropReason(),true) : "";
         var action = restore ? DraftAction.RETURN : drop ? DraftAction.DROP : DraftAction.STAGE;
         var projected = new Target(old.personId(),old.name(),stage,DailyEvangelismRules.displayStage(stage,daily.reportStages()),
                 drop ? "DROPPED" : "ACTIVE",safe(reason),old.source(),
                 old.findDate()==null && DailyEvangelismRules.findingStage(stage) ? scope.day() : old.findDate(),
-                UUID.randomUUID().toString(),old.introducer(),drop ? "DROP" : stageChange ? "NEW" : "KEEP");
-        append(scope,edits,new DraftEdit(id,action,Map.of("stageCode",stageChange ? stage : "","dropReason",reason),
+                UUID.randomUUID().toString(),old.introducer(),drop ? "DROP" : stageChange ? "NEW" : "KEEP",
+                teacher==null ? old.teacher() : safe(teacher));
+        var values = new LinkedHashMap<String,String>();
+        values.put("stageCode",stageChange ? stage : ""); values.put("dropReason",reason);
+        if (teacher!=null) values.put("teacher",teacher);
+        append(scope,edits,new DraftEdit(id,action,Map.copyOf(values),
                 baseRevision(edits,id,old),projected));
         return projected;
     }
@@ -176,7 +191,7 @@ public class DailyReportDraftService {
         if (!Objects.equals(old.revision(),input.revision())) throw stale();
         var employee = daily.introducer(scope.district(),scope.day(),input.employeeId());
         var projected = new Target(rawId,old.name(),old.stageCode(),old.stageName(),"ACTIVE",null,old.source(),old.findDate(),
-                UUID.randomUUID().toString(),safe(employee.name()),"KEEP");
+                UUID.randomUUID().toString(),safe(employee.name()),"KEEP",old.teacher());
         append(scope,edits,new DraftEdit(id,DraftAction.ASSIGN,Map.of("employeeId",input.employeeId()),old.revision(),projected));
         return projected;
     }
@@ -288,7 +303,7 @@ public class DailyReportDraftService {
                     latest.put(Long.toString(id),changed.revision());
                 } else {
                     var change = new UpdateTargetRequest(day.toString(),key.regionCode(),key.districtCode(),
-                            edit.values().get("stageCode"),edit.values().get("dropReason"),latest.get(Long.toString(id)));
+                            edit.values().get("stageCode"),edit.values().get("dropReason"),latest.get(Long.toString(id)),edit.values().get("teacher"));
                     var changed = edit.action()==DraftAction.RETURN ? daily.restore(grant,Long.toString(id),change)
                             : daily.update(grant,Long.toString(id),change);
                     latest.put(Long.toString(id),changed.revision());

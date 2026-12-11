@@ -14,6 +14,9 @@ const changeKind = row => row.action === 'STAGE' && !row.toStage ? 'RETURN' : ro
 const seoulDay = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
 const count = (value) => value == null ? '—' : value.toLocaleString('ko-KR');
 const difference = (value) => value > 0 ? '+' + count(value) : count(value);
+const teacherStage = stage => ['CA','HB','HA','YD','BB','BA','BS','SC','SD'].includes(stage?.code)
+  || ['찾A','합B','합A','육따','영따','따기','복B','복A','복음방','복신','신카접수','수강신청서','수신서','센터등록']
+    .map(value => value.toUpperCase()).includes((stage?.name || '').replace(/\s/g,'').toUpperCase());
 
 function heading(title, ...content) {
   const counts=content.filter(node=>node?.classList?.contains('table-title-count'));
@@ -354,11 +357,22 @@ export async function mount(ctx) {
     }
     const dropping = kind === 'drop';
     const alternatives = context.stages.filter(stage => stage.code !== target.stageCode).map(stage => [stage.code, stage.name]);
+    const stageControl = dropping ? null : select([['', '단계 선택'], ...alternatives], '', { name: 'stageCode', required: true });
     const control = dropping
       ? field('탈락 사유', h('input', { type: 'text', name: 'dropReason', required: true, maxlength: 255 }))
-      : field('전도 단계', select([['', '단계 선택'], ...alternatives], '', { name: 'stageCode', required: true }));
+      : field('전도 단계', stageControl);
+    const teacher = input('teacher', target.teacher || '', { maxlength:100, autocomplete:'off' });
+    const teacherField = field('교사명', teacher);
+    const updateTeacher = () => {
+      const visible = !dropping && teacherStage(context.stages.find(stage => stage.code === stageControl.value));
+      teacherField.hidden = !visible;
+      teacher.disabled = !visible;
+    };
+    stageControl?.addEventListener('change', updateTeacher);
+    updateTeacher();
     editor(ctx, dropping ? '대상자 탈락' : '전도 단계 변경', [
       h('p', { class: 'muted', text: [target.name, target.stageName].filter(Boolean).join(' · ') }), control,
+      !dropping ? teacherField : null,
       h('p',{class:'muted',text:'구역 일보 확정 시 대상자 관리에 반영됩니다.'}),
     ], values => ctx.api.put(API + '/data/targets/' + encodeURIComponent(target.personId),
       { ...scope, ...values, revision: target.revision }), () => load(scope, { keepDraft: true }),{submitText:'일보에 임시 저장'});

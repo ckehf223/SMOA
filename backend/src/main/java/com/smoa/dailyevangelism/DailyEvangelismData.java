@@ -14,7 +14,16 @@ public final class DailyEvangelismData {
     public record ActivityOption(int status, String code, String name) {}
     public record Member(String employeeId, String name, String className, Integer status) {}
     public record Target(String personId, String name, String stageCode, String stageName, String status,
-            String dropReason, String source, LocalDate findDate, String revision, String introducer, String reportGroup) {}
+            String dropReason, String source, LocalDate findDate, String revision, String introducer, String reportGroup,
+            String teacher) {
+        public Target(String personId, String name, String stageCode, String stageName, String status,
+                String dropReason, String source, LocalDate findDate, String revision, String introducer, String reportGroup) {
+            this(personId,name,stageCode,stageName,status,dropReason,source,findDate,revision,introducer,reportGroup,null);
+        }
+        Target withTeacher(String value) {
+            return new Target(personId,name,stageCode,stageName,status,dropReason,source,findDate,revision,introducer,reportGroup,value);
+        }
+    }
     public record Context(LocalDate date, List<DistrictOption> districts, List<Member> members, List<Target> targets,
             List<Stage> stages, List<Target> pendingIntake, List<Stage> type1Options, List<ActivityOption> activityOptions,
             boolean confirmed, List<String> pendingChanges) {}
@@ -31,7 +40,12 @@ public final class DailyEvangelismData {
     public record NewTargetRequest(String date, String regionCode, String districtCode, String name,
             String employeeId, String stageCode, String findDate, String type1, String type2) {}
     public record UpdateTargetRequest(String date, String regionCode, String districtCode, String stageCode,
-            String dropReason, String revision) {}
+            String dropReason, String revision, String teacher) {
+        public UpdateTargetRequest(String date, String regionCode, String districtCode, String stageCode,
+                String dropReason, String revision) {
+            this(date,regionCode,districtCode,stageCode,dropReason,revision,null);
+        }
+    }
     public record AssignIntakeRequest(String date, String regionCode, String districtCode, String employeeId,
             String revision) {}
 
@@ -45,15 +59,25 @@ public final class DailyEvangelismData {
 
     record Person(long id, Long employeeId, String name, String employeeName, String className, String stageCode,
             LocalDate findDate, LocalDate failDate, String failReason, String source, String revision,
-            String type1, String type2) {}
+            String type1, String type2, String teacher) {
+        Person(long id, Long employeeId, String name, String employeeName, String className, String stageCode,
+                LocalDate findDate, LocalDate failDate, String failReason, String source, String revision,
+                String type1, String type2) {
+            this(id,employeeId,name,employeeName,className,stageCode,findDate,failDate,failReason,source,revision,type1,type2,null);
+        }
+    }
     record Employee(long id, String name, String className) {}
     record RecordedActivity(LocalDate date, long employeeId, String name, String className, int status) {}
     record NewPerson(DistrictKey district, LocalDate date, Employee employee, String name, String stageCode,
             LocalDate findDate, String type1, String type2) {}
     record TargetChange(DistrictKey district, LocalDate date, Person person, String nextStage, String dropReason,
-            boolean preserveStage, boolean preserveLifecycle, boolean restore) {
+            boolean preserveStage, boolean preserveLifecycle, boolean restore, String teacher) {
+        TargetChange(DistrictKey district, LocalDate date, Person person, String nextStage, String dropReason,
+                boolean preserveStage, boolean preserveLifecycle, boolean restore) {
+            this(district,date,person,nextStage,dropReason,preserveStage,preserveLifecycle,restore,null);
+        }
         TargetChange(DistrictKey district, LocalDate date, Person person, String nextStage, String dropReason) {
-            this(district,date,person,nextStage,dropReason,false,false,false);
+            this(district,date,person,nextStage,dropReason,false,false,false,null);
         }
     }
 }

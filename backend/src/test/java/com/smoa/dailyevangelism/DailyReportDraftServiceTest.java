@@ -148,6 +148,75 @@ class DailyReportDraftServiceTest {
         assertThat(drafts.context(district,DAY,"R1","D1").pendingChanges()).contains(Long.toString(id));
     }
 
+    @Test
+    void 단계변경의_교사는_초안에_표시되고_확정할때만_대상자와_스냅샷에_반영한다() {
+        var fields=base("2026-11-25","가상 교사 변경");fields.put("teacher","가상 기존 교사");
+        long id=Long.parseLong(editor.save(district,"people",null,fields));
+        var before=drafts.context(district,DAY,"R1","D1").targets().stream().filter(t->t.personId().equals(""+id)).findFirst().orElseThrow();
+        assertThat(before.teacher()).isEqualTo("가상 기존 교사");
+        var changed=drafts.change(district,""+id,new UpdateTargetRequest(DAY,"R1","D1","CA",null,before.revision(),"  가상 새 교사  "),false);
+        assertThat(changed.teacher()).isEqualTo("가상 새 교사");
+        assertThat(drafts.readForm(district,DAY,"R1","D1",id)).containsEntry("teacher","가상 새 교사");
+        assertThat(editor.read(district,"people","R1","D1",id)).containsEntry("teacher","가상 기존 교사");
+        var next=drafts.change(district,""+id,new UpdateTargetRequest(DAY,"R1","D1","HB",null,changed.revision()),false);
+        assertThat(next.teacher()).isEqualTo("가상 새 교사");
+        var confirmed=drafts.confirm(district,scope(DAY));
+        assertThat(confirmed.targets()).filteredOn(t->t.personId().equals(""+id)).singleElement()
+                .satisfies(t->{assertThat(t.teacher()).isEqualTo("가상 새 교사");assertThat(t.stageCode()).isEqualTo("HB");});
+        assertThat(editor.read(district,"people","R1","D1",id)).containsEntry("teacher","가상 새 교사");
+        assertThat(repo.snapshots(KEY,LocalDate.parse(DAY),LocalDate.parse(DAY)).get(LocalDate.parse(DAY)).details().get(""+id))
+                .containsEntry("상담사","가상 새 교사");
+    }
+
+    @Test
+    void 기존_초안과_생략된_교사는_보존하고_명시적으로_비운_교사만_지운다() {
+        var fields=base("2026-11-25","가상 교사 보존");fields.put("teacher","가상 유지 교사");
+        long id=Long.parseLong(editor.save(district,"people",null,fields));
+        var before=drafts.context(district,DAY,"R1","D1").targets().stream().filter(t->t.personId().equals(""+id)).findFirst().orElseThrow();
+        var legacy=new DailyEvangelismData.Target(before.personId(),before.name(),"CA","찾A",before.status(),before.dropReason(),
+                before.source(),before.findDate(),"old-draft",before.introducer(),"NEW");
+        repo.saveDraft(KEY,LocalDate.parse(DAY),List.of(new DailyEvangelismData.DraftEdit(id,DailyEvangelismData.DraftAction.STAGE,
+                Map.of("stageCode","CA","dropReason",""),before.revision(),legacy)),com.smoa.audit.AuditStamp.system());
+        assertThat(drafts.context(district,DAY,"R1","D1").targets()).filteredOn(t->t.personId().equals(""+id))
+                .singleElement().satisfies(t->assertThat(t.teacher()).isEqualTo("가상 유지 교사"));
+        assertThat(drafts.readForm(district,DAY,"R1","D1",id)).containsEntry("teacher","가상 유지 교사");
+        var cleared=drafts.change(district,""+id,new UpdateTargetRequest(DAY,"R1","D1","HB",null,"old-draft",""),false);
+        assertThat(cleared.teacher()).isEmpty();
+        assertThat(drafts.readForm(district,DAY,"R1","D1",id)).containsEntry("teacher","");
+        drafts.confirm(district,scope(DAY));
+        assertThat(editor.read(district,"people","R1","D1",id)).containsEntry("teacher","");
+    }
+
+    @Test
+    void 신규_임시대상도_교사와_단계를_함께_확정하고_취소하면_기존교사를_유지한다() {
+        long temporary=Long.parseLong(drafts.saveForm(district,null,base(DAY,"가상 신규 교사")));
+        String revision=drafts.readForm(district,DAY,"R1","D1",temporary).get("revision").toString();
+        drafts.change(district,""+temporary,new UpdateTargetRequest(DAY,"R1","D1","CA",null,revision,"가상 등록 교사"),false);
+        var confirmed=drafts.confirm(district,scope(DAY));
+        assertThat(confirmed.targets()).filteredOn(t->t.name().equals("가상 신규 교사")).singleElement()
+                .satisfies(t->{assertThat(Long.parseLong(t.personId())).isPositive();assertThat(t.teacher()).isEqualTo("가상 등록 교사");});
+        var fields=base("2026-11-25","가상 취소 교사");fields.put("teacher","가상 기존 교사");
+        long id=Long.parseLong(editor.save(district,"people",null,fields));
+        var old=drafts.context(district,NEXT,"R1","D1").targets().stream().filter(t->t.personId().equals(""+id)).findFirst().orElseThrow();
+        drafts.change(district,""+id,new UpdateTargetRequest(NEXT,"R1","D1","CA",null,old.revision(),"가상 미확정 교사"),false);
+        drafts.discard(district,""+id,scope(NEXT));
+        assertThat(editor.read(district,"people","R1","D1",id)).containsEntry("teacher","가상 기존 교사");
+    }
+
+    @Test
+    void 낮은단계_잘못된교사명과_변경된버전은_교사초안을_남기지_않는다() {
+        long id=Long.parseLong(editor.save(district,"people",null,base("2026-11-25","가상 교사 검증")));
+        String revision=editor.read(district,"people","R1","D1",id).get("revision").toString();
+        assertThatThrownBy(()->drafts.change(district,""+id,new UpdateTargetRequest(DAY,"R1","D1","MP",null,revision,"가상 교사"),false))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("INVALID_TEACHER_STAGE");
+        for(String name:List.of("가".repeat(101),"가상\n교사"))
+            assertThatThrownBy(()->drafts.change(district,""+id,new UpdateTargetRequest(DAY,"R1","D1","CA",null,revision,name),false))
+                    .isInstanceOf(ApiException.class).extracting("code").isEqualTo("INVALID_REPORT_FIELD");
+        assertThatThrownBy(()->drafts.change(district,""+id,new UpdateTargetRequest(DAY,"R1","D1","CA",null,"stale","가상 교사"),false))
+                .isInstanceOf(ApiException.class);
+        assertThat(repo.draft(KEY,LocalDate.parse(DAY))).isEmpty();
+    }
+
     private static Map<String,String> base(String day,String name) {
         return new HashMap<>(Map.of("date",day,"regionCode","R1","districtCode","D1","name",name,"employeeId","101",
                 "stageCode","CB","findDate",day));

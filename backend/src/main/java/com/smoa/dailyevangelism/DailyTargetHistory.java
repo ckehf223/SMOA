@@ -63,7 +63,7 @@ final class DailyTargetHistory {
         }
         String group = dropped!=null ? "DROP" : day.equals(reached) ? "NEW" : "KEEP";
         var dated = new Person(person.id(),person.employeeId(),person.name(),person.employeeName(),person.className(),stage,
-                person.findDate(),dropped,reason,person.source(),person.revision(),person.type1(),person.type2());
+                person.findDate(),dropped,reason,person.source(),person.revision(),person.type1(),person.type2(),person.teacher());
         return new DatedTarget(dated,group,laterStage,laterLifecycle);
     }
     private DailyTargetHistory() {}

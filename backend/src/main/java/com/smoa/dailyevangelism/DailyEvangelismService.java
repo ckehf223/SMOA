@@ -240,10 +240,11 @@ public class DailyEvangelismService {
             throw ApiException.badRequest("INVALID_TARGET_CHANGE","변경할 단계를 선택하거나 탈락 사유를 입력해 주세요.");
         var stageCodes=reportStages();
         var stage=stageChange ? DailyEvangelismRules.stage(input.stageCode(),stageCodes) : person.stageCode();
+        String teacher=DailyEvangelismRules.stageTeacher(input.teacher(),stageChange ? stage : null,stageCodes);
         if (stageChange && DailyEvangelismRules.displayStage(stage,stageCodes).equals(DailyEvangelismRules.displayStage(person.stageCode(),stageCodes)))
             return target(person,stageCodes,entry.group());
         var reason=drop ? DailyEvangelismRules.dropReason(input.dropReason(),true) : null;
-        var change=new TargetChange(district,day,person,stage,reason,entry.laterStage(),entry.laterLifecycle(),restore);
+        var change=new TargetChange(district,day,person,stage,reason,entry.laterStage(),entry.laterLifecycle(),restore,teacher);
         return target(records.updateTarget(change,AuditStamp.current()),stageCodes);
     }
 
@@ -277,13 +278,14 @@ public class DailyEvangelismService {
         requireAfterReturn(id,day);
         var stages = stages();
         String stage = stageChange ? DailyEvangelismRules.stage(input.stageCode(), stages) : current.stageCode();
+        String teacher = DailyEvangelismRules.stageTeacher(input.teacher(),stageChange ? stage : null,stages);
         String reason = drop ? DailyEvangelismRules.field(input.dropReason(), 255, "탈락 사유", true) : null;
         var dated=records.reportTargets(district,day).stream().filter(entry->entry.person().id()==id).findFirst()
                 .orElseThrow(()->ApiException.notFound("선택한 일보의 대상자를 찾을 수 없습니다."));
         String display=DailyEvangelismRules.displayStage(stage,stages);
         if (stageChange && display.equals(DailyEvangelismRules.displayStage(current.stageCode(),stages))
                 && display.equals(DailyEvangelismRules.displayStage(dated.person().stageCode(),stages))) return target(current,stages);
-        var change=new TargetChange(district,day,dated.person(),stage,reason,dated.laterStage(),dated.laterLifecycle(),false);
+        var change=new TargetChange(district,day,dated.person(),stage,reason,dated.laterStage(),dated.laterLifecycle(),false,teacher);
         return target(records.updateTarget(change,AuditStamp.current()),stages);
     }
 
@@ -491,7 +493,7 @@ public class DailyEvangelismService {
     private static Target target(Person row, List<Stage> stages, String group) {
         return new Target(Long.toString(row.id()), safe(row.name()), row.stageCode(), DailyEvangelismRules.displayStage(row.stageCode(), stages),
                 row.failDate() == null ? "ACTIVE" : "DROPPED", safe(row.failReason()), row.source(), row.findDate(),
-                row.revision(), safe(row.employeeName()),group);
+                row.revision(), safe(row.employeeName()),group,safe(row.teacher()));
     }
 
     static String safe(String text) {
