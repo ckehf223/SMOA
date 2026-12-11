@@ -77,24 +77,24 @@
 }
 .calling-sheet-list-summary > p { margin: 0; }
 .calling-sheet-list-actions { align-items: center; gap: 8px; }
-.calling-sheet-pin-settings { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; min-width:0; }
-.calling-sheet-pin-settings .field { display:flex; align-items:center; gap:6px; margin:0; min-width:0; }
-.calling-sheet-pin-settings select { max-width:13rem; min-width:0; }
-.calling-sheet-pin-settings small { max-width:21rem; font-weight:400; }
+.calling-sheet-toolbar { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:8px 16px; padding:0 12px 8px; }
+.calling-sheet-pin-settings { display:grid; gap:4px; min-width:0; }
+.calling-sheet-pin-settings > .row { gap:6px; }
+.calling-sheet-pin-settings small { max-width:28rem; font-weight:400; overflow-wrap:anywhere; }
+.calling-sheet-pin-settings .btn[aria-pressed="true"] { border-color:var(--primary); background:var(--design-rate-tint); color:var(--primary); }
+.calling-sheet-module .calling-sheet-grid .calling-sheet-pin-choice { position:absolute; inset:0; z-index:3; width:100%; padding:4px; border:2px solid var(--primary); border-radius:0; background:var(--design-rate-tint); color:var(--primary); font:inherit; font-weight:700; cursor:pointer; }
+.calling-sheet-pin-choice[hidden] { display:none; }
+.calling-sheet-pin-choice:hover, .calling-sheet-pin-choice:focus-visible { outline:3px solid var(--primary); outline-offset:-4px; }
+.calling-sheet-module .calling-sheet-grid > thead > tr > [data-calling-pin-boundary] { box-shadow:inset -2px 0 var(--primary); }
 @media(max-width:600px) {
-  .calling-sheet-list-actions { flex-wrap:wrap; }
-  .calling-sheet-pin-settings { flex-basis:100%; }
+  .calling-sheet-toolbar { gap:10px; }
+  .calling-sheet-grid-actions { flex-basis:100%; }
 }
 .calling-sheet-grid-actions {
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  padding: 0 12px 8px;
-}
-.calling-sheet-presentation { display: flex; gap: 4px; flex-wrap: wrap; }
-.calling-sheet-presentation .btn[aria-pressed="true"] {
-  border-color: var(--primary);
-  background: var(--design-rate-tint);
-  color: var(--design-rate-ink, var(--primary));
+  margin-inline-start:auto;
 }
 .calling-sheet-module .calling-sheet-scroll {
   position: relative;
@@ -280,7 +280,7 @@
 .calling-sheet-retry .btn { min-height: 44px; }
 @media (max-width: 600px) {
   .calling-sheet-list-summary { align-items: flex-start; }
-  .calling-sheet-list-actions { width: 100%; justify-content: space-between; }
+  .calling-sheet-list-actions { margin-inline-start:auto; }
   .calling-sheet-scroll-hint {
     display: block;
     margin: 0;

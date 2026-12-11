@@ -157,8 +157,6 @@ export async function mount(ctx) {
 
   let activeView = mainViews.find(view => view.key === ctx.viewState?.get('sheet-activev3', 'all')) || mainViews[0];
   const remembered=ctx.viewState?.bind('sheet-queryv3-found',controls);
-  const storedPresentation=ctx.viewState?.get('sheet-card-view',null);
-  let cardView = typeof storedPresentation==='boolean'?storedPresentation:matchMedia('(max-width: 600px)').matches;
   let visibleResult;
   let page = 1;
   const pageSizeKey = 'callingSheet.items';
@@ -576,7 +574,7 @@ export async function mount(ctx) {
       page = 1;
       void load('size', keepGridColumn());
     });
-    const grid = cardView ? sheetCards(result.items, emptyText) : sheetTable(columns, result.items, emptyText, opts.sortKeys, applied, key => {
+    const grid = sheetTable(columns, result.items, emptyText, opts.sortKeys, applied, key => {
       const dir = applied.sort === key && applied.dir === 'asc' ? 'desc' : 'asc';
       controls.sort.value = key;
       controls.dir.value = dir;
@@ -586,84 +584,101 @@ export async function mount(ctx) {
       void load('sort', gridPosition());
     }, headerFilters);
     grid.id = ctx.programId + '-sheet-rows';
-    const pinControl = !cardView ? pinSettings(grid.querySelector('table'), columns) : null;
-    const presentation = h('div', { class: 'calling-sheet-presentation', role: 'group', 'aria-label': '콜링시트 표시 방식' },
-      ...[['표 보기', false, 'table'], ['카드 보기', true, 'cards']].map(([label, cards, key]) => {
-        const control = button(label, () => {
-          if (cardView === cards || !visibleResult) return;
-          cardView = cards;
-          ctx.viewState?.set('sheet-card-view',cards);
-          renderList(visibleResult, key);
-        }, 'btn small');
-        control.dataset.presentation = key;
-        control.setAttribute('aria-pressed', String(cardView === cards));
-        return control;
-      }));
+    const pinControl = pinSettings(grid.querySelector('table'), columns);
     const pager = tablePagination({ page, pages: pageCount, controls: grid.id, label: '콜링시트 목록 페이지',
       onPage: value => { page = value; return load('page', keepGridColumn()); } });
     clear(listHost).append(h('section', { class: 'panel calling-sheet-results', 'aria-label': '콜링시트 결과' },
       h('div', { class: 'list-summary calling-sheet-list-summary' },
         h('div',{class:'table-section-title'},h('h3',{text:resultLabel}),h('span',{class:'table-title-count',role:'status',text:result.total.toLocaleString('ko-KR')+'건'})),
-        h('div', { class: 'row calling-sheet-list-actions' }, presentation, pinControl, sizeControl)),
+        h('div', { class: 'row calling-sheet-list-actions' }, sizeControl)),
       headerFilters.summary(),
-      opts.canWrite && !applied.trash ? h('div', { class: 'row calling-sheet-grid-actions' }, register, saveChanges, discardChanges) : null,
-      !cardView && result.items.length ? h('p', { class: 'calling-sheet-scroll-hint muted', text: '표를 좌우로 밀면 더 많은 열을 볼 수 있습니다.' }) : null,
+      h('div', { class: 'calling-sheet-toolbar' }, pinControl,
+        opts.canWrite && !applied.trash ? h('div', { class: 'row calling-sheet-grid-actions' }, register, saveChanges, discardChanges) : null),
+      result.items.length ? h('p', { class: 'calling-sheet-scroll-hint muted', text: '표를 좌우로 밀면 더 많은 열을 볼 수 있습니다.' }) : null,
       grid, pager,
       narrowed && !result.items.length ? h('div', { class: 'calling-sheet-retry' }, button('조회 조건 초기화', resetFilters)) : null));
-    if (scroll && !cardView) requestAnimationFrame(() => {
+    if (scroll) requestAnimationFrame(() => {
       if (grid.isConnected) grid.scrollTo(scroll.left, scroll.top);
     });
     if (focusTarget && document.activeElement === document.body) {
       const pageButton = focusTarget === 'page' && !pager.hidden && pager.querySelector('[aria-current="page"]');
       const sortButton = focusTarget === 'sort' && [...grid.querySelectorAll('[data-sort-key]')].find(el => el.dataset.sortKey === applied.sort);
-      const viewButton = [...presentation.children].find(el => el.dataset.presentation === focusTarget);
       const filterButton = focusTarget.startsWith('filter:') && [...grid.querySelectorAll('[data-column-filter-key]')].find(el=>el.dataset.columnFilterKey===focusTarget.slice(7));
-      (pageButton || sortButton || viewButton || filterButton || sizeControl.querySelector('select')).focus({ preventScroll: true });
+      (pageButton || sortButton || filterButton || sizeControl.querySelector('select')).focus({ preventScroll: true });
     }
   }
 
   function pinSettings(table, columns) {
     const labels = new Map(columns.map(column => [column.key, column.label]));
     if (pinThrough && !labels.has(pinThrough)) pinThrough = 'callResult';
-    const choices = keys => [['', '고정 안 함'], ...keys.map(key => [key, labels.get(key) + '까지'])];
-    const control = select(choices(columns.map(column => column.key)), pinThrough);
-    control.setAttribute('aria-label', '고정할 마지막 열');
+    let selecting = false, layout;
+    const choices = new Map();
+    const control = button('열 고정', () => setSelecting(!selecting), 'btn small');
+    control.setAttribute('aria-pressed', 'false');
+    const unfreeze = button('고정 해제', () => applyPin(''), 'btn small');
     const status = h('small', { class:'muted', role:'status' });
-    table.dataset.gridPinThrough = pinThrough;
-    table.addEventListener('grid-pin-layout', event => {
-      const { order, requested, count } = event.detail;
-      control.replaceChildren(...select(choices(order.filter(key => labels.has(key))), pinThrough).children);
-      control.value = pinThrough;
-      status.textContent = !requested ? '' : count < requested
-        ? `화면 너비에 맞춰 ${count}개 열 고정 · 선택은 유지됩니다.` : `${count}개 열 고정`;
-    });
-    control.addEventListener('change', () => {
-      pinThrough = control.value;
+
+    function updateStatus() {
+      unfreeze.disabled = !pinThrough;
+      status.textContent = selecting ? '고정할 마지막 열 제목을 누르세요. · Esc로 취소'
+        : !pinThrough ? '고정된 열 없음'
+        : layout && layout.count < layout.requested ? `${labels.get(pinThrough)}까지 선택 · 화면 너비에 맞춰 ${layout.count}개 열 고정`
+        : `${labels.get(pinThrough)}까지 고정`;
+      for (const [cell, choice] of choices) {
+        cell.toggleAttribute('data-calling-pin-boundary', cell.dataset.gridColumnKey === pinThrough);
+        choice.hidden = !selecting;
+        choice.setAttribute('aria-pressed', String(cell.dataset.gridColumnKey === pinThrough));
+      }
+    }
+    function setSelecting(value) {
+      selecting = value;
+      control.textContent = value ? '선택 취소' : '열 고정';
+      control.setAttribute('aria-pressed', String(value));
+      table.classList.toggle('calling-sheet-select-pin', value);
+      for (const cell of choices.keys()) {
+        for (const element of cell.querySelectorAll('.grid-heading-clip, .grid-resizer')) element.inert = value;
+      }
+      updateStatus();
+    }
+    function applyPin(key) {
+      pinThrough = key;
       try { localStorage.setItem(PIN_STORAGE_KEY, pinThrough); } catch {}
       table.dataset.gridPinThrough = pinThrough;
+      setSelecting(false);
       table.dispatchEvent(new Event('grid-pin-change'));
+      control.focus({ preventScroll:true });
+    }
+    table.dataset.gridPinThrough = pinThrough;
+    table.addEventListener('grid-pin-layout', event => {
+      layout = event.detail;
+      // Install after the common grid has prepared its normal sort/filter controls.
+      for (const cell of table.tHead.querySelectorAll('th[data-grid-column-key]')) {
+        if (choices.has(cell)) continue;
+        const key = cell.dataset.gridColumnKey;
+        const choice = button(labels.get(key), event => {
+          event.stopPropagation();
+          applyPin(key);
+        }, 'calling-sheet-pin-choice');
+        choice.setAttribute('aria-label', labels.get(key) + '까지 고정');
+        choice.hidden = !selecting;
+        cell.append(choice);
+        choices.set(cell, choice);
+      }
+      updateStatus();
     });
-    return h('div', { class:'calling-sheet-pin-settings' }, field('열 고정', control), status);
-  }
-
-  function sheetCards(rows, emptyText) {
-    return h('div', { class: 'calling-sheet-cards', 'aria-label': '콜링시트 조회 결과' }, rows.length ? rows.map(row => {
-      const editableKeys = ['callStatus', 'callResult', 'notes', 'manpikConfirmedAt', 'manpikInfo'];
-      const editableFields = [...primary, ...extra].filter(col => editableKeys.includes(col.key));
-      const detailLine = [districtName(row), row.introducerName, row.foundDate].filter(Boolean).join(' · ');
-      return h('article', { class: 'calling-sheet-card' },
-        h('header', {}, primary[0].render(row), h('span', { class: 'muted', text: detailLine })),
-        displayPhone(row) ? h('p', { class: 'calling-sheet-card-phone' }, phoneCell(row)) : null,
-        row.applicationRemarks ? readonlyRemarks(row.applicationRemarks) : null,
-        h('div', { class: 'calling-sheet-card-fields' }, editableFields.map(col => {
-          const value = col.render(row);
-          return value instanceof Node && value.matches('input, select, textarea') ? field(col.label, value) : h('div', {},
-            h('span', { class: 'field-label', text: col.label }), value instanceof Node ? value : h('span', { text: value || '—' }));
-        })),
-        h('div', { class: 'calling-sheet-card-rounds' }, opts.defaultRounds.map(round =>
-          h('div', {}, h('span', { class: 'field-label', text: roundHeading(round) }), roundCell(row, round) || '—'))),
-        management.length?h('footer',{class:'calling-sheet-card-management'},h('span',{class:'field-label',text:'관리'}),management[0].render(row)):null);
-    }) : h('p', { class: 'muted', text: emptyText }));
+    const container = h('div', { class:'calling-sheet-pin-settings' },
+      h('div', { class:'row' }, control, unfreeze), status);
+    const cancel = event => {
+      if (!selecting || event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      setSelecting(false);
+      control.focus({ preventScroll:true });
+    };
+    table.addEventListener('keydown', cancel);
+    container.addEventListener('keydown', cancel);
+    updateStatus();
+    return container;
   }
 
   function closeEditor() {
