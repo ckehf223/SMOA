@@ -77,6 +77,14 @@
 }
 .calling-sheet-list-summary > p { margin: 0; }
 .calling-sheet-list-actions { align-items: center; gap: 8px; }
+.calling-sheet-pin-settings { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; min-width:0; }
+.calling-sheet-pin-settings .field { display:flex; align-items:center; gap:6px; margin:0; min-width:0; }
+.calling-sheet-pin-settings select { max-width:13rem; min-width:0; }
+.calling-sheet-pin-settings small { max-width:21rem; font-weight:400; }
+@media(max-width:600px) {
+  .calling-sheet-list-actions { flex-wrap:wrap; }
+  .calling-sheet-pin-settings { flex-basis:100%; }
+}
 .calling-sheet-grid-actions {
   align-items: center;
   gap: 8px;

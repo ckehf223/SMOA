@@ -1,5 +1,6 @@
 import { createGridColumns } from './grid-columns.js';
 import { createHeaderSort } from './grid-sort.js';
+import { gridPinning } from './grid-pinning.js';
 
 const MIN_WIDTH = 44;
 const MIN_DEFAULT_WIDTH = 60;
@@ -25,7 +26,7 @@ export function attachHeaderGrid(table, key) {
   }
   if (Array.isArray(saved?.order)) model.apply(saved.order);
   table.classList.add('smoa-grid');
-  let active, suppressClick = false, observing = true;
+  let active, suppressClick = false, observing = true, lastPinState;
   const viewport = table.parentElement;
   const collapsedBorder = getComputedStyle(table).borderCollapse === 'collapse' ? 1 : 0;
   let resizeFrame=0,needsMeasure=false;
@@ -87,16 +88,29 @@ export function attachHeaderGrid(table, key) {
     table.style.width = Math.max(preferred, available) + change + 'px';
     // Leave room to read moving columns on narrow screens; the mobile card view
     // remains the default. Column identities/order stay fixed at every width.
+    const configurable = table.hasAttribute('data-grid-pin-through');
+    const columnKeys = new Map([...model.headers].filter(([, ids]) => ids.length === 1)
+      .map(([cell, ids]) => [ids[0], cell.dataset.gridColumnKey]));
+    const through = table.dataset.gridPinThrough;
+    const requested = configurable ? model.order.findIndex(id => columnKeys.get(id) === through) + 1 : pinnedCount;
     const pinnedWidth = renderedWidths.slice(0, pinnedCount).reduce((sum, width) => sum + width, 0);
-    const stickyCount = pinnedCount > 1 && pinnedWidth + 100 > viewport.clientWidth ? 1 : pinnedCount;
-    let left = 0;
-    const offsets = renderedWidths.map((width, i) => { const offset = left; if (i < stickyCount) left += width; return offset; });
+    const legacyCount = pinnedCount > 1 && pinnedWidth + 100 > viewport.clientWidth ? 1 : pinnedCount;
+    const pin = gridPinning(model.order, renderedWidths, configurable ? requested : legacyCount,
+      configurable ? viewport.clientWidth : Infinity);
     for (const cell of table.querySelectorAll('tr > th, tr > td')) {
       const index = model.columnOf(cell);
-      const sticky = index < stickyCount && cell.colSpan === 1;
+      const sticky = pin.offsets[index] != null && cell.colSpan === 1;
       if (cell.hasAttribute('data-grid-sticky') !== sticky) cell.toggleAttribute('data-grid-sticky', sticky);
-      if (sticky) cell.style.setProperty('--grid-sticky-left', offsets[index] + 'px');
+      if (sticky) cell.style.setProperty('--grid-sticky-left', pin.offsets[index] + 'px');
       else cell.style.removeProperty('--grid-sticky-left');
+    }
+    if (configurable) {
+      const state = { order: model.order.map(id => columnKeys.get(id)), requested, count: pin.count };
+      const serialized = JSON.stringify(state);
+      if (lastPinState !== serialized) {
+        lastPinState = serialized;
+        table.dispatchEvent(new CustomEvent('grid-pin-layout', { detail: state }));
+      }
     }
     const lastColumn = model.order.at(-1);
     for (const [cell, { handle }] of headings) {
@@ -336,6 +350,7 @@ export function attachHeaderGrid(table, key) {
     observing = false;
   }
   observer.observe(viewport);
+  table.addEventListener('grid-pin-change', layout);
   refresh();
   return { refresh, suspend };
 }
