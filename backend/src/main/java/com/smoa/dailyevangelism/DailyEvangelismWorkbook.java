@@ -250,7 +250,8 @@ final class DailyEvangelismWorkbook {
                 promote(finding, teacher, district, change, current, next, warnings, newWorkbook);
                 if(details.containsKey(change)) {
                     var matched=targetMatches(teacher,district,change);
-                    if(matched.size()==1 && change.date().equals(teacher.readDate(matched.getFirst(),next,change.date())))
+                    if(matched.size()==1 && !teacher.hasLaterMilestone(matched.getFirst(),change.date())
+                            && change.date().equals(teacher.readDate(matched.getFirst(),next,change.date())))
                         addDetails(teacher,matched.getFirst(),details.get(change),finalized);
                 }
                 continue;
@@ -379,11 +380,13 @@ final class DailyEvangelismWorkbook {
         if (destination == null) destination = teacher.addRow();
         // Also repair blanks in an existing teacher row during a replay; preserve every recorded
         // date and formula unless an explicit authoritative detail snapshot corrects it below.
-        for(String step:List.of("찾B","만픽","찾A"))
-            teacher.putIfBlank(destination,step,finding.readDate(source,step,change.date()));
-        for(String field:List.of("반","분류1","분류2","도구","성별","나이","거주지","찾기장소","찾기시간","상담사","연락처"))
-            teacher.putIfBlank(destination,field,finding.text(source,field));
-        describe(teacher, destination, district, change);
+        if(!teacher.hasLaterMilestone(destination,change.date())) {
+            for(String step:List.of("찾B","만픽","찾A"))
+                teacher.putIfBlank(destination,step,finding.readDate(source,step,change.date()));
+            for(String field:List.of("반","분류1","분류2","도구","성별","나이","거주지","찾기장소","찾기시간","상담사","연락처"))
+                teacher.putIfBlank(destination,field,finding.text(source,field));
+            describe(teacher, destination, district, change);
+        }
         recordStage(teacher, destination, change, next);
         finding.close(source, change.date(), PROMOTED);
     }

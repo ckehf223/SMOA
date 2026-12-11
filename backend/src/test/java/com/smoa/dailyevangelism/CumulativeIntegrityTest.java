@@ -52,4 +52,17 @@ class CumulativeIntegrityTest {
         byte[] result=DailyEvangelismWorkbook.apply(new ByteArrayInputStream(base),"",List.of(new DailyEvangelismWorkbook.Input(D,List.of(),new DailySheets.Data(DAY,List.of(wrong)),false)));
         try(var b=new XSSFWorkbook(new ByteArrayInputStream(result))){var f=b.getSheet("찾기DB");assertThat(f.getLastRowNum()).isOne();assertThat(cell(f,1,"찾A").getCellType()).isEqualTo(CellType.BLANK);assertThat(cell(f,1,"연락처").toString()).isEqualTo("01000001111");assertThat(b.getSheet("SMOA 반영 확인").getLastRowNum()).isOne();}
     }
+    @Test void olderPromotionReplayDoesNotOverwriteANewerTeacherName()throws Exception{
+        var ca=change("101","NEW",null,"CA",-5);var hb=change("101","STAGE","CA","HB",-2);var ha=change("101","STAGE","HB","HA",0);
+        byte[] base=DailyEvangelismWorkbook.create(D,List.of(),List.of(ca,hb,ha),Map.of(ha,Map.of("상담사","최근교사")));
+        try(var b=new XSSFWorkbook(new ByteArrayInputStream(apply(base,List.of(hb),Map.of(hb,Map.of("상담사","이전교사")))))){
+            var t=b.getSheet("교사DB");assertThat(cell(t,1,"상담사").toString()).isEqualTo("최근교사");assertThat(cell(t,1,"현재단계").toString()).isEqualTo("합A");}
+    }
+    @Test void olderConvertedStageReplayPreservesNewerTeacherMetadata()throws Exception{
+        var newer=new DailySheets.Entry("업데이트",2,"가상지역","1구역",Map.of("대상자","가상대상","인도자","가상인도자","단계","영따","찾B",DAY.minusDays(10).toString(),"상담사","최근교사"));
+        byte[] base=DailyEvangelismWorkbook.create(List.of(new DailyEvangelismWorkbook.Input(D,List.of(),new DailySheets.Data(DAY,List.of(newer)),false)));
+        var older=new DailySheets.Entry("업데이트",2,"가상지역","1구역",Map.of("대상자","가상대상","인도자","가상인도자","단계","합A","찾B",DAY.minusDays(10).toString(),"상담사","이전교사"));
+        byte[] result=DailyEvangelismWorkbook.apply(new ByteArrayInputStream(base),"",List.of(new DailyEvangelismWorkbook.Input(D,List.of(),new DailySheets.Data(DAY.minusDays(1),List.of(older)),false)));
+        try(var b=new XSSFWorkbook(new ByteArrayInputStream(result))){var t=b.getSheet("교사DB");assertThat(cell(t,1,"상담사").toString()).isEqualTo("최근교사");assertThat(cell(t,1,"현재단계").toString()).isEqualTo("영따");}
+    }
 }

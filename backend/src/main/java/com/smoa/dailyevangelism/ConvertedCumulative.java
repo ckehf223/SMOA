@@ -146,8 +146,10 @@ final class ConvertedCumulative {
         for (int i=level+1;i<STAGES.size();i++) if (table.readDate(target,STAGES.get(i),day)!=null) priorLevel=i;
         if (priorLevel<=level) table.put(target,"현재단계",stage);
         table.put(target,stage,milestone);
-        for(String field:DETAILS)if(!field.equals("연락처")&&!e.get(field).isBlank())table.put(target,field,safe(e.get(field)));
-        if(e.explicitPhone()!=null&&!DailySheets.phone(e.explicitPhone()).isEmpty())table.putIfBlank(target,"연락처",e.explicitPhone());
+        if(priorLevel<=level && !table.hasLaterMilestone(target,milestone)) {
+            for(String field:DETAILS)if(!field.equals("연락처")&&!e.get(field).isBlank())table.put(target,field,safe(e.get(field)));
+            if(e.explicitPhone()!=null&&!DailySheets.phone(e.explicitPhone()).isEmpty())table.putIfBlank(target,"연락처",e.explicitPhone());
+        }
         if (source!=null) finding.close(source,milestone,"상신");
         return null;
     }
