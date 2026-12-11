@@ -157,6 +157,9 @@ table.data tbody tr { transition: background-color var(--motion-fast) ease; }
 }
 .sidebar .brand-mark { box-shadow: 0 4px 14px color-mix(in srgb, var(--design-nav-marker) 28%, transparent); }
 .sidebar .scope-value, .sidebar .program-find { border-radius: var(--radius-control); }
+/* 라이트 모드: 밝은 메뉴와 본문 사이 경계선, 선택 메뉴는 강조색 글자 */
+:root:not([data-theme="dark"]) .shell-body .sidebar { box-shadow: 1px 0 0 var(--design-nav-line); }
+:root:is([data-design="navy"], [data-design="sage"], [data-design="sand"]):not([data-theme="dark"]) .sidenav a[aria-current="page"] { color: var(--design-nav-marker); font-weight: 700; }
 
 /* ---------- 대화상자 ---------- */
 .shell-body dialog,
