@@ -27,6 +27,7 @@ class PersonDeletionServiceTest {
     Person person(boolean deleted){return new Person("101",null,Map.of(PersonField.NAME,"가상대상",PersonField.REGION_CODE,"R",PersonField.DISTRICT_CODE,"D",PersonField.STAGE,"HA",PersonField.DELETED,deleted),null,false,0,"2026-12-01","2026-12-11");}
     @BeforeEach void setup()throws Exception{
         var library=mock(LibraryContext.class);when(library.id()).thenReturn("L");
+        when(people.options()).thenReturn(Map.of("canonicalPeopleReadOnly",true));
         when(store.read(anyMap())).thenAnswer(i->metadata.get());
         when(store.save(anyMap())).thenAnswer(i->{metadata.set(i.<Map<String,Object>>getArgument(0).get("value").toString());return 1;});
         when(people.getPerson(any(),eq("101"))).thenAnswer(i->person(metadata.get()!=null&&json.readTree(metadata.get()).path("state").asText().equals("DELETED")));
@@ -59,5 +60,11 @@ class PersonDeletionServiceTest {
         when(store.pendingDrafts(anyMap())).thenReturn(0L);doThrow(ApiException.conflict("REPORT_CONFIRMED","확정")).when(reports).requireEditable(eq(g),any(),any());
         assertThatThrownBy(()->service.change(g,"101",new PersonDeletionService.Request(revision,"사유"),false)).isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_CONFIRMED");
         verify(store,never()).save(anyMap());
+    }
+    @Test void legacyStorageCannotCreateVisibilityKeysForUnrelatedCanonicalIdentifiers(){
+        when(people.options()).thenReturn(Map.of("canonicalPeopleReadOnly",false));
+        assertThatThrownBy(()->service.preview(grant(true),"101")).isInstanceOf(ApiException.class).extracting("code").isEqualTo("CANONICAL_PEOPLE_REQUIRED");
+        assertThatThrownBy(()->service.change(grant(true),"101",new PersonDeletionService.Request("x","사유"),false)).isInstanceOf(ApiException.class).extracting("code").isEqualTo("CANONICAL_PEOPLE_REQUIRED");
+        verify(store,never()).save(anyMap());verify(repo,never()).lockDeletionWrites();
     }
 }

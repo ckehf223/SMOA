@@ -17,7 +17,11 @@ class CumulativeIntegrityTest {
         var other=change("102","NEW",null,"CB",-10);
         byte[] base=DailyEvangelismWorkbook.create(D,List.of(),List.of(cb,mp,ca,other),Map.of(ca,Map.of("거주지","가상동","상담사","이전교사")));
         var hb=change("101","STAGE","CA","HB",0);
-        byte[] result=apply(apply(base,List.of(hb),Map.of(hb,Map.of("상담사","변경교사"))),List.of(hb),Map.of(hb,Map.of("상담사","변경교사")));
+        byte[] promoted=apply(base,List.of(hb),Map.of(hb,Map.of("상담사","변경교사")));
+        try(var b=new XSSFWorkbook(new ByteArrayInputStream(promoted));var bytes=new ByteArrayOutputStream()){
+            cell(b.getSheet("교사DB"),1,"만픽").setBlank();cell(b.getSheet("교사DB"),1,"찾A").setBlank();b.write(bytes);promoted=bytes.toByteArray();
+        }
+        byte[] result=apply(promoted,List.of(hb),Map.of(hb,Map.of("상담사","변경교사")));
         try(var b=new XSSFWorkbook(new ByteArrayInputStream(result))){var f=b.getSheet("찾기DB");var t=b.getSheet("교사DB");
             assertThat(f.getLastRowNum()).isEqualTo(2);assertThat(t.getLastRowNum()).isOne();
             assertThat(cell(t,1,"찾B").getLocalDateTimeCellValue().toLocalDate()).isEqualTo(DAY.minusDays(10));

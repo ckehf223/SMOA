@@ -38,6 +38,7 @@ public class PersonDeletionService {
     @Transactional(readOnly=true)
     public View preview(AccessGrant grant,String id) {
         require(grant,ProgramAction.READ);
+        requireCanonicalStorage();
         var person=people.getPerson(grant,id);
         var state=state(id);
         return new View(person.deleted(),revision(person,state),daily.deletionImpact(number(id)),store.pendingDrafts(query(id)));
@@ -45,6 +46,7 @@ public class PersonDeletionService {
     @Transactional
     public View change(AccessGrant grant,String id,Request input,boolean restore) {
         require(grant,ProgramAction.WRITE);
+        requireCanonicalStorage();
         if(input==null||input.revision()==null||input.revision().isBlank())throw invalid("대상자를 다시 조회해 주세요.");
         String reason=Objects.toString(input.reason(),"").strip();
         if(reason.isBlank()||reason.length()>500)throw invalid("삭제·복구 사유를 1~500자로 입력해 주세요.");
@@ -76,6 +78,10 @@ public class PersonDeletionService {
             Objects.toString(person.updatedAt(),""),state==null?"":state.revision())));}catch(Exception e){throw new IllegalStateException(e);}
     }
     private Map<String,Object> query(String id){number(id);return new HashMap<>(Map.of("libraryId",library,"code","PDEL1_"+id,"personId",id));}
+    private void requireCanonicalStorage(){
+        if(!Boolean.TRUE.equals(people.options().get("canonicalPeopleReadOnly")))
+            throw new ApiException(org.springframework.http.HttpStatus.METHOD_NOT_ALLOWED,"CANONICAL_PEOPLE_REQUIRED","이 자료는 기존 대상자 삭제 기능을 사용해 주세요.");
+    }
     private static long number(String id){try{long n=Long.parseLong(id);if(n>0)return n;}catch(Exception ignored){}throw invalid("대상자를 확인해 주세요.");}
     private static void require(AccessGrant grant,ProgramAction action){if(grant==null||!grant.canAll("people",ProgramAction.READ,action))throw ApiException.forbidden("PERSON_DELETE_DENIED","대상자 관리 권한이 필요합니다.");}
     private static ApiException invalid(String message){return ApiException.badRequest("INVALID_PERSON_DELETE",message);}

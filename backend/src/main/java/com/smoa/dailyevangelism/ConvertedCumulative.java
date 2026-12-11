@@ -134,12 +134,13 @@ final class ConvertedCumulative {
             target=append(table,district,e,finding,source);
             if (source!=null) for (String step : STAGES.subList(0,3)) table.put(target,step,finding.readDate(source,step,day));
             if (level==1) table.put(target,"찾B",milestone);
-            // A later stage does not prove when an earlier stage happened.
-            for(String step:STAGES.subList(0,level)) {
-                String value=e.get(switch(step){case "합A"->"합A\n(육따)";case "복음방"->"복신";default->step;});
-                LocalDate recorded=date(value);
-                if(recorded!=null && !recorded.isAfter(milestone)) table.putIfBlank(target,step,recorded);
-            }
+        }
+        // A later stage does not prove when an earlier stage happened. Fill only actual supplied
+        // dates, including missing cells in a cumulative row that already exists.
+        for(String step:STAGES.subList(0,level)) {
+            String value=e.get(switch(step){case "합A"->"합A\n(육따)";case "복음방"->"복신";default->step;});
+            LocalDate recorded=date(value);
+            if(recorded!=null && !recorded.isAfter(milestone)) table.putIfBlank(target,step,recorded);
         }
         int priorLevel=STAGES.indexOf(table.text(target,"현재단계"));
         for (int i=level+1;i<STAGES.size();i++) if (table.readDate(target,STAGES.get(i),day)!=null) priorLevel=i;
