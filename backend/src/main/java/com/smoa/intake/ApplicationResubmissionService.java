@@ -166,7 +166,7 @@ public class ApplicationResubmissionService {
         var destination=allowed(grant,input.regionCode(),input.districtCode());
         var districts=new TreeSet<DistrictKey>();districts.add(destination);
         addDistrict(districts,original);addDistrict(districts,latest);
-        for(var pair:districts)daily.lockUnconfirmedDay(pair,day(input.date()));
+        for(var pair:districts)daily.lockUnconfirmedDay(grant,pair,day(input.date()));
         original=raw==null?null:person(raw.get("originPersonId"),true);
         latest=before==null?null:person(before.latestPersonId(),true);
         if(held==null&&!Objects.equals(input.revision(),revision(origin,original,latest,before)))throw stale();
@@ -183,7 +183,7 @@ public class ApplicationResubmissionService {
             if(truth(heldPerson,"deletionPending"))throw ApiException.conflict("DELETE_REQUEST_PENDING","삭제 검토 중인 대상자는 재상신할 수 없습니다.");
         }
         LocalDate date=day(input.date());
-        if(!daily.lockUnconfirmedDay(destination,date))throw ApiException.conflict("REPORT_CONFIRMED","재상신 일자의 전도일보가 확정되어 등록할 수 없습니다.");
+        if(!daily.lockUnconfirmedDay(grant,destination,date))throw ApiException.conflict("REPORT_CONFIRMED","재상신 일자의 전도일보가 확정되어 등록할 수 없습니다.");
         var employee=intake.members(date.format(DateTimeFormatter.BASIC_ISO_DATE)).stream()
                 .filter(m->Objects.equals(input.employeeId(),text(m,"memberId"))&&"Y".equals(m.get("assignable"))
                         &&destination.regionCode().equals(m.get("regionCode"))&&destination.districtCode().equals(m.get("districtCode")))
@@ -192,7 +192,7 @@ public class ApplicationResubmissionService {
         if(held!=null)material=projected(material,held);
         var submitted=validatedForm(input);
         LocalDate found=submitted.containsKey("findDate")?day(submitted.get("findDate")):date;
-        if(!found.equals(date)&&!daily.lockUnconfirmedDay(destination,found))
+        if(!found.equals(date)&&!daily.lockUnconfirmedDay(grant,destination,found))
             throw ApiException.conflict("REPORT_CONFIRMED","찾은 날짜의 전도일보가 확정되어 등록할 수 없습니다.");
         if(!submitted.isEmpty()) {
             var fields=new HashMap<String,String>();
@@ -227,6 +227,8 @@ public class ApplicationResubmissionService {
         save(ledgerKey(sourceId),next,stamp);
         if(held!=null)holds.markResubmitted(held,cycleId,personId,reason(input.reason()),stamp);
         save("YRR1_"+uuid(input.requestId()),new Receipt(requestSource,fingerprint,result),stamp);
+        daily.refreshConfirmed(grant,destination,date);
+        if(!found.equals(date))daily.refreshConfirmed(grant,destination,found);
         return result;
     }
 

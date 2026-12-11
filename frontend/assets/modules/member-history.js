@@ -66,7 +66,8 @@ export async function mountFullTime(ctx, container) {
       await ctx.api.download(base + '/export/full-time.xlsx?' + loadedFilters, `SMOA-전일자-전도현황-${loadedAnchor}.xlsx`);
     } catch (error) { ctx.toast(errorMessage(error), 'error'); }
   });
-  container.append(form, status, results);
+  (ctx.filterHost || container).append(form);
+  container.append(status, results);
   await load();
 
   async function load() {
@@ -158,7 +159,8 @@ export async function mountFindingDetail(ctx, container) {
   for (const control of Object.values(controls)) control.addEventListener?.('change', () => {
     if (form.checkValidity()) void load();
   });
-  container.append(form, status, results);
+  (ctx.filterHost || container).append(form);
+  container.append(status, results);
   await load();
 
   async function load(publish = true) {

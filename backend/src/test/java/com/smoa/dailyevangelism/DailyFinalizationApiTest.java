@@ -26,9 +26,17 @@ class DailyFinalizationApiTest extends ApiTestBase {
         district.put(API+"/data/activities",Map.of("date","2026-12-04","regionCode","R1","districtCode","D1","activities",java.util.List.of()))
             .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REPORT_CONFIRMED"));
         district.post(API+"/data/finalize",region).andExpect(status().isForbidden());
-        admin.post(API+"/data/finalize",region).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DISTRICT_REPORTS_INCOMPLETE"));
-        admin.post(API+"/data/confirm",second).andExpect(status().isOk());
-        admin.post(API+"/data/finalize",region).andExpect(status().isOk());
+        admin.post(API+"/data/finalize",region).andExpect(status().isOk())
+            .andExpect(jsonPath("$.regions[0].finalized").value(true))
+            .andExpect(jsonPath("$.regions[0].districts[1].confirmed").value(true));
+        admin.put(API+"/data/activities",Map.of("date","2026-12-04","regionCode","R1","districtCode","D1",
+                "activities",java.util.List.of(Map.of("employeeId","101","status",2))))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.confirmed").value(true));
+        district.get(API+"/data/context?date=2026-12-04&regionCode=R1&districtCode=D1")
+            .andExpect(status().isOk()).andExpect(jsonPath("$.confirmed").value(true))
+            .andExpect(jsonPath("$.members[0].status").value(2));
+        district.put(API+"/data/activities",Map.of("date","2026-12-04","regionCode","R1","districtCode","D1","activities",java.util.List.of()))
+            .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REPORT_CONFIRMED"));
         district.post(API+"/data/unconfirm",first).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("REPORT_FINALIZED"));
         admin.get(API+"/export/cumulative?from=2026-12-04&to=2026-12-04").andExpect(status().isOk())
             .andExpect(content().contentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));

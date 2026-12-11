@@ -135,7 +135,10 @@ public class QualificationService {
                     LocalDate.ofInstant(Instant.parse(data.summary().submittedAt()),KOREA));
             var next=new Stored(request.action().equals("ASSIGN")?"ASSIGNED":"CANCELLED",before.automatic(),before.evidence(),
                     request.action().equals("ASSIGN")?"O":"X",history(before,request.action(),why),request.action().equals("ASSIGN")?null:before.pendingDistrict());
-            return view(next,save(id,next,AuditStamp.current()),grant);
+            var result=view(next,save(id,next,AuditStamp.current()),grant);
+            if(request.action().equals("ASSIGN")) daily.refreshConfirmed(grant,
+                    new DistrictKey(request.regionCode(),request.districtCode()),day(request.date()));
+            return result;
         });
     }
     public AssignmentOptions options(AccessGrant grant,String region,String district,String rawDate) {
@@ -176,7 +179,7 @@ public class QualificationService {
                 .filter(m->Objects.toString(m.get("memberId"),"").equals(input.employeeId())&&"Y".equals(m.get("assignable"))
                     &&pair.regionCode().equals(m.get("regionCode"))&&pair.districtCode().equals(m.get("districtCode"))).findFirst()
                 .orElseThrow(()->ApiException.badRequest("INVALID_INTRODUCER","선택한 일자의 구역 명부에서 인도자를 선택해 주세요."));
-        if(!daily.lockUnconfirmedDay(pair,day))throw ApiException.conflict("REPORT_CONFIRMED","선택한 일자의 전도일보가 확정되어 배정할 수 없습니다.");
+        if(!daily.lockUnconfirmedDay(grant,pair,day))throw ApiException.conflict("REPORT_CONFIRMED","선택한 일자의 전도일보가 확정되어 배정할 수 없습니다.");
         var values=new HashMap<String,Object>(pending);values.put("id",id);values.put("date",day.format(DateTimeFormatter.BASIC_ISO_DATE));
         values.put("regionCode",pair.regionCode());values.put("districtCode",pair.districtCode());values.put("employeeId",employee.get("memberId"));
         values.put("employeeName",employee.get("name"));for(String k:List.of("regionName","districtName","className"))values.put(k,employee.get(k));

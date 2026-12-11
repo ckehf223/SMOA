@@ -42,7 +42,7 @@ public class DailyDeletionService {
         String reason=input.reason()==null?"":input.reason().strip();
         if(reason.length()>500) throw ApiException.badRequest("INVALID_DELETE_REASON","삭제 사유는 500자 이내로 입력해 주세요.");
         reason=com.smoa.callingsheet.PhoneMasker.mask(reason).text();
-        records.lockDeletionWrites();records.lockDistrict(district);daily.requireEditable(district,day);
+        records.lockDeletionWrites();records.lockDistrict(district);daily.requireEditable(grant,district,day);
         var target=candidate(grant,district,day,personId);
         if(input.revision()!=null&&!Objects.equals(input.revision(),target.revision())) throw DailyEvangelismService.stale();
         var request=new DailyDeletionData.Request(UUID.randomUUID().toString(),day,district.regionCode(),district.districtCode(),
@@ -56,6 +56,7 @@ public class DailyDeletionService {
                 &&key(pending).equals(district)&&(id>0||pending.date().equals(day)))
             records.saveDeletionRequest(pending.reviewed("APPROVED","구역에서 직접 삭제",grant),false);
         records.saveDeletionRequest(request,true);
+        daily.refreshConfirmed(grant,district,day);
         return request.view();
     }
 
@@ -83,7 +84,7 @@ public class DailyDeletionService {
         if (personId==null || !personId.matches("-?[1-9][0-9]{0,17}"))
             throw ApiException.badRequest("INVALID_TARGET_ID","대상자를 확인해 주세요.");
         records.lockDeletionWrites(); records.lockDistrict(district);
-        daily.requireEditable(district,day);
+        daily.requireEditable(grant,district,day);
         if (records.deletionRequests().stream().anyMatch(r -> r.personId().equals(personId) && key(r).equals(district)
                 && (Long.parseLong(personId)>0 || r.date().equals(day)) && r.status().equals("PENDING")))
             throw ApiException.conflict("DELETE_REQUEST_PENDING","이미 삭제 검토 중인 대상자입니다.");
@@ -126,7 +127,7 @@ public class DailyDeletionService {
         var r=request(grant,id); records.lockDistrict(key(r));
         if (!r.status().equals("PENDING")) throw ApiException.conflict("DELETE_REQUEST_PROCESSED","이미 처리된 삭제 상신입니다.");
         if (input.decision().equals("APPROVE")) {
-            daily.requireEditable(key(r),r.date());
+            daily.requireEditable(grant,key(r),r.date());
             var target=candidate(grant,key(r),r.date(),r.personId());
             if (!r.fingerprint().equals(fingerprint(key(r),r.date(),target)))
                 throw ApiException.conflict("DELETE_TARGET_CHANGED","상신 후 대상자 또는 연결 기록이 변경됐습니다. 반려 후 다시 상신해 주세요.");
@@ -137,7 +138,9 @@ public class DailyDeletionService {
             } else records.deleteNewFinding(key(r),targetId,AuditStamp.current());
         }
         var next=r.reviewed(input.decision().equals("APPROVE")?"APPROVED":"REJECTED",note,grant);
-        records.saveDeletionRequest(next,false); return next.view();
+        records.saveDeletionRequest(next,false);
+        if (input.decision().equals("APPROVE")) daily.refreshConfirmed(grant,key(r),r.date());
+        return next.view();
     }
 
     private DailyDeletionData.Request request(AccessGrant grant,String id) {

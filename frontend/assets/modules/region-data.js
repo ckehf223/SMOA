@@ -4,6 +4,7 @@ import { column, districtKey, districtSelect, input, mountData } from './busines
 import { reportGrid, reportNumber, reportPeriod, reportTable, useReportLayout } from './report-view.js';
 import { ageFilters, cohortTable, currentWeek, dimensionSelects, initialScope, periodLabel } from './performance-filters.js';
 import { weeklyTrend } from './region-weekly-trend.js';
+import { styleStatusTabs } from './status-tabs.js';
 
 const percent = (count, total) => Number.isFinite(count) && total > 0 ? `${(100 * count / total).toFixed(1)}%` : '—';
 const rate = (count, minutes) => Number.isFinite(count) && minutes > 0 ? (count * 60 / minutes).toFixed(2) : '—';
@@ -174,8 +175,8 @@ export async function mount(ctx) {
     onclick: () => showAnalysis(false) });
   const trendTab = h('button', { type: 'button', class: 'btn', text: '구역별 8주 추이', 'aria-pressed': 'false',
     onclick: () => showAnalysis(true) });
-  const trendNav = h('div', { class: 'detail-switch region-analysis-views', role: 'group', 'aria-label': '구역별 데이터 보기' }, overviewTab, trendTab);
-  ctx.container.append(trendNav, overview, trend);
+  const trendNav = styleStatusTabs(h('div', { class: 'region-analysis-views', role: 'group', 'aria-label': '구역별 데이터 보기' }, overviewTab, trendTab));
+  ctx.container.append(overview, trend);
 
   function showAnalysis(weekly) {
     ctx.viewState?.set('region.view', weekly ? 'trend' : 'overview');
@@ -185,7 +186,7 @@ export async function mount(ctx) {
     if (exportHost) exportHost.hidden = weekly;
     overviewTab.setAttribute('aria-pressed', String(!weekly));
     trendTab.setAttribute('aria-pressed', String(weekly));
-    if (weekly && !trend.firstChild) trend.append(weeklyTrend(ctx, trendState));
+    if (weekly && !trend.firstChild) trend.append(weeklyTrend({ ...ctx, analysisNavigation: trendNav }, trendState));
     if (!weekly && !overviewStarted) {
       overviewStarted = true;
       return mountOverview(ctx, overview, trend, trendState, options, routed, exportHost, () => {
@@ -200,6 +201,7 @@ export async function mount(ctx) {
 }
 
 function mountOverview(ctx, overview, trend, trendState, options, routed, exportHost, openTrend) {
+  const navigation = h('div', { class: 'status-navigation-host' });
   const viewKeys = ['findings', 'participation', 'transitions', 'time'];
   const display = ctx.viewState?.get('region.overview-display', {}) || {};
   let active = Math.max(0, viewKeys.indexOf(display.view));
@@ -211,6 +213,7 @@ function mountOverview(ctx, overview, trend, trendState, options, routed, export
   delete defaults.classification;
   delete defaults.district;
   return mountData({ ...ctx, container: overview }, {
+    navigation,
     defaults,
     resetDefaults: { ...currentWeek(options.weekStart), classification2: 'all' },
     emptyPeriodIsAll: true,
@@ -301,13 +304,13 @@ function mountOverview(ctx, overview, trend, trendState, options, routed, export
         clear(body).append(...[views[index][1]()].flat());
       }
       show(active);
+      clear(navigation).append(styleStatusTabs(h('div', { class: 'region-summary-tabs', role: 'group', 'aria-label': '구역별 분석 보기' }, buttons,
+        h('button', { class: 'btn', type: 'button', text: '구역별 8주 추이', onclick: openTrend }))));
       return [
         h('div', { class: 'region-summary-scope' },
           h('strong', { text: `${periodLabel(data)} · ${available.get(scope) || '전체 구역'}` }),
           h('span', { text: filterSummary.join(' · ') })),
         periodCards(data.total),
-        h('div', { class: 'detail-switch region-summary-tabs', role: 'group', 'aria-label': '구역별 분석 보기' }, buttons,
-          h('button', { class: 'btn', type: 'button', text: '구역별 8주 추이', onclick: openTrend })),
         body,
       ];
     },

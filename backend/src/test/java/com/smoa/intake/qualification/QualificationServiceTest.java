@@ -53,7 +53,7 @@ class QualificationServiceTest {
         when(refs.districts()).thenReturn(List.of(new District(DISTRICT,"가상 구역",true)));
         when(store.lockPending(ID)).thenReturn(Map.of("personId",77L,"gender","FM"));
         when(intake.members(anyString())).thenReturn(List.of(Map.of("memberId",88L,"name","가상 인도자","assignable","Y","regionCode","R1","districtCode","D1","regionName","가상 지역","districtName","가상 구역","className","1B")));
-        when(daily.lockUnconfirmedDay(any(),any())).thenReturn(true);
+        when(daily.lockUnconfirmedDay(any(),any(),any())).thenReturn(true);
         when(store.assignPerson(anyMap())).thenReturn(1);when(store.assignSheet(anyMap())).thenReturn(1);when(store.insertFinding(anyMap())).thenReturn(1);
     }
     static YeobeakApplicationService.Detail detail(boolean assigned,boolean cancelled) {
@@ -70,6 +70,8 @@ class QualificationServiceTest {
         var g=grant(true,DataScope.org(Set.of(DISTRICT)));
         var v=service.review(g,ID,request("ASSIGN","none","R1"));
         assertThat(v.status()).isEqualTo("ASSIGNED");assertThat(v.finalDecision()).isEqualTo("O");
+        verify(daily).lockUnconfirmedDay(eq(g),eq(DISTRICT),any());
+        verify(daily).refreshConfirmed(eq(g),eq(DISTRICT),any());
         var order=inOrder(store);order.verify(store).lock("SYSTEM",KEY);order.verify(store).lockPending(ID);
         order.verify(store).assignPerson(argThat(row->row.get("personId").equals(77L)&&row.get("employeeId").equals(88L)&&row.get("className").equals("1B")&&row.get("age").equals("27")));
         order.verify(store).assignSheet(argThat(row->row.get("age").equals("27")));order.verify(store).insertFinding(anyMap());order.verify(store).save(eq("SYSTEM"),eq(KEY),anyString(),any());
@@ -78,7 +80,7 @@ class QualificationServiceTest {
         assertThat(vault.openText(envelope.detail(),"SMOA:v1:APPLICATION_QUALIFICATION:"+ID)).contains("전화로 일정 확인");
     }
     @Test void closedDayAndAnOutOfScopeDistrictCannotChangeBusinessRows() {
-        when(daily.lockUnconfirmedDay(any(),any())).thenReturn(false);
+        when(daily.lockUnconfirmedDay(any(),any(),any())).thenReturn(false);
         var g=grant(true,DataScope.org(Set.of(DISTRICT)));
         assertThatThrownBy(()->service.review(g,ID,request("ASSIGN","none","R1"))).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.code()).isEqualTo("REPORT_CONFIRMED"));
         assertThatThrownBy(()->service.review(g,ID,request("ASSIGN","none","R2"))).isInstanceOfSatisfying(ApiException.class,e->assertThat(e.status().value()).isEqualTo(403));

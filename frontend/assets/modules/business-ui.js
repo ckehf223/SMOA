@@ -78,7 +78,7 @@ export async function mountData(ctx, view) {
   const result = h('section', { class: 'panel business-results', hidden: true });
   const status = h('div', { class: 'business-status' });
   let exportButton;
-  clear(page).append(controls, status, result);
+  clear(page).append(controls, ...[view.navigation, status, result].filter(Boolean));
 
   async function load() {
     if (busy) return;

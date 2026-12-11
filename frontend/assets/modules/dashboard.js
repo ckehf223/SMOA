@@ -1,5 +1,6 @@
 import { clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
+import { styleStatusTabs } from './status-tabs.js';
 import { programLinkAttrs } from '../js/app-route.js';
 import { reportGrid, useReportLayout } from './report-view.js';
 import { performancePanels, activityPanels, goalPanels } from './dashboard-workbench.js';
@@ -256,6 +257,7 @@ function workbench(ctx) {
     root.append(pane);
   });
   selectTab(active);
+  styleStatusTabs(tabs);
   return { root, panes };
 }
 

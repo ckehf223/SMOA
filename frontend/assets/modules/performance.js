@@ -3,6 +3,7 @@ import { reportCards, reportExport, reportNumber, reportPeriod, reportTable, use
 import { ageFilters, cohortTable, currentWeek, dimensionSelects, initialScope, introducerSelect, periodLabel, reportQuery, reportSelection, resetConditions } from './performance-filters.js';
 import { mountFindingDetail, mountFullTime } from './member-history.js';
 import { classGoalMatrix } from './class-goal-matrix.js';
+import { styleStatusTabs } from './status-tabs.js';
 
 const countText = (value) => Number.isFinite(value) ? `${reportNumber(value)}건` : '—';
 const ratio = (count, baseline) => Number.isFinite(count) && Number.isFinite(baseline) && baseline > 0 ? (100 * count) / baseline : null;
@@ -222,6 +223,7 @@ export async function mount(ctx) {
 
 async function mountTabs(ctx, tabs) {
   const namespace = ctx.programId + '-performance';
+  const filterHost = h('div', { class: 'status-query-host' });
   const tablist = h('div', { class: 'performance-history-tabs', role: 'tablist', 'aria-label': '조회 화면' });
   const headerExports = ctx.pageActions && ctx.programId !== 'stagePerformance' && ctx.permissions?.export;
   const rememberedTab = ctx.viewState?.get('performance.tab', tabs[0].id);
@@ -231,10 +233,13 @@ async function mountTabs(ctx, tabs) {
     return { open, started: false, mountVersion: 0, actionSlot: headerExports ? h('div', { class: 'actions' }) : null,
       button: h('button', { type: 'button', class: 'btn', role: 'tab', id: tabId, text: label,
         'aria-controls': tabId + '-panel', onclick: () => { void activate(index); } }),
+      filters: h('div', { class: 'status-filter-panel' }),
       panel: h('section', { role: 'tabpanel', id: tabId + '-panel', 'aria-labelledby': tabId }),
     };
   });
   tablist.append(...items.map((tab) => tab.button));
+  styleStatusTabs(tablist);
+  filterHost.append(...items.map(tab => tab.filters));
   if (headerExports) ctx.pageActions.append(...items.map(tab => tab.actionSlot));
   tablist.addEventListener('keydown', (event) => {
     const next = { ArrowLeft: (active + items.length - 1) % items.length, ArrowRight: (active + 1) % items.length,
@@ -244,17 +249,17 @@ async function mountTabs(ctx, tabs) {
     items[next].button.focus();
     void activate(next);
   });
-  ctx.container.append(tablist, ...items.map((tab) => tab.panel));
+  ctx.container.append(filterHost, tablist, ...items.map((tab) => tab.panel));
   await activate(active);
 
   async function activate(index) {
     active = index;
     ctx.viewState?.set('performance.tab', tabs[index].id);
-    items.forEach(({ button, panel, actionSlot }, i) => {
-      button.classList.toggle('primary', i === index);
+    items.forEach(({ button, panel, filters, actionSlot }, i) => {
       button.setAttribute('aria-selected', String(i === index));
       button.tabIndex = i === index ? 0 : -1;
       panel.hidden = i !== index;
+      filters.hidden = i !== index;
       if (actionSlot) actionSlot.hidden = i !== index;
     });
     const tab = items[index];
@@ -265,8 +270,9 @@ async function mountTabs(ctx, tabs) {
     tab.selection = version;
     const mountVersion = ++tab.mountVersion;
     clear(tab.panel);
+    clear(tab.filters);
     try {
-      await tab.open({ ...ctx, container: tab.panel, pageActions: tab.actionSlot, shareSelection(values) {
+      await tab.open({ ...ctx, container: tab.panel, filterHost: tab.filters, pageActions: tab.actionSlot, shareSelection(values) {
         if (tab.mountVersion !== mountVersion) return;
         Object.assign(ctx.performanceSelection, values);
         tab.selection = JSON.stringify(ctx.performanceSelection);
@@ -330,7 +336,8 @@ async function mountOverview(ctx) {
   for (const control of Object.values(controls)) control.addEventListener?.('change', () => {
     if (form.checkValidity()) void load();
   });
-  ctx.container.append(form, status, results);
+  (ctx.filterHost || ctx.container).append(form);
+  ctx.container.append(status, results);
   await load();
 
   async function load(publish = true) {

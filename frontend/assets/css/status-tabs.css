@@ -1,0 +1,69 @@
+/* The dashboard and analytical views share one segmented navigation. */
+html .shell-body .program-page .status-tabs {
+  display: inline-grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: min(100%, 430px);
+  max-width: 100%;
+  min-width: 0;
+  align-items: stretch;
+  gap: 4px;
+  margin: 0 0 var(--workspace-gap, 14px);
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--analysis-row, var(--design-table-row, var(--panel)));
+  box-shadow: none;
+}
+html .shell-body .program-page .status-tabs-count-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(100%, 360px); }
+html .shell-body .program-page .status-tabs-count-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); width: min(100%, 640px); }
+html .shell-body .program-page .status-tabs-count-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); width: min(100%, 800px); }
+html .shell-body .program-page .status-tabs-count-7 { grid-template-columns: repeat(7, minmax(0, 1fr)); width: min(100%, 1080px); }
+/* Personal/history and stage views have longer three-part labels than the dashboard. */
+html .shell-body .program-page .performance-history-tabs.status-tabs-count-3 { width: min(100%, 600px); }
+html .shell-body .program-page .status-tabs > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  width: auto;
+  min-width: 0;
+  min-height: 40px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--muted);
+  box-shadow: none;
+  font: 600 13px/1.4 "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  letter-spacing: normal;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transform: none;
+}
+html .shell-body .program-page .status-tabs > button > svg { flex: none; width: 16px; height: 16px; }
+html .shell-body .program-page .status-tabs > button > span { min-width: 0; }
+html .shell-body .program-page .status-tabs > button.btn:hover:enabled:not(.primary):not(.danger):not(.calling-target-link),
+html .shell-body .program-page .status-tabs > button:hover:enabled {
+  border-color: transparent;
+  background: var(--design-control-hover);
+  color: var(--text);
+}
+html .shell-body .program-page .status-tabs > button:is([aria-selected="true"], [aria-pressed="true"]),
+html .shell-body .program-page .status-tabs > button.btn:is([aria-selected="true"], [aria-pressed="true"]):hover:enabled:not(.primary):not(.danger):not(.calling-target-link) {
+  border-color: var(--primary);
+  background: var(--design-rate-tint);
+  color: var(--primary);
+  font-weight: 700;
+}
+html .shell-body .program-page .status-tabs > button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.status-query-host, .status-filter-panel { min-width: 0; }
+@media (max-width: 760px) {
+  html .shell-body .program-page .status-tabs > button { min-height: 44px; gap: 4px; padding-inline: 5px; }
+  html .shell-body .program-page .performance-history-tabs.status-tabs-count-3 > button { min-height: 56px; }
+  html .shell-body .program-page .status-tabs > button > svg { width: 14px; height: 14px; }
+  html .shell-body .program-page :is(.status-tabs-count-4, .status-tabs-count-5, .status-tabs-count-7) { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  html .shell-body .program-page :is(.status-tabs-count-5, .status-tabs-count-7) > button:last-child { grid-column: 1 / -1; }
+}

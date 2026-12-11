@@ -202,11 +202,17 @@ public class DailyWorkbookImport {
         Map<String,String> resolvedIds=new HashMap<>(), revisions=new HashMap<>();
         for(var cmd:plan.commands) {
             if(cmd.district!=null) {
-                daily.requireEditable(cmd.district,data.date());
-                if(!data.date().equals(cmd.effective)) daily.requireEditable(cmd.district,cmd.effective);
+                daily.requireEditable(g,cmd.district,data.date());
+                if(!data.date().equals(cmd.effective)) daily.requireEditable(g,cmd.district,cmd.effective);
             }
             save(g,cmd,data.date(),resolvedIds,revisions);
         }
+        var refreshed=new HashMap<DistrictKey,java.util.Set<LocalDate>>();
+        for (var cmd:plan.commands) if (cmd.district!=null) {
+            var days=refreshed.computeIfAbsent(cmd.district,ignored->new java.util.TreeSet<>());
+            days.add(data.date());days.add(cmd.effective);
+        }
+        refreshed.forEach((district,days)->days.forEach(day->daily.refreshConfirmed(g,district,day)));
         return plan.view;
     }
     private Plan plan(AccessGrant g,Data data,String region) {
@@ -302,8 +308,9 @@ public class DailyWorkbookImport {
                 else {
                     var scope=command.district;
                     var effective=command.effective;
-                    if(scope!=null && (closed.computeIfAbsent(List.of(scope,data.date()),ignored->repo.readConfirmation(scope,data.date())) ||
-                            closed.computeIfAbsent(List.of(scope,effective),ignored->repo.readConfirmation(scope,effective))))
+                    if(!g.superAdmin() && scope!=null && (closed.computeIfAbsent(List.of(scope,data.date()),ignored->repo.readConfirmation(scope,data.date())) ||
+                            closed.computeIfAbsent(List.of(scope,effective),ignored->repo.readConfirmation(scope,effective)) ||
+                            repo.isFinalized(scope.regionCode(),data.date()) || repo.isFinalized(scope.regionCode(),effective)))
                         throw new IllegalArgumentException("확정된 보고일 또는 적용일입니다.");
                     commands.add(command);action=command.action;digest.update((entry.sheet()+"|"+entry.line()+"|"+command.id+"|"+command.revision+"|"+command.member+"|"+action+"\n").getBytes(java.nio.charset.StandardCharsets.UTF_8));
                 }
@@ -439,7 +446,7 @@ public class DailyWorkbookImport {
             return;
         }
         boolean drop=c.action.equals("탈락");
-        var changed=daily.changeTarget(c.district,c.effective,Long.parseLong(resolvedIds.getOrDefault(c.id,c.id)),new DailyEvangelismData.UpdateTargetRequest(
+        var changed=daily.changeTarget(g,c.district,c.effective,Long.parseLong(resolvedIds.getOrDefault(c.id,c.id)),new DailyEvangelismData.UpdateTargetRequest(
                 c.effective.toString(),c.district.regionCode(),c.district.districtCode(),drop?null:c.stage,
                 drop?(e.get("탈락사유").isBlank()?"구역 일보 탈락":e.get("탈락사유")):null,revisions.getOrDefault(c.id,c.revision)));
         revisions.put(c.id,changed.revision());

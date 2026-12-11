@@ -74,7 +74,7 @@ class DailyReportDraftServiceTest {
                 .containsEntry("phone","010-0000-0123");
         assertThat(drafts.confirm(admin,scope(DAY)).targets()).isEqualTo(confirmed.targets());
         drafts.confirm(admin,new ConfirmRequest(DAY,"R1","D2"));
-        new DailyFinalizationService(repo,daily).finalizeRegion(admin,new DailyFinalizationService.Request(DAY,"R1"),true);
+        new DailyFinalizationService(repo,daily,drafts).finalizeRegion(admin,new DailyFinalizationService.Request(DAY,"R1"),true);
         byte[] first = daily.export(admin,DAY,DAY,"R1","D1");
         byte[] reapplied = daily.applyWorkbook(admin,DAY,DAY,"R1","D1",new ByteArrayInputStream(first),null);
         try (var book = new XSSFWorkbook(new ByteArrayInputStream(reapplied))) {
@@ -130,6 +130,11 @@ class DailyReportDraftServiceTest {
         assertThat(drafts.context(district,DAY,"R1","D1").targets()).filteredOn(row -> row.personId().equals(Long.toString(id)))
                 .extracting(DailyEvangelismData.Target::stageCode).containsExactly("CB");
         assertThat(drafts.context(district,NEXT,"R1","D1").targets()).noneMatch(row -> row.personId().equals(Long.toString(id)));
+        form.put("stageCode","SD");form.put("centerRegisteredDate",DAY);
+        form.put("revision",editor.read(admin,"people","R1","D1",id).get("revision").toString());
+        editor.save(admin,"people",id,form);
+        assertThat(drafts.context(district,DAY,"R1","D1").targets()).filteredOn(row -> row.personId().equals(Long.toString(id)))
+                .extracting(DailyEvangelismData.Target::stageCode).containsExactly("CB");
     }
 
     @Test
@@ -215,6 +220,96 @@ class DailyReportDraftServiceTest {
         assertThatThrownBy(()->drafts.change(district,""+id,new UpdateTargetRequest(DAY,"R1","D1","CA",null,"stale","가상 교사"),false))
                 .isInstanceOf(ApiException.class);
         assertThat(repo.draft(KEY,LocalDate.parse(DAY))).isEmpty();
+    }
+
+    @Test
+    void 관리자는_미확정구역의_저장초안까지_최종확정하고_미기록활동은_비워둔다() {
+        long temporary=Long.parseLong(drafts.saveForm(district,null,base(DAY,"가상 강제 확정")));
+        var before=drafts.context(district,DAY,"R1","D1").targets().stream().filter(t->t.personId().equals(""+temporary)).findFirst().orElseThrow();
+        drafts.change(district,""+temporary,new UpdateTargetRequest(DAY,"R1","D1","CA",null,before.revision(),"가상 확정 교사"),false);
+        new DailyFinalizationService(repo,daily,drafts).finalizeRegion(admin,new DailyFinalizationService.Request(DAY,"R1"),true);
+        assertThat(repo.isFinalized("R1",LocalDate.parse(DAY))).isTrue();
+        assertThat(repo.isConfirmed(new DistrictKey("R1","D2"),LocalDate.parse(DAY))).isTrue();
+        assertThat(repo.draft(KEY,LocalDate.parse(DAY))).isEmpty();
+        var frozen=drafts.context(district,DAY,"R1","D1");
+        assertThat(frozen.confirmed()).isTrue();
+        assertThat(frozen.members()).allSatisfy(m->assertThat(m.status()).isNull());
+        assertThat(frozen.targets()).filteredOn(t->t.name().equals("가상 강제 확정")).singleElement().satisfies(t->{
+            assertThat(Long.parseLong(t.personId())).isPositive();assertThat(t.stageCode()).isEqualTo("CA");assertThat(t.teacher()).isEqualTo("가상 확정 교사");
+        });
+        assertThatThrownBy(()->drafts.saveForm(district,null,base(DAY,"가상 차단")))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_CONFIRMED");
+    }
+
+    @Test
+    void 최종확정후_관리자교사초안은_보이고_수정반영시에만_확정원본도_갱신한다() {
+        long temporary=Long.parseLong(drafts.saveForm(district,null,base(DAY,"가상 확정 수정")));
+        var finalization=new DailyFinalizationService(repo,daily,drafts);
+        finalization.finalizeRegion(admin,new DailyFinalizationService.Request(DAY,"R1"),true);
+        var before=drafts.context(admin,DAY,"R1","D1").targets().stream().filter(t->t.name().equals("가상 확정 수정")).findFirst().orElseThrow();
+        drafts.change(admin,before.personId(),new UpdateTargetRequest(DAY,"R1","D1","CA",null,before.revision(),"가상 관리자 교사"),false);
+        var projected=drafts.context(admin,DAY,"R1","D1");
+        assertThat(projected.confirmed()).isTrue();
+        assertThat(projected.pendingChanges()).contains(before.personId());
+        assertThat(projected.targets()).filteredOn(t->t.personId().equals(before.personId())).singleElement().satisfies(t->assertThat(t.teacher()).isEqualTo("가상 관리자 교사"));
+        assertThat(drafts.context(district,DAY,"R1","D1").targets()).filteredOn(t->t.personId().equals(before.personId()))
+                .singleElement().satisfies(t->assertThat(t.stageCode()).isEqualTo("CB"));
+        assertThatThrownBy(()->drafts.change(district,before.personId(),new UpdateTargetRequest(DAY,"R1","D1","MP",null,before.revision()),false))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_CONFIRMED");
+        drafts.confirm(admin,scope(DAY));
+        var changed=drafts.context(district,DAY,"R1","D1");
+        assertThat(changed.targets()).filteredOn(t->t.personId().equals(before.personId())).singleElement().satisfies(t->{
+            assertThat(t.stageCode()).isEqualTo("CA");assertThat(t.teacher()).isEqualTo("가상 관리자 교사");
+        });
+        assertThat(repo.isFinalized("R1",LocalDate.parse(DAY))).isTrue();
+        assertThat(repo.snapshots(KEY,LocalDate.parse(DAY),LocalDate.parse(DAY)).get(LocalDate.parse(DAY)).details().get(before.personId()))
+                .containsEntry("상담사","가상 관리자 교사");
+        var latest=drafts.context(admin,DAY,"R1","D1").targets().stream().filter(t->t.personId().equals(before.personId())).findFirst().orElseThrow();
+        drafts.change(admin,latest.personId(),new UpdateTargetRequest(DAY,"R1","D1","HB",null,latest.revision()),false);
+        drafts.discard(admin,latest.personId(),scope(DAY));
+        assertThat(drafts.context(admin,DAY,"R1","D1").pendingChanges()).isEmpty();
+        assertThat(repo.isFinalized("R1",LocalDate.parse(DAY))).isTrue();
+    }
+
+    @Test
+    void 관리자_대상자관리_상세수정은_확정일보의_상세와_단계일자표식도_보존한다() {
+        long id=Long.parseLong(editor.save(district,"people",null,base("2026-11-25","가상 상세 수정")));
+        var form=base(DAY,"가상 상세 수정");form.put("findDate","2026-11-25");form.put("tool","가상 첫 도구");
+        form.put("revision",drafts.readForm(district,DAY,"R1","D1",id).get("revision").toString());
+        drafts.saveForm(district,id,form);
+        new DailyFinalizationService(repo,daily,drafts).finalizeRegion(admin,new DailyFinalizationService.Request(DAY,"R1"),true);
+        var update=new HashMap<String,String>();
+        editor.read(admin,"people","R1","D1",id).forEach((k,v)->update.put(k,v==null?"":v.toString()));
+        update.putAll(Map.of("date",DAY,"regionCode","R1","districtCode","D1","tool","가상 변경 도구"));
+        editor.save(admin,"people",id,update);
+        var detail=repo.snapshots(KEY,LocalDate.parse(DAY),LocalDate.parse(DAY)).get(LocalDate.parse(DAY)).details().get(""+id);
+        assertThat(detail).containsEntry("도구","가상 변경 도구").containsEntry("_stageDates","v1");
+        assertThat(repo.isFinalized("R1",LocalDate.parse(DAY))).isTrue();
+    }
+
+    @Test
+    void 최종확정일의_일보제외단계도_비관리자수정을_막고_다음날진행은_허용한다() {
+        var first=base(DAY,"가상 최종일 단계");
+        long id=Long.parseLong(editor.save(district,"people",null,first));
+        new DailyFinalizationService(repo,daily,drafts).finalizeRegion(admin,new DailyFinalizationService.Request(DAY,"R1"),true);
+        var advance=new HashMap<>(first);advance.put("stageCode","SC");advance.put("cardReceivedDate",DAY);
+        advance.put("revision",editor.read(district,"people","R1","D1",id).get("revision").toString());
+        assertThatThrownBy(()->editor.save(district,"people",id,advance)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("REPORT_CONFIRMED");
+        advance.put("date",NEXT);
+        assertThatThrownBy(()->editor.save(district,"people",id,advance)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("REPORT_CONFIRMED");
+        advance.put("cardReceivedDate",NEXT);
+        editor.save(district,"people",id,advance);
+        assertThat(editor.read(district,"people","R1","D1",id)).containsEntry("stageCode","SC");
+        var rewrite=new HashMap<>(advance);rewrite.put("stageCode","SD");rewrite.put("centerRegisteredDate",DAY);rewrite.put("stageApplyDate",DAY);
+        rewrite.put("revision",editor.read(admin,"people","R1","D1",id).get("revision").toString());
+        assertThatThrownBy(()->editor.save(district,"people",id,rewrite)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("REPORT_CONFIRMED");
+        editor.save(admin,"people",id,rewrite);
+        assertThat(editor.read(admin,"people","R1","D1",id)).containsEntry("centerRegisteredDate",DAY)
+                .containsEntry("stageCode","SC"); // A correction to an earlier day must retain the later recorded stage.
+        assertThat(repo.isFinalized("R1",LocalDate.parse(DAY))).isTrue();
     }
 
     private static Map<String,String> base(String day,String name) {

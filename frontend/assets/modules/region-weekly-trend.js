@@ -144,7 +144,11 @@ export function weeklyTrend(ctx, state) {
       ctx.viewState?.set('trend.scope', { region: '', district: '', compare: '', stage: 'findings' });
       void load();
     } }), submit, download));
-  const root = h('section', { class: 'region-weekly-trend', 'aria-label': '구역별 8주 추이' }, filters, status, results);
+  const root = h('section', { class: 'region-weekly-trend', 'aria-label': '구역별 8주 추이' });
+  if (ctx.filterHost) ctx.filterHost.append(h('div', { class: 'region-weekly-trend report-view' }, filters));
+  else root.append(filters);
+  if (ctx.analysisNavigation) root.append(ctx.analysisNavigation);
+  root.append(status, results);
   let data;
   let loadId = 0;
   const label = (option) => state.region === option.regionCode ? option.name : `${option.regionName} / ${option.name}`;

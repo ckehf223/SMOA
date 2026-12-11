@@ -5,6 +5,7 @@ import { openTargetEditor } from './target-editor.js';
 import { action, anyText, districtKey, districtSelect, editor, input } from './business-ui.js';
 import { calendarPeriod, reportScopeFromQuery } from './report-view.js';
 import { deletionList, submitDeletion } from './daily-deletions.js';
+import { styleStatusTabs } from './status-tabs.js';
 
 const API = '/api/programs/dailyEvangelism';
 const ACTIVITY = [['1', '적극적 활동자'], ['2', '전도비 후원자'], ['3', '소극적 활동자'], ['4', '비활동자']];
@@ -116,7 +117,8 @@ export async function mount(ctx) {
       activateTab(next, true);
     } }, icon({ activities: 'activity', targets: 'people', report: 'file', deletions:'file' }[key]), label));
   const tabs = h('div', { class: 'daily-report-tabs', role: 'tablist', 'aria-label': '전도 일보 보기' }, tabButtons);
-  clear(ctx.container).append(filter, status, confirmation, tabs, content);
+  styleStatusTabs(tabs);
+  clear(ctx.container).append(filter, status, tabs, confirmation, content);
 
   function activateTab(index, focus = false) {
     if (loading || saving) return;
@@ -175,12 +177,12 @@ export async function mount(ctx) {
       deletionRequest=holdRequest=null;
       holdOpen=false;
       context = data;
-      canWrite = writeGranted && !data.confirmed;
-      if (data.confirmed) activityDraft.clear();
+      canWrite = writeGranted && (isAdmin || !data.confirmed);
+      if (data.confirmed && !isAdmin) activityDraft.clear();
       scope = { ...next, date: data.date };
       if (!keepDraft) {
         activityDraft.clear();
-        if (canWrite) {
+        if (canWrite && !data.confirmed) {
           for (const member of data.members) {
             if (member.status == null) activityDraft.set(member.employeeId, '4');
           }
@@ -373,7 +375,7 @@ export async function mount(ctx) {
     editor(ctx, dropping ? '대상자 탈락' : '전도 단계 변경', [
       h('p', { class: 'muted', text: [target.name, target.stageName].filter(Boolean).join(' · ') }), control,
       !dropping ? teacherField : null,
-      h('p',{class:'muted',text:'구역 일보 확정 시 대상자 관리에 반영됩니다.'}),
+      h('p',{class:'muted',text:targetDraftHelp()}),
     ], values => ctx.api.put(API + '/data/targets/' + encodeURIComponent(target.personId),
       { ...scope, ...values, revision: target.revision }), () => load(scope, { keepDraft: true }),{submitText:'일보에 임시 저장'});
   }
@@ -534,7 +536,7 @@ export async function mount(ctx) {
       content.querySelector('.daily-report-target-search input')?.focus();
     }, 'small') : null;
     return h('section', { class: 'panel' }, heading(focusedTarget ? '선택한 대상자' : '대상자', resultCount, allTargets || addTarget),
-      stageNotice, rosterNotice,canWrite?h('p',{class:'muted daily-draft-help',text:'대상자 변경은 구역 일보 확정 시 대상자 관리에 반영됩니다. 되돌리기는 이 일보에서 작성한 대상자의 미확정 변경 전체를 취소합니다.'}):null, focusedTarget ? null
+      stageNotice, rosterNotice,canWrite?h('p',{class:'muted daily-draft-help',text:targetDraftHelp()+' 되돌리기는 이 일보에서 작성한 대상자의 미확정 변경 전체를 취소합니다.'}):null, focusedTarget ? null
         : h('div', { class: 'daily-report-target-search' }, field('대상자 검색', search)), destination);
   }
 
@@ -666,12 +668,25 @@ export async function mount(ctx) {
 
   async function changeConfirmation(endpoint,body,message) {
     if(saving||loading) return;
-    if(activityDraft.size) {ctx.toast('구성원 활동을 먼저 저장해 주세요.','error');return;}
+    const changingFinal=endpoint==='finalize'||endpoint==='unfinalize';
+    if(activityDraft.size&&!changingFinal) {ctx.toast('구성원 활동을 먼저 저장해 주세요.','error');return;}
+    if(activityDraft.size&&changingFinal) message+=' 화면에서 저장하지 않은 구성원 활동은 반영되지 않습니다.';
     if(!confirmAction(message)) return;
     saving=true;setLoading(true);
-    try {await ctx.api.post(API+'/data/'+endpoint,body);await load(scope);}
+    try {
+      const result=await ctx.api.post(API+'/data/'+endpoint,body);
+      await load(scope);
+      if(endpoint==='confirm'&&isAdmin&&result.pendingChanges?.length)
+        status.replaceChildren(notice('info','삭제 검토 중인 대상자의 임시 변경은 검토가 끝난 뒤 반영할 수 있습니다. 다른 수정 내용은 반영되었습니다.'));
+    }
     catch(error) {status.replaceChildren(notice('error',errorMessage(error)));}
     finally {saving=false;setLoading(false);}
+  }
+
+  function targetDraftHelp() {
+    return isAdmin&&context?.confirmed
+      ? '임시 저장한 대상자 변경은 ‘수정 반영’을 누르면 대상자 정보와 확정 일보에 반영됩니다.'
+      : '임시 저장한 대상자 변경은 구역 일보 확정 시 대상자 관리에 반영됩니다.';
   }
 
   function renderConfirmationControls() {
@@ -679,10 +694,13 @@ export async function mount(ctx) {
     if(scope.districtCode&&context) {
       const selected=h('section',{class:'panel daily-district-confirmation'},h('strong',{text:scope.date+' · '+(context.districts.find(d=>d.regionCode===scope.regionCode&&d.districtCode===scope.districtCode)?.name||'선택 구역')}));
       if(context.confirmed) {
-        selected.append(h('p',{class:'muted',text:region?.finalized?'최종 확정되었습니다. 구역 확정을 취소하려면 관리자가 최종 확정을 먼저 취소해야 합니다.':'구역 일보가 확정되어 수정할 수 없습니다. 수정하려면 구역 확정을 먼저 취소해 주세요.'}));
+        selected.append(h('p',{class:'muted',text:isAdmin
+          ? (region?.finalized?'최종 확정된 일보입니다. 관리자는 확정 상태를 유지한 채 수정할 수 있습니다.':'구역 일보가 확정되었습니다. 관리자는 확정을 취소하지 않고 수정할 수 있습니다.')+' '+targetDraftHelp()
+          : region?.finalized?'관리자가 최종 확정한 일보입니다. 조회만 가능하며 수정은 관리자만 할 수 있습니다.':'구역 일보가 확정되어 수정할 수 없습니다. 수정하려면 구역 확정을 먼저 취소해 주세요.'}));
+        if(writeGranted&&isAdmin&&context.pendingChanges?.length) selected.append(action('수정 반영',()=>changeConfirmation('confirm',scope,'관리자 수정 내용을 대상자 정보와 확정 일보에 반영하시겠습니까? 확정 상태는 유지됩니다.'),'primary'));
         if(writeGranted&&!region?.finalized) selected.append(action('구역 확정 취소',()=>changeConfirmation('unconfirm',scope,'구역 일보 확정을 취소하고 다시 수정하시겠습니까? 이미 대상자 관리에 반영된 원본은 자동으로 되돌리지 않습니다.'),'small'));
       } else {
-        selected.append(h('p',{class:'muted',text:'임시 저장한 대상자 변경은 구역 일보 확정 시 대상자 관리에 반영됩니다. 확정 취소는 이미 반영된 원본을 자동 복원하지 않습니다.'}));
+        selected.append(h('p',{class:'muted',text:targetDraftHelp()+' 확정 취소는 이미 반영된 원본을 자동 복원하지 않습니다.'}));
         if(writeGranted) selected.append(action('구역 일보 확정',()=>changeConfirmation('confirm',scope,scope.date+' 구역 일보를 확정하시겠습니까? 확정 후에는 확정을 취소해야 수정할 수 있습니다.'),'primary'));
       }
       confirmation.append(selected);
@@ -690,8 +708,8 @@ export async function mount(ctx) {
     if(isAdmin) for(const region of confirmations.regions) {
       const done=region.districts.filter(d=>d.confirmed).length;
       const finalButton=action(region.finalized?'최종 확정 취소':'최종 일보 확정',()=>changeConfirmation(region.finalized?'unfinalize':'finalize',
-        {date:scope.date,regionCode:region.regionCode},region.finalized?'최종 확정을 취소하시겠습니까? 구역별 확정은 유지됩니다.':scope.date+' '+region.name+' 전체 일보를 최종 확정하시겠습니까? 최종 확정 후 구역에서는 확정을 취소할 수 없습니다.'),region.finalized?'small':'primary small');
-      finalButton.disabled=!writeGranted||!region.finalized&&done!==region.districts.length;
+        {date:scope.date,regionCode:region.regionCode},region.finalized?'최종 확정을 취소하시겠습니까? 구역별 확정은 유지됩니다.':scope.date+' '+region.name+' 일보를 최종 확정하시겠습니까? 미확정 구역도 저장된 자료와 반영 가능한 대상자 임시 변경으로 확정합니다. 이후에는 관리자만 수정할 수 있습니다.'),region.finalized?'small':'primary small');
+      finalButton.disabled=!writeGranted;
       confirmation.append(h('section',{class:'panel daily-finalization'},
         h('header',{},h('div',{},h('strong',{text:region.name+' 확정 현황'}),h('p',{class:'muted',text:done+' / '+region.districts.length+'개 구역 확정'})),finalButton),
         h('div',{class:'daily-confirmation-districts'},region.districts.map(d=>action(d.name+' · '+(d.confirmed?'확정':'미확정'),()=>{
@@ -700,7 +718,7 @@ export async function mount(ctx) {
           focusedTarget='';
           void load({date:scope.date,regionCode:d.regionCode,districtCode:d.districtCode});
         },d.confirmed?'small daily-district-confirmed':'small ghost'))),
-        region.finalized?badge('최종 확정','ok'):h('p',{class:'muted daily-finalization-help',text:'모든 구역의 일보를 확정한 뒤 최종 확정할 수 있습니다.'})));
+        region.finalized?badge('최종 확정','ok'):h('p',{class:'muted daily-finalization-help',text:'관리자는 구역별 확정 여부와 관계없이 저장된 자료를 최종 확정할 수 있습니다.'})));
     }
   }
 
@@ -717,6 +735,7 @@ export async function mount(ctx) {
       }
       if (active) content.setAttribute('aria-labelledby', button.id);
     });
+    styleStatusTabs(tabs);
     clear(content);
     clear(confirmation);
     renderConfirmationControls();

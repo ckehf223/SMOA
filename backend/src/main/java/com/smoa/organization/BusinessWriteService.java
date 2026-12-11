@@ -532,8 +532,9 @@ public class BusinessWriteService {
                 read.regionalActivityStore().modifyMonth(grant, id, input.version(), input.status(), (AuditStamp) arguments.get("stamp"));
                 return Map.of("id", id);
             }
-            checkActivityVersion(arguments, id, input.version());
+            var reportDistrict = checkActivityVersion(grant, arguments, id, input.version());
             checkRows(mapper.updateRegionalRecord(arguments));
+            daily.refreshConfirmed(grant,reportDistrict,LocalDate.parse(id.substring(0,8),BusinessService.ROSTER_DATE));
             return Map.of("id", id);
         }
         YearMonth undated = input.date() == null && input.month() != null
@@ -559,7 +560,7 @@ public class BusinessWriteService {
             return Map.of("id", read.regionalActivityStore().saveMonth(grant, undated, employee, member, input.status(),
                     (AuditStamp) arguments.get("stamp")));
         }
-        daily.requireEditable(district(member),rosterDay);
+        daily.requireEditable(grant,district(member),rosterDay);
         arguments.put("activityDay", day);
         arguments.put("activityEmployee", employee);
         try {
@@ -567,6 +568,7 @@ public class BusinessWriteService {
         } catch (DuplicateKeyException error) {
             throw ApiException.conflict("ACTIVITY_DUPLICATE", "이 구성원의 해당 일자 활동이 이미 등록되었습니다. 새로 조회해 주세요.");
         }
+        daily.refreshConfirmed(grant,district(member),rosterDay);
         return Map.of("id", day + ":" + employee);
     }
 
@@ -576,11 +578,12 @@ public class BusinessWriteService {
             read.regionalActivityStore().modifyMonth(grant, id, version, null, (AuditStamp) arguments.get("stamp"));
             return;
         }
-        checkActivityVersion(arguments, id, version);
+        var reportDistrict = checkActivityVersion(grant, arguments, id, version);
         checkRows(mapper.deleteRegionalRecord(arguments));
+        daily.refreshConfirmed(grant,reportDistrict,LocalDate.parse(id.substring(0,8),BusinessService.ROSTER_DATE));
     }
 
-    private void checkActivityVersion(Map<String, Object> arguments, String id, String version) {
+    private DistrictKey checkActivityVersion(AccessGrant grant, Map<String, Object> arguments, String id, String version) {
         if (id == null || !id.matches("[0-9]{8}:[1-9][0-9]{0,18}")) {
             throw ApiException.notFound("자료를 찾을 수 없습니다.");
         }
@@ -597,8 +600,10 @@ public class BusinessWriteService {
         var current = find(arguments, mapper::selectRegionalRecords);
         if (district(current) == null) throw ApiException.notFound("자료를 찾을 수 없습니다.");
         if (!text(current, "version").equals(version)) checkRows(0);
-        daily.requireEditable(district(current),LocalDate.parse(day,BusinessService.ROSTER_DATE));
+        var reportDistrict=district(current);
+        daily.requireEditable(grant,reportDistrict,LocalDate.parse(day,BusinessService.ROSTER_DATE));
         arguments.put("version", version);
+        return reportDistrict;
     }
 
     private Map<String, Object> begin(AccessGrant grant, String id) {

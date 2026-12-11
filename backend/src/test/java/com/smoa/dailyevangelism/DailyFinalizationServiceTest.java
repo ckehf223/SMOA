@@ -21,7 +21,7 @@ class DailyFinalizationServiceTest {
     private final MemoryDailyEvangelismRepository repo=new MemoryDailyEvangelismRepository();
     private final MemoryReferenceRepository reference=new MemoryReferenceRepository();
     private final DailyEvangelismService daily=new DailyEvangelismService(repo,reference,new ScopeEnforcer(reference));
-    private final DailyFinalizationService finalization=new DailyFinalizationService(repo,daily);
+    private final DailyFinalizationService finalization=new DailyFinalizationService(repo,daily,drafts());
     private final AccessGrant admin=grant(true,DataScope.all());
     private final AccessGrant district=grant(false,DataScope.org(List.of(new DistrictKey("R1","D1"))));
     private DailyEvangelismData.ConfirmRequest scope(String district) {return new DailyEvangelismData.ConfirmRequest(DAY,"R1",district);}
@@ -48,18 +48,42 @@ class DailyFinalizationServiceTest {
         repo.setFinalized("R1",LocalDate.parse(DAY),true,com.smoa.audit.AuditStamp.current());
         assertThatThrownBy(()->daily.confirm(district,scope("D1"))).isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_CONFIRMED");
     }
-    @Test void finalConfirmationRequiresEveryDistrictAndBlocksDistrictCancellationUntilAdminReopensIt() {
+    @Test void adminCanFinalizeIncompleteDistrictsAndDistrictCancellationRemainsLocked() {
         assertThatThrownBy(()->finalization.finalizeRegion(district,region(),true)).isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_ADMIN_REQUIRED");
         daily.confirm(district,scope("D1"));
-        assertThatThrownBy(()->finalization.finalizeRegion(admin,region(),true)).isInstanceOf(ApiException.class).extracting("code").isEqualTo("DISTRICT_REPORTS_INCOMPLETE");
-        daily.confirm(admin,scope("D2"));finalization.finalizeRegion(admin,region(),true);
+        finalization.finalizeRegion(admin,region(),true);
         assertThat(repo.isFinalized("R1",LocalDate.parse(DAY))).isTrue();
+        assertThat(repo.isConfirmed(new DistrictKey("R1","D2"),LocalDate.parse(DAY))).isTrue();
+        assertThat(daily.context(admin,DAY,"R1","D2").members()).allSatisfy(member->assertThat(member.status()).isNull());
         assertThatThrownBy(()->finalization.cancelDistrict(district,scope("D1"))).isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_FINALIZED");
         assertThatThrownBy(()->finalization.cancelDistrict(admin,scope("D1"))).isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_FINALIZED");
         finalization.finalizeRegion(admin,region(),false);
         assertThat(repo.readConfirmation(new DistrictKey("R1","D1"),LocalDate.parse(DAY))).isTrue();
         finalization.cancelDistrict(district,scope("D1"));
         assertThat(repo.readConfirmation(new DistrictKey("R1","D2"),LocalDate.parse(DAY))).isTrue();
+    }
+
+    @Test void adminCorrectsFinalizedActivityWhileOrdinaryAndAllScopeNonAdminsCannot() {
+        finalization.finalizeRegion(admin,region(),true);
+        daily.saveActivities(admin,new DailyEvangelismData.ActivityRequest(DAY,"R1","D1",List.of(new DailyEvangelismData.ActivityInput("101",2))));
+        assertThat(daily.context(district,DAY,"R1","D1").members().getFirst().status()).isEqualTo(2);
+        assertThat(repo.isFinalized("R1",LocalDate.parse(DAY))).isTrue();
+        assertThat(daily.lockUnconfirmedDay(new DistrictKey("R1","D1"),LocalDate.parse(DAY))).isFalse();
+        for(var ordinary:List.of(district,grant(false,DataScope.all()))) {
+            assertThatThrownBy(()->daily.saveActivities(ordinary,new DailyEvangelismData.ActivityRequest(DAY,"R1","D1",List.of())))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_CONFIRMED");
+            assertThatThrownBy(()->finalization.finalizeRegion(ordinary,region(),true))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_ADMIN_REQUIRED");
+        }
+        assertThatThrownBy(()->finalization.finalizeRegion(grant(true,DataScope.org(List.of(new DistrictKey("R1","D1")))),region(),true))
+            .isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_REGION_SCOPE");
+    }
+
+    private DailyReportDraftService drafts() {
+        var environment=new org.springframework.mock.env.MockEnvironment();environment.setActiveProfiles("local-memory");
+        var vault=new com.smoa.crypto.ContactVault(new com.smoa.config.SmoaProperties(null,null,null,null,
+                new com.smoa.config.SmoaProperties.Contact("")),environment);
+        return new DailyReportDraftService(daily,repo,new TargetEditorService(daily,repo,vault),vault);
     }
     @Test void cumulativeWorkbookCombinesAllDistrictsAndRepeatingTheImportDoesNotDuplicateRows() throws Exception {
         daily.create(admin,new DailyEvangelismData.NewTargetRequest(DAY,"R1","D1","가상 첫구역","101","CB",DAY,"GC","노방"));

@@ -74,6 +74,39 @@ public class DailyEvangelismService {
             throw ApiException.conflict("REPORT_CONFIRMED","해당 일자와 구역의 전도일보가 확정되어 수정할 수 없습니다.");
     }
 
+    /** Authenticated writers keep their own program/scope checks; only report administrators may correct a closed day. */
+    public void requireEditable(AccessGrant grant,DistrictKey district,LocalDate day) {
+        if (!lockUnconfirmedDay(grant,district,day))
+            throw ApiException.conflict("REPORT_CONFIRMED","해당 일자와 구역의 전도일보가 확정되어 수정할 수 없습니다.");
+    }
+
+    public boolean lockUnconfirmedDay(AccessGrant grant,DistrictKey district,LocalDate day) {
+        boolean open=lockUnconfirmedDay(district,day);
+        return open || grant!=null && grant.superAdmin();
+    }
+
+    /** Non-report milestones may progress after district confirmation, but may not rewrite a finalized business date. */
+    void requireNotFinalized(AccessGrant grant,DistrictKey district,LocalDate day) {
+        records.lockDistrict(district);
+        if(records.isFinalized(district.regionCode(),day) && (grant==null || !grant.superAdmin()))
+            throw ApiException.conflict("REPORT_CONFIRMED","해당 일자와 구역의 전도일보가 최종 확정되어 수정할 수 없습니다.");
+    }
+
+    /** Refresh the frozen report in the same transaction as an administrator's direct business correction. */
+    public void refreshConfirmed(AccessGrant grant,DistrictKey district,LocalDate day) {
+        refreshConfirmed(grant,district,day,java.util.Set.of());
+    }
+
+    void refreshConfirmed(AccessGrant grant,DistrictKey district,LocalDate day,java.util.Set<String> editedForms) {
+        if (grant==null || !grant.superAdmin()) return;
+        records.lockDistrict(district);
+        if (records.isConfirmed(district,day) || records.isFinalized(district.regionCode(),day)) {
+            var options=districts(grant);
+            var selected=district(options,district.regionCode(),district.districtCode());
+            writeConfirmation(grant,options,selected,day,editedForms);
+        }
+    }
+
     /** Trusted intake writers use the same district lock as report confirmation, inside their transaction. */
     public boolean lockUnconfirmedDay(DistrictKey district, LocalDate day) {
         records.lockDistrict(district);
@@ -92,9 +125,21 @@ public class DailyEvangelismService {
         var selected=district(options,input.regionCode(),input.districtCode());
         var key=key(selected);
         records.lockDistrict(key);
-        if (!records.isConfirmed(key,day)) {
-            requireEditable(key,day);
-            var current=context(grant,options,selected,day);
+        if (!records.isConfirmed(key,day) || grant.superAdmin()) {
+            requireEditable(grant,key,day);
+            writeConfirmation(grant,options,selected,day,editedForms);
+        }
+        return context(grant,options,selected,day);
+    }
+
+    private void writeConfirmation(AccessGrant grant,List<DistrictOption> options,DistrictOption selected,LocalDate day,
+            java.util.Set<String> editedForms) {
+            var key=key(selected);
+            var previous=records.snapshots(key,day,day).get(day);
+            var detailIds=new java.util.HashSet<>(editedForms);
+            if(previous!=null) previous.changes().stream().filter(change->"DETAIL".equals(change.action()))
+                    .forEach(change->detailIds.add(change.personId()));
+            var current=liveContext(grant,options,selected,day,previous!=null || records.isFinalized(key.regionCode(),day));
             var changes = new ArrayList<>(displayChanges(reportChanges(records.changes(key,day,day)),stages(),type1Options()));
             var lastDrop = new HashMap<String,Change>();
             changes.stream().filter(change -> "DROP".equals(change.action())).forEach(change -> lastDrop.put(change.personId(),change));
@@ -104,7 +149,7 @@ public class DailyEvangelismService {
             for (var row : records.reportTargets(key,day)) {
                 var person = row.person();
                 var id = Long.toString(person.id());
-                if (editedForms.contains(id) && !changed.contains(id) && DailyEvangelismRules.isReportStage(person.stageCode(),stages())) {
+                if (detailIds.contains(id) && !changed.contains(id) && DailyEvangelismRules.isReportStage(person.stageCode(),stages())) {
                     changes.add(new Change(day,id,safe(person.name()),"DETAIL",null,
                             DailyEvangelismRules.displayStage(person.stageCode(),stages()),null,safe(person.employeeName()),
                             safe(person.className()),person.findDate(),
@@ -123,7 +168,8 @@ public class DailyEvangelismService {
                     if (field.equals("foundTime") && value.matches("[0-9]{4}")) value = value.substring(0,2)+":"+value.substring(2);
                     meta.put(label,safe(value));
                 });
-                if (editedForms.contains(id)) {
+                if (editedForms.contains(id) || previous!=null && previous.details()!=null
+                        && "v1".equals(previous.details().getOrDefault(id,Map.of()).get("_stageDates"))) {
                 meta.put("_stageDates","v1");
                 Map.of("만픽","manpikDate","찾A","findADate","합B","habBDate","합A","habADate",
                         "영따","youngTtaDate","복음방","bokshinDate","신카접수","cardReceivedDate","센터등록","centerRegisteredDate")
@@ -141,9 +187,8 @@ public class DailyEvangelismService {
             }
             var snapshot=new DailyEvangelismData.Snapshot(current.members(),current.targets(),records.activity(key,day,day),
                     List.copyOf(changes),Map.copyOf(details));
+            // Atomically replace the completed snapshot, preserving its original audit creation and region finalization flag.
             records.confirm(key,day,snapshot,AuditStamp.current());
-        }
-        return context(grant,options,selected,day);
     }
 
     @Transactional
@@ -153,7 +198,7 @@ public class DailyEvangelismService {
         var options = districts(grant);
         DistrictOption selected = district(options, input.regionCode(), input.districtCode());
         DistrictKey key = key(selected);
-        requireEditable(key,day);
+        requireEditable(grant,key,day);
         var roster = records.roster(key, day).stream().map(Employee::id).collect(java.util.stream.Collectors.toSet());
         if (input.activities() == null || input.activities().size() > 2_000) {
             throw ApiException.badRequest("INVALID_ACTIVITIES", "저장할 활동 명단을 확인해 주세요.");
@@ -171,6 +216,7 @@ public class DailyEvangelismService {
             changes.put(id, row.status());
         }
         records.saveActivity(key, day, changes, AuditStamp.current());
+        refreshConfirmed(grant,key,day);
         return context(grant, options, selected, day);
     }
 
@@ -182,8 +228,8 @@ public class DailyEvangelismService {
         LocalDate found = DailyEvangelismRules.blank(input.findDate()) ? day
                 : DailyEvangelismRules.date(input.findDate(), false);
         if (found.isAfter(day)) throw ApiException.badRequest("INVALID_FIND_DATE", "찾기일은 보고일 이후일 수 없습니다.");
-        requireEditable(district,day);
-        if (!found.equals(day)) requireEditable(district,found);
+        requireEditable(grant,district,day);
+        if (!found.equals(day)) requireEditable(grant,district,found);
         var employee = introducer(district, day, input.employeeId());
         var stages = reportStages();
         var request = new NewPerson(district, day, employee,
@@ -203,7 +249,7 @@ public class DailyEvangelismService {
         }
         LocalDate day = DailyEvangelismRules.date(input.date(), false);
         DistrictKey district = key(district(districts(grant), input.regionCode(), input.districtCode()));
-        requireEditable(district,day);
+        requireEditable(grant,district,day);
         return target(records.assignIntake(district, day, DailyEvangelismRules.id(personId),
                 introducer(district, day, input.employeeId()), input.revision(), AuditStamp.current()), stages());
     }
@@ -213,7 +259,7 @@ public class DailyEvangelismService {
         require(grant, ProgramAction.WRITE);
         LocalDate day = DailyEvangelismRules.date(input.date(), false);
         DistrictKey district = key(district(districts(grant), input.regionCode(), input.districtCode()));
-        return updateReportTarget(district,day,DailyEvangelismRules.id(personId),input,false);
+        return updateReportTarget(grant,district,day,DailyEvangelismRules.id(personId),input,false);
     }
 
     @Transactional
@@ -221,11 +267,11 @@ public class DailyEvangelismService {
         require(grant,ProgramAction.WRITE);
         var day=DailyEvangelismRules.date(input.date(),false);
         var district=key(district(districts(grant),input.regionCode(),input.districtCode()));
-        return updateReportTarget(district,day,DailyEvangelismRules.id(personId),input,true);
+        return updateReportTarget(grant,district,day,DailyEvangelismRules.id(personId),input,true);
     }
 
-    private Target updateReportTarget(DistrictKey district,LocalDate day,long id,UpdateTargetRequest input,boolean restore) {
-        requireEditable(district,day);
+    private Target updateReportTarget(AccessGrant grant,DistrictKey district,LocalDate day,long id,UpdateTargetRequest input,boolean restore) {
+        requireEditable(grant,district,day);
         var current=records.lockTarget(district,day,id);
         if (current==null) throw ApiException.notFound("대상자를 찾을 수 없습니다.");
         if (!current.revision().equals(input.revision())) throw stale();
@@ -255,17 +301,25 @@ public class DailyEvangelismService {
     }
 
     Target changeTarget(DistrictKey district, LocalDate day, long id, UpdateTargetRequest input) {
-        return changeTarget(district,day,id,input,false);
+        return changeTarget(null,district,day,id,input,false);
     }
 
     Target changeTarget(DistrictKey district,LocalDate day,long id,UpdateTargetRequest input,boolean peopleOnlyStage) {
+        return changeTarget(null,district,day,id,input,peopleOnlyStage);
+    }
+
+    Target changeTarget(AccessGrant grant,DistrictKey district,LocalDate day,long id,UpdateTargetRequest input) {
+        return changeTarget(grant,district,day,id,input,false);
+    }
+
+    Target changeTarget(AccessGrant grant,DistrictKey district,LocalDate day,long id,UpdateTargetRequest input,boolean peopleOnlyStage) {
         boolean stageChange = !DailyEvangelismRules.blank(input.stageCode());
         boolean drop = !DailyEvangelismRules.blank(input.dropReason());
         if (stageChange == drop) {
             throw ApiException.badRequest("INVALID_TARGET_CHANGE", "단계 변경 또는 탈락을 하나 선택해 주세요.");
         }
-        if (peopleOnlyStage) records.lockDistrict(district);
-        else requireEditable(district,day);
+        if (peopleOnlyStage) requireNotFinalized(grant,district,day);
+        else requireEditable(grant,district,day);
         var current = records.lockTarget(district, day, id);
         if (current == null) throw ApiException.notFound("선택한 날짜와 구역에서 대상자를 찾을 수 없습니다.");
         if (!current.revision().equals(input.revision())) throw stale();
@@ -289,8 +343,8 @@ public class DailyEvangelismService {
         return target(records.updateTarget(change,AuditStamp.current()),stages);
     }
 
-    void correctReportDropReason(DistrictKey district,LocalDate day,long id,String reason) {
-        requireEditable(district,day);
+    void correctReportDropReason(AccessGrant grant,DistrictKey district,LocalDate day,long id,String reason) {
+        requireEditable(grant,district,day);
         var row = records.reportTargets(district,day).stream().filter(entry -> entry.person().id()==id)
                 .findFirst().orElseThrow(() -> ApiException.notFound("선택한 일보의 대상자를 찾을 수 없습니다."));
         var person = row.person();
@@ -411,13 +465,19 @@ public class DailyEvangelismService {
         DistrictKey key = key(selected);
         var stages = reportStages();
         var frozen=records.snapshots(key,day,day).get(day);
-        if (frozen!=null) return new Context(day,options,frozen.members(),reportTargets(frozen.targets()),stages,List.of(),type1Options(),activityOptions(),true,List.of());
+        if (frozen!=null && !grant.superAdmin()) return new Context(day,options,frozen.members(),reportTargets(frozen.targets()),stages,List.of(),type1Options(),activityOptions(),true,List.of());
+        return liveContext(grant,options,selected,day,frozen!=null || records.isFinalized(key.regionCode(),day));
+    }
+
+    private Context liveContext(AccessGrant grant,List<DistrictOption> options,DistrictOption selected,LocalDate day,boolean confirmed) {
+        var key=key(selected);
+        var stages=reportStages();
         Map<Long, Integer> statuses = new HashMap<>();
         records.activity(key, day, day).forEach(row -> statuses.put(row.employeeId(), row.status()));
         var members = records.roster(key, day).stream()
                 .map(row -> new Member(Long.toString(row.id()), row.name(), row.className(), statuses.get(row.id()))).toList();
         var targets = reportTargets(records.reportTargets(key,day).stream().map(row->target(row.person(),stages,row.group())).toList());
-        return new Context(day, options, members, targets, stages, pendingIntake(grant, stages), type1Options(), activityOptions(),false,List.of());
+        return new Context(day, options, members, targets, stages, pendingIntake(grant, stages), type1Options(), activityOptions(),confirmed,List.of());
     }
 
     private List<Target> pendingIntake(AccessGrant grant, List<Stage> stages) {

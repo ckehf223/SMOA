@@ -21,7 +21,10 @@ public class DailyFinalizationService {
     public record Request(String date,String regionCode) {}
     private final DailyEvangelismRepository records;
     private final DailyEvangelismService daily;
-    DailyFinalizationService(DailyEvangelismRepository records,DailyEvangelismService daily) { this.records=records;this.daily=daily; }
+    private final DailyReportDraftService drafts;
+    DailyFinalizationService(DailyEvangelismRepository records,DailyEvangelismService daily,DailyReportDraftService drafts) {
+        this.records=records;this.daily=daily;this.drafts=drafts;
+    }
 
     @Transactional(readOnly=true)
     public Status status(AccessGrant grant,String date) {
@@ -57,8 +60,11 @@ public class DailyFinalizationService {
         if(districts.isEmpty()) throw ApiException.badRequest("INVALID_REGION","최종 확정할 지역을 선택해 주세요.");
         // All district writers take these same locks; cancellation and finalization cannot pass each other.
         districts.forEach(d->records.lockDistrict(DailyEvangelismService.key(d)));
-        if(finalized && districts.stream().anyMatch(d->!records.isConfirmed(DailyEvangelismService.key(d),day)))
-            throw ApiException.conflict("DISTRICT_REPORTS_INCOMPLETE","모든 구역의 일보를 확정한 뒤 최종 확정해 주세요.");
+        if(finalized) for(var district:districts) {
+            var key=DailyEvangelismService.key(district);
+            if(!records.isConfirmed(key,day) || !records.draft(key,day).isEmpty())
+                drafts.confirmForFinalization(grant,new DailyEvangelismData.ConfirmRequest(input.date(),district.regionCode(),district.districtCode()));
+        }
         records.setFinalized(input.regionCode(),day,finalized,AuditStamp.current());
         return status(grant,input.date());
     }

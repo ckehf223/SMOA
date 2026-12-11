@@ -51,7 +51,7 @@ public class TargetEditorService {
                     .map(row -> Map.of("id", Long.toString(row.id()), "name",row.name(),"className",Objects.toString(row.className(),""))).toList());
     }
 
-    Map<String,String> validateDailyDraft(DistrictKey district,LocalDate day,DailyEvangelismData.Target old,
+    Map<String,String> validateDailyDraft(AccessGrant grant,DistrictKey district,LocalDate day,DailyEvangelismData.Target old,
             Map<String,Object> before,Map<String,String> input) {
         var values = new HashMap<String,String>();
         values.put("name",DailyEvangelismRules.field(input.get("name"),100,"대상자 이름",true));
@@ -67,7 +67,7 @@ public class TargetEditorService {
             throw ApiException.badRequest("INVALID_FIND_DATE","찾B 날짜를 확인해 주세요.");
         if (old != null && !Objects.equals(old.findDate(),foundDay))
             throw ApiException.badRequest("INVALID_FIND_DATE","기존 찾B 날짜는 대상자 관리에서 수정해 주세요.");
-        if (old == null && !day.equals(foundDay)) daily.requireEditable(district,foundDay);
+        if (old == null && !day.equals(foundDay)) daily.requireEditable(grant,district,foundDay);
         values.put("findDate",Objects.toString(foundDay,""));
         var employeeId = Objects.toString(input.get("employeeId"),"");
         if (old == null || !employeeId.equals(Objects.toString(before.get("employeeId"),""))) daily.introducer(district,day,employeeId);
@@ -160,8 +160,8 @@ public class TargetEditorService {
         var day = DailyEvangelismRules.date(input.get("date"),false);
         var key = district(grant,input.get("regionCode"),input.get("districtCode"));
         boolean peopleEdit = "people".equals(program) && id!=null;
-        if (peopleEdit) records.lockDistrict(key);
-        else daily.requireEditable(key,day);
+        if (peopleEdit) daily.requireNotFinalized(grant,key,day);
+        else daily.requireEditable(grant,key,day);
         var before = id == null ? Map.<String,Object>of() : form(key,id);
         if (id != null && !Objects.equals(before.get("revision"),input.get("revision"))) throw DailyEvangelismService.stale();
         var name = DailyEvangelismRules.field(input.get("name"),100,"대상자 이름",true);
@@ -197,6 +197,7 @@ public class TargetEditorService {
                 ? DailyEvangelismRules.date(input.get("stageApplyDate"),false) : day;
         if (changeStage && (stageDay.isAfter(day) || found != null && stageDay.isBefore(found)))
             throw ApiException.badRequest("INVALID_TARGET_DATE","단계 상신일은 찾B 날짜부터 보고일까지여야 합니다.");
+        if(peopleOnlyStage) daily.requireNotFinalized(grant,key,stageDay);
         LocalDate priorDrop = DailyEvangelismRules.storedDate(before.get("failDate"));
         LocalDate nextDrop = !input.containsKey("failDate") ? priorDrop : DailyEvangelismRules.blank(input.get("failDate")) ? null :
                 DailyEvangelismRules.date(input.get("failDate"),false);
@@ -229,16 +230,22 @@ public class TargetEditorService {
                 || !Objects.equals(Objects.toString(before.get("type2"),""),type2)
                 || TEXT.keySet().stream().anyMatch(keyName -> !Objects.equals(Objects.toString(original.get(keyName),""),fields.get(keyName)))
                 || MILESTONES.stream().anyMatch(milestone -> !PEOPLE_MILESTONES.contains(milestone) && fields.containsKey(milestone));
-        if (peopleEdit && (touchesReport || !peopleOnlyStage && !peopleOnlyMilestones)) daily.requireEditable(key,day);
+        if (peopleEdit && (touchesReport || !peopleOnlyStage && !peopleOnlyMilestones)) daily.requireEditable(grant,key,day);
         if (!Objects.equals(oldFound,found)) {
             if (oldFound!=null) changedDays.add(oldFound);
             if (found!=null) changedDays.add(found);
         }
         for (String milestone : MILESTONES) {
             if (!fields.containsKey(milestone)) continue;
-            if (peopleEdit && PEOPLE_MILESTONES.contains(milestone)) continue;
             var oldDate=DailyEvangelismRules.storedDate(before.get(milestone));
             var newDate=DailyEvangelismRules.storedDate(fields.get(milestone));
+            if (peopleEdit && PEOPLE_MILESTONES.contains(milestone)) {
+                if(!Objects.equals(oldDate,newDate)) {
+                    if(oldDate!=null) daily.requireNotFinalized(grant,key,oldDate);
+                    if(newDate!=null) daily.requireNotFinalized(grant,key,newDate);
+                }
+                continue;
+            }
             if (!Objects.equals(oldDate,newDate)) {
                 if (oldDate!=null) changedDays.add(oldDate);
                 if (newDate!=null) changedDays.add(newDate);
@@ -251,7 +258,7 @@ public class TargetEditorService {
             if (priorDrop!=null) changedDays.add(priorDrop);
         }
         changedDays.remove(day);
-        for (var date : changedDays) daily.requireEditable(key,date);
+        for (var date : changedDays) daily.requireEditable(grant,key,date);
         var stamp = AuditStamp.current();
         if (id == null) {
             String stage = DailyEvangelismRules.stage(input.get("stageCode"),records.codes("JD01"));
@@ -291,12 +298,17 @@ public class TargetEditorService {
             String revision = form(key,id).get("revision").toString();
             var change = new DailyEvangelismData.UpdateTargetRequest(stageDay.toString(),key.regionCode(),
                     key.districtCode(),requestedStage,null,revision);
-            if (peopleOnlyStage) daily.changeTarget(key,stageDay,id,change,true);
-            else daily.changeTarget(key,stageDay,id,change);
+            if (peopleOnlyStage) daily.changeTarget(grant,key,stageDay,id,change,true);
+            else daily.changeTarget(grant,key,stageDay,id,change);
         }
         if ((dateChanged || reasonChanged) && nextDrop != null) {
             if (changeStage) row.put("fromStage",requestedStage);
             records.saveDropout(row);
+        }
+        // Daily drafts are committed in one batch by DailyReportDraftService. Direct people corrections refresh closed reports here.
+        if (peopleEdit && (touchesReport || !peopleOnlyStage && !peopleOnlyMilestones)) {
+            changedDays.add(day);
+            for (var changedDay:changedDays) daily.refreshConfirmed(grant,key,changedDay,java.util.Set.of(Long.toString(id)));
         }
         return Long.toString(id);
     }

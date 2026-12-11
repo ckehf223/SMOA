@@ -1,4 +1,5 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
+import { styleStatusTabs } from './status-tabs.js';
 import { icon } from '../js/icons.js';
 import { reportCards, reportGrid, reportNumber, useReportLayout } from './report-view.js';
 import { diagnosticActivity } from './diagnostic-activity.js';
@@ -106,7 +107,7 @@ export async function mount(ctx) {
   }
 
   function render(data, params) {
-    const tabList = h('div', { class: 'detail-switch', role: 'group', 'aria-label': '통계 진단 보기' });
+    const tabList = h('div', { role: 'group', 'aria-label': '통계 진단 보기' });
     const tabBody = h('div');
     const views = [['기간 비교', () => comparisons(data)], ['장소·시간대', () => diagnosticActivity(data.activity,
       locationFilters, async (weekday, localDistrict) => {
@@ -130,11 +131,12 @@ export async function mount(ctx) {
       updateDownload();
     }
     tabList.append(...tabs);
+    styleStatusTabs(tabList);
     const selected = districts.find((row) => row.regionCode === params.get('regionCode') && row.districtCode === params.get('districtCode'));
     const [current, prior] = data.periods;
-    clear(content).append(h('div', { class: 'detail-scope diagnostic-period-caption' }, h('strong', { text: current ? dateRange(current.period) : '선택 기간' }),
+    clear(content).append(tabList, h('div', { class: 'detail-scope diagnostic-period-caption' }, h('strong', { text: current ? dateRange(current.period) : '선택 기간' }),
       h('span', { text: `${selected?.name || '전체 구역'} · ${params.get('kind') === 'month' ? '월별' : '주별'}` })),
-    tabList, tabBody, ...(current ? [summaryCards(current, prior)] : []));
+    tabBody, ...(current ? [summaryCards(current, prior)] : []));
     show(active);
   }
 

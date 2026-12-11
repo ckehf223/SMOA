@@ -71,7 +71,7 @@ public class DailyHoldService {
                     && header.holdDate().equals(day.toString()) && pair.equals(pair(header))) return item(key,header,detail,grant);
             throw ApiException.conflict("TARGET_ALREADY_HELD","이미 보류 처리한 신규 건입니다. 보류 목록을 확인해 주세요.");
         }
-        daily.requireEditable(pair,day);
+        daily.requireEditable(grant,pair,day);
         if (records.deletionRequests().stream().anyMatch(r -> r.personId().equals(personId) && pair.equals(new DistrictKey(r.regionCode(),r.districtCode()))
                 && (id>0 || r.date().equals(day)) && "PENDING".equals(r.status())))
             throw ApiException.conflict("DELETE_REQUEST_PENDING","삭제 검토 중인 대상자는 보류할 수 없습니다.");
@@ -105,6 +105,7 @@ public class DailyHoldService {
         if (mapper.insert(params)!=1) throw unavailable();
         // Both removal and the sealed snapshot are committed together; original PERSON/SHEET/log rows are untouched.
         drafts.removeForHold(grant,personId,input);
+        daily.refreshConfirmed(grant,pair,day);
         return item(key,head,detail,grant);
     }
 

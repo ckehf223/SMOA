@@ -61,7 +61,7 @@ public class DailyReportDraftService {
     @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
     public Context context(AccessGrant grant, String date, String region, String district) {
         var current = daily.context(grant,date,region,district);
-        if (blank(region) && blank(district) || current.confirmed()) return current;
+        if (blank(region) && blank(district) || current.confirmed() && !grant.superAdmin()) return current;
         return overlay(current, records.draft(new DistrictKey(region,district),current.date()));
     }
 
@@ -79,7 +79,7 @@ public class DailyReportDraftService {
         }
         var pending = context.pendingIntake().stream().filter(target -> !targets.containsKey(target.personId())).toList();
         return new Context(context.date(),context.districts(),context.members(),List.copyOf(targets.values()),
-                context.stages(),pending,context.type1Options(),context.activityOptions(),false,
+                context.stages(),pending,context.type1Options(),context.activityOptions(),context.confirmed(),
                 edits.stream().map(edit -> edit.target().personId()).distinct().toList());
     }
 
@@ -91,7 +91,7 @@ public class DailyReportDraftService {
         var old = requestedId == null ? null : target(current(grant,scope,edits).targets(),id);
         if (old != null && !Objects.equals(old.revision(),input.get("revision"))) throw stale();
         var before = old == null ? Map.<String,Object>of() : readForm(grant,scope,old,edits);
-        var values = editor.validateDailyDraft(scope.district(),scope.day(),old,before,input);
+        var values = editor.validateDailyDraft(grant,scope.district(),scope.day(),old,before,input);
         var employee = values.containsKey("employeeId") && !blank(values.get("employeeId"))
                 && !values.get("employeeId").equals(Objects.toString(before.get("employeeId"),""))
                 ? daily.introducer(scope.district(),scope.day(),values.get("employeeId")) : null;
@@ -253,15 +253,31 @@ public class DailyReportDraftService {
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public Context confirm(AccessGrant grant,ConfirmRequest input) {
+        return applyConfirmation(grant,input,false);
+    }
+
+    /** Finalization freezes the currently saved data; pending deletion decisions are left for their separate approval flow. */
+    Context confirmForFinalization(AccessGrant grant,ConfirmRequest input) {
+        DailyEvangelismService.requireReportAdmin(grant);
+        return applyConfirmation(grant,input,true);
+    }
+
+    private Context applyConfirmation(AccessGrant grant,ConfirmRequest input,boolean finalizing) {
         DailyEvangelismService.require(grant,ProgramAction.WRITE);
         var scope = scope(grant,input.date(),input.regionCode(),input.districtCode());
         records.lockDistrict(scope.district());
-        if (records.pendingDeletion(scope.district(),scope.day()))
+        if (!finalizing && !grant.superAdmin() && records.pendingDeletion(scope.district(),scope.day()))
             throw ApiException.conflict("DELETE_REQUEST_PENDING","삭제 상신을 승인 또는 반려한 뒤 일보를 확정해 주세요.");
         var editedForms = new java.util.LinkedHashSet<String>();
-        if (!records.isConfirmed(scope.district(),scope.day())) {
-            daily.requireEditable(scope.district(),scope.day());
-            var edits = records.draft(scope.district(),scope.day());
+        if (!records.isConfirmed(scope.district(),scope.day()) || grant.superAdmin()) {
+            daily.requireEditable(grant,scope.district(),scope.day());
+            var allEdits = records.draft(scope.district(),scope.day());
+            // A deletion request may refer to a negative draft ID. Do not materialize or rewrite its protected candidate.
+            var pendingIds = records.deletionRequests().stream().filter(request -> "PENDING".equals(request.status())
+                    && request.date().equals(scope.day()) && request.regionCode().equals(scope.district().regionCode())
+                    && request.districtCode().equals(scope.district().districtCode()))
+                    .map(DailyDeletionData.Request::personId).collect(java.util.stream.Collectors.toSet());
+            var edits = allEdits.stream().filter(edit -> !pendingIds.contains(edit.target().personId())).toList();
             var master = daily.context(grant,input.date(),input.regionCode(),input.districtCode());
             var live = new HashMap<String,String>();
             var projected = new HashMap<Long,Target>();
@@ -310,9 +326,11 @@ public class DailyReportDraftService {
                 }
                 projected.put(edit.id(),edit.target());
             }
-            if (!edits.isEmpty()) records.saveDraft(scope.district(),scope.day(),List.of(),AuditStamp.current());
+            if (!edits.isEmpty()) records.saveDraft(scope.district(),scope.day(),allEdits.stream()
+                    .filter(edit -> pendingIds.contains(edit.target().personId())).toList(),AuditStamp.current());
         }
-        return daily.confirm(grant,input,editedForms);
+        daily.confirm(grant,input,editedForms);
+        return context(grant,input.date(),input.regionCode(),input.districtCode());
     }
 
     private void persistFormChanges(AccessGrant grant,ReportScope scope,long id,Target before,Target after,String reason) {
@@ -328,7 +346,7 @@ public class DailyReportDraftService {
         if (dropped && !wasDropped) {
             daily.update(grant,personId,change(scope,id,null,reason));
         } else if (dropped && reason!=null && !Objects.equals(before.dropReason(),safe(reason))) {
-            daily.correctReportDropReason(scope.district(),scope.day(),id,reason);
+            daily.correctReportDropReason(grant,scope.district(),scope.day(),id,reason);
         }
     }
 
@@ -355,7 +373,7 @@ public class DailyReportDraftService {
     private ReportScope editable(AccessGrant grant,String date,String region,String district) {
         DailyEvangelismService.require(grant,ProgramAction.WRITE);
         var scope = scope(grant,date,region,district);
-        daily.requireEditable(scope.district(),scope.day());
+        daily.requireEditable(grant,scope.district(),scope.day());
         return scope;
     }
 

@@ -3,6 +3,7 @@ import { mobileRecordList } from './mobile-record-list.js';
 import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
 import { clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
+import { styleStatusTabs } from './status-tabs.js';
 import { seedQueryPeriod, calendarPeriod, weekNavigation } from './report-view.js';
 
 const LABELS = { ORGANIZER: '주관자', PARTICIPANT: '활동자' };
@@ -291,6 +292,7 @@ export async function mount(ctx) {
     add.prepend(icon('plus'));
     (ctx.pageActions || filters).append(add);
   }
+  if (tabs) styleStatusTabs(tabs);
   clear(root).append(filters, ...[tabs, status, ...results.values()].filter(Boolean));
 
   async function load(page, focusPage = false) {

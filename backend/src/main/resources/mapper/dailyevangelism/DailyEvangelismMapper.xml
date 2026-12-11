@@ -164,6 +164,8 @@
     <insert id="insertConfirmation">
         INSERT INTO SYSCFG (LIB_ID,CONFIG_CODE,CONFIG_NAME,CONFIG_VALUE,<include refid="auditColumns"/>)
         VALUES (#{storageKey},#{fromKey},'전도일보 확정',#{snapshot},<include refid="auditValues"/>)
+        ON DUPLICATE KEY UPDATE CONFIG_VALUE=VALUES(CONFIG_VALUE),SYS_MUSR_ID=#{stamp.userId},
+            SYS_MUSR_IP=#{stamp.ip},SYS_MUSR_DTTM=#{stamp.utcNow}
     </insert>
     <select id="selectDraft" resultType="string">
         SELECT CONFIG_VALUE FROM SYSCFG WHERE LIB_ID=#{storageKey} AND CONFIG_CODE=#{fromKey}

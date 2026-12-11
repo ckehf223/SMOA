@@ -96,11 +96,26 @@ class DailyWorkbookImportTest {
         assertThat(preview.changes()).isOne();
         importer.apply(grant,data,"R",preview.version());
         verify(mapper).saveStatus(argThat(m->"AT1".equals(m.get("status")) && "7".equals(m.get("id"))));
-        verify(daily).requireEditable(district,day);
+        verify(daily).requireEditable(grant,district,day);
         when(repo.readConfirmation(district,day)).thenReturn(true);
         assertThat(importer.preview(grant,data,"R").errors()).isOne();
         assertThatThrownBy(()->importer.apply(grant,data,"R",preview.version())).isInstanceOf(ApiException.class);
         verify(mapper,times(1)).saveStatus(anyMap());
+    }
+    @Test void finalizedPreviewBlocksDistrictWritersButAdminCanApplyAndRefreshTheConfirmedDay() {
+        var data=new DailySheets.Data(day,List.of(row("활동자",2,Map.of("이름","가상활동자","활동여부","1"))));
+        when(repo.isFinalized("R",day)).thenReturn(true);
+        assertThat(importer.preview(grant,data,"R").errors()).isOne();
+        var admin=new AccessGrant(null,"","",true,true,grant.permissions(),Map.of(),DataScope.all());
+        var visible=daily.districts(grant);
+        when(daily.districts(admin)).thenReturn(visible);
+        when(repo.readConfirmation(district,day)).thenReturn(true);
+        var preview=importer.preview(admin,data,"R");
+        assertThat(preview.errors()).isZero();assertThat(preview.changes()).isOne();
+        importer.apply(admin,data,"R",preview.version());
+        verify(daily).requireEditable(admin,district,day);
+        verify(daily).refreshConfirmed(admin,district,day);
+        verify(mapper).saveStatus(anyMap());
     }
     @Test void qualifiedActivitySelectsTheCorrectDistrictAndRejectsAnotherDefault() {
         Map<String,String> fields=Map.of("활동자","가상활동자 · 3지역 / 2구역 / 1반","날짜",day.toString(),"활동장소","가상장소","활동메모","주관자");
@@ -120,8 +135,8 @@ class DailyWorkbookImportTest {
         when(editor.save(eq(grant),eq("people"),isNull(),anyMap())).thenReturn("41");
         var initial=new DailyEvangelismData.Person(41,7L,"가상대상","가상활동자","1B","CB",day,null,null,"MANUAL","rev0","","");
         when(repo.lockTarget(district,day,41)).thenReturn(initial);
-        when(daily.changeTarget(eq(district),eq(day),eq(41L),any())).thenAnswer(call->{
-            DailyEvangelismData.UpdateTargetRequest req=call.getArgument(3);
+        when(daily.changeTarget(eq(grant),eq(district),eq(day),eq(41L),any())).thenAnswer(call->{
+            DailyEvangelismData.UpdateTargetRequest req=call.getArgument(4);
             return new DailyEvangelismData.Target("41","가상대상","MP","만픽","","","MANUAL",day,
                     req.dropReason()==null?"rev1":"rev2","가상활동자","");
         });
@@ -129,8 +144,8 @@ class DailyWorkbookImportTest {
         assertThat(preview.errors()).isZero();
         assertThat(preview.changes()).isEqualTo(3);
         importer.apply(grant,data,"R",preview.version());
-        verify(daily).changeTarget(eq(district),eq(day),eq(41L),argThat(r->"MP".equals(r.stageCode()) && "rev0".equals(r.revision())));
-        verify(daily).changeTarget(eq(district),eq(day),eq(41L),argThat(r->"종료".equals(r.dropReason()) && "rev1".equals(r.revision())));
+        verify(daily).changeTarget(eq(grant),eq(district),eq(day),eq(41L),argThat(r->"MP".equals(r.stageCode()) && "rev0".equals(r.revision())));
+        verify(daily).changeTarget(eq(grant),eq(district),eq(day),eq(41L),argThat(r->"종료".equals(r.dropReason()) && "rev1".equals(r.revision())));
     }
     @Test void conflictingFindingDateOrContactNeverFallsBackToName() {
         var existing=new DailyEvangelismData.Person(41,7L,"가상대상","가상활동자","1B","CB",day.minusDays(5),null,null,"MANUAL","rev","","");
@@ -140,7 +155,7 @@ class DailyWorkbookImportTest {
         when(editor.read(grant,"people","R","D",41)).thenReturn(Map.of("phone","010-0000-1111"));
         var wrongPhone=row("업데이트",2,Map.of("대상자","가상대상","인도자","가상활동자","단계","찾B","탈락",day.toString(),"연락처","010-0000-2222"));
         assertThat(importer.preview(grant,new DailySheets.Data(day,List.of(wrongPhone)),"R").errors()).isOne();
-        verify(daily,never()).changeTarget(any(),any(),anyLong(),any());
+        verify(daily,never()).changeTarget(any(),any(),any(),anyLong(),any());
     }
 
     @Test void onlyRequestedScopedPeopleSupplyConversionDetails() {

@@ -199,7 +199,7 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
         return result;
     }
     @Override public synchronized void confirm(DistrictKey district, LocalDate day, DailyEvangelismData.Snapshot snapshot, AuditStamp stamp) {
-        confirmed.computeIfAbsent(district,k->new java.util.HashMap<>()).putIfAbsent(day,snapshot);
+        confirmed.computeIfAbsent(district,k->new java.util.HashMap<>()).put(day,snapshot);
     }
     private final Map<DistrictKey,Map<LocalDate,List<DailyEvangelismData.DraftEdit>>> drafts = new java.util.HashMap<>();
     @Override public synchronized List<DailyEvangelismData.DraftEdit> draft(DistrictKey district,LocalDate day) {

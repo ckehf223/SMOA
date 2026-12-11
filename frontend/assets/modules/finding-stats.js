@@ -1,6 +1,7 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { calendarPeriod, reportCards, reportExport, reportGrid, useReportLayout, weekNavigation } from './report-view.js';
 import { findingChart } from './finding-chart.js';
+import { styleStatusTabs } from './status-tabs.js';
 
 const BASE = '/api/programs/findingStats';
 const col = (key, label) => ({ key, label });
@@ -207,10 +208,11 @@ export async function mount(ctx) {
     const applied = data.filters || {};
     const period = applied.from || applied.to ? [applied.from || '처음', applied.to || '최근'].join(' ~ ') : '전체 기간';
     const scope = districts.find((row) => row.regionCode === params.get('regionCode') && row.districtCode === params.get('districtCode'));
-    clear(content).append(h('div', { class: 'detail-scope' },
+    clear(content).append(styleStatusTabs(h('div', { role: 'group', 'aria-label': '찾기 통계 보기' }, tabs)),
+    h('div', { class: 'detail-scope' },
       h('strong', { text: period }), h('span', { text: `${scope?.name || '전체 구역'} · ${jobFiltered ? jobLabel(params.get('job')) : '전체 직업구분'}` })),
     ranking, reportCards(totals, '노방 찾기와 주관 구간 요약'),
-    h('div', { class: 'detail-switch', role: 'group', 'aria-label': '찾기 통계 보기' }, tabs), body);
+    body);
   }
 
   function preset(kind) {

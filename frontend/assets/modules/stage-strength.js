@@ -204,7 +204,9 @@ export async function mountStageStrength(ctx, container) {
   let ranks = ['2', '3', '5'].includes(display.rank) ? display.rank : '2';
   let displayBinding, displayControls;
   grouping.addEventListener('change', () => { selectedGroup = ''; filters.requestSubmit(); });
-  root.append(filters, status, queryPanel);
+  if (ctx.filterHost) ctx.filterHost.append(h('div', { class: 'stage-strength report-view' }, filters));
+  else root.append(filters);
+  root.append(status, queryPanel);
   container.append(root);
   await load();
 

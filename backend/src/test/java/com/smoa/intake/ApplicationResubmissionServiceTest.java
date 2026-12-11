@@ -47,7 +47,7 @@ class ApplicationResubmissionServiceTest {
         today=LocalDate.now(ZoneId.of("Asia/Seoul"));
         when(reference.activeDistricts()).thenReturn(Set.of(DISTRICT));
         when(reference.districts()).thenReturn(List.of(new District(DISTRICT,"가상 구역",true)));
-        when(daily.lockUnconfirmedDay(any(),any())).thenReturn(true);
+        when(daily.lockUnconfirmedDay(any(),any(),any())).thenReturn(true);
         when(intake.members(anyString())).thenReturn(List.of(Map.of("memberId",88L,"name","가상 인도자","assignable","Y",
                 "regionCode","R1","districtCode","D1","regionName","가상 지역","districtName","가상 구역","className","1B")));
         original.put("applicationId",ID);original.put("originPersonId",77L);original.put("submittedAt",today.minusYears(1)+"T00:00:00Z");
@@ -131,9 +131,9 @@ class ApplicationResubmissionServiceTest {
     }
     @Test void staleConfirmedUnassignableAndPendingDeletionRequestsStopBeforeAnyInsert(){
         assertCode(()->service.resubmit(grant(true),ID,request("stale")),"RESUBMISSION_CHANGED");
-        String revision=service.view(grant(true),ID).revision();when(daily.lockUnconfirmedDay(any(),any())).thenReturn(false);
+        String revision=service.view(grant(true),ID).revision();when(daily.lockUnconfirmedDay(any(),any(),any())).thenReturn(false);
         assertCode(()->service.resubmit(grant(true),ID,request(revision)),"REPORT_CONFIRMED");
-        when(daily.lockUnconfirmedDay(any(),any())).thenReturn(true);when(intake.members(anyString())).thenReturn(List.of());
+        when(daily.lockUnconfirmedDay(any(),any(),any())).thenReturn(true);when(intake.members(anyString())).thenReturn(List.of());
         assertCode(()->service.resubmit(grant(true),ID,request(revision)),"INVALID_INTRODUCER");
         people.get(77L).put("deletionPending",1);var changed=service.view(grant(true),ID);
         assertCode(()->service.resubmit(grant(true),ID,request(changed.revision())),"APPLICATION_NOT_RESUBMITTABLE");
