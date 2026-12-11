@@ -36,11 +36,13 @@ class PersonDeletionServiceTest {
     }
     @Test void laterStageDeletionAndRestoreOnlyWriteVisibilityMetadataAndKeepHistory()throws Exception{
         var g=grant(true);var preview=service.preview(g,"101");
-        service.change(g,"101",new PersonDeletionService.Request(preview.revision(),"오기입 확인"),false);
+        var removed=service.change(g,"101",new PersonDeletionService.Request(preview.revision(),"오기입 확인"),false);
         assertThat(service.preview(g,"101").deleted()).isTrue();
+        assertThat(removed.revision()).isEqualTo(service.preview(g,"101").revision());
         assertThat(json.readTree(metadata.get()).path("sheetIds").get(0).asText()).isEqualTo("901");
-        var deleted=service.preview(g,"101");service.change(g,"101",new PersonDeletionService.Request(deleted.revision(),"다시 확인"),true);
+        var restored=service.change(g,"101",new PersonDeletionService.Request(removed.revision(),"다시 확인"),true);
         assertThat(service.preview(g,"101").deleted()).isFalse();
+        assertThat(restored.revision()).isEqualTo(service.preview(g,"101").revision());
         assertThat(json.readTree(metadata.get()).path("history").size()).isEqualTo(2);
         verify(repo,never()).deleteNewFinding(any(),anyLong(),any());verify(repo,never()).saveDraft(any(),any(),any(),any());
         verify(reports,never()).refreshConfirmed(any(),any(),any());

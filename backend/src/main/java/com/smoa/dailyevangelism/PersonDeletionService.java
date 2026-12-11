@@ -65,12 +65,14 @@ public class PersonDeletionService {
         var next=new State(restore?"RESTORED":"DELETED",UUID.randomUUID().toString(),sheets,List.copyOf(history));
         var values=query(id);values.put("value",encode(next));values.put("stamp",AuditStamp.current());
         if(store.save(values)<1)throw new IllegalStateException("대상자 삭제 이력을 저장하지 못했습니다.");
-        return new View(!restore,next.revision(),daily.deletionImpact(number(id)),0);
+        return new View(!restore,revision(person,next),daily.deletionImpact(number(id)),0);
     }
     private State state(String id) {String raw=store.read(query(id));try{return raw==null?null:json.readValue(raw,State.class);}catch(Exception e){throw new IllegalStateException("대상자 삭제 이력을 확인할 수 없습니다.");}}
     private String encode(State state){try{return json.writeValueAsString(state);}catch(Exception e){throw new IllegalStateException("대상자 삭제 이력을 저장할 수 없습니다.");}}
     private String revision(Person person,State state) {
-        try{return org.apache.commons.codec.digest.DigestUtils.sha256Hex(json.writeValueAsBytes(List.of(person.id(),person.values(),
+        var fields=new java.util.EnumMap<com.smoa.records.PersonField,Object>(com.smoa.records.PersonField.class);
+        fields.putAll(person.values());fields.remove(com.smoa.records.PersonField.DELETED);
+        try{return org.apache.commons.codec.digest.DigestUtils.sha256Hex(json.writeValueAsBytes(List.of(person.id(),fields,
             Objects.toString(person.updatedAt(),""),state==null?"":state.revision())));}catch(Exception e){throw new IllegalStateException(e);}
     }
     private Map<String,Object> query(String id){number(id);return new HashMap<>(Map.of("libraryId",library,"code","PDEL1_"+id,"personId",id));}
