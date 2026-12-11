@@ -1,0 +1,450 @@
+/*
+ * 2026-12 디자인 개선 레이어.
+ * 공통 화면 요소(글꼴, 패널, 버튼, 입력, 표, 대화상자, 알림, 메뉴, 로그인)의 표면·그림자·상태 표시만 다듬는다.
+ * 배치(열 고정·sticky·표 너비·열 순서)와 업무 동작은 바꾸지 않는다. 색은 theme.css 팔레트 변수만 읽는다.
+ * 고정 열이 뒤 내용을 가리도록 표 셀 배경은 항상 불투명 색(color-mix 두 불투명 색)으로 둔다.
+ * 모든 정적 스타일 뒤에 불러온다. 이 파일을 빼면 이전 모습으로 돌아간다.
+ */
+
+/* ---------- 바탕·글꼴 ---------- */
+:root {
+  scrollbar-color: color-mix(in srgb, var(--muted) 45%, var(--bg)) transparent;
+  --ring: 0 0 0 3px color-mix(in srgb, var(--design-action) 26%, transparent);
+  --hairline: color-mix(in srgb, var(--line) 78%, var(--panel));
+}
+body {
+  font-family: var(--font-sans);
+  letter-spacing: -.006em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+::selection { background: color-mix(in srgb, var(--design-action) 26%, var(--panel)); color: var(--text); }
+h1, h2, h3 { letter-spacing: -.02em; }
+:is(table.data, .dashboard-reading-card strong, input[type="number"]) { font-variant-numeric: tabular-nums; }
+
+/* 업무 화면 바탕에 아주 옅은 강조색 빛을 깔아 평면감을 줄인다(고정 배경, 스크롤 영향 없음). */
+.shell-body {
+  background:
+    radial-gradient(1100px 520px at 100% -8%, color-mix(in srgb, var(--design-action) 7%, transparent), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+}
+
+/* ---------- 패널·카드 ---------- */
+.shell-body .panel,
+.shell-body .notice:not(.warn, .error, .ok),
+.shell-body details.panel {
+  border-color: var(--hairline);
+  box-shadow: var(--shadow-sm);
+}
+.shell-body .panel { border-radius: var(--radius); }
+
+/* ---------- 버튼 ---------- */
+.btn {
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-xs);
+  letter-spacing: -.003em;
+  transition:
+    background-color var(--motion-fast) ease, border-color var(--motion-fast) ease,
+    color var(--motion-fast) ease, box-shadow var(--motion-fast) ease, transform .08s ease;
+}
+.btn:active:enabled { transform: translateY(1px); box-shadow: none; }
+.btn.primary {
+  box-shadow: 0 1px 2px hsl(var(--shadow-color) / 14%), inset 0 1px 0 rgb(255 255 255 / 14%);
+}
+.btn.primary:hover:enabled { box-shadow: 0 2px 8px color-mix(in srgb, var(--design-action) 32%, transparent), inset 0 1px 0 rgb(255 255 255 / 14%); }
+.btn.ghost, .btn:disabled { box-shadow: none; }
+.btn.danger:hover:enabled { background: var(--error-bg); }
+html .shell-body .btn:focus-visible,
+.auth-card .btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+/* ---------- 입력 ---------- */
+:is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea) {
+  border-radius: var(--radius-control);
+  transition: border-color var(--motion-fast) ease, box-shadow var(--motion-fast) ease, background-color var(--motion-fast) ease;
+}
+:is(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea):hover:enabled:not(:focus) {
+  border-color: color-mix(in srgb, var(--muted) 42%, var(--line));
+}
+html .shell-body :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea):focus-visible,
+.auth-card :is(input, select):focus-visible,
+.login-body :is(input, select):focus-visible {
+  outline: none;
+  border-color: var(--primary);
+  box-shadow: var(--ring);
+}
+::placeholder { color: color-mix(in srgb, var(--muted) 80%, var(--panel)); opacity: 1; }
+.field-label { letter-spacing: -.003em; }
+@media (forced-colors: active) {
+  html .shell-body :is(input, select, textarea):focus-visible,
+  .auth-card :is(input, select):focus-visible { outline: 2px solid CanvasText; }
+}
+
+/* ---------- 표 ---------- */
+table.data th {
+  font-weight: 650;
+  color: color-mix(in srgb, var(--text) 82%, var(--muted));
+  border-bottom-color: var(--line);
+}
+table.data td { border-bottom-color: var(--hairline); }
+table.data tbody tr { transition: background-color var(--motion-fast) ease; }
+
+/* ---------- 배지·안내 ---------- */
+.badge { font-weight: 600; letter-spacing: -.003em; padding: 2px 9px; }
+.badge.warn, .badge.ok, .badge.error { box-shadow: inset 0 0 0 1px color-mix(in srgb, currentColor 22%, transparent); }
+.notice { border-radius: var(--radius); }
+.notice:is(.warn, .error, .ok) {
+  border-color: color-mix(in srgb, currentColor 26%, transparent);
+  border-inline-start: 3px solid currentColor;
+}
+
+/* ---------- 상단 막대 ---------- */
+.workarea > .topbar { border-bottom-color: var(--hairline); }
+.workarea .breadcrumb strong { font-weight: 700; }
+.workarea .top-status {
+  gap: 6px;
+  padding: 4px;
+  border: 1px solid var(--hairline);
+  border-radius: calc(var(--radius-control) + 4px);
+  background: color-mix(in srgb, var(--panel) 80%, transparent);
+  box-shadow: var(--shadow-xs);
+}
+.workarea .top-status:empty { display: none; }
+.workarea .top-status .display-preference select { border-color: transparent; background-color: transparent; box-shadow: none; }
+.workarea .top-status .display-preference select:hover { background-color: var(--design-control-hover); }
+
+/* 라이트/다크 전환 단추: 아이콘 + 짧은 글자 */
+[data-action="theme-toggle"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px 10px 4px 8px;
+  border-radius: var(--radius-control);
+  font-weight: 600;
+  background: var(--design-control);
+  transition: background-color var(--motion-fast) ease, border-color var(--motion-fast) ease;
+}
+[data-action="theme-toggle"]:hover { background: var(--design-control-hover); border-color: color-mix(in srgb, var(--primary) 40%, var(--line)); }
+[data-action="theme-toggle"] .theme-icon { width: 16px; height: 16px; flex: none; transition: transform var(--motion) var(--ease-out); }
+[data-action="theme-toggle"]:hover .theme-icon { transform: rotate(-18deg); }
+.workarea .top-status [data-action="theme-toggle"] { border-color: transparent; }
+.sidebar .display-preference select { background-color: var(--design-nav-control); color: var(--design-nav-ink); border-color: var(--design-nav-line); }
+.sidebar [data-action="theme-toggle"] { background: var(--design-nav-control); color: var(--design-nav-ink); border-color: var(--design-nav-line); }
+.sidebar [data-action="theme-toggle"]:hover { background: var(--design-nav-active); border-color: var(--design-nav-marker); }
+
+/* ---------- 업무 화면 제목 띠 ---------- */
+.program-page > .page-head {
+  background:
+    radial-gradient(520px 180px at 92% 0%, color-mix(in srgb, var(--design-nav-marker) 24%, transparent), transparent 72%),
+    radial-gradient(360px 140px at 0% 110%, color-mix(in srgb, var(--design-hero-end) 60%, transparent), transparent 70%),
+    linear-gradient(118deg, var(--design-hero-start), var(--design-hero-end));
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+}
+
+/* ---------- 왼쪽 메뉴 ---------- */
+.shell-body .sidebar {
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--design-nav-marker) 7%, var(--design-nav-background)) 0, var(--design-nav-background) 260px);
+}
+.sidenav a,
+.sidenav .nav-group > summary { transition: background-color var(--motion-fast) ease, color var(--motion-fast) ease; }
+.sidenav a.nav-link, .sidenav .nav-group > summary { border-radius: 7px; }
+.sidenav a[aria-current="page"] {
+  box-shadow: inset 3px 0 var(--design-nav-marker), 0 1px 2px rgb(0 0 0 / 12%);
+}
+.sidebar .brand-mark { box-shadow: 0 4px 14px color-mix(in srgb, var(--design-nav-marker) 28%, transparent); }
+.sidebar .scope-value, .sidebar .program-find { border-radius: var(--radius-control); }
+
+/* ---------- 대화상자 ---------- */
+.shell-body dialog,
+.login-body dialog {
+  border: 1px solid var(--hairline);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+.shell-body dialog::backdrop,
+.login-body dialog::backdrop {
+  background: rgb(6 12 24 / 46%);
+  backdrop-filter: blur(3px);
+}
+.shell-body dialog[open] { animation: smoa-dialog-in var(--motion) var(--ease-out); }
+@keyframes smoa-dialog-in {
+  from { opacity: 0; transform: translateY(8px) scale(.985); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------- 알림(toast) ---------- */
+.toast {
+  background: var(--ink);
+  color: var(--paper);
+  padding: 11px 16px;
+  border-radius: var(--radius-control);
+  box-shadow: var(--shadow-lg);
+  font-weight: 600;
+  animation: smoa-toast-in var(--motion) var(--ease-out);
+}
+.toast.error { background: var(--error); color: var(--panel); }
+.toast.ok { background: var(--ok); color: var(--panel); }
+@keyframes smoa-toast-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------- 로그인·비밀번호 화면 ---------- */
+.login-body {
+  background:
+    radial-gradient(900px 520px at 100% 0%, color-mix(in srgb, var(--design-action) 9%, transparent), transparent 70%),
+    var(--bg);
+}
+.auth-art {
+  background:
+    radial-gradient(620px 420px at 12% 8%, color-mix(in srgb, var(--design-nav-marker) 26%, transparent), transparent 65%),
+    radial-gradient(520px 420px at 95% 95%, color-mix(in srgb, var(--design-hero-end) 85%, transparent), transparent 70%),
+    linear-gradient(150deg, var(--design-hero-start) 20%, var(--design-hero-end));
+}
+.auth-art::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: radial-gradient(color-mix(in srgb, currentColor 14%, transparent) 1px, transparent 1.2px);
+  background-size: 22px 22px;
+  -webkit-mask-image: linear-gradient(160deg, #000 0%, transparent 62%);
+  mask-image: linear-gradient(160deg, #000 0%, transparent 62%);
+  pointer-events: none;
+}
+.auth-art > * { position: relative; }
+.auth-art h1 { letter-spacing: -.04em; text-wrap: balance; }
+.auth-card {
+  border-color: var(--hairline);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-lg);
+}
+.auth-card h2 { letter-spacing: -.03em; }
+.auth-card .btn.primary { font-size: 13px; }
+
+/* ---------- 좌우 기준선 통일 ----------
+ * 화면마다 카드 안쪽 여백이 14·16·20·22px로 달라 제목 띠·조회 조건·표 제목의 왼쪽 선이 어긋났다.
+ * 공통 토큰 --card-inset(밀도별)을 제목 띠·일반 패널·대시보드·콜링 화면이 함께 쓴다.
+ * 기본 .panel 여백(app.css)과 --display-panel-pad도 같은 토큰을 쓴다. 안쪽 여백 0인 패널(표가 가장자리까지 닿는 카드)은 그대로 둔다.
+ */
+.shell-body .program-page > .page-head { padding-inline: calc(var(--card-inset) + 1px); }
+.shell-body .dashboard-page { --dashboard-gutter: var(--card-inset); }
+.shell-body .dashboard-root :is(.dashboard-period-bar, .dashboard-period-caption) { padding-inline: var(--card-inset); }
+.shell-body .workbench-scoreboard article { padding-inline: var(--card-inset); }
+.shell-body :is(.record-list-head, .calling-sheet-list-summary) { padding-inline: var(--card-inset); }
+html[data-density] .shell-body .calling-module { --calling-inset: var(--card-inset); }
+/* 표 세로 스크롤 자리를 미리 비워 두면 스크롤이 없을 때 오른쪽에만 빈 띠가 생겨 좌우가 어긋난다. */
+.shell-body :is(.table-scroll-viewport, .record-timeline-scroll) { scrollbar-gutter: auto; }
+
+/* 왼쪽 메뉴: 로고·조회 범위·검색·메뉴·계정이 같은 안쪽 선(10px)에 맞춰 선다. */
+.shell-body .sidebar .operator-text { padding-inline: 10px; }
+.shell-body .sidebar .brand { padding-inline: 10px 2px; }
+.shell-body .sidebar .scope-value { padding-inline: 9px; }
+.shell-body .sidenav .nav-chevron { inline-size: 16px; justify-content: center; }
+.shell-body .sidebar .sidebar-bottom > .mobile-display { padding-inline: 2px; }
+
+/* 로그인 카드: 화면 설정을 제목과 같은 왼쪽 선에 둔다. */
+.auth-tools { justify-content: flex-start; }
+
+/* =====================================================================
+ * 팔레트별 개성 (2026-12 3차)
+ * - 블루·블랙의 라이트 화면은 그대로 둔다(아래 규칙은 다크 또는 다른 팔레트에만 걸린다).
+ * - 다크 화면: 팔레트마다 두 가지 빛(--glow-a/b)과 메뉴 표식색으로 분위기를 만든다.
+ * - 표 셀·고정 열 배경은 건드리지 않는다(항상 불투명).
+ * ===================================================================== */
+
+/* ---------- 공통: 다크 화면 ---------- */
+:root[data-theme="dark"] .shell-body,
+:root[data-theme="dark"] .login-body {
+  background:
+    radial-gradient(1000px 640px at 108% -12%, var(--glow-a, transparent), transparent 66%),
+    radial-gradient(760px 520px at 18% 118%, var(--glow-b, transparent), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+}
+:root[data-theme="dark"] .shell-body :is(.panel, dialog),
+:root[data-theme="dark"] .auth-card {
+  border-color: color-mix(in srgb, var(--line) 80%, var(--design-nav-marker));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 4.5%), var(--shadow-sm);
+}
+:root[data-theme="dark"] .shell-body dialog { box-shadow: inset 0 1px 0 rgb(255 255 255 / 5%), var(--shadow-lg), 0 0 0 1px color-mix(in srgb, var(--design-nav-marker) 14%, transparent); }
+:root[data-theme="dark"] .btn.primary {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--design-action) 86%, #ffffff), var(--design-action));
+  border-color: color-mix(in srgb, var(--design-action) 70%, #ffffff);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 28%), 0 2px 10px color-mix(in srgb, var(--design-action) 28%, transparent);
+}
+:root[data-theme="dark"] .btn.primary:hover:enabled {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--design-action-hover) 86%, #ffffff), var(--design-action-hover));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 30%), 0 4px 22px color-mix(in srgb, var(--design-action) 45%, transparent);
+}
+:root[data-theme="dark"] .workarea .top-status {
+  background: color-mix(in srgb, var(--panel) 62%, transparent);
+  border-color: color-mix(in srgb, var(--line) 70%, var(--design-nav-marker));
+  backdrop-filter: blur(10px);
+}
+:root[data-theme="dark"] .program-page > .page-head,
+:root[data-theme="dark"] .auth-art {
+  background:
+    radial-gradient(560px 220px at 92% -30%, color-mix(in srgb, var(--design-nav-marker) 42%, transparent), transparent 70%),
+    radial-gradient(440px 200px at -4% 130%, var(--glow-b, transparent), transparent 72%),
+    linear-gradient(118deg, var(--design-hero-start), var(--design-hero-end));
+}
+:root[data-theme="dark"] .program-page > .page-head {
+  border: 1px solid color-mix(in srgb, var(--design-nav-marker) 26%, transparent);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 9%), 0 12px 44px var(--glow-a, transparent);
+}
+:root[data-theme="dark"] .shell-body .sidebar {
+  background:
+    radial-gradient(260px 220px at 0% 0%, color-mix(in srgb, var(--design-nav-marker) 14%, transparent), transparent 75%),
+    radial-gradient(300px 260px at 100% 100%, var(--glow-b, transparent), transparent 75%),
+    var(--design-nav-background);
+  border-right-color: color-mix(in srgb, var(--design-nav-line) 70%, var(--design-nav-marker));
+}
+:root[data-theme="dark"] .sidenav a[aria-current="page"] {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--design-nav-marker) 24%, var(--design-nav-background)), var(--design-nav-active));
+  box-shadow: inset 3px 0 var(--design-nav-marker), 0 0 18px color-mix(in srgb, var(--design-nav-marker) 16%, transparent);
+  color: var(--design-nav-ink);
+}
+:root[data-theme="dark"] .sidebar .brand-mark { box-shadow: 0 0 0 1px color-mix(in srgb, var(--design-nav-marker) 40%, transparent), 0 6px 22px color-mix(in srgb, var(--design-nav-marker) 35%, transparent); }
+:root[data-theme="dark"] .shell-body :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea):focus-visible {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--design-action) 30%, transparent), 0 0 16px color-mix(in srgb, var(--design-action) 22%, transparent);
+}
+:root[data-theme="dark"] .workbench-scoreboard { border-color: color-mix(in srgb, var(--design-score-line) 30%, transparent); }
+:root[data-theme="dark"] ::selection { background: color-mix(in srgb, var(--design-action) 38%, var(--panel)); }
+
+/* ---------- 블루 ---------- */
+:root[data-design="navy"][data-theme="dark"] .program-page > .page-head .page-title,
+:root[data-design="navy"][data-theme="dark"] .auth-art h1 { text-shadow: 0 0 24px rgb(99 211 255 / 35%); }
+
+/* ---------- 블랙: 라이트는 무채색 그대로, 다크는 카본 ---------- */
+:root[data-design="black"]:not([data-theme="dark"]) .program-page > .page-head {
+  background: linear-gradient(118deg, var(--design-hero-start), var(--design-hero-end));
+}
+:root[data-design="black"]:not([data-theme="dark"]) .auth-art {
+  background: linear-gradient(150deg, #0b0b0b 20%, #2a2a2a);
+  color: #ffffff;
+}
+:root[data-design="black"] .auth-art :is(p, small, .brand-sub) { color: #bdbdbd; }
+:root[data-design="black"][data-theme="dark"] .program-page > .page-head,
+:root[data-design="black"][data-theme="dark"] .auth-art {
+  background:
+    linear-gradient(105deg, transparent 38%, rgb(255 255 255 / 7%) 50%, transparent 62%),
+    repeating-linear-gradient(45deg, rgb(255 255 255 / 2.2%) 0 2px, transparent 2px 6px),
+    linear-gradient(135deg, #050505, #1b1b1b 62%, #0a0a0a);
+}
+:root[data-design="black"][data-theme="dark"] .program-page > .page-head { border-color: #2e2e2e; box-shadow: inset 0 1px 0 rgb(255 255 255 / 12%), 0 14px 40px rgb(0 0 0 / 60%); }
+:root[data-design="black"][data-theme="dark"] .btn.primary {
+  background: linear-gradient(180deg, #ffffff, #dcdcdc);
+  border-color: #ffffff;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 20%), 0 4px 18px rgb(255 255 255 / 14%);
+}
+:root[data-design="black"][data-theme="dark"] .sidenav a[aria-current="page"] {
+  background: #f5f5f5; color: #000000; box-shadow: 0 0 20px rgb(255 255 255 / 12%);
+}
+
+/* ---------- 차분한 그린: 보태니컬 ---------- */
+:root[data-design="sage"]:not([data-theme="dark"]) .shell-body,
+:root[data-design="sage"]:not([data-theme="dark"]) .login-body {
+  background:
+    radial-gradient(900px 520px at 105% -10%, rgb(110 231 183 / 18%), transparent 68%),
+    radial-gradient(700px 480px at 10% 115%, rgb(190 242 100 / 14%), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+}
+:root[data-design="sage"]:not([data-theme="dark"]) :is(.program-page > .page-head, .auth-art) {
+  background:
+    radial-gradient(420px 220px at 88% -20%, rgb(190 242 100 / 42%), transparent 70%),
+    radial-gradient(380px 220px at 30% 140%, rgb(110 231 183 / 40%), transparent 70%),
+    linear-gradient(120deg, #0b3324 0%, #17704b 58%, #3aa775 100%);
+}
+:root[data-design="sage"]:not([data-theme="dark"]) .btn.primary {
+  background: linear-gradient(180deg, #2a8a62, #1b6a4b);
+  border-color: #17603f;
+}
+:root[data-design="sage"] .shell-body .panel:not(.workbench-scoreboard) { border-top-color: color-mix(in srgb, var(--green) 38%, var(--line)); }
+
+/* ---------- 따뜻한 샌드: 선셋 ---------- */
+:root[data-design="sand"]:not([data-theme="dark"]) .shell-body,
+:root[data-design="sand"]:not([data-theme="dark"]) .login-body {
+  background:
+    radial-gradient(900px 520px at 105% -10%, rgb(251 146 60 / 18%), transparent 68%),
+    radial-gradient(700px 480px at 5% 115%, rgb(244 114 182 / 10%), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+}
+:root[data-design="sand"]:not([data-theme="dark"]) :is(.program-page > .page-head, .auth-art) {
+  background:
+    radial-gradient(460px 220px at 92% -30%, rgb(253 224 71 / 45%), transparent 70%),
+    linear-gradient(115deg, #4a170a 0%, #a7401a 42%, #dd7a35 78%, #efae5f 100%);
+}
+:root[data-design="sand"]:not([data-theme="dark"]) .btn.primary {
+  background: linear-gradient(180deg, #c8622d, #a7461d);
+  border-color: #933c18;
+}
+:root[data-design="sand"] .program-page > .page-head .page-title { letter-spacing: -.03em; }
+:root[data-design="sand"][data-theme="dark"] .program-page > .page-head .page-title,
+:root[data-design="sand"][data-theme="dark"] .auth-art h1 { text-shadow: 0 0 26px rgb(255 170 92 / 40%); }
+
+/* ---------- 슬레이트 인디고: 오로라 ---------- */
+:root[data-design="slate"]:not([data-theme="dark"]) .shell-body,
+:root[data-design="slate"]:not([data-theme="dark"]) .login-body {
+  background:
+    radial-gradient(900px 520px at 105% -10%, rgb(167 139 250 / 20%), transparent 68%),
+    radial-gradient(700px 480px at 8% 115%, rgb(34 211 238 / 10%), transparent 70%),
+    var(--bg);
+  background-attachment: fixed;
+}
+:root[data-design="slate"] :is(.program-page > .page-head, .auth-art) {
+  background:
+    radial-gradient(420px 240px at 95% -20%, rgb(244 114 182 / 60%), transparent 70%),
+    radial-gradient(380px 220px at 0% 130%, rgb(34 211 238 / 35%), transparent 72%),
+    linear-gradient(118deg, #1e1b4b 0%, #4338ca 50%, #7c3aed 100%);
+}
+:root[data-design="slate"] .btn.primary {
+  background: linear-gradient(135deg, #5b50f0, #8b5cf6);
+  border-color: #5b50f0;
+  color: #ffffff;
+}
+:root[data-design="slate"][data-theme="dark"] .btn.primary {
+  background: linear-gradient(135deg, #8b7dff, #c084fc);
+  border-color: #a99bff;
+  color: #0c0828;
+}
+:root[data-design="slate"] .sidenav a[aria-current="page"] {
+  color: var(--green);
+  box-shadow: inset 3px 0 var(--design-nav-marker);
+}
+:root[data-design="slate"]:not([data-theme="dark"]) .sidenav a[aria-current="page"] {
+  background: linear-gradient(90deg, #ebe9fe, #f5f3ff);
+}
+:root[data-design="slate"]:not([data-theme="dark"]) .shell-body .sidebar { box-shadow: 1px 0 0 var(--design-nav-line); }
+:root[data-design="slate"][data-theme="dark"] .program-page > .page-head .page-title,
+:root[data-design="slate"][data-theme="dark"] .auth-art h1 { text-shadow: 0 0 28px rgb(196 181 253 / 45%); }
+
+/* ---------- 화면 전환 ---------- */
+/* theme.js가 모드를 바꾸는 순간에만 잠깐 붙인다(큰 표에서 상시 전환 효과로 느려지지 않게). */
+html.theme-switching,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: background-color .28s ease, border-color .28s ease, color .28s ease, fill .28s ease, box-shadow .28s ease !important;
+}
+
+@media (max-width: 760px) {
+  .workarea .top-status { padding: 3px; }
+  .program-page > .page-head { border-radius: var(--radius); }
+  .auth-card { box-shadow: var(--shadow-md); }
+  .auth-art::before { display: none; }
+  .shell-body { background-attachment: scroll; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn, [data-action="theme-toggle"] .theme-icon, table.data tbody tr,
+  :is(input, select, textarea), .sidenav a, .sidenav .nav-group > summary { transition: none; }
+  .btn:active:enabled { transform: none; }
+  .shell-body dialog[open], .toast { animation: none; }
+  html.theme-switching, html.theme-switching * { transition: none !important; }
+}

@@ -54,7 +54,11 @@ export function attachHeaderGrid(table, key) {
     // Keep the fit stable while the panel itself has the same width.
     if (outerWidth !== viewportWidth || (!adjustments.size && !active?.resizing)) {
       const style = getComputedStyle(viewport);
-      available = Math.max(0, outerWidth - (viewport.offsetWidth - viewport.clientWidth) -
+      // Borders can be fractional at 125%/150% display scaling; offsetWidth/clientWidth round them,
+      // which made the table 1px wider than the viewport and showed a needless horizontal scrollbar.
+      const borders = parseFloat(style.borderLeftWidth) + parseFloat(style.borderRightWidth);
+      const scrollbar = Math.max(0, viewport.offsetWidth - viewport.clientWidth - Math.round(borders));
+      available = Math.max(0, outerWidth - borders - scrollbar -
         parseFloat(style.paddingLeft) - parseFloat(style.paddingRight));
       viewportWidth = outerWidth;
     }
