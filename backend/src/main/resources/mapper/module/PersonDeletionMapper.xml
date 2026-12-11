@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smoa.records.PersonDeletionMapper">
+    <select id="read" resultType="string">
+        SELECT CONFIG_VALUE FROM SYSCFG WHERE LIB_ID=#{libraryId} AND CONFIG_CODE=#{code}
+    </select>
+    <insert id="save">
+        INSERT INTO SYSCFG(LIB_ID,CONFIG_CODE,CONFIG_NAME,CONFIG_VALUE,SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
+        VALUES(#{libraryId},#{code},'대상자 삭제·복구 이력',#{value},#{stamp.userId},#{stamp.ip},#{stamp.utcNow},#{stamp.userId},#{stamp.ip},#{stamp.utcNow})
+        ON DUPLICATE KEY UPDATE CONFIG_VALUE=VALUES(CONFIG_VALUE),SYS_MUSR_ID=VALUES(SYS_MUSR_ID),SYS_MUSR_IP=VALUES(SYS_MUSR_IP),SYS_MUSR_DTTM=VALUES(SYS_MUSR_DTTM)
+    </insert>
+    <select id="pendingDrafts" resultType="long">
+        SELECT COUNT(*) FROM SYSCFG D
+        JOIN JSON_TABLE(IF(D.CONFIG_CODE LIKE 'DD1!_%' ESCAPE '!',D.CONFIG_VALUE,'[]'),'$[*]' COLUMNS(personId VARCHAR(32) PATH '$.id')) E ON TRUE
+        WHERE D.LIB_ID=#{libraryId} AND D.CONFIG_CODE LIKE 'DD1!_%' ESCAPE '!'
+          AND E.personId=CAST(#{personId} AS CHAR)
+    </select>
+</mapper>

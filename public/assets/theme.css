@@ -493,3 +493,107 @@
 :root[data-design="black"][data-theme] .daily-wb-note {
   background: var(--design-control-hover); border-color: var(--border); color: var(--ink);
 }
+
+/* 2026-12-12: 제목·버튼 색상만 디자인 변경 이전 팔레트로 복원. 밝은 사이드바와 전체 표면은 유지. */
+:root[data-design="navy"] {
+  --design-action: #225a96;
+  --design-action-hover: #194a80;
+  --design-action-text: #ffffff;
+  --design-hero-start: #142945;
+  --design-hero-end: #214674;
+  --design-hero-ink: #f4f8ff;
+  --design-hero-label: #c6d8f4;
+}
+:root[data-design="navy"][data-theme="dark"] {
+  --design-action: #315f9b;
+  --design-action-hover: #356daa;
+  --design-action-text: #ffffff;
+  --design-hero-start: #142945;
+  --design-hero-end: #214674;
+  --design-hero-ink: #f4f8ff;
+  --design-hero-label: #c6d8f4;
+}
+:root[data-design="sage"] {
+  --design-action: #176b58;
+  --design-action-hover: #105744;
+  --design-action-text: #ffffff;
+  --design-hero-start: #e5f0e9;
+  --design-hero-end: #d8e8dc;
+  --design-hero-ink: #183e34;
+  --design-hero-label: #52675b;
+}
+:root[data-design="sage"][data-theme="dark"] {
+  --design-action: #28634b;
+  --design-action-hover: #327655;
+  --design-action-text: #ffffff;
+  --design-hero-start: #23382c;
+  --design-hero-end: #2a4536;
+  --design-hero-ink: #d9f1e1;
+  --design-hero-label: #afc6b7;
+}
+:root[data-design="sand"] {
+  --design-action: #934d35;
+  --design-action-hover: #7a3e2b;
+  --design-action-text: #ffffff;
+  --design-hero-start: #f7ecdd;
+  --design-hero-end: #efddc7;
+  --design-hero-ink: #573b2c;
+  --design-hero-label: #6d5644;
+}
+:root[data-design="sand"][data-theme="dark"] {
+  --design-action: #92563e;
+  --design-action-hover: #a36143;
+  --design-action-text: #ffffff;
+  --design-hero-start: #35281f;
+  --design-hero-end: #473629;
+  --design-hero-ink: #f4e2d2;
+  --design-hero-label: #d2bca9;
+}
+:root[data-design="slate"] {
+  --design-action: #873347;
+  --design-action-hover: #6f273a;
+  --design-action-text: #ffffff;
+  --design-hero-start: #f5eeeb;
+  --design-hero-end: #ecdfdf;
+  --design-hero-ink: #30212a;
+  --design-hero-label: #665e62;
+}
+:root[data-design="slate"][data-theme="dark"] {
+  --design-action: #8e3950;
+  --design-action-hover: #9c425b;
+  --design-action-text: #ffffff;
+  --design-hero-start: #30252a;
+  --design-hero-end: #412f36;
+  --design-hero-ink: #f9e8ec;
+  --design-hero-label: #c1b2b6;
+}
+:root[data-design="black"] {
+  --design-action: #111111;
+  --design-action-hover: #333333;
+  --design-action-text: #ffffff;
+  --design-hero-start: #ffffff;
+  --design-hero-end: #ffffff;
+  --design-hero-ink: #111111;
+  --design-hero-label: #595959;
+}
+:root[data-design="black"][data-theme="dark"] {
+  --design-action: #f5f5f5;
+  --design-action-hover: #dddddd;
+  --design-action-text: #000000;
+  --design-hero-start: #111111;
+  --design-hero-end: #111111;
+  --design-hero-ink: #ffffff;
+  --design-hero-label: #bbbbbb;
+}
+
+/* 일반 버튼 표면도 이전 팔레트 사용. 입력과 메뉴의 현재 팔레트에는 영향 없음. */
+:root[data-design="navy"] { --previous-button-control: #f6f9ff; --previous-button-hover: #e7eef9; }
+:root[data-design="navy"][data-theme="dark"] { --previous-button-control: #233652; --previous-button-hover: #2a4264; }
+:root[data-design="sage"] { --previous-button-control: #f8faf7; --previous-button-hover: #e6f1eb; }
+:root[data-design="sage"][data-theme="dark"] { --previous-button-control: #263c31; --previous-button-hover: #334b3c; }
+:root[data-design="sand"] { --previous-button-control: #fff9f0; --previous-button-hover: #f4e7d8; }
+:root[data-design="sand"][data-theme="dark"] { --previous-button-control: #423129; --previous-button-hover: #513b30; }
+:root[data-design="slate"] { --previous-button-control: #fffefb; --previous-button-hover: #f1e8e6; }
+:root[data-design="slate"][data-theme="dark"] { --previous-button-control: #342d30; --previous-button-hover: #43353c; }
+:root[data-design="black"] { --previous-button-control: #ffffff; --previous-button-hover: #f0f0f0; }
+:root[data-design="black"][data-theme="dark"] { --previous-button-control: #191919; --previous-button-hover: #282828; }

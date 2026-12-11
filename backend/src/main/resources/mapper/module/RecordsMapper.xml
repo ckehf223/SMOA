@@ -25,11 +25,18 @@
     <!-- Materialize the small global hold-key set once. A correlated EXISTS can scan large report
          JSON in SYSCFG once per person after dashboard CTE merging. Nullable legacy links stay visible.
          The column expression is a static include property, never request text. -->
-    <sql id="notHeldPerson">
+    <sql id="notHeldOnlyPerson">
         AND (${a} IS NULL OR CONCAT('HLD1_',${a}) NOT IN (
             SELECT HLD.CONFIG_CODE FROM SYSCFG HLD
             WHERE HLD.CONFIG_CODE LIKE 'HLD1!_%' ESCAPE '!'
               AND JSON_VALUE(HLD.CONFIG_VALUE,'$.suppressOriginalFinding') IN ('true','1')))
+    </sql>
+
+    <sql id="notHeldPerson">
+        <include refid="com.smoa.module.mapper.RecordsMapper.notHeldOnlyPerson"><property name="a" value="${a}"/></include>
+        AND (${a} IS NULL OR CONCAT('PDEL1_',${a}) NOT IN (
+            SELECT PD.CONFIG_CODE FROM SYSCFG PD WHERE PD.CONFIG_CODE LIKE 'PDEL1!_%' ESCAPE '!'
+              AND JSON_VALUE(PD.CONFIG_VALUE,'$.state')='DELETED'))
     </sql>
 
     <!-- 연락처 암호문(PHONE_ENC)은 어떤 SELECT 에서도 읽지 않는다. 끝 네 자리와 보유 여부만. -->
@@ -232,9 +239,11 @@
                        </if>
                        NULL, NULL
                    ) AS phoneLast4,
+                   (COALESCE(JSON_VALUE(PD.CONFIG_VALUE,'$.state'),'')='DELETED') AS deleted,
                    0 AS rowVersion, DATE_FORMAT(p.SYS_RUSR_DTTM, '%Y-%m-%dT%H:%i:%sZ') AS createdAt,
                    DATE_FORMAT(p.SYS_MUSR_DTTM, '%Y-%m-%dT%H:%i:%sZ') AS updatedAt
               FROM PERSON_MSTR p
+              LEFT JOIN SYSCFG PD ON PD.LIB_ID=#{libraryId} AND PD.CONFIG_CODE=CONCAT('PDEL1_',p.PERSON_ID)
               LEFT JOIN PSMSTR e ON e.EMPL_ID = p.EMPL_ID AND e.EFF_DATE_FROM = (
                   SELECT MAX(r.EFF_DATE_FROM) FROM PSMSTR r WHERE r.EMPL_ID = p.EMPL_ID
                    AND r.EFF_DATE_FROM &lt;= (<include refid="com.smoa.module.mapper.RecordsMapper.canonicalPeopleFindDate"/>)
@@ -256,12 +265,13 @@
 
     <sql id="canonicalPeopleScope">
          WHERE (<include refid="scopeCond"><property name="a" value="T"/></include>)
-         <include refid="notHeldPerson"><property name="a" value="T.id"/></include>
+         <include refid="notHeldOnlyPerson"><property name="a" value="T.id"/></include>
          <if test="shape.intakeContact">AND NOT EXISTS (SELECT 1 FROM CALLING_SHEET QS JOIN SYSCFG QC ON QC.LIB_ID=#{libraryId} AND QC.CONFIG_CODE=CONCAT('QAPP_',QS.APPLICATION_ID) WHERE QS.PERSON_ID=T.id AND JSON_VALUE(QC.CONFIG_VALUE,'$.status') IN ('PENDING','CANCELLED'))</if>
     </sql>
 
     <sql id="canonicalPeopleFilters">
         <include refid="canonicalPeopleScope"/>
+        <if test="!f.includeDeleted">AND T.deleted=0</if>
         <if test="f.regionCode != null">AND T.ORG_MSTR_CODE = #{f.regionCode}</if>
         <if test="f.districtCode != null">AND T.ORG_CODE = #{f.districtCode}</if>
         <if test="f.stageId != null">AND T.stageId = #{f.stageId}</if>

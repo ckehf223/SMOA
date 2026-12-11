@@ -144,16 +144,25 @@ public final class QualificationEngine {
         return matched;
     }
     private static TravelProfile matchProfile(List<TravelProfile> profiles,String raw) {
-        String residence=normalize(raw).replaceFirst("^(?:(?:현재|지금|거주지(?:는|가)?|주소(?:는|가)?|사는곳(?:은)?|집(?:은|이)?))+","").replaceAll("제([0-9]+)동","$1동")
-                .replaceAll("제[일이삼사오육칠팔구십]+동","동")
-                .replaceAll("([가-힣]+)[1-9][0-9]*동","$1동");
+        String residence=normalize(raw).replaceFirst("^(?:(?:현재|지금|거주지(?:는|가)?|주소(?:는|가)?|사는곳(?:은)?|집(?:은|이)?))+","");
+        // Administrative names such as 성수2가3동 and 잠실4동 carry real locality information.
+        // Resolve them first; only fall back to a loose legal-dong spelling when unregistered.
+        var exact=matchNormalizedProfiles(profiles,residence);
+        if(exact!=null)return exact;
+        // 홍제1동 contains 제 as part of its name, while 풍납제1동 uses it as a number prefix.
+        String numbered=residence.replaceAll("제([0-9]+)동","$1동").replaceAll("제[일이삼사오육칠팔구십]+동","동");
+        if(!numbered.equals(residence)){exact=matchNormalizedProfiles(profiles,numbered);if(exact!=null)return exact;}
+        String loose=numbered.replaceAll("([가-힣]+)[1-9][0-9]*동","$1동");
+        return loose.equals(residence)?null:matchNormalizedProfiles(profiles,loose);
+    }
+    private static TravelProfile matchNormalizedProfiles(List<TravelProfile> profiles,String residence) {
         boolean outsideCapital=Pattern.compile("^(부산|대구|광주|대전|울산|세종|강원|충청|전라|경상|제주)").matcher(residence).find();int best=0;TravelProfile selected=null;boolean conflict=false;
         for(var profile:profiles)for(String alias:profile.aliases()) {
             String key=normalize(alias);boolean automatic=profile.estimated()||profile.approved();
             if(key.length()<2||!residence.contains(key)||outsideCapital&&automatic)continue;
             int at=residence.indexOf(key);
             if(automatic&&at>0){String prefix=shortRegion(residence.substring(0,at));
-                if(prefix.length()<2||!shortRegion(profile.basis().locality()).contains(prefix))continue;}
+                if(prefix.length()<2||!regionPrefixMatches(prefix,profile.basis().locality()))continue;}
             String location=automatic?residence.replace(key,""):residence;
             // A city/district estimate must not erase a more specific, unmatched neighbourhood.
             if(automatic&&"AREA".equals(profile.basis().scope())
@@ -188,6 +197,19 @@ public final class QualificationEngine {
     }
     private static String shortRegion(String value){return normalize(value).replace("특별시","").replace("광역시","")
             .replace("서울시","서울").replace("경기도","경기").replace("인천시","인천");}
+    private static boolean regionPrefixMatches(String prefix,String locality) {
+        if(shortRegion(locality).contains(prefix))return true;
+        // Support 성남 분당 정자동 as well as 성남시 분당구 정자동 without borrowing
+        // a same-named neighbourhood from another city. Only registered locality tokens vary.
+        var tokens=locality.strip().split("\\s+");if(tokens.length>6)return false;
+        var variants=new ArrayList<String>();variants.add("");
+        for(String token:tokens) {
+            String full=shortRegion(token),shortened=full.replaceFirst("(?:시|군|구)$","");
+            var next=new ArrayList<String>();for(String v:variants){next.add(v+full);if(!shortened.equals(full))next.add(v+shortened);}
+            variants=next;
+        }
+        return variants.stream().anyMatch(v->v.contains(prefix));
+    }
     private static boolean localityMatches(String residence,String locality) {
         String area=normalize(locality);
         String rest=residence.replaceFirst("^(?:서울(?:특별시|시)?|인천(?:광역시|시)?|경기(?:도)?)","");

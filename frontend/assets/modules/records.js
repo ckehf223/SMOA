@@ -480,7 +480,9 @@ async function mountPeople(ctx) {
   const load = pages.load;
 
   function rowActions(p) {
-    if (canonical) return action('수정', () => showForm(p), 'small');
+    if (canonical) return h('div', {class:'actions'},
+      !p.deleted ? action('수정', () => showForm(p), 'small') : null,
+      action(p.deleted ? '삭제 취소' : '삭제', () => showCanonicalDeletion(p), p.deleted ? 'small' : 'small danger'));
     const box = h('div', { class: 'actions' });
     if (p.deleted) {
       box.append(h('button', { class: 'btn small', type: 'button', text: '삭제 취소', onclick: run(ctx, () => ctx.api.post(`${base(ctx)}/items/${p.id}/undelete?rowVersion=${p.rowVersion}`), '복구했습니다.', load) }));
@@ -501,11 +503,31 @@ async function mountPeople(ctx) {
     return box;
   }
 
+  async function showCanonicalDeletion(person) {
+    try {
+      const info=await ctx.api.get(`${base(ctx)}/items/${person.id}/deletion`);
+      if(!root.isConnected)return;
+      const restoring=info.deleted;
+      const reason=h('textarea',{maxlength:500,rows:3,required:true,'aria-label':restoring?'복구 사유':'삭제 사유'});
+      const blocked=info.pendingDrafts>0;
+      editor.show(h('section',{class:'record-form'},h('h3',{class:'record-form-title',text:`대상자 ${restoring?'삭제 취소':'삭제'} · ${person.name}`}),
+        h('p',{text:restoring?'대상자를 현재 관리 목록으로 복구합니다.':
+          '현재 대상자·콜링 목록과 미확정 일보 조회에서 제외합니다. 원본 대상자, 신청서·동의, 단계·콜링 이력과 확정된 과거 일보는 보존하며 삭제 취소로 복구할 수 있습니다.'}),
+        h('p',{class:blocked?'notice warn':'muted',text:blocked?'작성 중인 일보 변경이 있습니다. 먼저 확정하거나 변경을 취소해 주세요.':
+          `연결 자료: 대상자 ${info.linked.people||0}건 · 콜링시트 ${info.linked.callingSheets||0}건 · 콜링 ${info.linked.calls||0}건 (원본 보존)`}),
+        field(restoring?'복구 사유 *':'삭제 사유 *',reason),
+        h('div',{class:'record-dialog-actions actions'},h('button',{class:restoring?'btn primary':'btn danger',type:'button',disabled:blocked,text:restoring?'삭제 취소':'삭제',
+          onclick:run(ctx,async()=>{if(!reason.value.trim())throw new Error('사유를 입력해 주세요.');
+            await ctx.api.post(`${base(ctx)}/items/${person.id}/deletion${restoring?'/restore':''}`,{revision:info.revision,reason:reason.value.trim()});editor.close();
+          },restoring?'복구했습니다.':'삭제했습니다.',load)}),action('닫기',editor.close,''))));
+    } catch(error){ctx.toast(errorMessage(error),'error');}
+  }
+
   function showDetail(p) {
     const name = p.name || '이름 미입력';
     const targetId = String(p.id ?? '');
     const validId = /^[1-9]\d{0,18}$/.test(targetId) && (targetId.length < 19 || targetId <= '9223372036854775807');
-    const dailyTarget = canOpenDaily && validId && districtOptions.some(([key]) => districtKey(p) === key)
+    const dailyTarget = canOpenDaily && !p.deleted && validId && districtOptions.some(([key]) => districtKey(p) === key)
       ? h('a', { class: 'btn primary', text: '전도일보에서 이 대상자 관리', ...programLinkAttrs('dailyEvangelism', {
         tab: 'targets', regionCode: p.regionCode, districtCode: p.districtCode, targetId,
       }) }) : null;
@@ -545,6 +567,7 @@ async function mountPeople(ctx) {
     editor.show(h('section', { class: 'record-form' }, hero, sections, stages, activities, lifecycle,
       h('div', { class: 'record-dialog-actions actions' },
         canWrite && !p.deleted ? action('대상자 수정', () => showForm(p), 'primary') : null,
+        canWrite && canonical ? action(p.deleted ? '삭제 취소' : '대상자 삭제', () => showCanonicalDeletion(p),p.deleted?'':'danger') : null,
         dailyTarget,
         action('닫기', editor.close, '', { 'aria-label': '대상자 상세 닫기' }))));
   }
@@ -703,7 +726,7 @@ async function mountPeople(ctx) {
     h('summary', {}, icon('filter'), '상세 조건'),
     h('div', { class: 'record-filter-grid' },
       field('구역', district), field('진행 상태', status), field('연락처 끝 4자리', last4),
-      !canonical ? h('label', { class: 'record-filter-checkbox' }, deleted, '삭제 포함') : null));
+      h('label', { class: 'record-filter-checkbox' }, deleted, '삭제 포함')));
   const filterForm = h('form', {
     class: 'panel record-filters', 'aria-label': '대상자 검색 조건',
     onsubmit: (event) => { event.preventDefault(); apply(); },

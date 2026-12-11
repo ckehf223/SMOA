@@ -406,3 +406,14 @@ html.theme-switching *::after {
   .shell-body dialog[open], .toast { animation: none; }
   html.theme-switching, html.theme-switching * { transition: none !important; }
 }
+
+/* 제목 띠는 이전 팔레트의 단순 그라데이션을 사용한다. 전체 테마와 메뉴 표면은 유지한다. */
+:root[data-design][data-theme] .shell-body .program-page > .page-head {
+  background: linear-gradient(118deg, var(--design-hero-start), var(--design-hero-end));
+  color: var(--design-hero-ink);
+  border-color: transparent;
+  box-shadow: none;
+}
+:root[data-design][data-theme] .program-page > .page-head .page-title { color: inherit; text-shadow: none; }
+
+.btn { --design-control: var(--previous-button-control); --design-control-hover: var(--previous-button-hover); }

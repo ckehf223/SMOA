@@ -376,7 +376,15 @@ final class DailyEvangelismWorkbook {
             finding.put(source, "현재단계", current);
             finding.put(source, "찾B", change.findDate());
         }
-        if (destination == null) destination = teacher.addRow();
+        if (destination == null) {
+            destination = teacher.addRow();
+            // Promotion keeps the real finding timeline and recorded details. Do not reconstruct
+            // earlier milestone dates from the promotion date or lose them when changing sheets.
+            for(String step:List.of("찾B","만픽","찾A"))
+                teacher.put(destination,step,finding.readDate(source,step,change.date()));
+            for(String field:List.of("반","분류1","분류2","도구","성별","나이","거주지","찾기장소","찾기시간","상담사","연락처"))
+                teacher.putIfBlank(destination,field,finding.text(source,field));
+        }
         describe(teacher, destination, district, change);
         recordStage(teacher, destination, change, next);
         finding.close(source, change.date(), PROMOTED);

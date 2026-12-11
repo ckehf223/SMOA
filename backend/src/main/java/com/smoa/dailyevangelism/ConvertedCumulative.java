@@ -81,8 +81,10 @@ final class ConvertedCumulative {
         }
         boolean fresh=DailySheets.FIND.equals(e.sheet()) && level==0;
         if (fresh && found==null) return "신규 찾B 날짜를 확인해 주세요.";
-        if (fresh && matches.stream().anyMatch(row -> found.equals(table.readDate(row,"찾B",day)))) return null;
+        if (fresh && narrow(table,matches,e).stream().anyMatch(row -> found.equals(table.readDate(row,"찾B",day)))) return null;
         if (!fresh && active.size()>1) return "단계에 일치하는 대상자가 여러 명입니다.";
+        if (!fresh && active.isEmpty() && matches.stream().anyMatch(row->blankCell(table.text(row,"탈락일"))))
+            return "기존 대상자의 연락처 또는 찾B 날짜가 다릅니다. 연결을 확인해 주세요.";
         Row target=fresh || active.isEmpty() ? null : active.getFirst();
         LocalDate detail=date(e.detailDate());
         if (detail==null && level==1) detail=date(e.get("만픽"));
@@ -107,6 +109,10 @@ final class ConvertedCumulative {
             if (target!=null || afterClosure) milestone=detail;
         }
         if (milestone.isAfter(day) || !table.has(stage)) return "단계의 날짜 또는 엑셀 열을 확인해 주세요.";
+        for(String earlier:STAGES.subList(0,level)) {
+            LocalDate supplied=date(e.get(switch(earlier){case "합A"->"합A\n(육따)";case "복음방"->"복신";default->earlier;}));
+            if(supplied!=null && supplied.isAfter(milestone))return "이전 단계 날짜가 이번 단계 날짜보다 늦습니다.";
+        }
         if (target!=null) {
             if (!table.canRecordStage(target,stage,milestone)) return "기존 단계 날짜와 수식을 확인해 주세요.";
             for (String earlier : STAGES.subList(0,level)) {
@@ -128,12 +134,19 @@ final class ConvertedCumulative {
             target=append(table,district,e,finding,source);
             if (source!=null) for (String step : STAGES.subList(0,3)) table.put(target,step,finding.readDate(source,step,day));
             if (level==1) table.put(target,"찾B",milestone);
-            if (level>=3) for (String step : STAGES.subList(3,level)) table.put(target,step,milestone);
+            // A later stage does not prove when an earlier stage happened.
+            for(String step:STAGES.subList(0,level)) {
+                String value=e.get(switch(step){case "합A"->"합A\n(육따)";case "복음방"->"복신";default->step;});
+                LocalDate recorded=date(value);
+                if(recorded!=null && !recorded.isAfter(milestone)) table.putIfBlank(target,step,recorded);
+            }
         }
         int priorLevel=STAGES.indexOf(table.text(target,"현재단계"));
         for (int i=level+1;i<STAGES.size();i++) if (table.readDate(target,STAGES.get(i),day)!=null) priorLevel=i;
         if (priorLevel<=level) table.put(target,"현재단계",stage);
         table.put(target,stage,milestone);
+        for(String field:DETAILS)if(!field.equals("연락처")&&!e.get(field).isBlank())table.put(target,field,safe(e.get(field)));
+        if(e.explicitPhone()!=null&&!DailySheets.phone(e.explicitPhone()).isEmpty())table.putIfBlank(target,"연락처",e.explicitPhone());
         if (source!=null) finding.close(source,milestone,"상신");
         return null;
     }
@@ -150,11 +163,14 @@ final class ConvertedCumulative {
 
     private static List<Row> narrow(Table table,List<Row> candidates,Entry e) {
         String phone=DailySheets.phone(java.util.Objects.toString(e.explicitPhone(),""));
-        if (candidates.size()>1 && !phone.isEmpty()) {
-            var exact=candidates.stream().filter(row -> phone.equals(DailySheets.phone(table.text(row,"연락처")))).toList();
-            if (!exact.isEmpty()) return exact;
-        }
-        return candidates;
+        var found=date(e.get("찾B"));
+        return candidates.stream().filter(row->{
+            String recorded=DailySheets.phone(table.text(row,"연락처"));
+            if(!phone.isEmpty()&&!recorded.isEmpty()&&!phone.equals(recorded))return false;
+            if(found==null)return true;
+            LocalDate started=table.readDate(row,"찾B",found);
+            return started==null||found.equals(started);
+        }).toList();
     }
 
     private static Row append(Table table,DistrictOption district,Entry e,Table source,Row previous) {

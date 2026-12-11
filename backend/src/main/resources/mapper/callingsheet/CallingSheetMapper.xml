@@ -71,8 +71,9 @@
             SELECT HELD_SHEET.sheetId FROM SYSCFG HLD
             JOIN JSON_TABLE(HLD.CONFIG_VALUE,'$.sheetIds[*]'
                 COLUMNS(sheetId VARCHAR(32) PATH '$' NULL ON EMPTY NULL ON ERROR)) HELD_SHEET ON TRUE
-            WHERE HLD.CONFIG_CODE LIKE 'HLD1!_%' ESCAPE '!'
-              AND JSON_VALUE(HLD.CONFIG_VALUE,'$.suppressOriginalFinding') IN ('true','1')
+            WHERE ((HLD.CONFIG_CODE LIKE 'HLD1!_%' ESCAPE '!'
+              AND JSON_VALUE(HLD.CONFIG_VALUE,'$.suppressOriginalFinding') IN ('true','1'))
+              OR (HLD.CONFIG_CODE LIKE 'PDEL1!_%' ESCAPE '!' AND JSON_VALUE(HLD.CONFIG_VALUE,'$.state')='DELETED'))
               AND HELD_SHEET.sheetId IS NOT NULL)
         <!-- MariaDB may materialize the status set. Filter the indexed key prefix before reading JSON
              so unrelated multi-megabyte report snapshots never enter qualification parsing. -->

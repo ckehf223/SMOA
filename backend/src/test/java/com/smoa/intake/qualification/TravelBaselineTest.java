@@ -19,11 +19,11 @@ class TravelBaselineTest {
     static Facts facts(String residence,Map<String,Boolean> slots) {return new Facts("2000","학생","경영학","",residence,slots,null);}
     static Result evaluate(String place,Map<String,Boolean> slots) throws Exception {return QualificationEngine.evaluate(rules(),facts(place,slots),DAY);}
     @Test void catalogueSeparatesPolicyApprovalsFromTraceableRoughEstimates() throws Exception {
-        var p=profiles();assertThat(p).hasSize(981);assertThat(p.stream().map(TravelProfile::id).distinct().count()).isEqualTo(981);
+        var p=profiles();assertThat(p).hasSize(1899);assertThat(p.stream().map(TravelProfile::id).distinct().count()).isEqualTo(1899);
         assertThat(p.stream().filter(TravelProfile::approved)).hasSize(113).allSatisfy(t->{
             assertThat(t.samples()).isEmpty();assertThat(t.sourceUrl()).isEmpty();assertThat(t.basis().notes()).contains("실측 소요분을 뜻하지 않음");
         });
-        assertThat(p.stream().filter(TravelProfile::estimated)).hasSize(868).allSatisfy(t->{
+        assertThat(p.stream().filter(TravelProfile::estimated)).hasSize(1786).allSatisfy(t->{
             assertThat(t.sourceUrl()).startsWith("https://data.seoul.go.kr/");assertThat(t.samples()).extracting(TravelSample::slot).containsExactlyElementsOf(QualificationRules.SLOTS);
             assertThat(t.basis().upperMinutes()).isGreaterThanOrEqualTo(t.basis().lowerMinutes());assertThat(t.basis().path()).isNotBlank();
         });
