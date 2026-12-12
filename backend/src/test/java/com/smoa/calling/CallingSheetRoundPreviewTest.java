@@ -289,6 +289,28 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
     }
 
     @Test
+    void multiPackageAttemptsUseTheIntersectionOfBothScreensWriteDistricts() throws Exception {
+        var admin=loggedInAdmin();var sheet=create(admin,"가상 교집합 확인","R1");
+        String id=sheet.path("id").asText();String path=BASE+"/items/"+id+"/attempts";
+        var sheetWrite=createPackage("시트 1구역",perms("callingSheet",full()),org("R1","D1"));
+        var manageRead=createPackage("콜링 전체 조회",perms("callingManage",ro()),com.smoa.permission.DataScope.all());
+        var manageOther=createPackage("콜링 다른 구역",perms("callingManage",full()),org("R2","D1"));
+        var account=createAccount(sheetWrite).withPackageIds(java.util.List.of(sheetWrite.packageId(),manageRead.packageId(),manageOther.packageId()));
+        accounts.update(account);var writer=loggedIn(account);
+        writer.post(path,body(sheet,"1","2026-12-03","10:00","부재")).andExpect(status().isNotFound());
+        writer.put(path,Map.of("rowVersion",1,"roundCode","1")).andExpect(status().isNotFound());
+        writer.post(path+"/reset",Map.of("rowVersion",1,"roundCode","1")).andExpect(status().isNotFound());
+        writer.post(BASE+"/items/with-results",Map.of("items",java.util.List.of(Map.of("id",id,"rowVersion",sheet.path("rowVersion").asLong()))))
+                .andExpect(status().isNotFound());
+        admin.get(path).andExpect(jsonPath("$.length()").value(0));
+        admin.get(MANAGE+"/page?search=가상 교집합 확인").andExpect(jsonPath("$.total").value(0));
+        var manageSame=createPackage("콜링 같은 구역",perms("callingManage",full()),org("R1","D1"));
+        accounts.update(account.withPackageIds(java.util.List.of(sheetWrite.packageId(),manageRead.packageId(),manageOther.packageId(),manageSame.packageId())));
+        writer.post(path,body(sheet,"1","2026-12-03","10:00","부재")).andExpect(status().isCreated());
+        admin.get(MANAGE+"/page?search=가상 교집합 확인").andExpect(jsonPath("$.total").value(1));
+    }
+
+    @Test
     void validatesBeforeEitherWriteAndMasksPhoneInsideFreeText() throws Exception {
         var admin = loggedInAdmin();
         var sheet = create(admin, "가상 검증 흐름", "R1");

@@ -97,6 +97,7 @@ public class DailyEvangelismController {
         values.put("findDate",DailyEvangelismRules.blank(input.findDate()) ? input.date() : input.findDate());
         values.put("type1",input.type1());
         values.put("type2",input.type2());
+        if (input.requestId()!=null) values.put("requestId",input.requestId());
         return java.util.Map.of("id",drafts.saveForm(CurrentAccount.require(),null,values));
     }
 

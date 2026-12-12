@@ -138,10 +138,14 @@ export async function mount(ctx) {
     scopeBinding=ctx.viewState?.bind('daily.scope',{date,district});
   }
 
-  function setLoading(value) {
-    loading = value;
+  function setScopeControlsDisabled(value) {
     date.disabled = district.disabled = query.disabled = today.disabled = yesterday.disabled = value;
     for (const button of tabButtons) button.disabled = value;
+  }
+
+  function setLoading(value) {
+    loading = value;
+    setScopeControlsDisabled(value || saving);
     content.setAttribute('aria-busy', String(value));
     content.inert = value;
     confirmation.inert=value;
@@ -176,7 +180,7 @@ export async function mount(ctx) {
       deletionRequest=holdRequest=null;
       holdOpen=false;
       context = data;
-      canWrite = writeGranted && (isAdmin || !data.confirmed);
+      canWrite = writeGranted && (data.writable ?? true) && (isAdmin || !data.confirmed);
       if (data.confirmed && !isAdmin) activityDraft.clear();
       scope = { ...next, date: data.date };
       if (!keepDraft) {
@@ -313,6 +317,8 @@ export async function mount(ctx) {
       event.preventDefault();
       if (saving || loading || !activityDraft.size) return;
       saving = true;
+      setScopeControlsDisabled(true);
+      confirmation.inert = true;
       save.disabled = true;
       save.textContent = '저장 중…';
       for (const control of fields) control.disabled = true;
@@ -330,6 +336,8 @@ export async function mount(ctx) {
         save.textContent = '활동 상태 저장';
       } finally {
         saving = false;
+        setScopeControlsDisabled(loading);
+        confirmation.inert = loading;
         if (form.isConnected) {
           for (const control of fields) control.disabled = false;
           updateSelection();
@@ -690,6 +698,7 @@ export async function mount(ctx) {
 
   function renderConfirmationControls() {
     const region=confirmations.regions.find(r=>r.regionCode===scope.regionCode);
+    const scopeWritable=writeGranted && (context?.writable ?? true);
     let selected;
     if(scope.districtCode&&context) {
       selected=h('section',{class:'panel daily-district-confirmation'},h('strong',{text:scope.date+' · '+(context.districts.find(d=>d.regionCode===scope.regionCode&&d.districtCode===scope.districtCode)?.name||'선택 구역')}));
@@ -697,18 +706,18 @@ export async function mount(ctx) {
         selected.append(h('p',{class:'muted',text:isAdmin
           ? (region?.finalized?'최종 확정된 일보입니다. 관리자는 확정 상태를 유지한 채 수정할 수 있습니다.':'구역 일보가 확정되었습니다. 관리자는 확정을 취소하지 않고 수정할 수 있습니다.')+' '+targetDraftHelp()
           : region?.finalized?'관리자가 최종 확정한 일보입니다. 조회만 가능하며 수정은 관리자만 할 수 있습니다.':'구역 일보가 확정되어 수정할 수 없습니다. 수정하려면 구역 확정을 먼저 취소해 주세요.'}));
-        if(writeGranted&&isAdmin&&context.pendingChanges?.length) selected.append(action('수정 반영',()=>changeConfirmation('confirm',scope,'관리자 수정 내용을 대상자 정보와 확정 일보에 반영하시겠습니까? 확정 상태는 유지됩니다.'),'primary'));
-        if(writeGranted&&!region?.finalized) selected.append(action('구역 확정 취소',()=>changeConfirmation('unconfirm',scope,'구역 일보 확정을 취소하고 다시 수정하시겠습니까? 이미 대상자 관리에 반영된 원본은 자동으로 되돌리지 않습니다.'),'small'));
+        if(scopeWritable&&isAdmin&&context.pendingChanges?.length) selected.append(action('수정 반영',()=>changeConfirmation('confirm',scope,'관리자 수정 내용을 대상자 정보와 확정 일보에 반영하시겠습니까? 확정 상태는 유지됩니다.'),'primary'));
+        if(scopeWritable&&!region?.finalized) selected.append(action('구역 확정 취소',()=>changeConfirmation('unconfirm',scope,'구역 일보 확정을 취소하고 다시 수정하시겠습니까? 이미 대상자 관리에 반영된 원본은 자동으로 되돌리지 않습니다.'),'small'));
       } else {
         selected.append(h('p',{class:'muted',text:targetDraftHelp()+' 확정 취소는 이미 반영된 원본을 자동 복원하지 않습니다.'}));
-        if(writeGranted) selected.append(action('구역 일보 확정',()=>changeConfirmation('confirm',scope,scope.date+' 구역 일보를 확정하시겠습니까? 확정 후에는 확정을 취소해야 수정할 수 있습니다.'),'primary'));
+        if(scopeWritable) selected.append(action('구역 일보 확정',()=>changeConfirmation('confirm',scope,scope.date+' 구역 일보를 확정하시겠습니까? 확정 후에는 확정을 취소해야 수정할 수 있습니다.'),'primary'));
       }
     }
     if(isAdmin) for(const region of confirmations.regions) {
       const done=region.districts.filter(d=>d.confirmed).length;
       const finalButton=action(region.finalized?'최종 확정 취소':'최종 일보 확정',()=>changeConfirmation(region.finalized?'unfinalize':'finalize',
         {date:scope.date,regionCode:region.regionCode},region.finalized?'최종 확정을 취소하시겠습니까? 구역별 확정은 유지됩니다.':scope.date+' '+region.name+' 일보를 최종 확정하시겠습니까? 미확정 구역도 저장된 자료와 반영 가능한 대상자 임시 변경으로 확정합니다. 이후에는 관리자만 수정할 수 있습니다.'),region.finalized?'small':'primary small');
-      finalButton.disabled=!writeGranted;
+      finalButton.disabled=!writeGranted || region.writable===false;
       confirmation.append(h('section',{class:'panel daily-finalization'},
         h('header',{},h('div',{},h('strong',{text:region.name+' 확정 현황'}),h('p',{class:'muted',text:done+' / '+region.districts.length+'개 구역 확정'})),finalButton),
         h('div',{class:'daily-confirmation-districts'},region.districts.map(d=>action(d.name+' · '+(d.confirmed?'확정':'미확정'),()=>{

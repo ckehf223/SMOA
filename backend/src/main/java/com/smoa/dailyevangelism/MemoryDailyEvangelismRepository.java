@@ -202,6 +202,12 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
         confirmed.computeIfAbsent(district,k->new java.util.HashMap<>()).put(day,snapshot);
     }
     private final Map<DistrictKey,Map<LocalDate,List<DailyEvangelismData.DraftEdit>>> drafts = new java.util.HashMap<>();
+    private final Map<String,String> createRequests = new java.util.HashMap<>();
+    @Override public synchronized String createRequest(String key) { return createRequests.get(key); }
+    @Override public synchronized void recordCreateRequest(String key,String value,AuditStamp stamp) {
+        if (createRequests.putIfAbsent(key,value)!=null)
+            throw ApiException.conflict("REPORT_CREATE_REQUEST_CONFLICT","등록 요청이 이미 처리되었습니다. 일보를 다시 조회해 주세요.");
+    }
     @Override public synchronized List<DailyEvangelismData.DraftEdit> draft(DistrictKey district,LocalDate day) {
         return drafts.getOrDefault(district,Map.of()).getOrDefault(day,List.of());
     }

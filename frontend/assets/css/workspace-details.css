@@ -79,8 +79,8 @@ html .shell-body .daily-report-export .field { margin: 0; }
   html .shell-body .calling-report-head > .actions { inline-size: 100%; justify-content: flex-start; }
   html .shell-body .table-view-controls { align-items: flex-start; }
   html .shell-body .table-view-actions { margin-inline-start: 0; }
-  html .shell-body .table-page-size select { min-block-size: 40px; }
-  html .shell-body .table-view-pagination .btn { min-inline-size: 38px; min-block-size: 40px; }
+  html .shell-body .table-page-size select { min-block-size: 44px; }
+  html .shell-body .table-view-pagination .btn { min-inline-size: 38px; min-block-size: 44px; }
   html[data-density="compact"] .shell-body table.data :is(th,td) { padding-block: 5px; }
   html .shell-body .daily-finalization { padding: 12px; }
   html .shell-body .daily-finalization header > .btn { inline-size: 100%; }

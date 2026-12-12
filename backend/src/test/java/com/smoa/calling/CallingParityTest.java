@@ -28,6 +28,7 @@ import com.smoa.common.ApiException;
 import com.smoa.permission.ActionPermission;
 import com.smoa.permission.DataScope;
 import com.smoa.permission.DistrictKey;
+import com.smoa.program.ProgramAction;
 import com.smoa.records.Person;
 import com.smoa.records.PersonField;
 import com.smoa.records.RecordRepository;
@@ -275,6 +276,35 @@ class CallingParityTest {
             assertThat(row.personUnlinked()).isTrue();
             assertThat(row.districtCode()).isEqualTo(FIRST.districtCode());
         });
+    }
+
+    @Test
+    void reportConversionChecksWriteFingerprintAndExportsOnlyTheWriteExportIntersection() {
+        String source="""
+                ☎ 콜링 배분
+                날짜: 01/03(토)
+                콜링자/건수
+                가상콜러/2건
+                ✔️ 1차콜링
+                - 1구역
+                인도자/대상자/시간대/결과/특이사항
+                가상인도자 / 가상첫째 / 17시 / 부재 / 확인
+                - 2구역
+                인도자/대상자/시간대/결과/특이사항
+                가상인도자 / 가상둘째 / 18시 / 부재 / 확인
+                """;
+        var base=grant(DataScope.all(),true);
+        for(boolean writeAll:List.of(true,false)) {
+            DataScope write=writeAll?DataScope.all():DataScope.org(Set.of(FIRST));
+            DataScope export=writeAll?DataScope.org(Set.of(FIRST)):DataScope.all();
+            var combined=new AccessGrant(base.account(),base.packageId(),base.packageName(),true,false,base.permissions(),Map.of(),
+                    DataScope.all(),Map.of(CallingService.MANAGE,Map.of(ProgramAction.READ,DataScope.all(),ProgramAction.WRITE,write,ProgramAction.EXPORT,export)));
+            var preview=importer.report(combined.forProgram(CallingService.MANAGE,ProgramAction.WRITE),"split-scope",
+                    new CallingImportService.ReportBody(source,null,"2026",null));
+            assertThat(preview.canExport()).isTrue();
+            assertThat(importer.convert(combined.forProgram(CallingService.MANAGE,ProgramAction.EXPORT),"split-scope",preview.token()))
+                    .singleElement().satisfies(row->{assertThat(row.personName()).isEqualTo("가상첫째");assertThat(row.regionCode()).isEqualTo(FIRST.regionCode());});
+        }
     }
 
     @Test

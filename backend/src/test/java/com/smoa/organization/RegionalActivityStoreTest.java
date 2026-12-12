@@ -65,6 +65,19 @@ class RegionalActivityStoreTest {
     }
 
     @Test
+    void allDistrictReadDoesNotAdvertiseOrPermitGlobalRulesWithDistrictOnlyWrite() {
+        var grant = new AccessGrant(new Account("account", "user", "검증계정", "pkg", "hash", true, 1),
+                "pkg", "패키지", true, false,
+                Map.of("regionalActivity", new com.smoa.permission.ActionPermission(true,true,true,false)),
+                Map.of(), DataScope.all(), Map.of("regionalActivity",Map.of(
+                        com.smoa.program.ProgramAction.READ,DataScope.all(),
+                        com.smoa.program.ProgramAction.WRITE,DataScope.org(List.of(FIRST)))));
+        assertThat(store.viewRules(grant).writable()).isFalse();
+        assertThatThrownBy(() -> store.saveRules(grant,new RegionalActivityStore.RuleInput("","","default")))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("ACTIVITY_RULES_SCOPE");
+    }
+
+    @Test
     void monthOnlyRecordKeepsOriginalDistrictAndRejectsAnUnrelatedEditor() throws Exception {
         var stamp = AuditStamp.system();
         var roster = Map.<String, Object>of("regionCode", "R1", "districtCode", "D1", "name", "가상 구성원");

@@ -67,6 +67,19 @@ public class DailyWorkbookImport {
         if(g.canAll("people",ProgramAction.ACCESS,ProgramAction.READ,ProgramAction.WRITE)) return "people";
         writePermission(g,"dailyEvangelism"); return "dailyEvangelism";
     }
+    private static String targetProgram(AccessGrant g,DistrictKey district) {
+        if(g.canAll("people",ProgramAction.ACCESS,ProgramAction.READ,ProgramAction.WRITE)
+                && g.scopeFor("people",ProgramAction.WRITE).covers(district)) return "people";
+        writePermission(g,"dailyEvangelism"); return "dailyEvangelism";
+    }
+    private static AccessGrant rowGrant(AccessGrant g,Entry entry,DistrictKey district) {
+        String program=DailySheets.ACTIVITY.equals(entry.sheet())?"regionalActivity"
+                :DailySheets.TIMES.equals(entry.sheet())?"activities":targetProgram(g,district);
+        var allowed=g.restrictedTo(program,ProgramAction.WRITE);
+        if(!allowed.scope().covers(district))
+            throw ApiException.forbidden("OUT_OF_SCOPE","선택한 업무의 입력 권한이 있는 구역만 반영할 수 있습니다.");
+        return allowed;
+    }
     @Transactional(readOnly=true)
     public List<Member> members(AccessGrant g,LocalDate day,String region) {
         var allowed=daily.districts(g).stream().filter(d->d.regionCode().equals(region)).toList();
@@ -110,9 +123,10 @@ public class DailyWorkbookImport {
         var policy=regional.readRules();var excluded=new ArrayList<Map<String,String>>();var aliases=new ArrayList<Map<String,String>>();
         var people=new ArrayList<Map<String,String>>();
         var referenced=new LinkedHashMap<Long,List<Map<String,String>>>();
-        boolean targets=grant.canAll("people",ProgramAction.ACCESS,ProgramAction.READ) || grant.canAll("dailyEvangelism",ProgramAction.ACCESS,ProgramAction.READ);
         for(var district:selected) {
             var key=new DistrictKey(region,district.districtCode());
+            boolean targets=grant.scopeFor("people",ProgramAction.READ).covers(key)
+                    || grant.scopeFor("dailyEvangelism",ProgramAction.READ).covers(key);
             policy.excluded().getOrDefault(key,Set.of()).forEach(n->excluded.add(Map.of("name",n,"district",district.name())));
             policy.aliases().getOrDefault(key,Map.of()).forEach((from,to)->aliases.add(Map.of("oldName",from,"name",to,"district",district.name())));
             if(targets && (requested==null || !requested.isEmpty())) for(var p:repo.targets(key,day)) {
@@ -263,6 +277,7 @@ public class DailyWorkbookImport {
                     throw new IllegalArgumentException("파일의 지역이 선택과 다릅니다.");
                 if(!direct && districts.size()!=1) throw new IllegalArgumentException("원본 구역을 확인하거나 파일의 기본 구역을 선택하세요.");
                 var district=direct?null:new DistrictKey(region,districts.getFirst().districtCode());
+                var rowGrant=rowGrant(g,entry,district);
                 var match=matching.stream().filter(m->direct?m.district.isBlank():m.district.equals(district.districtCode())).toList();
                 if(match.isEmpty()) {
                     var eligible=roster.stream().filter(m->direct?m.district.isBlank():m.district.equals(district.districtCode())).toList();
@@ -302,7 +317,7 @@ public class DailyWorkbookImport {
                     command=matched.isEmpty()?new Cmd(entry,district,worker.id,"","","","활동시간",day):null;
                 } else {
                     var candidates=targets.computeIfAbsent(district,k->new ArrayList<>(repo.targets(k,data.date())));
-                    command=target(g,entry,district,data.date(),match,candidates,identities,virtualPhones,policy);
+                    command=target(rowGrant,entry,district,data.date(),match,candidates,identities,virtualPhones,policy);
                 }
                 if(command==null) {action="동일";skips++;}
                 else {
@@ -355,7 +370,7 @@ public class DailyWorkbookImport {
             var exact=new ArrayList<DailyEvangelismData.Person>();
             var missing=new ArrayList<DailyEvangelismData.Person>();
             for(var p:matches) {
-                String recorded=p.id()<0?virtualPhones.get(p.id()):DailySheets.phone(v(editor.read(g,targetProgram(g),key.regionCode(),key.districtCode(),p.id()),"phone"));
+                String recorded=p.id()<0?virtualPhones.get(p.id()):DailySheets.phone(v(editor.read(g,targetProgram(g,key),key.regionCode(),key.districtCode(),p.id()),"phone"));
                 if(recorded.isBlank())missing.add(p);else if(phone.equals(recorded))exact.add(p);
             }
             if(exact.isEmpty() && (worker.isBlank() || matches.size()>1 || missing.isEmpty()))
@@ -398,7 +413,7 @@ public class DailyWorkbookImport {
         if(!drop && STAGES.indexOf(p.stageCode())>=STAGES.indexOf(stage)) {
             String field=MILESTONES.get(label);
             if(seen.contains("P:"+List.of(p.id(),stage,effective)) ||
-                field!=null && p.id()>0 && effective.toString().equals(v(editor.read(g,targetProgram(g),key.regionCode(),key.districtCode(),p.id()),field))) return null;
+                field!=null && p.id()>0 && effective.toString().equals(v(editor.read(g,targetProgram(g,key),key.regionCode(),key.districtCode(),p.id()),field))) return null;
             throw new NeedsReview("현재 단계·기존 최초 도달일을 확인하세요.");
         }
         seen.add("P:"+List.of(p.id(),stage,effective));
@@ -425,6 +440,7 @@ public class DailyWorkbookImport {
     }
     private void save(AccessGrant g,Cmd c,LocalDate day,Map<String,String> resolvedIds,Map<String,String> revisions) {
         var e=c.entry;
+        g=rowGrant(g,e,c.district);
         if(c.action.equals("활동 상태")){mapper.saveStatus(Map.of("id",c.member,"day",db(day),"status","AT"+e.get("활동여부"),"stamp",AuditStamp.current()));return;}
         Map<String,String> fields=new LinkedHashMap<>();fields.put("date",day.toString());fields.put("regionCode",c.district.regionCode());fields.put("districtCode",c.district.districtCode());
         if(c.action.equals("활동시간")){
@@ -440,7 +456,7 @@ public class DailyWorkbookImport {
                 fields.put("stageCode","MP"); fields.put("manpikDate",c.effective.toString()); fields.put("date",c.effective.toString());
             }
             if(DailySheets.phone(e.get("연락처")).length()>=8) fields.put("phone",DailySheets.phone(e.get("연락처")));
-            String id=editor.save(g,targetProgram(g),null,fields);
+            String id=editor.save(g,targetProgram(g,c.district),null,fields);
             resolvedIds.put(c.id,id);
             revisions.put(c.id,repo.lockTarget(c.district,day,Long.parseLong(id)).revision());
             return;

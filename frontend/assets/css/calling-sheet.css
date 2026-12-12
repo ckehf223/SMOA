@@ -1,6 +1,8 @@
 .calling-sheet-module { min-width: 0; }
 .calling-sheet-views .calling-sheet-view-tabs { flex-wrap:wrap; overflow:visible; }
 .calling-sheet-module .calling-sheet-filters { display:flex; flex-direction:column; align-items:stretch; gap:12px; }
+.calling-sheet-filter-options { display:flex; flex-direction:column; gap:12px; min-width:0; }
+.calling-sheet-mobile-filter-bar { display:none; }
 .calling-sheet-assigned-period { margin:0; padding:0; border:0; min-width:0; }
 .calling-sheet-assigned-period > legend { font-size:12px; font-weight:700; margin-bottom:5px; }
 .calling-sheet-date-pair { display:grid; grid-template-columns:repeat(2,minmax(0,180px)); gap:8px; }
@@ -246,6 +248,51 @@
 .calling-sheet-card-rounds > div { min-width: 0; }
 .calling-sheet-card-rounds .btn { width: 100%; white-space: normal; }
 .calling-sheet-editor .calling-sheet-card-rounds { margin-block: 12px; }
+.calling-sheet-view-settings { display:flex; flex-wrap:wrap; align-items:end; gap:8px; min-width:0; }
+.calling-sheet-view-settings > .field { margin:0; min-width:8rem; }
+.calling-sheet-layout-settings { display:flex; flex-wrap:wrap; gap:5px; }
+.calling-sheet-layout-settings .btn[aria-pressed="true"] { border-color:var(--primary); color:var(--primary); background:var(--design-rate-tint); }
+.calling-sheet-pin-settings > .row > select { flex:1 1 11rem; min-width:0; max-width:18rem; }
+.calling-sheet-card > header { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.calling-sheet-card > header > .calling-sheet-target-button { min-width:0; text-align:start; }
+.calling-sheet-card > header > .badge { flex:none; }
+.calling-sheet-card :is(.calling-sheet-card-meta,.calling-sheet-card-assignees) { margin:0; font-size:12px; overflow-wrap:anywhere; }
+.calling-sheet-card-outcome { display:grid; grid-template-columns:minmax(6rem,.7fr) minmax(0,1.3fr); gap:8px; }
+.calling-sheet-card-outcome :is(.field,.calling-sheet-latest-result) { min-width:0; }
+.calling-sheet-card-more { min-width:0; padding-top:7px; border-top:1px solid var(--line); }
+.calling-sheet-card-more > summary { min-height:36px; display:flex; align-items:center; color:var(--primary); }
+.calling-sheet-card-more[open] > summary { margin-bottom:8px; }
+.calling-sheet-card-information { display:grid; gap:6px; margin:0 0 10px; }
+.calling-sheet-card-information > div { display:grid; grid-template-columns:6rem minmax(0,1fr); gap:8px; }
+.calling-sheet-card-information dd { margin:0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.calling-sheet-card .calling-sheet-card-fields { grid-template-columns:minmax(0,1fr); }
+.calling-sheet-card .calling-sheet-card-rounds { margin-top:10px; }
+.calling-sheet-module[data-calling-density="compact"] .calling-sheet-grid { font-size:12px; }
+.calling-sheet-module[data-calling-density="compact"] .calling-sheet-grid > :is(thead,tbody) > tr > :is(th,td) { padding:3px 4px; }
+.calling-sheet-module[data-calling-density="compact"] .calling-sheet-grid > thead > tr > [data-width="name"] { --grid-default-width:96; }
+.calling-sheet-module[data-calling-density="compact"] .calling-sheet-grid > thead > tr > [data-width="phone"] { --grid-default-width:142; }
+.calling-sheet-module[data-calling-density="compact"] .calling-sheet-grid > thead > tr > [data-width="status"] { --grid-default-width:104; }
+.calling-sheet-module[data-calling-density="compact"] .calling-sheet-grid > thead > tr > [data-width="date"] { --grid-default-width:118; }
+.calling-sheet-module[data-calling-density="compact"] .calling-sheet-grid > thead > tr > [data-width="district"] { --grid-default-width:76; }
+.calling-sheet-module[data-calling-density="compact"] .calling-sheet-grid > thead > tr > [data-width="text"] { --grid-default-width:106; }
+.calling-sheet-module[data-calling-density="compact"] .calling-sheet-grid > thead > tr > [data-width="long"] { --grid-default-width:180; }
+.calling-sheet-module[data-calling-density="compact"] .calling-sheet-grid > thead > tr > [data-width="round"] { --grid-default-width:186; }
+@media (max-width:760px) {
+  .calling-sheet-module .calling-sheet-filters { gap:8px; }
+  .calling-sheet-mobile-filter-bar { display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:6px; }
+  .calling-sheet-mobile-filter-bar > small { font-size:12px; line-height:1.4; overflow-wrap:anywhere; }
+  .calling-sheet-mobile-filter-bar > .btn { min-height:44px; padding-inline:9px; white-space:nowrap; }
+  .calling-sheet-filters:not(.calling-sheet-filters-expanded) .calling-sheet-basic-fields > :not(:first-child),
+  .calling-sheet-filters:not(.calling-sheet-filters-expanded) .calling-sheet-filter-options,
+  .calling-sheet-filters .calling-sheet-query-summary { display:none; }
+  .calling-sheet-cards { grid-template-columns:minmax(0,1fr); gap:8px; padding-inline:8px; }
+  .calling-sheet-card { gap:7px; padding:10px; }
+  .calling-sheet-view-settings, .calling-sheet-pin-settings { flex:1 1 100%; }
+  .calling-sheet-pin-settings > .row { display:flex; flex-wrap:wrap; }
+  .calling-sheet-pin-settings > .row > select { max-width:none; }
+  .calling-sheet-card-outcome :is(input,select,textarea), .calling-sheet-card-more :is(input,select,textarea) { min-height:44px; font-size:16px; }
+  .calling-sheet-card-more > summary { min-height:44px; }
+}
 
 /* Narrow screens: name and assignee take a full row, district and status share one. */
 @media (max-width: 980px) {

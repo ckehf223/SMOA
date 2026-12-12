@@ -19,6 +19,7 @@ import com.smoa.organization.RegionalActivityStore;
 import com.smoa.permission.ActionPermission;
 import com.smoa.permission.DataScope;
 import com.smoa.permission.DistrictKey;
+import com.smoa.program.ProgramAction;
 import com.smoa.records.ActivityTimeService;
 import com.smoa.reference.ReferenceRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -41,11 +42,14 @@ class DailyWorkbookImportTest {
             records,mock(LibraryContext.class),mock(ReferenceRepository.class),rules);
 
     @BeforeEach void setup() {
-        when(daily.districts(grant)).thenReturn(List.of(new DailyEvangelismData.DistrictOption("R","D","1구역","3지역"),
-                new DailyEvangelismData.DistrictOption("R","E","2구역","3지역")));
+        when(daily.districts(grant)).thenReturn(visibleDistricts());
         when(rules.readRules()).thenReturn(new RegionalActivityStore.Rules(Map.of(),Map.of()));
         when(mapper.roster(anyMap())).thenReturn(List.of(member("7","D"),member("8","E")));
         when(repo.codes("JD01")).thenReturn(DailyEvangelismRules.STAGES);
+    }
+    private List<DailyEvangelismData.DistrictOption> visibleDistricts() {
+        return List.of(new DailyEvangelismData.DistrictOption("R","D","1구역","3지역"),
+                new DailyEvangelismData.DistrictOption("R","E","2구역","3지역"));
     }
     private Map<String,Object> member(String id,String district) {
         return Map.of("id",id,"name","가상활동자","region","R","district",district,"className","1반","status","AT2");
@@ -174,6 +178,47 @@ class DailyWorkbookImportTest {
         verify(mapper).conversionDetails(argThat(q->Set.of(41L).equals(q.get("ids"))));
         verify(repo,never()).targets(new DistrictKey("R","E"),day);
         assertThatThrownBy(()->importer.conversionContext(grant,day,"R",List.of("X"),Set.of("가상대상"))).isInstanceOf(ApiException.class);
+    }
+
+    @Test void dailyImportCannotBorrowAnotherScreensWriteDistrictsForAnyRowType() {
+        var other=new DistrictKey("R","E");
+        var actions=Map.of(ProgramAction.READ,DataScope.all(),ProgramAction.WRITE,DataScope.org(List.of(other)));
+        var combined=new AccessGrant(null,"","",true,false,Map.of("daily",permission,"people",permission,
+                "dailyEvangelism",permission,"regionalActivity",permission,"activities",permission),Map.of(),DataScope.all(),
+                Map.of("daily",Map.of(ProgramAction.WRITE,DataScope.all()),"people",actions,"dailyEvangelism",actions,
+                        "regionalActivity",actions,"activities",actions));
+        when(daily.districts(combined)).thenReturn(visibleDistricts());
+        for(var entry:List.of(row("활동자",2,Map.of("이름","가상활동자","활동여부","1")),
+                row("활동기록",2,Map.of("활동자","가상활동자","날짜",day.toString(),"활동장소","가상장소")),
+                row("찾기",2,Map.of("대상자","가상범위","인도자","가상활동자","찾B",day.toString())))) {
+            assertThatThrownBy(()->importer.preview(combined,new DailySheets.Data(day,List.of(entry)),"R"))
+                    .isInstanceOf(ApiException.class).extracting("code").isIn("OUT_OF_SCOPE","IMPORT_PERMISSION");
+        }
+        verify(mapper,never()).saveStatus(anyMap());verify(times,never()).create(any(),anyMap());verify(editor,never()).save(any(),any(),any(),anyMap());
+    }
+
+    @Test void targetImportUsesThePermittedDailyEditorWhenPeopleWriteHasAnotherDistrict() {
+        var combined=new AccessGrant(null,"","",true,false,Map.of("daily",permission,"people",permission,"dailyEvangelism",permission),
+                Map.of(),DataScope.all(),Map.of("daily",Map.of(ProgramAction.WRITE,DataScope.all()),
+                        "people",Map.of(ProgramAction.WRITE,DataScope.org(List.of(new DistrictKey("R","E")))),
+                        "dailyEvangelism",Map.of(ProgramAction.WRITE,DataScope.org(List.of(district)))));
+        when(daily.districts(combined)).thenReturn(visibleDistricts());
+        when(editor.save(any(),eq("dailyEvangelism"),isNull(),anyMap())).thenReturn("91");
+        when(repo.lockTarget(district,day,91L)).thenReturn(new DailyEvangelismData.Person(91,7L,"가상범위","가상활동자","1반","CB",day,null,null,"MANUAL","rev1","",""));
+        var data=new DailySheets.Data(day,List.of(row("찾기",2,Map.of("대상자","가상범위","인도자","가상활동자","찾B",day.toString()))));
+        var preview=importer.preview(combined,data,"R");assertThat(preview.changes()).isOne();
+        importer.apply(combined,data,"R",preview.version());
+        verify(editor).save(argThat(g->g.scope().equals(DataScope.org(List.of(district)))),eq("dailyEvangelism"),isNull(),anyMap());
+        verify(editor,never()).save(any(),eq("people"),any(),anyMap());
+    }
+
+    @Test void dailyConversionReadCannotExpandAnotherScreensTargetReadScope() {
+        var combined=new AccessGrant(null,"","",true,false,Map.of("daily",permission,"people",permission),Map.of(),DataScope.all(),
+                Map.of("daily",Map.of(ProgramAction.READ,DataScope.all()),"people",Map.of(ProgramAction.READ,DataScope.org(List.of(district)))));
+        when(daily.districts(combined)).thenReturn(visibleDistricts());
+        var context=importer.conversionContext(combined,day,"R",List.of("E"),Set.of("가상대상"));
+        assertThat((List<?>)context.get("people")).isEmpty();
+        verify(repo,never()).targets(new DistrictKey("R","E"),day);
     }
 
     @Test void defaultInactivityOnlyFillsMissingDaysAndReviewRowsDoNotBlockValidRows() {

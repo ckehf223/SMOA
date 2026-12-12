@@ -282,9 +282,12 @@ public class DailyHoldService {
                 || grant.canAll("applicationReview",ProgramAction.ACCESS,ProgramAction.READ,ProgramAction.WRITE);
     }
     private static boolean canResubmit(AccessGrant grant,Header head) {
+        boolean dailyWrite=grant.canAll("dailyEvangelism",ProgramAction.ACCESS,ProgramAction.READ,ProgramAction.WRITE)
+                && grant.scopeFor("dailyEvangelism",ProgramAction.WRITE).allows(pair(head));
         return head.applicationId()==null || head.applicationId().isBlank()
-                ? grant.canAll("dailyEvangelism",ProgramAction.ACCESS,ProgramAction.READ,ProgramAction.WRITE)
-                : canResubmit(grant);
+                ? dailyWrite
+                : dailyWrite || grant.canAll("applicationReview",ProgramAction.ACCESS,ProgramAction.READ,ProgramAction.WRITE)
+                    && grant.scopeFor("applicationReview",ProgramAction.WRITE).allows(pair(head));
     }
     private static void requireResubmit(AccessGrant grant,Header head) {
         if (!canResubmit(grant,head)) throw ApiException.forbidden("RESUBMIT_ACCESS_DENIED","수동 보류 건은 전도일보 수정 권한이 필요합니다.");

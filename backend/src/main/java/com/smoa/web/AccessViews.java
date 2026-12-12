@@ -75,17 +75,31 @@ public class AccessViews {
         }).toList();
         Map<String, PermissionView> permissions = new LinkedHashMap<>();
         menu.forEach(p -> permissions.put(p.programId(), permission(grant.permissions().get(p.programId()))));
+        Map<String, Map<String, DataScopeView>> actionScopes = new LinkedHashMap<>();
+        menu.forEach(p -> {
+            Map<String, DataScopeView> actions = new LinkedHashMap<>();
+            for (ProgramAction action : ProgramAction.values()) actions.put(action.json(), scope(grant.scopeFor(p.programId(), action)));
+            actionScopes.put(p.programId(), actions);
+        });
         return new MeResponse(account.id(), account.username(), account.displayName(),
                 new PackageRef(grant.packageId(), grant.packageName()), grant.packageActive(), !account.passwordChangeRequired() && grant.superAdmin(),
                 account.passwordChangeRequired() || menus.isEmpty(), account.passwordChangeRequired() ? List.of() : menus,
                 account.passwordChangeRequired() ? List.of() : layout.groups(), account.passwordChangeRequired() ? Map.of() : permissions,
-                scope(grant.scope()), storage.mode(), storage.devMemory(), account.passwordChangeRequired());
+                scope(grant.scope()), storage.mode(), storage.devMemory(), account.passwordChangeRequired(),
+                packageRefs(account), account.passwordChangeRequired() ? Map.of() : actionScopes);
     }
 
     public AccountView account(Account account) {
-        String packageName = packages.findById(account.packageId()).map(PermissionPackage::name).orElse("");
+        List<PackageRef> refs = packageRefs(account);
+        String packageName = refs.stream().map(PackageRef::name).collect(java.util.stream.Collectors.joining(", "));
         return new AccountView(account.id(), account.username(), account.displayName(), account.packageId(),
-                packageName, account.active(), otp.required() && otp.enrolled(account.id()), account.passwordChangeRequired());
+                packageName, account.active(), otp.required() && otp.enrolled(account.id()), account.passwordChangeRequired(),
+                account.packageIds(), refs);
+    }
+
+    private List<PackageRef> packageRefs(Account account) {
+        return account.packageIds().stream().map(id -> new PackageRef(id,
+                packages.findById(id).map(PermissionPackage::name).orElse(id))).toList();
     }
 
     public PackageView pkg(PermissionPackage pkg, long accountCount) {

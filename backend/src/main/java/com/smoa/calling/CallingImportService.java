@@ -88,7 +88,8 @@ class CallingImportService {
         var plan = plan(scope, parsed, mode);
         boolean canApply = plan.errorCount() == 0 && !plan.usable().isEmpty();
         boolean canExport = mode == Mode.REPORT && parsed.errorCount() == 0 && !plan.exportable().isEmpty()
-                && grant.can(CallingService.MANAGE, ProgramAction.EXPORT);
+                && grant.can(CallingService.MANAGE, ProgramAction.EXPORT)
+                && !plan(enforcer.effectiveScope(grant.restrictedTo(CallingService.MANAGE, ProgramAction.EXPORT)), parsed, mode).exportable().isEmpty();
         String token = canApply || canExport ? remember(session, grant, scope, parsed, mode, canApply, targets(plan)) : null;
         List<CallingRecord> display = plan.usable().values().stream().limit(30).toList();
         return new Preview(token, parsed.totalRows(), plan.usable().size(), plan.errorCount(), plan.duplicateCount(),
@@ -118,8 +119,8 @@ class CallingImportService {
         CallingService.require(grant, CallingService.MANAGE, ProgramAction.EXPORT);
         requireWrite(grant);
         var source = pending(session, grant, token, false);
-        var scope = enforcer.effectiveScope(grant);
-        verifyScope(source, scope);
+        verifyScope(source, enforcer.effectiveScope(grant.forProgram(CallingService.MANAGE, ProgramAction.WRITE)));
+        var scope = enforcer.effectiveScope(grant.restrictedTo(CallingService.MANAGE, ProgramAction.WRITE));
         if (source.mode() != Mode.REPORT || source.parsed().errorCount() > 0) {
             throw CallingRules.invalid("변환할 수 있는 콜링 일보 미리보기를 만들어 주세요.");
         }

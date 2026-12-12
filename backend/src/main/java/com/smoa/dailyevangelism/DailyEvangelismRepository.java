@@ -32,6 +32,8 @@ interface DailyEvangelismRepository {
     default void setFinalized(String region, LocalDate day, boolean finalized, AuditStamp stamp) { throw new UnsupportedOperationException(); }
     List<DailyEvangelismData.DraftEdit> draft(DistrictKey district, LocalDate day);
     void saveDraft(DistrictKey district, LocalDate day, List<DailyEvangelismData.DraftEdit> draft, AuditStamp stamp);
+    String createRequest(String requestKey);
+    void recordCreateRequest(String requestKey, String value, AuditStamp stamp);
 
     List<Person> targets(DistrictKey district, LocalDate date);
 

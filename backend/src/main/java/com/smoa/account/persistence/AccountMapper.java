@@ -6,7 +6,7 @@ import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 
 /**
- * 계정 Mapper(USERMSTR). 계정은 AUTH_CODE(packageId) 하나만 가진다. SQL 은 mapper/account/AccountMapper.xml.
+ * 계정 Mapper(USERMSTR). AUTH_CODE는 첫 패키지, SYSCFG의 UAP1은 복수 패키지를 보관한다. SQL 은 mapper/account/AccountMapper.xml.
  * 로그인 ID 는 대소문자 무시(utf8mb4_general_ci)로 비교하고 PASSWORD_HASH 는 ascii_bin 으로 정확히 저장한다.
  */
 @Mapper
@@ -39,4 +39,8 @@ public interface AccountMapper {
     int savePasswordChangeRequired(AccountRow row);
 
     int clearPasswordChangeRequired(@Param("id") String id);
+
+    int saveAccountPackages(AccountRow row);
+
+    int clearAccountPackages(@Param("id") String id);
 }

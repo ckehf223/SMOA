@@ -9,6 +9,7 @@ public class AccountRow {
     public String usernameKey;
     public String displayName;
     public String packageId;
+    public String packageIdsJson;
     public String passwordHash;
     public Boolean active;
     public Long credentialVersion;

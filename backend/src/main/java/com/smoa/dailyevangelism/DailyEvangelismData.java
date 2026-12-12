@@ -26,7 +26,7 @@ public final class DailyEvangelismData {
     }
     public record Context(LocalDate date, List<DistrictOption> districts, List<Member> members, List<Target> targets,
             List<Stage> stages, List<Target> pendingIntake, List<Stage> type1Options, List<ActivityOption> activityOptions,
-            boolean confirmed, List<String> pendingChanges) {}
+            boolean confirmed, List<String> pendingChanges, boolean writable) {}
 
     public record ConfirmRequest(String date, String regionCode, String districtCode) {}
     record Snapshot(List<Member> members, List<Target> targets, List<RecordedActivity> activity, List<Change> changes,
@@ -38,7 +38,12 @@ public final class DailyEvangelismData {
     public record ActivityInput(String employeeId, Integer status) {}
     public record ActivityRequest(String date, String regionCode, String districtCode, List<ActivityInput> activities) {}
     public record NewTargetRequest(String date, String regionCode, String districtCode, String name,
-            String employeeId, String stageCode, String findDate, String type1, String type2) {}
+            String employeeId, String stageCode, String findDate, String type1, String type2, String requestId) {
+        public NewTargetRequest(String date,String regionCode,String districtCode,String name,String employeeId,
+                String stageCode,String findDate,String type1,String type2) {
+            this(date,regionCode,districtCode,name,employeeId,stageCode,findDate,type1,type2,null);
+        }
+    }
     public record UpdateTargetRequest(String date, String regionCode, String districtCode, String stageCode,
             String dropReason, String revision, String teacher) {
         public UpdateTargetRequest(String date, String regionCode, String districtCode, String stageCode,

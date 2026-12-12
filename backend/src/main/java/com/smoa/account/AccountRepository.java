@@ -3,7 +3,7 @@ package com.smoa.account;
 import java.util.List;
 import java.util.Optional;
 
-/** 계정 저장소 계약. 계정은 packageId 하나만 가진다. */
+/** 계정 저장소 계약. 첫 packageId와 추가 packageIds를 함께 보존한다. */
 public interface AccountRepository {
 
     Optional<Account> findById(String id);

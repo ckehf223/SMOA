@@ -45,7 +45,9 @@ public final class Views {
             DataScopeView dataScope,
             String storageMode,
             boolean devMemory,
-            boolean passwordChangeRequired) {
+            boolean passwordChangeRequired,
+            List<PackageRef> packages,
+            Map<String, Map<String, DataScopeView>> actionScopes) {
     }
 
     // ---- 총관리자용 ----
@@ -82,7 +84,9 @@ public final class Views {
             String packageName,
             boolean active,
             boolean otpEnrolled,
-            boolean passwordChangeRequired) {
+            boolean passwordChangeRequired,
+            List<String> packageIds,
+            List<PackageRef> packages) {
     }
 
     public record RegionView(String regionCode, String name, boolean active) {

@@ -75,7 +75,7 @@ public class SystemSettingsService {
     }
 
     private static boolean writable(AccessGrant grant) {
-        return grant.scope().type() == ScopeType.ALL
+        return grant.scopeFor(PROGRAM, ProgramAction.WRITE).type() == ScopeType.ALL
                 && grant.canAll(PROGRAM, ProgramAction.ACCESS, ProgramAction.READ, ProgramAction.WRITE);
     }
 

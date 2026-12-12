@@ -86,8 +86,9 @@ public final class Requests {
             @NotBlank @Pattern(regexp = "[A-Za-z0-9._-]{3,32}", message = "로그인 ID 는 영문·숫자·._- 3~32자여야 합니다.") String username,
             @NotBlank @Size(max = 50) String displayName,
             @Size(max = 128) String password,
-            @NotBlank @Size(max = 64) String packageId,
-            Boolean active) {
+            @Size(max = 64) String packageId,
+            Boolean active,
+            @Size(min = 1, max = 64) List<@NotBlank @Size(max = 64) String> packageIds) {
 
         @Override
         public String toString() {
@@ -98,7 +99,8 @@ public final class Requests {
     public record UpdateAccountRequest(
             @Size(max = 50) String displayName,
             Boolean active,
-            @Size(max = 64) String packageId) {
+            @Size(max = 64) String packageId,
+            @Size(min = 1, max = 64) List<@NotBlank @Size(max = 64) String> packageIds) {
     }
 
 }

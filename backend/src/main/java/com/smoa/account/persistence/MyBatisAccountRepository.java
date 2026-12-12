@@ -63,6 +63,7 @@ public class MyBatisAccountRepository implements AccountRepository {
     public void insert(Account account) {
         AccountRow row = toRow(account);
         mapper.insertAccount(row);
+        mapper.saveAccountPackages(row);
         saveChangeRequirement(row);
     }
 
@@ -74,6 +75,7 @@ public class MyBatisAccountRepository implements AccountRepository {
         if (updated != 1) {
             throw new IllegalStateException("계정 수정 결과가 1건이 아닙니다: " + updated);
         }
+        mapper.saveAccountPackages(row);
         saveChangeRequirement(row);
     }
 
@@ -82,6 +84,7 @@ public class MyBatisAccountRepository implements AccountRepository {
     public void delete(String id) {
         if (mapper.deleteAccount(id) != 1) throw new IllegalStateException("계정 삭제 결과가 1건이 아닙니다.");
         mapper.clearPasswordChangeRequired(id);
+        mapper.clearAccountPackages(id);
     }
 
     private void saveChangeRequirement(AccountRow row) {
@@ -96,6 +99,8 @@ public class MyBatisAccountRepository implements AccountRepository {
         row.usernameKey = a.usernameKey();
         row.displayName = a.displayName();
         row.packageId = a.packageId();
+        try { row.packageIdsJson = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(a.packageIds()); }
+        catch (com.fasterxml.jackson.core.JsonProcessingException e) { throw new IllegalStateException("권한 패키지 저장 형식 오류", e); }
         row.passwordHash = a.passwordHash();
         row.active = a.active();
         row.credentialVersion = a.credentialVersion();
@@ -108,8 +113,23 @@ public class MyBatisAccountRepository implements AccountRepository {
     }
 
     private static Account toAccount(AccountRow row) {
-        return new Account(row.id, row.username, row.displayName, row.packageId, row.passwordHash,
+        var selected = packageIds(row);
+        return new Account(row.id, row.username, row.displayName, selected.getFirst(), row.passwordHash,
                 Boolean.TRUE.equals(row.active), row.credentialVersion == null ? 0L : row.credentialVersion,
-                Boolean.TRUE.equals(row.passwordChangeRequired));
+                Boolean.TRUE.equals(row.passwordChangeRequired), selected);
+    }
+
+    private static List<String> packageIds(AccountRow row) {
+        if (row.packageIdsJson == null) return List.of(row.packageId);
+        try {
+            var node = new com.fasterxml.jackson.databind.ObjectMapper().readTree(row.packageIdsJson);
+            if (!node.isArray() || node.isEmpty() || node.size() > 64) return List.of(row.packageId);
+            var ids = new java.util.ArrayList<String>();
+            for (var value : node) {
+                if (!value.isTextual() || value.asText().isBlank() || value.asText().length() > 64) return List.of(row.packageId);
+                ids.add(value.asText());
+            }
+            return ids;
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) { return List.of(row.packageId); }
     }
 }

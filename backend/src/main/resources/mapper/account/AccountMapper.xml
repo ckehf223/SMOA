@@ -2,13 +2,14 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.smoa.account.persistence.AccountMapper">
 
-    <!-- USERMSTR. 계정별 권한·범위 컬럼은 없다. 권한은 AUTH_CODE 가 가리키는 패키지에서만 온다. -->
+    <!-- USERMSTR.AUTH_CODE 는 첫 패키지 호환 값이다. 복수 선택은 SYSCFG 의 계정별 UAP1 목록에 저장한다. -->
     <resultMap id="accountRow" type="com.smoa.account.persistence.AccountRow">
         <id property="id" column="id"/>
         <result property="username" column="username"/>
         <result property="usernameKey" column="usernameKey"/>
         <result property="displayName" column="displayName"/>
         <result property="packageId" column="packageId"/>
+        <result property="packageIdsJson" column="packageIdsJson"/>
         <result property="passwordHash" column="passwordHash"/>
         <result property="active" column="active"/>
         <result property="credentialVersion" column="credentialVersion"/>
@@ -21,6 +22,8 @@
         LOWER(U.LOGIN_ID) AS usernameKey,
         U.USER_NAME_HAN AS displayName,
         U.AUTH_CODE AS packageId,
+        (SELECT JSON_QUERY(P.CONFIG_VALUE,'$.packageIds') FROM SYSCFG P
+          WHERE P.LIB_ID='SYSTEM' AND P.CONFIG_CODE=CONCAT('UAP1_',U.USER_ID)) AS packageIdsJson,
         U.PASSWORD_HASH AS passwordHash,
         (U.USE_IND = 'Y') AS active,
         U.PWD_VERSION AS credentialVersion,
@@ -48,10 +51,19 @@
          ORDER BY LOWER(U.LOGIN_ID), U.USER_ID
     </select>
 
+    <!-- 정상 UAP1 목록을 우선 사용하고 목록이 없는 기존 계정만 AUTH_CODE 로 읽는다. -->
+    <sql id="effectivePackageIds">
+        COALESCE((SELECT CASE WHEN JSON_TYPE(JSON_QUERY(P.CONFIG_VALUE,'$.packageIds'))='ARRAY'
+                     AND JSON_LENGTH(JSON_QUERY(P.CONFIG_VALUE,'$.packageIds')) BETWEEN 1 AND 64
+                   THEN JSON_QUERY(P.CONFIG_VALUE,'$.packageIds') ELSE NULL END
+                    FROM SYSCFG P WHERE P.LIB_ID='SYSTEM' AND P.CONFIG_CODE=CONCAT('UAP1_',U.USER_ID)),
+                 JSON_ARRAY(U.AUTH_CODE))
+    </sql>
+
     <select id="countAccountsByPackageId" resultType="long">
         SELECT COUNT(*)
           FROM USERMSTR U
-         WHERE U.AUTH_CODE = #{packageId}
+         WHERE JSON_CONTAINS(<include refid="effectivePackageIds"/>,JSON_QUOTE(#{packageId}))=1
     </select>
 
     <select id="countAllAccounts" resultType="long">
@@ -62,10 +74,9 @@
     <select id="countActiveSuperAdmins" resultType="long">
         SELECT COUNT(*)
           FROM USERMSTR U
-          JOIN AUTHMSTR A ON A.AUTH_CODE = U.AUTH_CODE
          WHERE U.USE_IND = 'Y'
-           AND A.USE_IND = 'Y'
-           AND A.SUPER_ADMIN_IND = 'Y'
+           AND EXISTS(SELECT A.AUTH_CODE FROM AUTHMSTR A WHERE A.USE_IND = 'Y' AND A.SUPER_ADMIN_IND = 'Y'
+             AND JSON_CONTAINS(<include refid="effectivePackageIds"/>,JSON_QUOTE(A.AUTH_CODE))=1)
            FOR UPDATE
     </select>
 
@@ -114,5 +125,17 @@
     </insert>
     <delete id="clearPasswordChangeRequired">
         DELETE FROM SYSCFG WHERE LIB_ID='SYSTEM' AND CONFIG_CODE=CONCAT('PWDCHG1_',#{id})
+    </delete>
+    <insert id="saveAccountPackages">
+        INSERT INTO SYSCFG (LIB_ID,CONFIG_CODE,CONFIG_NAME,CONFIG_VALUE,
+            SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
+        VALUES ('SYSTEM',CONCAT('UAP1_',#{id}),'계정 권한 패키지',
+            CONCAT('{"packageIds":',#{packageIdsJson},'}'),
+            #{sysUserId},#{sysIp},#{sysAt},#{sysUserId},#{sysIp},#{sysAt})
+        ON DUPLICATE KEY UPDATE CONFIG_VALUE=VALUES(CONFIG_VALUE),SYS_MUSR_ID=VALUES(SYS_MUSR_ID),
+            SYS_MUSR_IP=VALUES(SYS_MUSR_IP),SYS_MUSR_DTTM=VALUES(SYS_MUSR_DTTM)
+    </insert>
+    <delete id="clearAccountPackages">
+        DELETE FROM SYSCFG WHERE LIB_ID='SYSTEM' AND CONFIG_CODE=CONCAT('UAP1_',#{id})
     </delete>
 </mapper>

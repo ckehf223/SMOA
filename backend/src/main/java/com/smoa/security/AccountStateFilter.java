@@ -53,7 +53,10 @@ public final class AccountStateFilter extends OncePerRequestFilter {
             }
             SecurityContext context = SecurityContextHolder.createEmptyContext();
             if (fresh.isPresent()) {
-                context.setAuthentication(new AccountAuthentication(access.resolve(fresh.get())));
+                var grant = access.resolve(fresh.get());
+                var target = ProgramAuthorizationManagers.programRequest(request);
+                if (target != null) grant = grant.forProgram(target.programId(), target.action());
+                context.setAuthentication(new AccountAuthentication(grant));
             } else {
                 HttpSession session = request.getSession(false);
                 if (session != null) {

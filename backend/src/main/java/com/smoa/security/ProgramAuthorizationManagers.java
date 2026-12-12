@@ -36,6 +36,41 @@ public class ProgramAuthorizationManagers {
 
     private static final AuthorizationDecision DENY = new AuthorizationDecision(false);
 
+    public record ProgramRequest(String programId, ProgramAction action) {}
+
+    /** 인가와 범위 투영이 같은 URL·HTTP 동작 계약을 사용한다. */
+    public static ProgramRequest programRequest(HttpServletRequest request) {
+        String path = pathOf(request);
+        if (!path.startsWith(PROGRAM_API_PREFIX)) return null;
+        String[] segments = path.substring(PROGRAM_API_PREFIX.length()).split("/", -1);
+        if (segments[0].isEmpty()) return null;
+        String method = request.getMethod();
+        boolean exportPath = segments.length > 1 && "export".equals(segments[1]);
+        ProgramAction action = exportPath ? (EXPORT_METHODS.contains(method) ? ProgramAction.EXPORT : null)
+                : READ_METHODS.contains(method) ? (writeHelper(request, segments) ? ProgramAction.WRITE : ProgramAction.READ)
+                : "POST".equals(method) && READ_ONLY_POSTS.contains(path) ? ProgramAction.READ
+                : WRITE_METHODS.contains(method) ? ProgramAction.WRITE : null;
+        return action == null ? null : new ProgramRequest(segments[0], action);
+    }
+
+    /** 편집 전용 조회도 저장과 동일한 구역 범위를 사용한다. 일반 조회 범위가 편집 범위보다 넓을 수 있다. */
+    private static boolean writeHelper(HttpServletRequest request, String[] segments) {
+        String program = segments[0];
+        String route = String.join("/", java.util.Arrays.copyOfRange(segments, 1, segments.length));
+        if (("people".equals(program) || "dailyEvangelism".equals(program)) && route.startsWith("target-editor/")) return true;
+        if ("people".equals(program) && route.matches("items/[^/]+/edit-phone")) return true;
+        if ("activities".equals(program) && route.startsWith("time-segments/")) return true;
+        if (Set.of("callingManage", "callingSheet").contains(program) && "targets".equals(route)) return true;
+        if ("callingSheet".equals(program) && ("true".equalsIgnoreCase(request.getParameter("trash"))
+                || Set.of("true", "on", "yes", "1").contains(java.util.Objects.toString(
+                        request.getParameter("includeDeleted"), "").strip().toLowerCase(java.util.Locale.ROOT)))) return true;
+        if ("applicationReview".equals(program) && ("assignment-options".equals(route)
+                || route.matches("items/[^/]+/resubmission"))) return true;
+        if ("dailyEvangelism".equals(program) && route.matches("data/holds/[^/]+/resubmission-options")) return true;
+        return Set.of("afterAll", "afterOrganizer", "afterParticipant").contains(program)
+                && route.matches("items/[^/]+/name-options");
+    }
+
     public AuthorizationManager<RequestAuthorizationContext> pages() {
         return (supplier, context) -> {
             AccessGrant grant = grantOf(supplier.get());
@@ -59,30 +94,12 @@ public class ProgramAuthorizationManagers {
             if (grant == null) {
                 return DENY;
             }
-            HttpServletRequest request = context.getRequest();
-            String path = pathOf(request);
-            if (!path.startsWith(PROGRAM_API_PREFIX)) {
-                return DENY;
-            }
-            String[] segments = path.substring(PROGRAM_API_PREFIX.length()).split("/", -1);
-            String programId = segments[0];
-            boolean exportPath = segments.length > 1 && "export".equals(segments[1]);
-            String method = request.getMethod();
-            ProgramAction required;
-            if (exportPath) {
-                required = EXPORT_METHODS.contains(method) ? ProgramAction.EXPORT : null;
-            } else if (READ_METHODS.contains(method) || ("POST".equals(method) && READ_ONLY_POSTS.contains(path))) {
-                required = ProgramAction.READ;
-            } else if (WRITE_METHODS.contains(method)) {
-                required = ProgramAction.WRITE;
-            } else {
-                required = null;
-            }
-            if (required == null) {
+            ProgramRequest target = programRequest(context.getRequest());
+            if (target == null) {
                 return DENY;
             }
             return new AuthorizationDecision(
-                    grant.canAll(programId, ProgramAction.ACCESS, ProgramAction.READ, required));
+                    grant.canAll(target.programId(), ProgramAction.ACCESS, ProgramAction.READ, target.action()));
         };
     }
 

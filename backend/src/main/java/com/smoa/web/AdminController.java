@@ -159,13 +159,13 @@ public class AdminController {
     public AccountView createAccount(@Valid @RequestBody CreateAccountRequest r) {
         AccessGrant actor = AdminGuard.superAdmin();
         return views.account(accounts.create(actor,
-                new CreateCommand(r.username(), r.displayName(), r.password(), r.packageId(), r.active())));
+                new CreateCommand(r.username(), r.displayName(), r.password(), r.packageId(), r.active(), r.packageIds())));
     }
 
     @PatchMapping("/accounts/{id}")
     public AccountView updateAccount(@PathVariable String id, @Valid @RequestBody UpdateAccountRequest r) {
         AccessGrant actor = AdminGuard.superAdmin();
-        return views.account(accounts.update(actor, id, new UpdateCommand(r.displayName(), r.active(), r.packageId())));
+        return views.account(accounts.update(actor, id, new UpdateCommand(r.displayName(), r.active(), r.packageId(), r.packageIds())));
     }
 
     @DeleteMapping("/accounts/{id}")

@@ -35,6 +35,9 @@ import com.smoa.program.ProgramAction;
 
 @Service
 public class DailyReportDraftService {
+    private static final com.fasterxml.jackson.databind.ObjectMapper REQUEST_JSON = new com.fasterxml.jackson.databind.ObjectMapper();
+    private static final String CREATE_MARKER = "_createRequestKey";
+    private record CreateRequest(String date,String regionCode,String districtCode,String draftId,String digest) {}
     private final DailyEvangelismService daily;
     private final DailyEvangelismRepository records;
     private final TargetEditorService editor;
@@ -80,7 +83,7 @@ public class DailyReportDraftService {
         var pending = context.pendingIntake().stream().filter(target -> !targets.containsKey(target.personId())).toList();
         return new Context(context.date(),context.districts(),context.members(),List.copyOf(targets.values()),
                 context.stages(),pending,context.type1Options(),context.activityOptions(),context.confirmed(),
-                edits.stream().map(edit -> edit.target().personId()).distinct().toList());
+                edits.stream().map(edit -> edit.target().personId()).distinct().toList(),context.writable());
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
@@ -92,6 +95,13 @@ public class DailyReportDraftService {
         if (old != null && !Objects.equals(old.revision(),input.get("revision"))) throw stale();
         var before = old == null ? Map.<String,Object>of() : readForm(grant,scope,old,edits);
         var values = editor.validateDailyDraft(grant,scope.district(),scope.day(),old,before,input);
+        String requestKey=requestedId==null ? createRequestKey(grant,input.get("requestId")) : null;
+        String requestDigest=requestKey==null ? null : createDigest(scope,values);
+        if (requestKey!=null) {
+            String previous=records.createRequest(requestKey);
+            if (previous!=null) return replayCreate(scope,edits,requestKey,requestDigest,previous);
+            values.put(CREATE_MARKER,requestKey);
+        }
         var employee = values.containsKey("employeeId") && !blank(values.get("employeeId"))
                 && !values.get("employeeId").equals(Objects.toString(before.get("employeeId"),""))
                 ? daily.introducer(scope.district(),scope.day(),values.get("employeeId")) : null;
@@ -110,7 +120,40 @@ public class DailyReportDraftService {
                 dropped ? "DROP" : stageChanged ? "NEW" : "DROPPED".equals(old.status()) ? "KEEP" : old.reportGroup(),
                 safe(values.get("teacher")));
         append(scope,edits,new DraftEdit(id,DraftAction.FORM,Map.copyOf(values),baseRevision(edits,id,old),target));
+        if (requestKey!=null) records.recordCreateRequest(requestKey,createJson(new CreateRequest(scope.day().toString(),
+                scope.district().regionCode(),scope.district().districtCode(),target.personId(),requestDigest)),AuditStamp.current());
         return target.personId();
+    }
+
+    static String createRequestKey(AccessGrant grant,String raw) {
+        if (raw==null) return null; // Existing clients remain compatible.
+        String request;
+        try { request=UUID.fromString(raw).toString();if (!request.equalsIgnoreCase(raw)) throw new IllegalArgumentException(); }
+        catch (IllegalArgumentException invalid) { throw ApiException.badRequest("INVALID_REPORT_REQUEST_ID","등록 요청 식별자를 확인해 주세요."); }
+        String actor=grant.accountId();
+        return "DC1_"+org.apache.commons.codec.digest.DigestUtils.sha256Hex(actor.length()+":"+actor+":"+request);
+    }
+
+    private static String createJson(Object value) {
+        try { return REQUEST_JSON.writeValueAsString(value); }
+        catch (com.fasterxml.jackson.core.JsonProcessingException failure) { throw new IllegalStateException("등록 요청을 보관할 수 없습니다.",failure); }
+    }
+
+    private static String createDigest(ReportScope scope,Map<String,String> values) {
+        var canonical=new java.util.TreeMap<>(values);canonical.putAll(scope.inputs());
+        return org.apache.commons.codec.digest.DigestUtils.sha256Hex(createJson(canonical));
+    }
+
+    private static String replayCreate(ReportScope scope,List<DraftEdit> edits,String key,String digest,String raw) {
+        CreateRequest prior;
+        try { prior=REQUEST_JSON.readValue(raw,CreateRequest.class); }
+        catch (com.fasterxml.jackson.core.JsonProcessingException failure) { throw new IllegalStateException("등록 요청을 확인할 수 없습니다.",failure); }
+        if (prior==null || !scope.day().toString().equals(prior.date()) || !scope.district().regionCode().equals(prior.regionCode())
+                || !scope.district().districtCode().equals(prior.districtCode()) || !digest.equals(prior.digest()))
+            throw ApiException.conflict("REPORT_CREATE_REQUEST_CHANGED","이미 사용한 등록 요청의 내용이 달라졌습니다. 일보를 다시 조회해 주세요.");
+        if (edits.stream().noneMatch(edit->edit.target().personId().equals(prior.draftId())&&key.equals(edit.values().get(CREATE_MARKER))))
+            throw ApiException.conflict("REPORT_CREATE_REQUEST_CONSUMED","이미 반영되거나 취소된 등록 요청입니다. 일보를 다시 조회해 주세요.");
+        return prior.draftId();
     }
 
     @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
@@ -390,6 +433,7 @@ public class DailyReportDraftService {
 
     private Map<String,String> openValues(ReportScope scope,DraftEdit edit) {
         var values = new HashMap<>(edit.values());
+        values.remove(CREATE_MARKER);
         if (!blank(values.get("phone"))) values.put("phone",vault.openText(values.get("phone"),scope.aad(edit.id())));
         return values;
     }

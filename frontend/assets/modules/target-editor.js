@@ -87,6 +87,7 @@ function memberPicker(ctx, members, person, required) {
 /** Both entry points save the same person and use the permissions of the open program. */
 export async function openTargetEditor(ctx, initial, id, refresh) {
   const daily = ctx.programId === 'dailyEvangelism';
+  const requestId = daily && !id ? crypto.randomUUID() : null;
   const visibleMilestones = daily ? milestones.slice(0, -2) : milestones;
   const api = '/api/programs/' + encodeURIComponent(ctx.programId) + '/target-editor';
   const date = initial.date || new Date(Date.now() + 32400000).toISOString().slice(0, 10);
@@ -181,6 +182,7 @@ export async function openTargetEditor(ctx, initial, id, refresh) {
       if (!rosterReady) throw new Error('구역 명부를 불러온 뒤 저장해 주세요.');
       if (!id && !worker.selected.value) throw new Error('인도자를 선택해 주세요.');
       const body = { ...values, ...scope, revision: person.revision };
+      if (requestId) body.requestId = requestId;
       for (const [key] of visibleMilestones) if ((body[key] || '') === (person[key] || '')) delete body[key];
       if (!body.stageApplyDate) delete body.stageApplyDate;
       if ((body.dropReason || '') === (person.dropReason || '')) delete body.dropReason;

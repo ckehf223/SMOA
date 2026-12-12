@@ -63,7 +63,7 @@ public class DailyEvangelismService {
         var options = districts(grant);
         if (DailyEvangelismRules.blank(region) && DailyEvangelismRules.blank(district)) {
             var stages = reportStages();
-            return new Context(day, options, List.of(), List.of(), stages, pendingIntake(grant, stages), type1Options(), activityOptions(),false,List.of());
+            return new Context(day, options, List.of(), List.of(), stages, pendingIntake(grant, stages), type1Options(), activityOptions(),false,List.of(),false);
         }
         return context(grant, options, district(options, region, district), day);
     }
@@ -465,7 +465,7 @@ public class DailyEvangelismService {
         DistrictKey key = key(selected);
         var stages = reportStages();
         var frozen=records.snapshots(key,day,day).get(day);
-        if (frozen!=null && !grant.superAdmin()) return new Context(day,options,frozen.members(),reportTargets(frozen.targets()),stages,List.of(),type1Options(),activityOptions(),true,List.of());
+        if (frozen!=null && !grant.superAdmin()) return new Context(day,options,frozen.members(),reportTargets(frozen.targets()),stages,List.of(),type1Options(),activityOptions(),true,List.of(),writable(grant,key));
         return liveContext(grant,options,selected,day,frozen!=null || records.isFinalized(key.regionCode(),day));
     }
 
@@ -477,7 +477,11 @@ public class DailyEvangelismService {
         var members = records.roster(key, day).stream()
                 .map(row -> new Member(Long.toString(row.id()), row.name(), row.className(), statuses.get(row.id()))).toList();
         var targets = reportTargets(records.reportTargets(key,day).stream().map(row->target(row.person(),stages,row.group())).toList());
-        return new Context(day, options, members, targets, stages, pendingIntake(grant, stages), type1Options(), activityOptions(),confirmed,List.of());
+        return new Context(day, options, members, targets, stages, pendingIntake(grant, stages), type1Options(), activityOptions(),confirmed,List.of(),writable(grant,key));
+    }
+
+    static boolean writable(AccessGrant grant,DistrictKey key) {
+        return grant.scopeFor(PROGRAM,ProgramAction.WRITE).allows(key);
     }
 
     private List<Target> pendingIntake(AccessGrant grant, List<Stage> stages) {

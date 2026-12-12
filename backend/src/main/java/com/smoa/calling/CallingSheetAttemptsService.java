@@ -76,7 +76,8 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
     }
 
     /** Assignments, row edits and round outcomes are committed together, including a multi-row save. */
-    public Map<String,Object> bundle(AccessGrant grant, List<BundleRow> items) {
+    public Map<String,Object> bundle(AccessGrant requestGrant, List<BundleRow> items) {
+        AccessGrant grant = requestGrant.restrictedTo("callingManage", ProgramAction.WRITE);
         if (!canWrite(grant)) throw ApiException.forbidden("ACCESS_DENIED","콜링시트와 콜링 관리의 쓰기 권한이 필요합니다.");
         if (items==null || items.isEmpty() || items.size()>CallingSheetService.MAX_BATCH) throw CallingRules.invalid("한 번에 1~100개 행을 저장하세요.");
         return calling.serialized(() -> work.execute(() -> sheetRepository.executeBatch(() -> calling.atomic(() -> {
@@ -119,7 +120,8 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
         }))));
     }
 
-    public Map<String, Object> save(AccessGrant grant, long id, Input input) {
+    public Map<String, Object> save(AccessGrant requestGrant, long id, Input input) {
+        AccessGrant grant = requestGrant.restrictedTo("callingManage", ProgramAction.WRITE);
         if (!canWrite(grant)) throw ApiException.forbidden("ACCESS_DENIED", "콜링시트와 콜링 관리의 쓰기 권한이 필요합니다.");
         return calling.serialized(() -> work.execute(() -> sheetRepository.executeBatch(() -> {
             calling.lock();
@@ -200,7 +202,8 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
         return page;
     }
 
-    public Map<String,Object> edit(AccessGrant grant, long id, EditInput input) {
+    public Map<String,Object> edit(AccessGrant requestGrant, long id, EditInput input) {
+        AccessGrant grant = requestGrant.restrictedTo("callingManage", ProgramAction.WRITE);
         if (!canWrite(grant)) throw ApiException.forbidden("ACCESS_DENIED", "콜링시트와 콜링 관리의 쓰기 권한이 필요합니다.");
         if (input == null) throw CallingRules.invalid("수정할 결과를 다시 열어 주세요.");
         return calling.serialized(() -> work.execute(() -> sheetRepository.executeBatch(() -> {
@@ -219,7 +222,8 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
         })));
     }
 
-    public Map<String,Object> reset(AccessGrant grant, long id, ResetInput input) {
+    public Map<String,Object> reset(AccessGrant requestGrant, long id, ResetInput input) {
+        AccessGrant grant = requestGrant.restrictedTo("callingManage", ProgramAction.WRITE);
         if (!canWrite(grant)) throw ApiException.forbidden("ACCESS_DENIED", "콜링시트와 콜링 관리의 쓰기 권한이 필요합니다.");
         if (input == null) throw CallingRules.invalid("초기화할 차수를 다시 열어 주세요.");
         return calling.serialized(() -> work.execute(() -> sheetRepository.executeBatch(() -> {

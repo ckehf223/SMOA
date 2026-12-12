@@ -56,7 +56,7 @@ public class DailyConversionSettings {
     private static View view(AccessGrant grant,Options options) {
         boolean all=grant.scope().type()==ScopeType.ALL;
         return new View(options.layouts(),all?options.order():List.of(),options.revision(),!options.order().isEmpty(),
-                all && grant.canAll("daily",ProgramAction.ACCESS,ProgramAction.READ,ProgramAction.WRITE));
+                grant.canAll("daily",ProgramAction.ACCESS,ProgramAction.READ,ProgramAction.WRITE) && grant.scopeFor("daily",ProgramAction.WRITE).type()==ScopeType.ALL);
     }
 
     @Transactional(readOnly=true)
@@ -83,7 +83,7 @@ public class DailyConversionSettings {
 
     @Transactional
     public View save(AccessGrant grant,Options input) throws JsonProcessingException {
-        if(grant.scope().type()!=ScopeType.ALL || !grant.canAll("daily",ProgramAction.ACCESS,ProgramAction.READ,ProgramAction.WRITE))
+        if(!grant.canAll("daily",ProgramAction.ACCESS,ProgramAction.READ,ProgramAction.WRITE) || grant.scopeFor("daily",ProgramAction.WRITE).type()!=ScopeType.ALL)
             throw ApiException.forbidden("DAILY_OPTIONS_SCOPE","전체 구역의 일보 편집 권한이 필요합니다.");
         validate(input);
         var stamp=AuditStamp.current();

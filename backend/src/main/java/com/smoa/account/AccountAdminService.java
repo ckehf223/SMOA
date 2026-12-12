@@ -17,7 +17,7 @@ import com.smoa.permission.PermissionPackage;
 
 /**
  * 계정 관리(총관리자 전용). 회원가입은 없다. 모든 변경 메서드는 호출자(actor)가 총관리자인지 다시 확인한다.
- * 계정은 필수 packageId 하나만 가지며 직접 권한·범위·직책은 없다. 미존재/비활성 패키지는 할당할 수 없다.
+ * 계정은 권한 패키지를 하나 이상 연결하며 직접 권한·범위·직책은 없다. 미존재/비활성 패키지는 새로 할당할 수 없다.
  * 마지막 활성 총관리자는 비활성화하거나 다른 패키지로 옮길 수 없다. 비밀번호는 응답·로그에 남기지 않는다.
  */
 @Service
@@ -27,12 +27,19 @@ public class AccountAdminService {
 
     private static final Logger log = LoggerFactory.getLogger(AccountAdminService.class);
 
-    public record CreateCommand(String username, String displayName, String password, String packageId, Boolean active) {
+    public record CreateCommand(String username, String displayName, String password, String packageId, Boolean active,
+            List<String> packageIds) {
+        public CreateCommand(String username, String displayName, String password, String packageId, Boolean active) {
+            this(username, displayName, password, packageId, active, null);
+        }
         @Override public String toString() { return "CreateCommand[credentials=redacted]"; }
     }
 
     /** null 인 필드는 변경하지 않는다. username 은 수정할 수 없다. */
-    public record UpdateCommand(String displayName, Boolean active, String packageId) {
+    public record UpdateCommand(String displayName, Boolean active, String packageId, List<String> packageIds) {
+        public UpdateCommand(String displayName, Boolean active, String packageId) {
+            this(displayName, active, packageId, null);
+        }
     }
 
     private final AccountRepository repository;
@@ -86,9 +93,10 @@ public class AccountAdminService {
                 next = next.withDisplayName(validDisplayName(cmd.displayName()));
             }
             boolean wasSuper = isActiveSuperAdmin(target);
-            if (cmd.packageId() != null && !cmd.packageId().equals(target.packageId())) {
-                assignable(cmd.packageId());
-                next = next.withPackageId(cmd.packageId());
+            if (cmd.packageIds() != null || cmd.packageId() != null) {
+                List<String> ids = selected(cmd.packageId(), cmd.packageIds());
+                for (String packageId : ids) if (!target.packageIds().contains(packageId)) assignable(packageId);
+                next = next.withPackageIds(ids);
             }
             if (cmd.active() != null && cmd.active() != target.active()) {
                 next = cmd.active() ? next.withActive(true) : next.withActive(false).withBumpedCredentialVersion();
@@ -137,15 +145,13 @@ public class AccountAdminService {
         String initialPassword = cmd.password() == null || cmd.password().isBlank() ? INITIAL_PASSWORD : cmd.password();
         PasswordPolicy.validatePassword(INITIAL_PASSWORD.equals(initialPassword) ? null : cmd.username(), initialPassword);
         String displayName = validDisplayName(cmd.displayName());
-        if (cmd.packageId() == null || cmd.packageId().isBlank()) {
-            throw ApiException.badRequest("PACKAGE_REQUIRED", "권한 패키지를 하나 선택해야 합니다.");
-        }
-        assignable(cmd.packageId());
+        List<String> ids = selected(cmd.packageId(), cmd.packageIds());
+        ids.forEach(this::assignable);
         if (repository.findByUsernameKey(Account.usernameKey(cmd.username())).isPresent()) {
             throw duplicate();
         }
-        Account account = new Account(UUID.randomUUID().toString(), cmd.username(), displayName, cmd.packageId(),
-                encoder.encode(initialPassword), cmd.active() == null || cmd.active(), 1L, requireChange);
+        Account account = new Account(UUID.randomUUID().toString(), cmd.username(), displayName, ids.getFirst(),
+                encoder.encode(initialPassword), cmd.active() == null || cmd.active(), 1L, requireChange, ids);
         try {
             repository.insert(account);
         } catch (DuplicateKeyException e) {
@@ -163,7 +169,18 @@ public class AccountAdminService {
     }
 
     private boolean isActiveSuperAdmin(Account account) {
-        return account.active() && packages.findById(account.packageId()).filter(p -> p.active() && p.superAdmin()).isPresent();
+        return account.active() && account.packageIds().stream()
+                .anyMatch(id -> packages.findById(id).filter(p -> p.active() && p.superAdmin()).isPresent());
+    }
+
+    private static List<String> selected(String legacy, List<String> selected) {
+        if (selected == null) selected = legacy == null ? List.of() : List.of(legacy);
+        if (selected.isEmpty() || selected.size() > 64 || selected.stream().anyMatch(p -> p == null || p.isBlank() || p.length() > 64))
+            throw ApiException.badRequest("PACKAGE_REQUIRED", "권한 패키지를 1~64개 선택해 주세요.");
+        var ids = List.copyOf(new java.util.LinkedHashSet<>(selected));
+        if (legacy != null && !legacy.equals(ids.getFirst()))
+            throw ApiException.badRequest("PACKAGE_CONFLICT", "기본 패키지와 선택한 패키지를 확인해 주세요.");
+        return ids;
     }
 
     private static String validDisplayName(String value) {

@@ -234,6 +234,37 @@ class DailyHoldServiceTest {
         assertThat(service.lockForResubmit(appOnly,application.holdId(),application.revision()).header().applicationId()).isEqualTo(origin);
     }
 
+    @Test void readAllDoesNotAdvertiseOrRevealAManualHoldOutsideTheDailyWriteScope() {
+        String id=drafts.saveForm(grant,null,form("가상 보류 쓰기 범위"));
+        var held=service.hold(grant,id,request(id));
+        var other=DataScope.org(List.of(new DistrictKey("R1","D2")));
+        var mixed=new AccessGrant(grant.account(),"pkg","가상 복수",true,false,grant.permissions(),Map.of(),DataScope.all(),
+                Map.of("dailyEvangelism",Map.of(com.smoa.program.ProgramAction.READ,DataScope.all(),com.smoa.program.ProgramAction.WRITE,other)));
+        assertThat(service.list(mixed,"R1","D1").items()).singleElement().satisfies(item->assertThat(item.canResubmit()).isFalse());
+        assertThatThrownBy(()->service.sourceForResubmit(mixed,held.holdId()))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("RESUBMIT_ACCESS_DENIED");
+        assertThatThrownBy(()->service.lockForResubmit(mixed,held.holdId(),held.revision()))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("RESUBMIT_ACCESS_DENIED");
+    }
+
+    @Test void linkedHoldRestoreUsesTheWriteScopeOfTheProgramThatGrantsTheAction() {
+        String id=editor.save(grant,"people",null,form("가상 신청 복귀 범위"));
+        when(mapper.applications(anyMap())).thenReturn(List.of(UUID.randomUUID().toString()));
+        var held=service.hold(grant,id,request(id));
+        var other=DataScope.org(List.of(new DistrictKey("R1","D2")));
+        var permit=new ActionPermission(true,true,true,true);
+        for(boolean appAllowed:List.of(false,true)) {
+            var mixed=new AccessGrant(grant.account(),"pkg","가상 복수",true,false,
+                    Map.of("dailyEvangelism",permit,"applicationReview",permit),Map.of(),DataScope.all(),Map.of(
+                        "dailyEvangelism",Map.of(com.smoa.program.ProgramAction.READ,DataScope.all(),com.smoa.program.ProgramAction.WRITE,other),
+                        "applicationReview",Map.of(com.smoa.program.ProgramAction.WRITE,appAllowed?DataScope.org(List.of(PAIR)):other)));
+            assertThat(service.list(mixed,"R1","D1").items()).singleElement().satisfies(item->assertThat(item.canResubmit()).isEqualTo(appAllowed));
+            if(appAllowed) assertThat(service.sourceForResubmit(mixed,held.holdId()).header().personId()).isEqualTo(id);
+            else assertThatThrownBy(()->service.sourceForResubmit(mixed,held.holdId()))
+                    .isInstanceOf(ApiException.class).extracting("code").isEqualTo("RESUBMIT_ACCESS_DENIED");
+        }
+    }
+
     @Test void verifiedLegacySheetsAreSuppressedTogetherWhileSameLastFourOnlyIsRetained() {
         var initial=form("가상 미연결 대상자");initial.put("phone","010-0000-1234");
         String id=editor.save(grant,"people",null,initial);

@@ -21,6 +21,7 @@ public interface DailyEvangelismMapper {
     String confirmedDay(Map<String,Object> query);
     String selectDraft(Map<String,Object> query);
     int upsertDraft(Map<String,Object> row);
+    int insertCreateRequest(Map<String,Object> row);
     int deleteDraft(Map<String,Object> row);
     List<Map<String,Object>> snapshots(Map<String,Object> query);
     int insertConfirmation(Map<String,Object> row);

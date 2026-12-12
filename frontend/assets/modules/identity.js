@@ -45,7 +45,7 @@ function managementList({ rows, fields, columns, state, entity, add, groupOption
       const text = fields(row).map(normalize).join(' ');
       return terms.every((term) => text.includes(term))
         && (!state.active || row.active === (state.active === 'active'))
-        && (!state.group || row.packageId === state.group);
+        && (!state.group || (row.packageIds || [row.packageId]).includes(state.group));
     });
     count.textContent = `${found.length.toLocaleString('ko-KR')}${entity === '계정' ? '개' : '건'} / 전체 ${rows.length.toLocaleString('ko-KR')}${entity === '계정' ? '개' : '건'}`;
     const grid = table(columns, found, rows.length ? '검색 조건에 해당하는 항목이 없습니다.' : `등록된 ${entity}이 없습니다.`);
@@ -242,7 +242,8 @@ async function mountAccounts(ctx) {
       : [];
     const assignable = packages.filter((p) => p.active);
     const groups = new Map(packages.map((item) => [item.packageId, item.name]));
-    for (const account of accounts) if (!groups.has(account.packageId)) groups.set(account.packageId, account.packageName);
+    for (const account of accounts) for (const pkg of account.packages || [{ packageId: account.packageId, name: account.packageName }])
+      if (!groups.has(pkg.packageId)) groups.set(pkg.packageId, pkg.name);
     const directory = managementList({ entity: '계정', rows: accounts, state: listState, memory: ctx.viewState,
       fields: (a) => [a.username, a.displayName, a.packageName],
       groupOptions: [...groups],
@@ -318,24 +319,32 @@ async function mountAccounts(ctx) {
       const editing = Boolean(account);
       const username = h('input', { type: 'text', maxlength: 32, value: account?.username || '', disabled: editing, autocomplete: 'off' });
       const displayName = h('input', { type: 'text', maxlength: 50, value: account?.displayName || '' });
-      const pkgOptions = assignable.map((p) => [p.packageId, p.name]);
-      if (editing && !assignable.some((p) => p.packageId === account.packageId)) pkgOptions.unshift([account.packageId, `${account.packageName} (비활성)`]);
-      const pkg = select(pkgOptions, account?.packageId);
+      const selected = account?.packageIds || (account ? [account.packageId] : assignable.length ? [assignable[0].packageId] : []);
+      const selectedNames = new Map((account?.packages || []).map((p) => [p.packageId, p.name]));
+      const options = [...selected.filter((id) => !assignable.some((p) => p.packageId === id))
+        .map((id) => ({ packageId: id, name: `${selectedNames.get(id) || id} (비활성)` })), ...assignable];
+      const packageBoxes = options.map((p) => h('input', { type: 'checkbox', value: p.packageId, checked: selected.includes(p.packageId) }));
+      const pkg = h('div', { class: 'check-list', role: 'group', 'aria-label': '권한 패키지 선택' },
+        options.map((p, i) => h('label', {}, packageBoxes[i], ' ' + p.name)));
       const active = h('input', { type: 'checkbox', checked: account ? account.active : true });
       managementDialog(ctx, trigger, { title: editing ? `계정 수정 · ${account.username}` : '계정 추가', controls: [
         h('div', { class: 'grid2' }, field('로그인 ID', username), field('표시명', displayName),
-          field('권한 패키지(하나)', pkg)),
+          h('div', { class: 'field' }, h('span', { class: 'field-label', text: '권한 패키지(여러 개 선택)' }), pkg)),
+        notice('info', '선택한 패키지에서 허용한 화면과 동작을 합쳐 적용합니다. 조회·저장·내보내기는 각각 허용된 구역 범위에서 사용할 수 있습니다.'),
         !editing ? notice('info', '초기 비밀번호가 자동 설정됩니다. 사용자는 첫 로그인 후 비밀번호를 변경해야 합니다.') : null,
         h('div', { class: 'check-list' }, h('label', {}, active, ' 사용(활성)'))],
         task: async () => {
+          const checked = packageBoxes.filter((box) => box.checked).map((box) => box.value);
+          if (!checked.length) throw new Error('권한 패키지를 하나 이상 선택해 주세요.');
+          const packageIds = [...selected.filter((id) => checked.includes(id)), ...checked.filter((id) => !selected.includes(id))];
           if (editing) {
             await ctx.api.patch(`/api/admin/accounts/${encodeURIComponent(account.id)}`,
-              { displayName: displayName.value, active: active.checked, packageId: pkg.value });
+              { displayName: displayName.value, active: active.checked, packageIds });
           } else {
             const loginId = username.value.trim();
             await ctx.api.post('/api/admin/accounts', {
               username: loginId, displayName: displayName.value,
-              packageId: pkg.value, active: active.checked,
+              packageIds, active: active.checked,
             });
           }
         }, success: '계정을 저장했습니다.', done: afterSave,

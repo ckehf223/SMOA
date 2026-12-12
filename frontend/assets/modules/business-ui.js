@@ -224,6 +224,7 @@ export function editor(ctx, heading, fields, save, refresh,
     cancel.disabled = true;
     if (close) close.disabled = true;
     form.setAttribute('aria-busy', 'true');
+    body.inert = true;
     submitLabel.textContent = busyText;
     status.hidden = true;
     try {
@@ -236,6 +237,7 @@ export function editor(ctx, heading, fields, save, refresh,
       if (close) close.disabled = false;
       submitLabel.textContent = submitText;
       form.removeAttribute('aria-busy');
+      body.inert = false;
       status.focus();
       return;
     }

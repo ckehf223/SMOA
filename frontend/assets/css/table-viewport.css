@@ -210,7 +210,7 @@
     overflow: auto;
   }
 
-  .table-page-size select { min-block-size: 40px; }
+  .table-page-size select { min-block-size: 44px; font-size: 16px; }
   .table-view-pagination .btn { min-block-size: 44px; }
 }
 

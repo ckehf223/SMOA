@@ -289,8 +289,8 @@ async function refreshMenus() {
   const previous = current;
   const next = await fetchMe();
   if (next.passwordChangeRequired) { window.location.replace('/password.html'); return; }
-  const changed = JSON.stringify([previous.permissions, previous.dataScope, previous.menus]) !==
-    JSON.stringify([next.permissions, next.dataScope, next.menus]);
+  const changed = JSON.stringify([previous.permissions, previous.dataScope, previous.actionScopes, previous.menus]) !==
+    JSON.stringify([next.permissions, next.dataScope, next.actionScopes, next.menus]);
   if (previous.accountId !== next.accountId) clearViewState();
   current = next;
   if (!viewStateStore) viewStateStore = makeViewStateStore();
@@ -362,7 +362,9 @@ async function openProgram(programId, retry = false) {
       const viewState = viewStateStore.scope(programId, { restore: !initialQuery.toString() });
       activeViewState = viewState;
       await module.mount({
-        programId, program: item, permissions: current.permissions[programId], container: body, me: current,
+        programId, program: item, permissions: current.permissions[programId], container: body,
+        me: { ...current, dataScope: current.actionScopes?.[programId]?.read || current.dataScope },
+        actionScopes: current.actionScopes?.[programId],
         pageActions: body.closest('.program-page')?.querySelector('[data-page-actions]'),
         initialQuery, viewState, navigate, api, toast, refreshMenus,
       });

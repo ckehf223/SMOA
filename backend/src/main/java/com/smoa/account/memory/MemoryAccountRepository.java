@@ -51,13 +51,13 @@ public class MemoryAccountRepository implements AccountRepository {
 
     @Override
     public synchronized long countByPackageId(String packageId) {
-        return byId.values().stream().filter(a -> a.packageId().equals(packageId)).count();
+        return byId.values().stream().filter(a -> a.packageIds().contains(packageId)).count();
     }
 
     @Override
     public synchronized long countActiveSuperAdmins() {
         return byId.values().stream().filter(Account::active)
-                .filter(a -> packages.findById(a.packageId()).filter(p -> p.active() && p.superAdmin()).isPresent())
+                .filter(a -> a.packageIds().stream().anyMatch(id -> packages.findById(id).filter(p -> p.active() && p.superAdmin()).isPresent()))
                 .count();
     }
 

@@ -34,6 +34,7 @@ class DailyReportDraftServiceTest {
     private final DailyEvangelismService daily;
     private final TargetEditorService editor;
     private final DailyReportDraftService drafts;
+    private final ContactVault vault;
     private final AccessGrant admin = grant(true);
     private final AccessGrant district = grant(false);
 
@@ -41,7 +42,7 @@ class DailyReportDraftServiceTest {
         var reference = new MemoryReferenceRepository();
         var environment = new MockEnvironment();
         environment.setActiveProfiles("local-memory");
-        var vault = new ContactVault(new SmoaProperties(null,null,null,null,new SmoaProperties.Contact("")),environment);
+        vault = new ContactVault(new SmoaProperties(null,null,null,null,new SmoaProperties.Contact("")),environment);
         daily = new DailyEvangelismService(repo,reference,new ScopeEnforcer(reference));
         editor = new TargetEditorService(daily,repo,vault);
         drafts = new DailyReportDraftService(daily,repo,editor,vault);
@@ -315,6 +316,92 @@ class DailyReportDraftServiceTest {
     private static Map<String,String> base(String day,String name) {
         return new HashMap<>(Map.of("date",day,"regionCode","R1","districtCode","D1","name",name,"employeeId","101",
                 "stageCode","CB","findDate",day));
+    }
+
+    private static final String CREATE_REQUEST="a62ca2e8-9830-4e8e-8a12-6e9cb7ab7416";
+    private static Map<String,String> createFields(String name) {
+        var input=base(DAY,name);input.put("requestId",CREATE_REQUEST);return input;
+    }
+
+    @Test void retryingAnUncertainCreateReturnsTheSameDraftAndStoresNoApplicantDataInItsLedger() {
+        var input=createFields("가상 재시도 대상");input.put("phone","01000000123");
+        String first=drafts.saveForm(district,null,input),again=drafts.saveForm(district,null,input);
+        assertThat(again).isEqualTo(first);assertThat(repo.draft(KEY,LocalDate.parse(DAY))).hasSize(1);
+        String key=DailyReportDraftService.createRequestKey(district,CREATE_REQUEST),stored=repo.createRequest(key);
+        assertThat(key).matches("DC1_[a-f0-9]{64}");
+        assertThat(stored).doesNotContain("가상 재시도 대상","01000000123","phone","name","actor",CREATE_REQUEST)
+                .contains("digest","draftId","regionCode","districtCode","date");
+        assertThat(drafts.readForm(district,DAY,"R1","D1",Long.parseLong(first)))
+                .containsEntry("phone","01000000123").doesNotContainKey("_createRequestKey");
+    }
+
+    @Test void aUsedCreateRequestCannotChangeItsFieldsDateOrDistrict() {
+        var input=createFields("가상 원본");String first=drafts.saveForm(district,null,input);
+        var changed=new HashMap<>(input);changed.put("name","다른 이름");
+        assertThatThrownBy(()->drafts.saveForm(district,null,changed)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("REPORT_CREATE_REQUEST_CHANGED");
+        var anotherDay=new HashMap<>(input);anotherDay.put("date",NEXT);anotherDay.put("findDate",NEXT);
+        assertThatThrownBy(()->drafts.saveForm(district,null,anotherDay)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("REPORT_CREATE_REQUEST_CHANGED");
+        var otherDistrict=new HashMap<>(input);otherDistrict.put("districtCode","D2");otherDistrict.put("employeeId","201");
+        assertThatThrownBy(()->drafts.saveForm(admin,null,otherDistrict)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("REPORT_CREATE_REQUEST_CHANGED");
+        assertThat(repo.draft(KEY,LocalDate.parse(DAY))).hasSize(1);
+        assertThat(repo.draft(KEY,LocalDate.parse(NEXT))).isEmpty();
+        assertThat(repo.draft(new DistrictKey("R1","D2"),LocalDate.parse(DAY))).isEmpty();
+        assertThat(drafts.saveForm(district,null,input)).isEqualTo(first);
+    }
+
+    @Test void anotherActorCannotUseARequestIdToReadTheFirstActorsDraft() {
+        var input=createFields("가상 별도 작성");String first=drafts.saveForm(district,null,input);
+        var account=new Account("second-actor","user2","다른 가상 사람","pkg","hash",true,1);
+        var another=new AccessGrant(account,"pkg","테스트",true,false,district.permissions(),Map.of(),district.scope());
+        String second=drafts.saveForm(another,null,input);
+        assertThat(second).isNotEqualTo(first);assertThat(repo.draft(KEY,LocalDate.parse(DAY))).hasSize(2);
+        assertThat(DailyReportDraftService.createRequestKey(another,CREATE_REQUEST))
+                .isNotEqualTo(DailyReportDraftService.createRequestKey(district,CREATE_REQUEST));
+    }
+
+    @Test void aConfirmedAndReopenedCreateRequestCannotCreateThePersonAgain() {
+        var input=createFields("가상 한 번만 확정");drafts.saveForm(district,null,input);drafts.confirm(district,scope(DAY));
+        assertThatThrownBy(()->drafts.saveForm(district,null,input)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("REPORT_CONFIRMED");
+        repo.cancelConfirmation(KEY,LocalDate.parse(DAY),com.smoa.audit.AuditStamp.current());
+        assertThatThrownBy(()->drafts.saveForm(district,null,input)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("REPORT_CREATE_REQUEST_CONSUMED");
+        assertThat(repo.draft(KEY,LocalDate.parse(DAY))).isEmpty();
+        assertThat(repo.targets(KEY,LocalDate.parse(DAY))).filteredOn(p->p.name().equals("가상 한 번만 확정")).hasSize(1);
+    }
+
+    @Test void aConsumedRequestCannotReturnAnUnrelatedReusedNegativeDraftId() {
+        var first=createFields("가상 취소 대상");String old=drafts.saveForm(district,null,first);
+        repo.saveDraft(KEY,LocalDate.parse(DAY),List.of(),com.smoa.audit.AuditStamp.current());
+        var second=createFields("가상 다른 대상");second.put("requestId","ddf45d77-f646-4eb4-a738-937eb2c36092");
+        assertThat(drafts.saveForm(district,null,second)).isEqualTo(old);
+        assertThatThrownBy(()->drafts.saveForm(district,null,first)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("REPORT_CREATE_REQUEST_CONSUMED");
+        assertThat(repo.draft(KEY,LocalDate.parse(DAY))).singleElement().satisfies(e->assertThat(e.target().name()).isEqualTo("가상 다른 대상"));
+    }
+
+    @Test void invalidCreateKeysAndAnOutsideDistrictCannotAppendDrafts() {
+        var input=createFields("가상 잘못된 키");input.put("requestId","not-a-uuid");
+        assertThatThrownBy(()->drafts.saveForm(district,null,input)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("INVALID_REPORT_REQUEST_ID");
+        input.put("requestId",CREATE_REQUEST);input.put("districtCode","D2");input.put("employeeId","201");
+        assertThatThrownBy(()->drafts.saveForm(district,null,input)).isInstanceOf(ApiException.class);
+        assertThat(repo.draft(KEY,LocalDate.parse(DAY))).isEmpty();
+        assertThat(repo.createRequest(DailyReportDraftService.createRequestKey(district,CREATE_REQUEST))).isNull();
+    }
+
+    @Test void aFailedDraftSaveCannotConsumeTheCreateRequest() {
+        var broken=org.mockito.Mockito.spy(repo);
+        org.mockito.Mockito.doThrow(new IllegalStateException("가상 저장 실패")).when(broken)
+                .saveDraft(org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.any(),org.mockito.ArgumentMatchers.anyList(),org.mockito.ArgumentMatchers.any());
+        var service=new DailyReportDraftService(daily,broken,editor,vault);
+        assertThatThrownBy(()->service.saveForm(district,null,createFields("가상 실패 대상"))).isInstanceOf(IllegalStateException.class);
+        org.mockito.Mockito.verify(broken,org.mockito.Mockito.never()).recordCreateRequest(
+                org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.anyString(),org.mockito.ArgumentMatchers.any());
+        assertThat(repo.createRequest(DailyReportDraftService.createRequestKey(district,CREATE_REQUEST))).isNull();
     }
 
     private static ConfirmRequest scope(String day) { return new ConfirmRequest(day,"R1","D1"); }

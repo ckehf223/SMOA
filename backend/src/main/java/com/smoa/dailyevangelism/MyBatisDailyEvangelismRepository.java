@@ -267,6 +267,23 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         mapper.upsertDraft(row);
     }
 
+    private Map<String,Object> createRequestQuery(String key) {
+        if (key == null || !key.matches("DC1_[a-f0-9]{64}")) throw new IllegalArgumentException("Invalid report request key");
+        return new HashMap<>(Map.of("storageKey",compatibilityKey,"fromKey",key));
+    }
+
+    @Override public String createRequest(String key) { return mapper.selectDraft(createRequestQuery(key)); }
+
+    @Override public void recordCreateRequest(String key,String value,AuditStamp stamp) {
+        var row=createRequestQuery(key);row.put("snapshot",value);row.put("stamp",stamp);
+        try {
+            if (mapper.insertCreateRequest(row)!=1) throw ApiException.conflict("REPORT_CREATE_REQUEST_CONFLICT","등록 요청이 이미 처리되었습니다. 일보를 다시 조회해 주세요.");
+        } catch (org.springframework.dao.DuplicateKeyException conflict) {
+            // The enclosing saveForm transaction also rolls back its newly appended draft.
+            throw ApiException.conflict("REPORT_CREATE_REQUEST_CONFLICT","등록 요청이 이미 처리되었습니다. 일보를 다시 조회해 주세요.");
+        }
+    }
+
     @Override
     public List<DailyEvangelismData.DatedTarget> reportTargets(DistrictKey scope, LocalDate day) {
         var query=targetQuery(scope,day);

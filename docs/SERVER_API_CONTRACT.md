@@ -21,21 +21,25 @@
 
 웹 로그인 순서: `GET csrf` → `POST login` → `GET csrf`(새 토큰) → `GET me`. 인증 토큰은 HttpOnly 쿠키뿐이며 `localStorage` 에 저장하지 않는다.
 
-`me` 응답 — **본인의 단일 패키지**와 허용된 프로그램만(다른 패키지의 권한 목록·비밀번호·해시·secret 없음):
+`me` 응답 — 본인에게 연결된 패키지와 합산 후 허용된 프로그램만 제공한다(다른 계정의 패키지·비밀번호·해시·secret 없음). `pkg`는 기존 클라이언트 호환 값이며, 복수 패키지는 `packages`, 화면·동작별 범위는 `actionScopes`를 사용한다.
 
 ```json
 {
   "accountId": "uuid", "username": "login", "displayName": "표시명",
-  "pkg": {"packageId": "uuid", "name": "1구역장"}, "packageActive": true,
+  "pkg": {"packageId": "uuid", "name": "1구역장, 콜링 담당"}, "packageActive": true,
+  "packages": [{"packageId":"uuid","name":"1구역장"},{"packageId":"uuid2","name":"콜링 담당"}],
   "admin": false, "noMenu": false,
   "menus": [{"programId":"people","name":"대상자 관리","group":"기록관리","page":"/pages/people.html","module":"records","actions":["export","read","write"]}],
   "permissions": {"people": {"access":true,"read":true,"write":true,"export":false}},
   "dataScope": {"type":"ORG","districts":[{"regionCode":"R1","districtCode":"D1"}]},
+  "actionScopes": {"people":{"read":{"type":"ALL","districts":[]},"write":{"type":"ORG","districts":[{"regionCode":"R1","districtCode":"D1"}]},"export":{"type":"ORG","districts":[]}}},
   "storageMode": "local-memory", "devMemory": true
 }
 ```
 
 `noMenu=true` 이면 화면은 안내만 보여 준다(첫 허용 프로그램으로 이동하며 대시보드로 강제하지 않는다).
+
+활성 패키지들의 화면·동작을 OR로 합치며, 데이터 범위는 그 동작을 허용한 패키지끼리만 합친다. 예를 들어 전체 조회와 1구역 저장을 함께 받으면 전체 조회·1구역 저장이다. API 필터는 요청 화면과 동작의 범위만 서비스에 전달한다. 편집 전용 조회는 WRITE 범위, 내보내기는 EXPORT 범위이며 여러 화면의 저장 권한이 필요한 업무는 범위의 교집합을 사용한다. 패키지 비활성화·제거는 다음 요청부터 반영된다.
 
 ## 3. 총관리자 API (`/api/admin/**`, 보호된 총관리자 시스템 패키지만)
 
@@ -74,12 +78,13 @@
 
 | 메서드·경로 | 설명 |
 |---|---|
-| `GET /api/admin/accounts`, `GET .../{id}` | 목록/단건(`packageId`,`packageName` 포함, 비밀 값 없음) |
-| `POST /api/admin/accounts` | `{username, displayName, password, packageId, active?}` → 201 |
-| `PATCH /api/admin/accounts/{id}` | `displayName`, `active`, `packageId` 만 |
+| `GET /api/admin/accounts`, `GET .../{id}` | 목록/단건(`packageIds`,`packages`, 호환용 `packageId`,`packageName` 포함, 비밀 값 없음) |
+| `POST /api/admin/accounts` | `{username, displayName, password?, packageIds, active?}` → 201. 기존 `packageId` 단일 입력도 지원 |
+| `PATCH /api/admin/accounts/{id}` | `displayName`, `active`, `packageIds` 또는 기존 `packageId` |
 | `PUT /api/admin/accounts/{id}/password` | `{"newPassword"}` → 204. 기존 세션 모두 무효 |
 
-- **계정은 필수 `packageId` 정확히 하나.** `role`/`permissions`/`dataScope`/`scope` 같은 직접 입력은 400. 미존재 패키지 400 `PACKAGE_NOT_FOUND`, 비활성 패키지 400 `PACKAGE_INACTIVE`. 여러 계정이 같은 패키지를 쓸 수 있다.
+- 계정은 패키지를 1~64개 연결한다. 중복 ID는 한 번만 적용한다. `packageId`와 `packageIds`를 함께 보내면 첫 ID가 같아야 한다. `role`/`permissions`/`dataScope`/`scope` 같은 직접 입력은 400. 미존재 패키지 400 `PACKAGE_NOT_FOUND`, 비활성 패키지 신규 할당은 400 `PACKAGE_INACTIVE`. 여러 계정이 같은 패키지를 쓸 수 있다.
+- 기존 `USERMSTR.AUTH_CODE`는 첫 패키지 호환 값이며, 전체 목록은 기존 `SYSCFG`의 `LIB_ID=SYSTEM`, `CONFIG_CODE=UAP1_<USER_ID>`에 `{"packageIds":[...]}`로 저장한다. 목록이 없는 기존 계정은 `AUTH_CODE`로 읽는다. 새 테이블·일괄 변환은 필요 없다. 사용 계정 수와 마지막 총관리자 보호는 복수 패키지 멤버십 기준으로 계정을 한 번씩 센다.
 - 로그인 ID `[A-Za-z0-9._-]{3,32}`(대소문자 무시 중복 409). 비밀번호 12~64자, 3종류 이상, ID 포함 금지.
 - 마지막 활성 총관리자 비활성화·다른 패키지로 이동 → 409 `LAST_SUPER_ADMIN`.
 

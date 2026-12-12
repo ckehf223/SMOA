@@ -185,6 +185,10 @@
     <delete id="deleteDraft">
         DELETE FROM SYSCFG WHERE LIB_ID=#{storageKey} AND CONFIG_CODE=#{fromKey}
     </delete>
+    <insert id="insertCreateRequest">
+        INSERT INTO SYSCFG (LIB_ID,CONFIG_CODE,CONFIG_NAME,CONFIG_VALUE,<include refid="auditColumns"/>)
+        VALUES (#{storageKey},#{fromKey},'일보 신규 등록 중복 방지',#{snapshot},<include refid="auditValues"/>)
+    </insert>
     <select id="scopedJournal" resultType="map">
         SELECT j.PERSON_ID AS personId,j.BASE_DATE AS day,j.EVENT_KIND AS kind,j.FROM_STAGE AS fromStage,
                j.TO_STAGE AS toStage,j.FAIL_RSN AS reason
