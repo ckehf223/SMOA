@@ -5,7 +5,8 @@ const button = (text, onclick, cls = 'btn') => h('button', { type: 'button', cla
 const stamp = r => [r.date, r.time ? `${Number(r.time.slice(0,2))}시` : ''].filter(Boolean).join(' ');
 let nextTimeId = 0;
 
-export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, setDraft }) {
+export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, setDraft,
+  saveImmediately = () => false, saveRow = async () => false, afterSaved = () => {} }) {
   const rounds = opts.defaultRounds.map(({code, label}) => [code, label]);
   function openDialog(title, opener) {
     const dialog = h('dialog', { class: 'panel calling-sheet-dialog calling-sheet-attempt-dialog', 'aria-label': title });
@@ -22,9 +23,12 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
   }
 
   async function input(row, code, opener) {
+    if (!opts.canRecordAttempts || row.deleted) return history(row, opener, code);
+    const immediate = saveImmediately() === true;
     const assigned = getAssigned(row,code);
     if (!assigned?.callerName?.trim() || assigned.remove) {
-      ctx.toast('이 차수의 담당자를 먼저 선택하세요. 저장 전에도 결과를 함께 입력할 수 있습니다.', 'warn');
+      ctx.toast(immediate ? '이 차수의 담당자를 먼저 선택해 주세요.'
+        : '이 차수의 담당자를 먼저 선택하세요. 저장 전에도 결과를 함께 입력할 수 있습니다.', 'warn');
       return;
     }
     const stored = row.roundResults?.[code];
@@ -57,27 +61,64 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
     };
     updatePrior();
     const requestId = pending?.requestId || crypto.randomUUID();
-    const save = h('button', { type: 'submit', class: 'btn primary', text: '입력 적용' });
+    const saveLabel = immediate ? '결과 저장' : '입력 적용';
+    const save = h('button', { type: 'submit', class: 'btn primary', text: saveLabel });
     const cancel = button('취소', dismiss);
-    const reset = stored ? button('이 차수 초기화', () => {
+    const resetLabel = immediate ? '이 차수 초기화 저장' : '이 차수 초기화';
+    const reset = stored ? button(resetLabel, () => {
       const count = row.roundAttemptCounts?.[code] || 1;
-      if (confirmAction(`${roundLabel} 결과 ${count}건을 초기화할까요?\n상단 저장을 누르면 연결된 콜링 관리 기록도 ${count}건 삭제됩니다. 다른 차수의 결과와 담당 배정은 유지됩니다.`)) persist(true);
+      const effect = immediate ? `연결된 콜링 관리 기록도 ${count}건 삭제하고 저장합니다.`
+        : `상단 저장을 누르면 연결된 콜링 관리 기록도 ${count}건 삭제됩니다.`;
+      if (confirmAction(`${roundLabel} 결과 ${count}건을 초기화할까요?\n${effect} 다른 차수의 결과와 담당 배정은 유지됩니다.`)) void persist(true);
     },'btn danger') : null;
-    function persist(resetAll = false) {
+    async function persist(resetAll = false) {
       if (save.disabled) return;
       const value = resetAll ? {action:'reset',roundCode:code,revision:row.roundRevisions?.[code]} : {
         action:stored?'edit':'create',roundCode:code,date:date.value,time:timeValue(),caller:caller.value.trim(),result:result.value.trim(),notes:notes.value,
         ...(stored ? {callingId:stored.id,callingVersion:stored.rowVersion} : {requestId})};
       if (!setDraft(row,code,value)) return;
+      if (immediate) {
+        const controls = [...form.querySelectorAll('input, select, textarea, button')].filter(control => !control.disabled);
+        const body = [...form.children].filter(child => child !== messages).map(node => ({ node, inert: node.inert }));
+        controls.forEach(control => { control.disabled = true; });
+        body.forEach(({node}) => { node.inert = true; });
+        form.setAttribute('aria-busy', 'true');
+        save.textContent = resetAll ? '초기화 저장 중…' : '저장 중…';
+        if (resetAll) reset.textContent = '초기화 저장 중…';
+        messages.textContent = resetAll ? '이 차수의 결과를 초기화하고 있습니다.' : '콜링 결과를 저장하고 있습니다.';
+        let saved = false;
+        try {
+          saved = await saveRow(row) === true;
+          if (!saved) clear(messages).append(notice('error', '저장하지 못했습니다. 입력 내용은 유지됩니다. 다시 저장해 주세요.'));
+        } catch (err) {
+          clear(messages).append(notice('error', errorMessage(err)));
+        } finally {
+          form.removeAttribute('aria-busy');
+          body.forEach(({node,inert}) => { node.inert = inert; });
+          controls.forEach(control => { control.disabled = false; });
+          save.textContent = saveLabel;
+          if (reset) reset.textContent = resetLabel;
+        }
+        if (!saved) {
+          messages.focus({ preventScroll: true });
+          return;
+        }
+        dialog.close();
+        try { await afterSaved(row); }
+        catch (err) { ctx.toast('저장했습니다. 화면을 다시 확인해 주세요. ' + errorMessage(err), 'warn'); }
+        return;
+      }
       dialog.close();
       ctx.toast('입력을 적용했습니다. 상단 저장을 누르면 담당과 결과가 함께 저장됩니다.','info');
     }
     const form = h('form', { onsubmit: async event => {
       event.preventDefault();
       if (save.disabled || !form.reportValidity()) return;
-      persist();
+      await persist();
     } }, h('header', { class: 'calling-sheet-attempt-heading' }, h('h3', { text: title }),
-      h('p', { class: 'muted', text: '입력 적용 후 상단 저장을 누르면 담당과 결과가 함께 저장됩니다. 기존 결과는 같은 콜링 기록을 수정합니다.' })),
+      h('p', { class: 'muted', text: immediate
+        ? '결과 저장을 누르면 이 대상자의 변경한 담당과 결과를 함께 저장합니다. 기존 결과는 같은 콜링 기록을 수정합니다.'
+        : '입력 적용 후 상단 저장을 누르면 담당과 결과가 함께 저장됩니다. 기존 결과는 같은 콜링 기록을 수정합니다.' })),
     messages, h('div', { class: 'calling-sheet-attempt-fields' }, field('차수', round), field('콜링자', caller),
       field('콜링 날짜', date), field('콜링 시간', time)), prior, field('콜링 결과', result),
     field('이번 콜링 특이사항', notes),
@@ -140,7 +181,8 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
     const pending = getDraft(row,code), saved=row.roundResults?.[code];
     button.textContent = pending ? pending.action==='reset'?'초기화 예정':pending.result+' · 미저장' : saved?.result || '결과 입력';
     button.classList.toggle('calling-sheet-outcome-pending',Boolean(pending));
-    button.title=pending?'미저장 · 상단 저장을 누르면 반영됩니다.':saved?`${saved.result} · ${stamp(saved)} · ${saved.caller}`:'이 차수 결과 입력';
+    button.title=pending ? saveImmediately() === true ? '미저장 · 결과 입력 창에서 다시 저장해 주세요.' : '미저장 · 상단 저장을 누르면 반영됩니다.'
+      : saved?`${saved.result} · ${stamp(saved)} · ${saved.caller}`:'이 차수 결과 입력';
     const label = rounds.find(([value])=>value===code)?.[1] || code;
     const action = opts.canRecordAttempts && !row.deleted ? '결과 입력' : '결과 이력';
     button.setAttribute('aria-label',`${row.targetName} ${label} ${action}${pending?' · 미저장':saved?': '+saved.result:''}`);
@@ -149,5 +191,5 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
     for(const button of root.querySelectorAll('[data-calling-outcome]'))
       if(button.dataset.callingOutcome===code && button.dataset.callingRow===String(row.id)) paint(button,row,code);
   }
-  return { resultCell, roundCell, history, refresh };
+  return { resultCell, roundCell, history, refresh, input };
 }

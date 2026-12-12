@@ -5,6 +5,7 @@ import { readTablePageSize, tablePageSizeSelect, tablePagination, preserveScroll
 import { createRoundAttempts } from './calling-sheet-attempts.js';
 import { createColumnFilters } from './calling-sheet-filters.js';
 import { openMemberPicker, useMemberPickerStyles } from './member-picker.js';
+import { createCallingMobile } from './calling-sheet-mobile.js';
 
 const BASE = '/api/programs/callingSheet';
 const REMARKS_LABEL = '비고';
@@ -112,6 +113,7 @@ export async function mount(ctx) {
     if (['normal', 'compact'].includes(savedDensity)) density = savedDensity;
   } catch {}
   const summaryLayout = () => layoutPreference === 'summary' || (layoutPreference === 'auto' && narrowScreen.matches);
+  let lastSummaryLayout = summaryLayout(), lastNarrowScreen = narrowScreen.matches;
   root.dataset.callingDensity = density;
   let selectedMember = ctx.viewState?.get('sheet-selected-member', null);
   let recentCallers = ctx.viewState?.get('sheet-recent-callers-v1', []) || [];
@@ -144,7 +146,7 @@ export async function mount(ctx) {
   const accountChoices = (current, empty = '미연결') => choice(
     current && !accounts.some(([id]) => id === current) ? [...accounts, [current, '기존 연결']] : accounts, empty, current);
   const listHost = h('div');
-  const editorHost = h('div');
+  const editorHost = h('div', {class:'calling-sheet-editor-host'});
   const viewButtons = new Map();
   const controls = {
     targetName: input('search', { placeholder: '대상자 이름', maxlength: 100 }),
@@ -218,7 +220,10 @@ export async function mount(ctx) {
     const from=controls.foundFrom.value, to=controls.foundTo.value;
     querySummary.textContent = (activeView.key === 'mine' ? (selectedMember?.name || '콜링자 선택 필요') + ' · ' : '')
       + '찾기일 · ' + (from && from === to ? from : (from || '전체') + ' ~ ' + (to || '전체'));
-    mobileQuerySummary.textContent = querySummary.textContent;
+    const shortDay = value => value.slice(5).replace('-', '.');
+    mobileQuerySummary.textContent = (activeView.key === 'mine' ? (selectedMember?.name || '콜링자 선택 필요') + ' · ' : '')
+      + (!from && !to ? '찾기일 전체' : from === to ? shortDay(from) + ' 찾기' : (from ? shortDay(from) : '전체') + ' ~ ' + (to ? shortDay(to) : '전체') + ' 찾기');
+    mobileQuerySummary.title = querySummary.textContent;
     controls.foundTo.setCustomValidity(controls.foundFrom.value && controls.foundTo.value && controls.foundFrom.value > controls.foundTo.value
       ? '찾기일 종료는 시작과 같거나 이후여야 합니다.' : '');
     if (filters.querySelector(':invalid')) setFilterExpanded(true);
@@ -243,6 +248,7 @@ export async function mount(ctx) {
   }
 
   function activate(view) {
+    if (view.key === 'mine' && !selectedMember?.id) { assigneeButton.click(); return; }
     activeView = view;
     apply();
   }
@@ -273,13 +279,14 @@ export async function mount(ctx) {
   const filterBodyId=(ctx.programId||'callingSheet')+'-filter-options';
   const filterBasicsId=(ctx.programId||'callingSheet')+'-filter-basics';
   let filtersExpanded = ctx.viewState?.get('sheet-filters-expanded-v1',false) === true;
-  const mobileFilterToggle=button('조회 조건',()=>setFilterExpanded(!filtersExpanded),'btn small');
+  const mobileFilterToggle=button('조건',()=>setFilterExpanded(!filtersExpanded),'btn small');
   mobileFilterToggle.setAttribute('aria-controls',filterBasicsId+' '+filterBodyId);
   function setFilterExpanded(value) {
     filtersExpanded=value;
     filters.classList.toggle('calling-sheet-filters-expanded',value);
     mobileFilterToggle.setAttribute('aria-expanded',String(value));
-    mobileFilterToggle.textContent=value?'조건 접기':'조회 조건';
+    mobileFilterToggle.textContent=value?'닫기':'조건';
+    mobileFilterToggle.setAttribute('aria-label',value?'조회 조건 닫기':'조회 조건 열기');
     ctx.viewState?.set('sheet-filters-expanded-v1',value);
   }
   useMemberPickerStyles();
@@ -330,17 +337,24 @@ export async function mount(ctx) {
     actions.append(exportResults);
   }
   const drafts = new Map();
+  let worksheetFresh = true;
+  let mobileWorkspace;
   const attempts = opts.roundResultsEnabled ? createRoundAttempts({ ctx, opts, root,
+    saveImmediately: () => narrowScreen.matches,
+    saveRow: row => persist(row.id), afterSaved: row => mobileWorkspace?.afterSaved(row),
     getAssigned: (row,code) => drafts.get(row.id)?.rounds.get(code) || row.rounds.find(round => round.code === code),
     getDraft: (row,code) => drafts.get(row.id)?.attempts.get(code),
     setDraft: (row,code,value) => {
       const draft = draftFor(row);
       if (!draft) return false;
       if (value) draft.attempts.set(code,value); else draft.attempts.delete(code);
-      changed(row,draft); attempts.refresh(row,code); return true;
+      changed(row,draft); attempts.refresh(row,code); mobileWorkspace?.assignmentChanged(row); return true;
     } }) : null;
   let saving = false;
   const saveChanges = button('저장', () => persist(), 'btn primary');
+  const mobileSaveChanges = button('변경 저장', () => persist(), 'btn primary');
+  const mobileSaveStatus = h('small', { role: 'status' });
+  const mobileSaveBar = h('div', { class: 'calling-sheet-mobile-savebar', hidden: true }, mobileSaveStatus, mobileSaveChanges);
   const discardChanges = button('변경 취소', () => {
     if (drafts.size && !saving && confirmAction('저장하지 않은 변경을 취소하시겠습니까?')) {
       drafts.clear();
@@ -352,14 +366,21 @@ export async function mount(ctx) {
     saveChanges.disabled = !drafts.size || saving;
     saveChanges.textContent = saving ? '저장 중…' : drafts.size ? '저장 (' + drafts.size + '건)' : '저장';
     discardChanges.hidden = !drafts.size;
+    mobileSaveBar.hidden = !drafts.size;
+    mobileSaveStatus.textContent = saving ? '변경 내용을 저장하고 있습니다.' : drafts.size + '명 미저장';
+    mobileSaveChanges.disabled = !drafts.size || saving;
+    mobileSaveChanges.textContent = saving ? '저장 중…' : '변경 저장 (' + drafts.size + ')';
+    root.classList.toggle('calling-sheet-has-drafts', Boolean(drafts.size));
+    mobileWorkspace?.update();
   }
-  async function persist() {
-    if (saving || !drafts.size) return;
+  async function persist(rowId = null) {
+    if (saving) return false;
+    const pending = [...drafts.values()].filter(row => rowId == null || row.id === rowId);
+    if (!pending.length) return true;
     const scroll = gridPosition();
     saving = true;
     listHost.inert = true;
     updateActions();
-    const pending = [...drafts.values()];
     const items = pending.map(({ id, rowVersion, fields, rounds }) => ({
       id, rowVersion, ...fields, ...(rounds.size ? { rounds: [...rounds.values()].map(({ callerName, ...change }) => change) } : {}),
     }));
@@ -371,12 +392,14 @@ export async function mount(ctx) {
       });
       else await ctx.api.post(BASE + '/items/batch', { items });
       rememberCallers(items.flatMap(item => item.rounds || []));
-      drafts.clear();
+      for (const row of pending) drafts.delete(row.id);
       ctx.toast('콜링시트 변경을 저장했습니다.', 'success');
-      await load('save', scroll);
+      await load('save', scroll, true);
       });
+      return true;
     } catch (err) {
       ctx.toast(errorMessage(err), 'error');
+      return false;
     } finally {
       saving = false;
       listHost.inert = false;
@@ -397,6 +420,7 @@ export async function mount(ctx) {
   function changed(row, draft) {
     if (!Object.keys(draft.fields).length && !draft.rounds.size && !draft.attempts.size) drafts.delete(row.id);
     updateActions();
+    mobileWorkspace?.refreshRow(row);
   }
   const register = opts.canWrite ? button('대상자 등록', (event) => {
       editorTrigger = event.currentTarget;
@@ -410,7 +434,7 @@ export async function mount(ctx) {
   let editorTrigger = null;
   clear(root).append(h('nav', { class: 'panel calling-sheet-views', 'aria-label': '콜링시트 보기' },
     viewGroup('빠른 조회', mainViews, false)),
-    filters, editorHost, listHost,
+    filters, editorHost, listHost, mobileSaveBar,
     listOptions('calling-sheet-results', opts.results));
   if (attempts && opts.roundResultsPreview) root.prepend(notice('info', '개발 미리보기 · 가상 데이터 전용입니다. 차수별 결과 입력을 확인할 수 있으며 서버를 종료하면 초기화됩니다.'));
 
@@ -433,7 +457,7 @@ export async function mount(ctx) {
     return scroll && { ...scroll, top: 0 };
   }
 
-  async function load(focusTarget, scroll) {
+  async function load(focusTarget, scroll, saved = false) {
     const token = ++request;
     const chart = activeView.mode === 'chart';
     const preserveList = Boolean((focusTarget === 'save' || focusTarget === 'page' || focusTarget === 'sort' || focusTarget?.startsWith('filter:')) && !chart && visibleResult);
@@ -451,22 +475,29 @@ export async function mount(ctx) {
     }
     try {
       const result = await ctx.api.get(`${BASE}/${chart ? 'stats' : 'worksheet'}?${query}`);
-      if (token !== request || !root.isConnected) return;
+      if (token !== request || !root.isConnected) return false;
+      worksheetFresh = true;
       if (chart) renderStats(result);
       else if (page > 1 && !result.items.length) {
         page = Math.min(page - 1, Math.max(1, Math.ceil(result.total / result.size)));
-        await load(focusTarget, scroll);
+        return await load(focusTarget, scroll);
       } else renderList(result, focusTarget, scroll);
       if (token === request && exportResults) exportResults.disabled = false;
+      return true;
     } catch (err) {
       if (token === request && root.isConnected) {
+        worksheetFresh = false;
+        mobileWorkspace?.requireRefresh();
         const failure = h('div', { class: 'calling-sheet-retry', 'data-calling-refresh-error': '' },
-          notice('error', errorMessage(err)), button('다시 조회', () => load(focusTarget, scroll)));
+          notice('error', saved ? '저장은 완료되었습니다. 최신 목록을 다시 조회한 뒤 계속 기록해 주세요. ' + errorMessage(err) : errorMessage(err)),
+          button('다시 조회', () => load(focusTarget, scroll)));
         if (preserveList) {
           if (summary?.isConnected) summary.textContent = previousSummary;
           listHost.prepend(failure);
+          for (const content of listHost.querySelectorAll('.calling-work-list,.calling-sheet-scroll')) content.inert = true;
         } else clear(listHost).append(failure);
       }
+      return false;
     } finally {
       if (token === request) listHost.setAttribute('aria-busy', 'false');
     }
@@ -588,6 +619,7 @@ export async function mount(ctx) {
             cell.title = draftName() || '담당자 선택';
           }
         }
+        mobileWorkspace?.assignmentChanged(row);
       } });
     }, 'btn small');
     edit.dataset.callingRound = code;
@@ -613,7 +645,15 @@ export async function mount(ctx) {
       void load('size', keepGridColumn());
     });
     const summary = summaryLayout();
-    const grid = summary ? summaryCards(result.items, emptyText) : sheetTable(columns, result.items, emptyText, opts.sortKeys, applied, key => {
+    lastSummaryLayout = summary;
+    lastNarrowScreen = narrowScreen.matches;
+    if (!mobileWorkspace) mobileWorkspace = createCallingMobile({ root, opts, rounds: roundOptions, districtName,
+      getDraft: row => drafts.get(row.id), draftCount: () => drafts.size, isSaving: () => saving, getQuery: () => applied,
+      isFresh: () => worksheetFresh, refresh: () => load('save', gridPosition()),
+      renderField: (key, row) => primary.find(column => column.key === key).render(row), renderAssignment: roundAssignmentCell,
+      attempts, saveRow: row => persist(row.id), removeRow: canDelete ? (row, trigger) => changeDeletion(row, trigger) : null });
+    mobileWorkspace.setRows(result.items);
+    const grid = summary ? mobileWorkspace.list(result.items, emptyText) : sheetTable(columns, result.items, emptyText, opts.sortKeys, applied, key => {
       const dir = applied.sort === key && applied.dir === 'asc' ? 'desc' : 'asc';
       controls.sort.value = key;
       controls.dir.value = dir;
@@ -628,11 +668,11 @@ export async function mount(ctx) {
     grid.id = ctx.programId + '-sheet-rows';
     const pinControl = summary ? null : pinSettings(grid.querySelector('table'), columns);
     const layoutControl = h('div', { class:'calling-sheet-layout-settings', role:'group', 'aria-label':'목록 표시 방식' },
-      ...[['summary','요약 보기'],['table','전체 표']].map(([value,label]) => {
+      ...[['summary','목록'],['table','전체 표']].map(([value,label]) => {
         const control = button(label, () => {
           layoutPreference = value;
           try { localStorage.setItem(LAYOUT_STORAGE_KEY, value); } catch {}
-          void preserveScrollPosition(listHost, () => renderList(visibleResult, null, gridPosition()));
+          renderList(visibleResult, null, gridPosition());
         }, 'btn small');
         control.setAttribute('aria-pressed', String(summary === (value === 'summary')));
         return control;
@@ -644,21 +684,27 @@ export async function mount(ctx) {
       root.dataset.callingDensity = density;
       try { localStorage.setItem(DENSITY_STORAGE_KEY,density); } catch {}
       // Recreate only the display, retaining drafts and the user's saved column widths/order.
-      void preserveScrollPosition(listHost, () => renderList(visibleResult, 'density', gridPosition()));
+      renderList(visibleResult, 'density', gridPosition());
     });
     const pager = tablePagination({ page, pages: pageCount, controls: grid.id, label: '콜링시트 목록 페이지',
       onPage: value => { page = value; return load('page', keepGridColumn()); } });
+    const mobile = narrowScreen.matches;
+    const tools = mobile ? h('details', { class: 'calling-sheet-tools' },
+      h('summary', { 'aria-label': '표 보기와 목록 도구' }, icon('settings'), '보기'),
+      h('div', { class: 'calling-sheet-tools-body' }, layoutControl, sizeControl,
+        densityControl ? field('표 크기', densityControl) : null, pinControl,
+        h('div', { class: 'row' }, register, exportResults, discardChanges))) : null;
+    if (!mobile && exportResults) actions.append(exportResults);
     clear(listHost).append(h('section', { class: 'panel calling-sheet-results', 'aria-label': '콜링시트 결과' },
       h('div', { class: 'list-summary calling-sheet-list-summary' },
         h('div',{class:'table-section-title'},h('h3',{text:resultLabel}),h('span',{class:'table-title-count',role:'status',text:result.total.toLocaleString('ko-KR')+'건'})),
-        h('div', { class: 'row calling-sheet-list-actions' }, sizeControl)),
+        h('div', { class: 'row calling-sheet-list-actions' }, mobile ? tools : sizeControl)),
       headerFilters.summary(),
-      h('div', { class: 'calling-sheet-toolbar' },
+      !mobile ? h('div', { class: 'calling-sheet-toolbar' },
         h('div', { class:'calling-sheet-view-settings' }, layoutControl, densityControl ? field('표 크기',densityControl) : null), pinControl,
-        opts.canWrite && !applied.trash ? h('div', { class: 'row calling-sheet-grid-actions' }, register, saveChanges, discardChanges) : null),
-      result.items.length ? h('p', { class: 'calling-sheet-scroll-hint muted', text: summary
-        ? '핵심 정보만 표시합니다. 대상자 이름이나 추가 정보를 누르면 상세·담당·결과를 확인할 수 있습니다.'
-        : '표를 좌우로 밀면 더 많은 열을 볼 수 있습니다. 열 고정 설정은 전체 표에 적용됩니다.' }) : null,
+        opts.canWrite && !applied.trash ? h('div', { class: 'row calling-sheet-grid-actions' }, register, saveChanges, discardChanges) : null) : null,
+      result.items.length && !summary ? h('p', { class: 'calling-sheet-scroll-hint muted', text:
+        '표를 좌우로 밀면 더 많은 열을 볼 수 있습니다.' }) : null,
       grid, pager,
       narrowed && !result.items.length ? h('div', { class: 'calling-sheet-retry' }, button('조회 조건 초기화', resetFilters)) : null));
     if (scroll) requestAnimationFrame(() => {
@@ -670,33 +716,6 @@ export async function mount(ctx) {
       const filterButton = focusTarget?.startsWith('filter:') && [...grid.querySelectorAll('[data-column-filter-key]')].find(el=>el.dataset.columnFilterKey===focusTarget.slice(7));
       (pageButton || sortButton || filterButton || focusTarget === 'density' && densityControl || sizeControl.querySelector('select')).focus({ preventScroll: true });
     }
-  }
-
-  function summaryCards(rows, emptyText) {
-    if (!rows.length) return h('div', { class:'calling-sheet-cards' }, h('p', {class:'muted',text:emptyText}));
-    return h('div', {class:'calling-sheet-cards', role:'list', 'aria-label':'콜링시트 요약 목록'}, rows.map(row => {
-      const open = button(row.targetName, event => {editorTrigger=event.currentTarget;void showDetail(row);}, 'calling-sheet-target-button');
-      const status = primary.find(column => column.key === 'callStatus').render(row);
-      const result = primary.find(column => column.key === 'callResult').render(row);
-      const assigned = row.rounds.filter(round => displayName(round)).map(round =>
-        (roundOptions.find(option => option.code === round.code)?.label || round.code)+' '+displayName(round));
-      const more = h('details', {class:'calling-sheet-card-more'}, h('summary', {text:'추가 정보 · 담당 · 결과'}),
-        h('dl', {class:'calling-sheet-card-information'},
-          [['거주지',row.residence],['선호 장소',row.preferredPlace],['컨설팅 주제',row.consultTopic],['성별 · 나이',[row.sexCode,row.ageText].filter(Boolean).join(' · ')],
-            [REMARKS_LABEL,row.applicationRemarks]].map(([label,value]) => h('div',{},h('dt',{class:'field-label',text:label}),h('dd',{text:value||'—'})))),
-        h('div', {class:'calling-sheet-card-fields'}, ['manpikConfirmedAt','manpikInfo','notes'].map(key => {
-          const column=primary.find(column=>column.key===key);return field(column.label,column.render(row));
-        })),
-        h('div', {class:'calling-sheet-card-rounds'}, opts.defaultRounds.map(round => h('div',{},
-          h('span',{class:'field-label',text:roundHeading(round)}),roundCell(row,round)||'—'))),
-        canDelete ? h('div',{class:'calling-sheet-card-management'},management[0].render(row)) : null);
-      return h('article',{class:'calling-sheet-card',role:'listitem','aria-label':row.targetName+' 요약'},
-        h('header',{},open,h('span',{class:'badge',text:districtName(row)})),
-        h('p',{class:'calling-sheet-card-meta',text:[row.introducerName||'인도자 미지정',row.foundDate||'찾기일 미입력'].join(' · ')}),
-        h('div',{class:'calling-sheet-card-phone'},phoneCell(row)),
-        h('div',{class:'calling-sheet-card-outcome'},field('콜링 상태',status),field(attempts?'최신 결과':'콜링 결과',result)),
-        assigned.length ? h('p',{class:'calling-sheet-card-assignees muted',text:assigned.join(' · ')}) : null,more);
-    }));
   }
 
   function pinSettings(table, columns) {
@@ -1115,12 +1134,12 @@ export async function mount(ctx) {
     openEditor(editing ? '콜링시트 수정' : '콜링시트 대상자 등록', form);
   }
 
-  let lastSummaryLayout = summaryLayout();
   const layoutObserver = new ResizeObserver(() => {
     if (!root.isConnected) { layoutObserver.disconnect(); return; }
     const next = summaryLayout();
-    if (layoutPreference === 'auto' && next !== lastSummaryLayout && visibleResult) {
+    if ((next !== lastSummaryLayout || lastNarrowScreen !== narrowScreen.matches) && visibleResult) {
       lastSummaryLayout = next;
+      lastNarrowScreen = narrowScreen.matches;
       renderList(visibleResult, null, gridPosition());
     }
   });
