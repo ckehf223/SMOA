@@ -416,4 +416,16 @@ html.theme-switching *::after {
 }
 :root[data-design][data-theme] .program-page > .page-head .page-title { color: inherit; text-shadow: none; }
 
+/* 블루 제목 띠는 색뿐 아니라 이전 글꼴·모서리·여백까지 복원한다. */
+:root[data-design="navy"][data-theme] .shell-body .program-page > .page-head {
+  font-family: "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  letter-spacing: normal;
+  border: 0;
+  border-radius: 9px;
+  padding: 14px clamp(14px, 2vw, 22px);
+}
+@media (max-width: 760px) {
+  :root[data-design="navy"][data-theme] .shell-body .program-page > .page-head { padding: 10px 12px; }
+}
+
 .btn { --design-control: var(--previous-button-control); --design-control-hover: var(--previous-button-hover); }
