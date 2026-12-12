@@ -19,7 +19,7 @@ export async function mountQualificationReview(ctx,container,application,onChang
     const preview=!!current.currentAssessment&&JSON.stringify(current.currentAssessment)!==JSON.stringify(current.automatic);
     const checks=(assessment?.checks||[]).filter(c=>['AGE','TRAVEL','TRAVEL_SOURCE','CONFIG','DISABLED'].includes(c.code));
     const fieldAdvice=(assessment?.checks||[]).find(c=>c.code==='FIELD');
-    const heading=h('header',{class:'qualification-heading'},h('div',{class:'qualification-title'},h('h4',{text:current.currentAssessment?'합자 판별':'저장된 합자 판별'}),qualificationBadge(assessment?.decision)),
+    const heading=h('header',{class:'qualification-heading'},h('div',{class:'qualification-title'},h('h4',{text:current.currentAssessment?'합자 참고 판별':'저장된 합자 참고 판별'}),qualificationBadge(assessment?.decision)),
       h('span',{class:'muted',text:status==='PENDING'&&application.regionCode&&application.districtCode?'관리자승인 대기중':statuses[status]||status}),
       current.finalDecision?h('div',{class:'qualification-final'},h('span',{text:'최종 판정'}),qualificationBadge(current.finalDecision)):null);
     const details=h('ul',{class:'qualification-checks'},checks.map(c=>h('li',{'data-verdict':c.verdict},
@@ -30,7 +30,7 @@ export async function mountQualificationReview(ctx,container,application,onChang
       h('div',{class:'qualification-advice-heading'},h('strong',{text:'학과·직종 참고 의견'}),qualificationAdviceBadge(fieldAdvice.verdict)),
       h('p',{class:'muted',text:'시간 확보 가능성에 대한 참고 의견이며, 최종 합자 판정에는 반영하지 않습니다.'}),
       h('details',{},h('summary',{text:'분야 분석 의견 보기'}),h('p',{text:fieldAdvice.detail}))):null;
-    clear(root).append(heading,assessment?h('p',{class:'qualification-reference muted',text:'신청일 '+assessment.referenceDate+' 기준 · '+(current.currentAssessment?'최종 판별: 나이·거주지 두 항목':'저장 당시 결과 · 현재 최종 기준은 나이·거주지 두 항목')}):
+    clear(root).append(heading,h('p',{class:'muted',text:'합자 판별은 확인용이며 신규 신청의 자동 배정 여부에 영향을 주지 않습니다. 추천인이 배정 가능한 명부 한 명과 일치하면 바로 배정하고, 매칭되지 않는 신청은 검토 대상으로 보관합니다. 확정된 일보에 해당하는 신청도 검토 후 처리합니다.'}),assessment?h('p',{class:'qualification-reference muted',text:'신청일 '+assessment.referenceDate+' 기준 · '+(current.currentAssessment?'참고 판별: 나이·거주지 두 항목':'저장 당시 결과 · 현재 참고 기준은 나이·거주지 두 항목')}):
       notice('info','자동 판별 기록이 없는 기존 신청입니다. 원본을 확인한 뒤 판별할 수 있습니다.'),details,...(advice?[advice]:[]),feedback);
     if(preview)details.before(h('div',{class:'qualification-preview'},h('strong',{text:'현재 기준 미리보기'}),
       h('span',{text:'저장된 판별'}),qualificationBadge(current.automatic?.decision),h('span',{text:'다시 판별하면 결과를 저장합니다. 배정은 별도로 처리합니다.'})));
@@ -52,7 +52,7 @@ export async function mountQualificationReview(ctx,container,application,onChang
     const travelInfo=h('div',{class:'muted'});
     function showTravel(){
       const t=current.travelProfiles.find(t=>t.id===travel.value);clear(travelInfo);
-      if(!t){travelInfo.append('동·역·대학 표현을 가까운 등록 역 또는 대표역에 연결합니다. 출발 역 → 강동역 시간만 사용하며 집→역 도보·버스 접근시간은 제외합니다. 위치가 불명확하면 검토로 남깁니다.');return;}
+      if(!t){travelInfo.append('동·역·대학 표현을 가까운 등록 역 또는 대표역에 연결합니다. 출발 역 → 강동역 시간만 사용하며 집→역 도보·버스 접근시간은 제외합니다. 위치가 불명확하면 판별 결과에 확인 필요로 표시합니다.');return;}
       if(t.basis?.type==='MAP_APPROVED'){
         travelInfo.append(h('p',{text:'사용자 제공 강조 지도·생활권 · 이동 조건 통과'}),h('p',{text:t.basis.path+' · '+t.basis.notes}));return;
       }
@@ -68,7 +68,7 @@ export async function mountQualificationReview(ctx,container,application,onChang
           residence:residence.value,availability:f.availability||'',slots:{},travelProfileId:travel.value||null}}),{refreshDetail:false});}},
       h('p',{class:'muted',text:'신청 원본은 보존합니다. 이 화면에서 확인한 값은 판별 근거로 따로 저장됩니다.'}),
       h('div',{class:'qualification-grid'},field('생년월일·한국나이 응답',birth),field('직종',occupation),field('전공·직업 분야',job),field('거주지',residence)),
-      h('p',{class:'muted',text:'최종 합자는 나이·거주지만으로 판별합니다. 학과·직종 분석은 시간 확보 가능성에 대한 참고 의견으로 보관하며, 결과에는 반영하지 않습니다.'}),
+      h('p',{class:'muted',text:'합자 참고 결과는 나이·거주지로 판별하며 자동 배정 조건에는 반영하지 않습니다. 학과·직종 분석은 시간 확보 가능성에 대한 참고 의견으로 보관합니다.'}),
       field('이동시간 기준 자료',travel),travelInfo,
       field('확인·수정 사유',why),h('button',{type:'submit',class:'btn primary',text:'근거 저장·다시 판별'})));
   }
@@ -118,11 +118,11 @@ export async function mountQualificationReview(ctx,container,application,onChang
     }});
     const cancel=h('button',{type:'button',class:'btn danger',text:'신청 취소',onclick:()=>{if(!why.reportValidity())return;void run(()=>ctx.api.put(endpoint+'/review',{action:'CANCEL',revision:current.revision,reason:why.value}));}});
     section.append(h('h4',{text:'검토 및 배정'}),
-      ...((current.currentAssessment||current.automatic)?.decision!=='O'?[notice('warn','자동 O 판정이 아닙니다. 확인 후 배정하려면 사유를 남겨 주세요.')]:[]),
+      ...((current.currentAssessment||current.automatic)?.decision!=='O'?[notice('warn','합자 판별은 참고 정보입니다. 추천인·구역을 확인한 후 사유를 남겨 배정해 주세요.')]:[]),
       h('form',{onsubmit:e=>{e.preventDefault();if(!validOptions){message.textContent='선택한 일자의 명부를 먼저 확인해 주세요.';return;}if(!district.value||!employee.value){message.textContent='구역과 인도자를 선택해 주세요.';return;}const[regionCode,districtCode]=JSON.parse(district.value);
         void run(()=>ctx.api.put(endpoint+'/review',{action:'ASSIGN',revision:current.revision,reason:why.value,date:date.value,regionCode,districtCode,employeeId:employee.value}));}},
       h('div',{class:'qualification-grid'},field('일보 등록일',date),field('배정 구역',district),field('인도자',employee)),message,field('검토 사유',why),
-      h('p',{class:'qualification-assignment-note muted',text:'구역 보류함에 넣으면 관리자승인 대기중으로 조회만 가능합니다. 인도자 없이도 구역을 먼저 정할 수 있으며, 판별·확인 후 승인하면 찾B로 등록됩니다.'}),
+      h('p',{class:'qualification-assignment-note muted',text:'구역 보류함에 넣으면 관리자승인 대기중으로 조회만 가능합니다. 인도자 없이도 구역을 먼저 정할 수 있으며, 추천인·대상자를 확인한 후 승인하면 찾B로 등록됩니다.'}),
       h('div',{class:'actions'},hold,assign,cancel)));
     return section;
   }

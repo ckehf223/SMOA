@@ -11,7 +11,7 @@ function tag(value,options,label,element='span',attributes={}){
   return h(element,{class:'qualification-tag qualification-tag--'+tone,'aria-label':label+': '+text,...attributes},
     h('span',{class:'qualification-tag__symbol','aria-hidden':'true',text:symbol}),h('span',{text}));
 }
-export const qualificationBadge=decision=>tag(decision,DECISIONS,'합자 판별');
-export const qualificationButton=(decision,attributes)=>tag(decision,DECISIONS,'합자 판별','button',{...attributes,type:'button'});
+export const qualificationBadge=decision=>tag(decision,DECISIONS,'합자 참고 판별');
+export const qualificationButton=(decision,attributes)=>tag(decision,DECISIONS,'합자 참고 판별','button',{...attributes,type:'button'});
 export const qualificationCheckBadge=verdict=>tag(verdict,CHECKS,'항목 판정');
 export const qualificationAdviceBadge=verdict=>tag(verdict,ADVICE,'분야 참고 의견 · 최종 판정 미반영');

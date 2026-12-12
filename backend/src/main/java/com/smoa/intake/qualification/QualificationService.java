@@ -78,16 +78,17 @@ public class QualificationService {
     public Assessment assess(Facts facts,LocalDate day) {
         try{var r=rules();return new Assessment(r.enabled(),r.enabled()?QualificationEngine.evaluate(r,facts,day,LocalDate.now(KOREA)):
                 new Result("REVIEW",QualificationEngine.koreanAge(facts.birthAnswer(),day),List.of(new Check("DISABLED","UNKNOWN","자동 판별 중지",
-                    "자동 판별이 중지되어 관리자 검토가 필요합니다.")),List.of(),r.revision(),day));}
+                    "참고 판별이 중지되어 결과를 표시하지 않습니다. 추천인 기준 배정에는 영향을 주지 않습니다.")),List.of(),r.revision(),day));}
         catch(ApiException failure){return new Assessment(true,new Result("REVIEW",null,List.of(new Check("CONFIG","UNKNOWN","설정 확인",
-                "판별 설정을 확인할 수 없어 관리자 검토가 필요합니다.")),List.of(),"unavailable",day));}
+                "판별 설정을 확인할 수 없어 참고 결과 확인이 필요합니다. 추천인 기준 배정에는 영향을 주지 않습니다.")),List.of(),"unavailable",day));}
     }
     public void saveInitial(String id,Facts facts,Assessment assessment,boolean assigned) {
         saveInitial(id,facts,assessment,assigned,null);
     }
     public void saveInitial(String id,Facts facts,Assessment assessment,boolean assigned,PendingDistrict pending) {
-        save(id,new Stored(assigned?"ASSIGNED":"PENDING",assessment.result(),facts,assigned?"O":null,
-                List.of(event(assigned?"AUTO_ASSIGN":"AUTO_EVALUATE","접수 시 기준 판별")),assigned?null:pending),AuditStamp.current());
+        save(id,new Stored(assigned?"ASSIGNED":"PENDING",assessment.result(),facts,null,
+                List.of(event(assigned?"AUTO_ASSIGN":"AUTO_EVALUATE",assigned?
+                        "추천인 매칭에 따라 자동 배정 · 합자 판별은 참고용":"신청서 접수 · 참고 판별 결과 보관")),assigned?null:pending),AuditStamp.current());
     }
     public View view(AccessGrant grant,String program,String id) {
         var data=applications.detail(grant,program,id);var envelope=envelope(store.read(library,key(id)));

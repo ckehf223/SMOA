@@ -98,7 +98,6 @@ class YeobeakIntakeService {
         var facts = new com.smoa.intake.qualification.QualificationRules.Facts(answers.birthDate(),answers.occupation(),
                 answers.field(),answers.availability(),answers.residence(),java.util.Map.of(),null);
         var assessment = qualification == null ? null : qualification.assess(facts,day);
-        boolean qualifies = assessment == null || assessment.enabled() && "O".equals(assessment.result().decision());
         String referral = answers.referral();
         Map<String,Object> introducer = null;
         if (referral != null && !referral.isBlank()) {
@@ -115,7 +114,8 @@ class YeobeakIntakeService {
         row.put("type2", "노방");
         row.put("tool", "여백");
         row.put("autoAssigned",false);
-        if (qualifies && assignable(introducer) && daily.lockUnconfirmedDay(new DistrictKey(
+        // Qualification is advisory; only the matched referrer and report state control routing.
+        if (assignable(introducer) && daily.lockUnconfirmedDay(new DistrictKey(
                 (String)introducer.get("regionCode"),(String)introducer.get("districtCode")),day)) {
             row.put("autoAssigned",true);
             row.put("employeeId",introducer.get("memberId"));

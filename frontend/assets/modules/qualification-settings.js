@@ -24,19 +24,19 @@ export async function mountQualificationSettings(ctx,host){
     const form=h('form',{onsubmit:e=>{e.preventDefault();void save({...r,enabled:enabled.checked,ages:ageRows.map(a=>({year:Number(a.year.value),minimum:Number(a.minimum.value),maximum:Number(a.maximum.value)})),
       maxTravelMinutes:Number(max.value),travelValidityDays:Number(valid.value),blockedStudentFields:words(student.value),blockedJobs:words(job.value),
       allowedStudentFields:words(allowStudent.value),allowedJobs:words(allowJob.value)},feedback);}},
-      h('label',{},enabled,' 새 신청에 합자 기준 자동 판별 적용 (끄면 관리자 검토 대기)'),
-      h('p',{class:'muted',text:'외부 AI 없이 동작합니다. 조건 충족과 인도자가 모두 확인되면 자동 배정하고, 그 외에는 미배정으로 보관합니다. 기존 배정 자료는 바꾸지 않습니다.'}),
+      h('label',{},enabled,' 새 신청에 합자 참고 판별 사용 (배정 여부에는 영향 없음)'),
+      h('p',{class:'muted',text:'합자 판별은 확인용입니다. 추천인이 배정 가능한 명부 한 명과 일치하면 판별 결과와 관계없이 자동 배정합니다. 추천인이 확인되지 않거나 여러 명과 일치하면 검토 대상으로 보관합니다. 판별을 꺼도 추천인에 따른 배정은 계속됩니다.'}),
       h('h4',{text:'연도별 한국나이'}),ages,
       write?h('button',{type:'button',class:'btn',text:'연도 기준 추가',onclick:()=>{if(ageRows.length>=20)return;ageRows.push({year:h('input',{type:'number',value:Number(ageRows.at(-1)?.year.value||2027)+1,min:2000,max:2200,required:true}),minimum:h('input',{type:'number',min:0,max:120,value:20,required:true}),maximum:h('input',{type:'number',min:0,max:120,value:30,required:true})});ageFields();}}):null,
       h('div',{class:'qualification-grid'},field('출발 역 → 강동역 최대 시간(분)',max),field('직접 확인한 지도 자료 유효기간(일)',valid)),
-      notice('info','최종 합자는 한국나이·거주지 두 항목만으로 판별합니다. 학과·직종 분석과 아래 분야별 기준은 참고 의견에만 사용하며, 최종 판정과 자동 배정 조건에는 반영하지 않습니다.'),
+      notice('info','합자 참고 결과는 한국나이·거주지 두 항목으로 판별하며 자동 배정 조건에는 반영하지 않습니다. 학과·직종 분석과 아래 분야별 기준은 시간 확보 가능성에 대한 참고 의견입니다.'),
       h('div',{class:'qualification-grid'},field('학생 전공 참고 제외 표현',student,'쉼표 또는 줄바꿈으로 구분'),field('직장·기타 참고 제외 표현',job,'쉼표 또는 줄바꿈으로 구분')),
       h('details',{},h('summary',{text:'분야 참고 허용 목록'}),h('p',{class:'muted',text:'목록을 입력하면 일치하지 않는 분야를 참고 의견에서 판단 유보로 표시합니다. 나이·거주지에 따른 최종 합자 결과에는 영향을 주지 않습니다.'}),
         field('학생 전공 참고 허용 목록',allowStudent),field('직장·기타 참고 허용 목록',allowJob)),
       write?h('button',{type:'submit',class:'btn primary',text:'합자 판별 기준 저장'}):null,feedback);
-    clear(panel).append(h('h3',{text:'신청서 합자 판별 기준'}),form,h('hr'),fieldCatalogue(r,write,feedback),h('hr'),h('h4',{text:'강동역 이동시간 기준 자료'}),
-      h('p',{class:'muted',text:'천호·천호동·천호1동·천호역, 대학명 등을 가까운 등록 역/대표역에 연결합니다. 출발 역부터 강동역까지의 대략 시간만 사용하며 집→역 도보·버스 접근시간은 제외합니다. 구 이름만 있으면 대표역임을 표시합니다. 강조 지도 지정 역은 이동 조건을 통과합니다. 위치가 불명확하면 검토로 남깁니다.'}),
-      h('p',{class:'muted'},'자료: 서울교통공사·행정안전부 공개 교통자료 / ',h('a',{href:'https://github.com/minseok852/subway-etl',target:'_blank',rel:'noopener noreferrer',text:'subway-etl 가공자료'}),'. 버스·급행이 더 빠를 수 있어 기준 초과 예상은 검토로 남깁니다.'));
+    clear(panel).append(h('h3',{text:'신청서 합자 참고 판별 기준'}),form,h('hr'),fieldCatalogue(r,write,feedback),h('hr'),h('h4',{text:'강동역 이동시간 기준 자료'}),
+      h('p',{class:'muted',text:'천호·천호동·천호1동·천호역, 대학명 등을 가까운 등록 역/대표역에 연결합니다. 출발 역부터 강동역까지의 대략 시간만 사용하며 집→역 도보·버스 접근시간은 제외합니다. 구 이름만 있으면 대표역임을 표시합니다. 강조 지도 지정 역은 이동 조건을 통과합니다. 위치가 불명확하면 판별 결과에 확인 필요로 표시합니다.'}),
+      h('p',{class:'muted'},'자료: 서울교통공사·행정안전부 공개 교통자료 / ',h('a',{href:'https://github.com/minseok852/subway-etl',target:'_blank',rel:'noopener noreferrer',text:'subway-etl 가공자료'}),'. 버스·급행이 더 빠를 수 있어 기준 초과 예상은 판별 결과에 확인 필요로 표시합니다.'));
     ageFields();
     const generated=r.travelProfiles.filter(p=>p.basis?.type==='BASELINE_ESTIMATE').length;
     const approved=r.travelProfiles.filter(p=>p.basis?.type==='MAP_APPROVED').length;

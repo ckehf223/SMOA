@@ -164,6 +164,20 @@ class QualificationServiceTest {
         assertThat(values.get(KEY)).doesNotContain("employeeId","birthAnswer","availability");
         verify(store,never()).assignPerson(anyMap());verify(store,never()).insertFinding(anyMap());
     }
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"O,true","X,true","REVIEW,true","REVIEW,false"})
+    void autoAssignmentPreservesItsAdvisoryDecisionWithoutAnAutomaticManualOverride(String decision,boolean enabled) {
+        var result=new Result(decision,40,List.of(),List.of(),"test",LocalDate.of(2026,12,7));
+        var assessment=new Assessment(enabled,result);
+        service.saveInitial(ID,facts(),assessment,true,new PendingDistrict("R1","D1","88","2026-12-07"));
+        var envelope=jsonValue(values.get(KEY),Envelope.class);
+        assertThat(envelope.status()).isEqualTo("ASSIGNED");assertThat(envelope.automaticDecision()).isEqualTo(decision);
+        assertThat(envelope.finalDecision()).isNull();assertThat(envelope.regionCode()).isNull();assertThat(envelope.districtCode()).isNull();
+        var stored=jsonValue(vault.openText(envelope.detail(),"SMOA:v1:APPLICATION_QUALIFICATION:"+ID),Stored.class);
+        assertThat(stored.automatic()).isEqualTo(result);assertThat(stored.finalDecision()).isNull();assertThat(stored.pendingDistrict()).isNull();
+        assertThat(stored.history()).singleElement().satisfies(e->{assertThat(e.action()).isEqualTo("AUTO_ASSIGN");assertThat(e.reason()).contains("추천인","참고용");});
+        verify(store,never()).assignPerson(anyMap());verify(store,never()).insertFinding(anyMap());
+    }
     private void restoreRules(boolean enabled) throws Exception {
         var d=QualificationRules.defaults();
         var r=new QualificationRules(enabled,d.ages(),45,90,d.blockedStudentFields(),d.blockedJobs(),List.of(),List.of(),

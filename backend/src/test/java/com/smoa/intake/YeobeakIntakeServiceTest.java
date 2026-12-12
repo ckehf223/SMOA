@@ -196,8 +196,8 @@ class YeobeakIntakeServiceTest {
     }
 
     @ParameterizedTest
-    @CsvSource({"O,true,true", "X,true,false", "REVIEW,true,false", "O,false,false"})
-    void qualificationGatesReferralAssignmentAndArchivesItsAssessment(String decision,boolean enabled,boolean assigned) {
+    @CsvSource({"O,true", "X,true", "REVIEW,true", "O,false", "X,false", "REVIEW,false"})
+    void qualificationIsAdvisoryAndUniqueReferralAssignmentArchivesItsAssessment(String decision,boolean enabled) {
         allowWrites();
         var q=mock(com.smoa.intake.qualification.QualificationService.class);
         var result=new com.smoa.intake.qualification.QualificationRules.Result(decision,27,List.of(),List.of(),"test",LocalDate.of(2026,11,29));
@@ -206,11 +206,38 @@ class YeobeakIntakeServiceTest {
         service=new YeobeakIntakeService(mapper,new MemoryUnitOfWork(),vault,new ObjectMapper(),daily,q);
         when(mapper.members("20261129")).thenReturn(List.of(member(request(VERSION).answers().referral(),"Y")));
         service.accept(request(VERSION),"");
-        assertThat(stored.get()).containsEntry("autoAssigned",assigned).containsEntry("personAge","27").containsEntry("callingAge","27");
-        if(assigned)verify(mapper).insertFinding(anyMap());else {verify(mapper,never()).insertFinding(anyMap());verifyNoInteractions(daily);}
+        assertThat(stored.get()).containsEntry("autoAssigned",true).containsEntry("personAge","27").containsEntry("callingAge","27")
+                .containsEntry("employeeId",88L).containsEntry("findDate","20261129");
+        verify(mapper).insertFinding(anyMap());
+        verify(daily).lockUnconfirmedDay(new DistrictKey("R1","D3"),LocalDate.of(2026,11,29));
         verify(q).lockWrites();
-        if(assigned)verify(q).saveInitial(eqId(),any(),org.mockito.ArgumentMatchers.eq(assessment),org.mockito.ArgumentMatchers.eq(true));
-        else verify(q).saveInitial(eqId(),any(),org.mockito.ArgumentMatchers.eq(assessment),org.mockito.ArgumentMatchers.eq(false),
+        verify(q).saveInitial(eqId(),any(),org.mockito.ArgumentMatchers.eq(assessment),org.mockito.ArgumentMatchers.eq(true));
+    }
+    @Test
+    void unavailableQualificationSettingsDoNotBlockAUniqueReferralAssignment() {
+        allowWrites();var q=mock(com.smoa.intake.qualification.QualificationService.class);
+        var assessment=new com.smoa.intake.qualification.QualificationService.Assessment(true,
+                new com.smoa.intake.qualification.QualificationRules.Result("REVIEW",null,List.of(),List.of(),"unavailable",LocalDate.of(2026,11,29)));
+        when(q.assess(any(),any())).thenReturn(assessment);
+        service=new YeobeakIntakeService(mapper,new MemoryUnitOfWork(),vault,new ObjectMapper(),daily,q);
+        when(mapper.members("20261129")).thenReturn(List.of(member(request(VERSION).answers().referral(),"Y")));
+        service.accept(request(VERSION),"");
+        assertThat(stored.get()).containsEntry("autoAssigned",true).containsEntry("personAge","27");
+        verify(mapper).insertFinding(anyMap());verify(q).saveInitial(eqId(),any(),org.mockito.ArgumentMatchers.eq(assessment),org.mockito.ArgumentMatchers.eq(true));
+    }
+    @Test
+    void aConfirmedDayStillKeepsTheMatchedReferralPendingWhenQualificationFails() {
+        allowWrites();var q=mock(com.smoa.intake.qualification.QualificationService.class);
+        var assessment=new com.smoa.intake.qualification.QualificationService.Assessment(true,
+                new com.smoa.intake.qualification.QualificationRules.Result("X",40,List.of(),List.of(),"test",LocalDate.of(2026,11,29)));
+        when(q.assess(any(),any())).thenReturn(assessment);
+        service=new YeobeakIntakeService(mapper,new MemoryUnitOfWork(),vault,new ObjectMapper(),daily,q);
+        when(mapper.members("20261129")).thenReturn(List.of(member(request(VERSION).answers().referral(),"Y")));
+        when(daily.lockUnconfirmedDay(any(),any())).thenReturn(false);
+        service.accept(request(VERSION),"");
+        assertThat(stored.get()).containsEntry("autoAssigned",false).doesNotContainKeys("employeeId","findDate");
+        verify(mapper,never()).insertFinding(anyMap());
+        verify(q).saveInitial(eqId(),any(),org.mockito.ArgumentMatchers.eq(assessment),org.mockito.ArgumentMatchers.eq(false),
                 org.mockito.ArgumentMatchers.argThat(p->p.regionCode().equals("R1")&&p.districtCode().equals("D3")&&p.employeeId().equals("88")&&p.date().equals("2026-11-29")));
     }
     @ParameterizedTest
@@ -243,16 +270,22 @@ class YeobeakIntakeServiceTest {
         assertThat(service.accept(input,"").created()).isTrue();
     }
 
-    @Test
-    void qualifiedButUnresolvedReferralStaysInTheReviewQueue() {
+    @ParameterizedTest
+    @CsvSource({"O,true", "X,true", "REVIEW,true", "REVIEW,false"})
+    void unresolvedOrAmbiguousReferralStaysInTheReviewQueueRegardlessOfQualification(String decision,boolean enabled) {
         allowWrites();var q=mock(com.smoa.intake.qualification.QualificationService.class);
-        var assessment=new com.smoa.intake.qualification.QualificationService.Assessment(true,
-            new com.smoa.intake.qualification.QualificationRules.Result("O",27,List.of(),List.of(),"test",LocalDate.of(2026,11,29)));
+        var assessment=new com.smoa.intake.qualification.QualificationService.Assessment(enabled,
+            new com.smoa.intake.qualification.QualificationRules.Result(decision,27,List.of(),List.of(),"test",LocalDate.of(2026,11,29)));
         when(q.assess(any(),any())).thenReturn(assessment);
         service=new YeobeakIntakeService(mapper,new MemoryUnitOfWork(),vault,new ObjectMapper(),daily,q);
-        service.accept(request(VERSION),"");
-        assertThat(stored.get()).containsEntry("autoAssigned",false).doesNotContainKeys("employeeId","findDate");
-        verify(q).saveInitial(eqId(),any(),org.mockito.ArgumentMatchers.eq(assessment),org.mockito.ArgumentMatchers.eq(false));
+        String referral=request(VERSION).answers().referral();
+        var candidates=List.of(List.<Map<String,Object>>of(),List.of(member(referral,"Y"),member(referral,"Y")),
+                List.of(member(referral+"A","Y"),member(referral+"D","Y")));
+        for(var matches:candidates){
+            when(mapper.members("20261129")).thenReturn(matches);service.accept(request(VERSION),"");
+            assertThat(stored.get()).containsEntry("autoAssigned",false).doesNotContainKeys("employeeId","findDate");
+        }
+        verify(q,org.mockito.Mockito.times(3)).saveInitial(eqId(),any(),org.mockito.ArgumentMatchers.eq(assessment),org.mockito.ArgumentMatchers.eq(false));
         verifyNoInteractions(daily);verify(mapper,never()).insertFinding(anyMap());
     }
 
