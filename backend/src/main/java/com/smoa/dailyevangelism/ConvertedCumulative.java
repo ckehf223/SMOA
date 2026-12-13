@@ -16,7 +16,7 @@ import com.smoa.imports.DailySheets.Entry;
 /** Applies the changes in a desktop daily report to the cumulative target sheets. */
 final class ConvertedCumulative {
     private static final List<String> STAGES = List.of("찾B","만픽","찾A","합B","합A","영따","복음방","신카접수","센터등록","입교");
-    private static final List<String> DETAILS = List.of("반","도구","성별","나이","거주지","찾기장소","찾기시간","상담사","연락처");
+    private static final List<String> DETAILS = List.of("반","도구","성별","나이","거주지","찾기장소","찾기시간","상담사","교사지역","교사구역","교사반","연락처");
 
     private ConvertedCumulative() {}
 
@@ -146,10 +146,8 @@ final class ConvertedCumulative {
         for (int i=level+1;i<STAGES.size();i++) if (table.readDate(target,STAGES.get(i),day)!=null) priorLevel=i;
         if (priorLevel<=level) table.put(target,"현재단계",stage);
         table.put(target,stage,milestone);
-        if(priorLevel<=level && !table.hasLaterMilestone(target,milestone)) {
-            for(String field:DETAILS)if(!field.equals("연락처")&&!e.get(field).isBlank())table.put(target,field,safe(e.get(field)));
-            if(e.explicitPhone()!=null&&!DailySheets.phone(e.explicitPhone()).isEmpty())table.putIfBlank(target,"연락처",e.explicitPhone());
-        }
+        if(priorLevel<=level && !table.hasLaterMilestone(target,milestone))
+            DailyEvangelismWorkbook.fillTeacher(table,target,e.values(),stage);
         if (source!=null) finding.close(source,milestone,"상신");
         return null;
     }

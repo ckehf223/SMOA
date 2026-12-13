@@ -110,6 +110,7 @@ public class DailyReportDraftService {
         }
         String stage = values.getOrDefault("stageCode", old == null ? "" : old.stageCode());
         boolean stageChanged = old == null || !Objects.equals(stage,old.stageCode());
+        if(old!=null && stageChanged)values.putAll(daily.rollbackFields(scope.district(),scope.day(),id,old.stageCode(),stage,before,false));
         boolean dropped = values.containsKey("failDate") ? !blank(values.get("failDate")) : old != null && "DROPPED".equals(old.status());
         var target = new Target(Long.toString(id),safe(values.get("name")),stage,
                 DailyEvangelismRules.displayStage(stage,daily.reportStages()),dropped ? "DROPPED" : "ACTIVE",
@@ -117,7 +118,7 @@ public class DailyReportDraftService {
                 old == null ? "DAILY_REPORT" : old.source(),
                 blank(values.get("findDate")) ? null : DailyEvangelismRules.date(values.get("findDate"),false),
                 UUID.randomUUID().toString(), employee == null ? (old == null ? null : old.introducer()) : safe(employee.name()),
-                dropped ? "DROP" : stageChanged ? "NEW" : "DROPPED".equals(old.status()) ? "KEEP" : old.reportGroup(),
+                dropped ? "DROP" : stageChanged ? old==null ? "NEW" : StageRollback.projectedGroup(old.stageCode(),stage,before,scope.day()) : "DROPPED".equals(old.status()) ? "KEEP" : old.reportGroup(),
                 safe(values.get("teacher")));
         append(scope,edits,new DraftEdit(id,DraftAction.FORM,Map.copyOf(values),baseRevision(edits,id,old),target));
         if (requestKey!=null) records.recordCreateRequest(requestKey,createJson(new CreateRequest(scope.day().toString(),
@@ -175,6 +176,9 @@ public class DailyReportDraftService {
             if (edit.id() != id) continue;
             if (edit.action()==DraftAction.FORM) fields.putAll(openValues(scope,edit));
             if (edit.action()==DraftAction.STAGE && edit.values().containsKey("teacher")) fields.put("teacher",edit.values().get("teacher"));
+            if(edit.action()==DraftAction.STAGE)StageRollback.DATES.keySet().forEach(field->{
+                if(edit.values().containsKey(field))fields.put(field,edit.values().get(field));
+            });
         }
         fields.put("name",projected.name());
         fields.put("employeeName",projected.introducer());
@@ -184,8 +188,6 @@ public class DailyReportDraftService {
         fields.put("failDate","DROPPED".equals(projected.status()) ? scope.day().toString() : "");
         fields.put("revision",projected.revision());
         fields.put("teacher",Objects.toString(projected.teacher(),Objects.toString(fields.get("teacher"),"")));
-        fields.remove("cardReceivedDate");
-        fields.remove("centerRegisteredDate");
         return fields;
     }
 
@@ -209,14 +211,17 @@ public class DailyReportDraftService {
         String teacher = DailyEvangelismRules.stageTeacher(input.teacher(),stageChange ? stage : null,daily.reportStages());
         if (stageChange && stage.equals(old.stageCode())) return old;
         String reason = drop ? DailyEvangelismRules.dropReason(input.dropReason(),true) : "";
+        var before=stageChange ? readForm(grant,scope,old,edits) : Map.<String,Object>of();
+        var cleared=stageChange ? daily.rollbackFields(scope.district(),scope.day(),id,old.stageCode(),stage,before,false) : Map.<String,String>of();
         var action = restore ? DraftAction.RETURN : drop ? DraftAction.DROP : DraftAction.STAGE;
         var projected = new Target(old.personId(),old.name(),stage,DailyEvangelismRules.displayStage(stage,daily.reportStages()),
                 drop ? "DROPPED" : "ACTIVE",safe(reason),old.source(),
                 old.findDate()==null && DailyEvangelismRules.findingStage(stage) ? scope.day() : old.findDate(),
-                UUID.randomUUID().toString(),old.introducer(),drop ? "DROP" : stageChange ? "NEW" : "KEEP",
+                UUID.randomUUID().toString(),old.introducer(),drop ? "DROP" : stageChange ? StageRollback.projectedGroup(old.stageCode(),stage,before,scope.day()) : "KEEP",
                 teacher==null ? old.teacher() : safe(teacher));
         var values = new LinkedHashMap<String,String>();
         values.put("stageCode",stageChange ? stage : ""); values.put("dropReason",reason);
+        values.putAll(cleared);
         if (teacher!=null) values.put("teacher",teacher);
         append(scope,edits,new DraftEdit(id,action,Map.copyOf(values),
                 baseRevision(edits,id,old),projected));
@@ -344,6 +349,10 @@ public class DailyReportDraftService {
                     var values = openValues(scope,edit);
                     values.putAll(so);
                     if (id>0) {
+                        var currentForm=records.targetForm(key,id);
+                        if(currentForm==null)throw stale();
+                        if(values.containsKey("stageCode"))daily.rollbackFields(key,day,id,Objects.toString(currentForm.get("stageCode"),""),
+                                edit.target().stageCode(),currentForm,false);
                         values.put("revision",latest.get(Long.toString(id)));
                         values.remove("stageCode");
                     }

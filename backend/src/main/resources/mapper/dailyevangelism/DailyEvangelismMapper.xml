@@ -15,21 +15,26 @@
             AND NOT EXISTS (SELECT 1 FROM PSMSTR earlier WHERE earlier.EMPL_ID=r.EMPL_ID AND earlier.EFF_DATE_FROM &lt; r.EFF_DATE_FROM)))
     </sql>
     <sql id="activityRosterOrder">
-        <if test="rosterSort">r.ROSTER_SORT_NO IS NULL, r.ROSTER_SORT_NO,</if>
-        b.SORT_NO IS NULL, b.SORT_NO, r.BAN_CODE, r.EMPL_NAME_HAN, r.EMPL_ID
+        CASE COALESCE(t.CODE_NAME_HAN,r.TITLE_CODE)
+            WHEN '구역장' THEN 0 WHEN '서기' THEN 1 WHEN '지역서기' THEN 1 WHEN '심방교관' THEN 1 WHEN '교관' THEN 1
+            WHEN '부구역장' THEN 2 ELSE 3 END, r.EMPL_NAME_HAN, r.EMPL_ID
     </sql>
     <select id="roster" resultType="map">
-        SELECT r.EMPL_ID AS employeeId, r.EMPL_NAME_HAN AS name, r.BAN_CODE AS classCode, COALESCE(b.CODE_NAME_HAN, r.BAN_CODE) AS className
+        SELECT r.EMPL_ID AS employeeId, r.EMPL_NAME_HAN AS name, r.BAN_CODE AS classCode,
+               COALESCE(b.CODE_NAME_HAN, r.BAN_CODE) AS className, COALESCE(t.CODE_NAME_HAN,r.TITLE_CODE) AS titleName
           FROM PSMSTR r
           LEFT JOIN CDBASE b ON b.PATTERN_ID = 'PS02' AND b.BASE_CODE = r.BAN_CODE
+          LEFT JOIN CDBASE t ON t.PATTERN_ID = 'PS01' AND t.BASE_CODE = r.TITLE_CODE
          WHERE r.ORG_MSTR_CODE = #{regionCode} AND r.ORG_CODE = #{districtCode}
+           AND COALESCE(t.CODE_NAME_HAN,r.TITLE_CODE,'') &lt;&gt; '지역장'
            AND <include refid="effectiveEmployee"/>
          ORDER BY <include refid="activityRosterOrder"/>
     </select>
 
     <select id="activity" resultType="map">
         SELECT a.BASE_DATE AS date, a.EMPL_ID AS employeeId, a.ACTIVE_LOG_TYPE AS status,
-               r.EMPL_NAME_HAN AS name, r.BAN_CODE AS className
+               r.EMPL_NAME_HAN AS name, COALESCE(b.CODE_NAME_HAN,r.BAN_CODE) AS className,
+               COALESCE(t.CODE_NAME_HAN,r.TITLE_CODE) AS titleName
           FROM LOCAL_ACTIVE_LOG a
           JOIN PSMSTR r ON r.EMPL_ID = a.EMPL_ID AND (r.EFF_DATE_FROM = (
                SELECT MAX(e.EFF_DATE_FROM) FROM PSMSTR e
@@ -38,8 +43,10 @@
           ) OR (a.BASE_DATE &lt; r.EFF_DATE_FROM AND r.SYS_RUSR_ID='desktop-org-migration'
                 AND NOT EXISTS (SELECT 1 FROM PSMSTR earlier WHERE earlier.EMPL_ID=r.EMPL_ID AND earlier.EFF_DATE_FROM &lt; r.EFF_DATE_FROM)))
           LEFT JOIN CDBASE b ON b.PATTERN_ID = 'PS02' AND b.BASE_CODE = r.BAN_CODE
+          LEFT JOIN CDBASE t ON t.PATTERN_ID = 'PS01' AND t.BASE_CODE = r.TITLE_CODE
          WHERE a.BASE_DATE BETWEEN #{from} AND #{to}
            AND r.ORG_MSTR_CODE = #{regionCode} AND r.ORG_CODE = #{districtCode}
+           AND COALESCE(t.CODE_NAME_HAN,r.TITLE_CODE,'') &lt;&gt; '지역장'
          ORDER BY a.BASE_DATE, <include refid="activityRosterOrder"/>
     </select>
 
@@ -201,7 +208,7 @@
     <select id="targets" resultType="map">
         SELECT <include refid="targetColumns"/>,p.MP_DATE AS manpikDate,p.CA_DATE AS findADate,p.HB_DATE AS habBDate,
                p.HA_DATE AS habADate,p.YD_DATE AS youngTtaDate,p.BS_DATE AS bokshinDate,p.SC_DATE AS cardReceivedDate,
-               p.SD_DATE AS centerRegisteredDate,DATE_FORMAT(p.SYS_RUSR_DTTM + INTERVAL 9 HOUR,'%Y%m%d') AS registeredDate,
+               p.SD_DATE AS centerRegisteredDate,1 AS authoritativeStageDates,DATE_FORMAT(p.SYS_RUSR_DTTM + INTERVAL 9 HOUR,'%Y%m%d') AS registeredDate,
                DATE_FORMAT(COALESCE(p.SYS_MUSR_DTTM,p.SYS_RUSR_DTTM) + INTERVAL 9 HOUR,'%Y%m%d') AS observedDate
                <include refid="targetTables"/>
          WHERE <include refid="targetScope"/>
@@ -389,6 +396,16 @@
                  </if>
              </otherwise>
          </choose>
+         <if test="clearedMilestones != null">
+             <if test="clearedMilestones.containsKey('manpikDate')">MP_DATE = NULL,</if>
+             <if test="clearedMilestones.containsKey('findADate')">CA_DATE = NULL,</if>
+             <if test="clearedMilestones.containsKey('habBDate')">HB_DATE = NULL,</if>
+             <if test="clearedMilestones.containsKey('habADate')">HA_DATE = NULL,</if>
+             <if test="clearedMilestones.containsKey('youngTtaDate')">YD_DATE = NULL,</if>
+             <if test="clearedMilestones.containsKey('bokshinDate')">BS_DATE = NULL,</if>
+             <if test="clearedMilestones.containsKey('cardReceivedDate')">SC_DATE = NULL,</if>
+             <if test="clearedMilestones.containsKey('centerRegisteredDate')">SD_DATE = NULL,</if>
+         </if>
          <if test="teacher != null">TEACHER_NAME = NULLIF(#{teacher},''),</if>
          SYS_MUSR_ID = #{stamp.userId}, SYS_MUSR_IP = #{stamp.ip},
          SYS_MUSR_DTTM = GREATEST(#{stamp.utcNow}, DATE_ADD(COALESCE(SYS_MUSR_DTTM,'2000-01-01'), INTERVAL 1 SECOND))
@@ -416,7 +433,10 @@
                l.FROM_STAGE AS fromStage, l.TO_STAGE AS toStage, l.FAIL_RSN AS dropReason, l.EMPL_NAME_HAN AS employeeName,
                l.BAN_CODE AS className,
                CASE WHEN l.EVENT_KIND='NEW' AND l.TO_STAGE='CB' THEN COALESCE(NULLIF(p.FIND_DATE,''),l.FIND_DATE)
-                    ELSE l.FIND_DATE END AS findDate, l.TYPE1 AS type1, l.TYPE2 AS type2
+                    ELSE l.FIND_DATE END AS findDate, l.TYPE1 AS type1, l.TYPE2 AS type2,
+               p.MP_DATE AS manpikDate,p.CA_DATE AS findADate,p.HB_DATE AS habBDate,p.HA_DATE AS habADate,
+               p.YD_DATE AS youngTtaDate,p.BS_DATE AS bokshinDate,p.SC_DATE AS cardReceivedDate,p.SD_DATE AS centerRegisteredDate,
+               CASE WHEN p.PERSON_ID IS NOT NULL THEN 1 ELSE 0 END AS authoritativeStageDates,p.STATUS_CODE AS canonicalStage
           FROM DAILY_EVANGELISM_TARGET_LOG l
           LEFT JOIN PERSON_MSTR p ON p.PERSON_ID=l.PERSON_ID
          WHERE l.ORG_MSTR_CODE = #{regionCode} AND l.ORG_CODE = #{districtCode}

@@ -154,7 +154,8 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
 
     @Override
     public List<Employee> roster(DistrictKey district, LocalDate date) {
-        return roster.getOrDefault(district, List.of());
+        return roster.getOrDefault(district, List.of()).stream().filter(row -> !"지역장".equals(row.titleName()))
+                .sorted(ActivityRosterOrder.employees()).toList();
     }
 
     @Override
@@ -162,8 +163,8 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
         return activity.entrySet().stream().filter(entry -> entry.getKey().district().equals(district)
                         && !entry.getKey().day().isBefore(from) && !entry.getKey().day().isAfter(to))
                 .map(entry -> new RecordedActivity(entry.getKey().day(), entry.getKey().employee().id(),
-                        entry.getKey().employee().name(), entry.getKey().employee().className(), entry.getValue()))
-                .sorted(java.util.Comparator.comparing(RecordedActivity::date).thenComparingLong(RecordedActivity::employeeId))
+                        entry.getKey().employee().name(), entry.getKey().employee().className(), entry.getValue(),entry.getKey().employee().titleName()))
+                .sorted(ActivityRosterOrder.activities())
                 .toList();
     }
 
@@ -281,6 +282,13 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
                 Long.toString(Long.parseLong(before.revision()) + 1), before.type1(), before.type2(),
                 input.teacher()==null ? before.teacher() : DailyEvangelismRules.blank(input.teacher()) ? null : input.teacher());
         if (input.teacher()!=null) profiles.computeIfAbsent(row.id(),ignored->new java.util.HashMap<>()).put("teacher",input.teacher());
+        var profile=profiles.computeIfAbsent(row.id(),ignored->new java.util.HashMap<>());
+        if(!drop && !input.restore()) {
+            String field=DailyTargetHistory.milestoneField(input.nextStage());
+            if(field!=null && !"findDate".equals(field) && DailyEvangelismRules.blank(java.util.Objects.toString(profile.get(field),"")))
+                profile.put(field,DailyEvangelismRules.databaseDate(input.date()));
+        }
+        input.clearedMilestones().forEach(profile::put);
         people.put(row.id(), new StoredPerson(input.district(), row));
         changes.add(new StoredChange(input.district(), new Change(input.date(), Long.toString(row.id()), row.name(),
                 drop ? "DROP" : "STAGE", input.person().stageCode(), drop || input.restore() ? null : input.nextStage(), input.dropReason(),
@@ -306,7 +314,12 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
             if ("DROP".equals(event.action()) && !seenDrops.add(new DropDay(event.personId(),event.date()))) continue;
             if (stored.district().equals(district)) result.addFirst(event);
         }
-        return result.stream().sorted(java.util.Comparator.comparing(Change::date)).toList();
+        return DailyTargetHistory.effectiveChanges(result.stream().sorted(java.util.Comparator.comparing(Change::date)).toList(),
+                event->{
+                    long id=Long.parseLong(event.personId());var values=new java.util.HashMap<String,Object>(profiles.getOrDefault(id,Map.of()));
+                    var person=people.get(id);if(person!=null)values.put("canonicalStage",person.row().stageCode());
+                    return values;
+                });
     }
 
     @Override

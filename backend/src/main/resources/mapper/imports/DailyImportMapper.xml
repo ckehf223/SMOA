@@ -3,9 +3,11 @@
 <mapper namespace="com.smoa.imports.DailyImportMapper">
     <select id="roster" resultType="map">
         SELECT r.EMPL_ID id,r.EMPL_NAME_HAN name,r.ORG_MSTR_CODE region,r.ORG_CODE district,
-               COALESCE(c.CODE_NAME_HAN,r.BAN_CODE) className,a.ACTIVE_LOG_TYPE status
+               COALESCE(c.CODE_NAME_HAN,r.BAN_CODE) className,a.ACTIVE_LOG_TYPE status,
+               COALESCE(t.CODE_NAME_HAN,r.TITLE_CODE) titleName
           FROM PSMSTR r
           LEFT JOIN CDBASE c ON c.PATTERN_ID='PS02' AND c.BASE_CODE=r.BAN_CODE
+          LEFT JOIN CDBASE t ON t.PATTERN_ID='PS01' AND t.BASE_CODE=r.TITLE_CODE
           LEFT JOIN LOCAL_ACTIVE_LOG a ON a.EMPL_ID=r.EMPL_ID AND a.BASE_DATE=#{from}
          WHERE r.ORG_MSTR_CODE=#{region}
            AND <include refid="com.smoa.dailyevangelism.DailyEvangelismMapper.effectiveEmployee"/>

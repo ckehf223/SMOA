@@ -168,14 +168,17 @@ public class DailyEvangelismService {
                     if (field.equals("foundTime") && value.matches("[0-9]{4}")) value = value.substring(0,2)+":"+value.substring(2);
                     meta.put(label,safe(value));
                 });
-                if (editedForms.contains(id) || previous!=null && previous.details()!=null
+                boolean rollback=changes.stream().anyMatch(event->event.personId().equals(id) && "DETAIL".equals(event.action())
+                        && StageRollback.backward(event.fromStage(),event.toStage()));
+                if(rollback)meta.put("_stageRollback","true");
+                if (rollback || editedForms.contains(id) || previous!=null && previous.details()!=null
                         && "v1".equals(previous.details().getOrDefault(id,Map.of()).get("_stageDates"))) {
                 meta.put("_stageDates","v1");
                 Map.of("만픽","manpikDate","찾A","findADate","합B","habBDate","합A","habADate",
                         "영따","youngTtaDate","복음방","bokshinDate","신카접수","cardReceivedDate","센터등록","centerRegisteredDate")
                         .forEach((label,field) -> {
                             var value=DailyEvangelismRules.storedDate(java.util.Objects.toString(fields.get(field),"").replace("-",""));
-                            meta.put(label,value==null?"":value.toString());
+                            meta.put(label,value==null || value.isAfter(day)?"":value.toString());
                         });
                 for (var event:changes) {
                     if (!event.personId().equals(id) || !List.of("NEW","STAGE").contains(event.action()) || event.toStage()==null) continue;
@@ -287,10 +290,13 @@ public class DailyEvangelismService {
         var stageCodes=reportStages();
         var stage=stageChange ? DailyEvangelismRules.stage(input.stageCode(),stageCodes) : person.stageCode();
         String teacher=DailyEvangelismRules.stageTeacher(input.teacher(),stageChange ? stage : null,stageCodes);
-        if (stageChange && DailyEvangelismRules.displayStage(stage,stageCodes).equals(DailyEvangelismRules.displayStage(person.stageCode(),stageCodes)))
+        if (stageChange && DailyEvangelismRules.displayStage(stage,stageCodes).equals(DailyEvangelismRules.displayStage(person.stageCode(),stageCodes))
+                && (entry.laterStage() || DailyEvangelismRules.displayStage(stage,stageCodes).equals(DailyEvangelismRules.displayStage(current.stageCode(),stageCodes))))
             return target(person,stageCodes,entry.group());
         var reason=drop ? DailyEvangelismRules.dropReason(input.dropReason(),true) : null;
-        var change=new TargetChange(district,day,person,stage,reason,entry.laterStage(),entry.laterLifecycle(),restore,teacher);
+        var source=stageChange && !entry.laterStage() && StageRollback.backward(current.stageCode(),stage) ? current : person;
+        var cleared=stageChange ? rollbackFields(district,day,id,source.stageCode(),stage,records.targetForm(district,id),entry.laterStage()) : Map.<String,String>of();
+        var change=new TargetChange(district,day,source,stage,reason,entry.laterStage(),entry.laterLifecycle(),restore,teacher,cleared);
         return target(records.updateTarget(change,AuditStamp.current()),stageCodes);
     }
 
@@ -339,8 +345,22 @@ public class DailyEvangelismService {
         String display=DailyEvangelismRules.displayStage(stage,stages);
         if (stageChange && display.equals(DailyEvangelismRules.displayStage(current.stageCode(),stages))
                 && display.equals(DailyEvangelismRules.displayStage(dated.person().stageCode(),stages))) return target(current,stages);
-        var change=new TargetChange(district,day,dated.person(),stage,reason,dated.laterStage(),dated.laterLifecycle(),false,teacher);
+        var source=stageChange && !dated.laterStage() && StageRollback.backward(current.stageCode(),stage) ? current : dated.person();
+        var cleared=stageChange ? rollbackFields(district,day,id,source.stageCode(),stage,records.targetForm(district,id),dated.laterStage()) : Map.<String,String>of();
+        var change=new TargetChange(district,day,source,stage,reason,dated.laterStage(),dated.laterLifecycle(),false,teacher,cleared);
         return target(records.updateTarget(change,AuditStamp.current()),stages);
+    }
+
+    Map<String,String> rollbackFields(DistrictKey district,LocalDate day,long id,String from,String to,Map<String,?> fields,boolean laterStage) {
+        if(!StageRollback.backward(from,to))return Map.of();
+        if(laterStage)throw ApiException.conflict("LATER_STAGE_EXISTS","보고일 이후 단계 기록이 있어 되돌릴 수 없습니다.");
+        requireEditable(district,day);
+        var found=fields==null?null:DailyEvangelismRules.storedDate(java.util.Objects.toString(fields.get("findDate"),"").replace("-",""));
+        for(var event:records.changes(district,found==null?LocalDate.of(1000,1,1):found,day)) {
+            if(event.personId().equals(Long.toString(id)) && List.of("NEW","STAGE").contains(event.action())
+                    && StageRollback.rank(event.toStage())>StageRollback.rank(to))requireEditable(district,event.date());
+        }
+        return StageRollback.cleared(from,to,fields==null?Map.of():fields,day,date->requireEditable(district,date));
     }
 
     void correctReportDropReason(AccessGrant grant,DistrictKey district,LocalDate day,long id,String reason) {
@@ -395,7 +415,8 @@ public class DailyEvangelismService {
 
     private record ReportRows(List<RecordedActivity> activity,List<Change> changes) {}
     private ReportRows reportRows(DistrictKey key,LocalDate from,LocalDate to) {
-        var frozen=records.snapshots(key,from,to);
+        var frozen=new HashMap<>(records.snapshots(key,from,to));
+        frozen.replaceAll((day,snapshot)->effectiveSnapshot(key,day,snapshot));
         var activity=new ArrayList<>(records.activity(key,from,to));
         var events=new ArrayList<>(records.changes(key,from,to));
         if (!frozen.isEmpty()) {
@@ -411,13 +432,56 @@ public class DailyEvangelismService {
     private record ExportRows(DistrictOption district, List<RecordedActivity> activity, List<Change> changes,
             Map<Change,Map<String,String>> details) {}
 
+    // Older releases froze a canceled promotion and its reverse as two new arrivals.
+    // Correct those derived rows on read; keep the stored snapshot and audit history intact.
+    private DailyEvangelismData.Snapshot effectiveSnapshot(DistrictKey key,LocalDate day,DailyEvangelismData.Snapshot stored) {
+        var rollbackIds=stored.changes().stream().filter(change->"STAGE".equals(change.action())
+                && StageRollback.backward(change.fromStage(),change.toStage())).map(Change::personId)
+                .collect(java.util.stream.Collectors.toSet());
+        if(rollbackIds.isEmpty())return stored;
+        var fields=new HashMap<String,Map<String,?>>();
+        for(var id:rollbackIds) {
+            var form=records.readTargetForm(key,DailyEvangelismRules.id(id));
+            if(form==null)continue;
+            var values=new HashMap<String,Object>(form);values.put("authoritativeStageDates","1");fields.put(id,values);
+        }
+        var corrected=DailyTargetHistory.effectiveChanges(stored.changes().stream().filter(change->rollbackIds.contains(change.personId())).toList(),
+                change->fields.getOrDefault(change.personId(),Map.of()));
+        var changes=new ArrayList<Change>();boolean inserted=false;
+        for(var change:stored.changes()) {
+            if(!rollbackIds.contains(change.personId()))changes.add(change);
+            else if(!inserted){changes.addAll(corrected);inserted=true;}
+        }
+        var projected=records.reportTargets(key,day).stream().collect(java.util.stream.Collectors.toMap(
+                row->Long.toString(row.person().id()),java.util.function.Function.identity(),(a,b)->a));
+        var stageCodes=stages();
+        var targets=stored.targets().stream().map(row->{
+            var dated=projected.get(row.personId());
+            if(!fields.containsKey(row.personId())||dated==null)return row;
+            var person=dated.person();
+            return new Target(row.personId(),row.name(),person.stageCode(),DailyEvangelismRules.displayStage(person.stageCode(),stageCodes),
+                    row.status(),row.dropReason(),row.source(),row.findDate(),row.revision(),row.introducer(),dated.group(),row.teacher());
+        }).toList();
+        var details=new LinkedHashMap<String,Map<String,String>>(stored.details()==null?Map.of():stored.details());
+        for(var id:fields.keySet()) {
+            var meta=new LinkedHashMap<String,String>(details.getOrDefault(id,Map.of()));
+            meta.put("_stageDates","v1");meta.put("_stageRollback","true");
+            Map.of("만픽","manpikDate","찾A","findADate","합B","habBDate","합A","habADate",
+                    "영따","youngTtaDate","복음방","bokshinDate","신카접수","cardReceivedDate","센터등록","centerRegisteredDate")
+                    .forEach((label,field)->{var date=DailyEvangelismRules.storedDate(java.util.Objects.toString(fields.get(id).get(field),"").replace("-",""));
+                        meta.put(label,date==null || date.isAfter(day)?"":date.toString());});
+            details.put(id,Map.copyOf(meta));
+        }
+        return new DailyEvangelismData.Snapshot(stored.members(),targets,stored.activity(),List.copyOf(changes),Map.copyOf(details));
+    }
+
     private List<DailyEvangelismWorkbook.Input> exportGroups(AccessGrant grant,String rawFrom,String rawTo,String region,String district) {
         requireReportAdmin(grant);
         require(grant, ProgramAction.EXPORT);
         LocalDate from = DailyEvangelismRules.date(rawFrom, false);
         LocalDate to = DailyEvangelismRules.date(rawTo, false);
-        if (from.isAfter(to) || ChronoUnit.DAYS.between(from, to) > 366) {
-            throw ApiException.badRequest("INVALID_REPORT_RANGE", "조회 기간은 최대 1년으로 선택해 주세요.");
+        if (!from.equals(to)) {
+            throw ApiException.badRequest("INVALID_REPORT_RANGE", "누적 엑셀은 보고일 하루씩 반영해 주세요.");
         }
         List<DistrictOption> selected;
         if(!DailyEvangelismRules.blank(district)) selected=List.of(district(districts(grant),region,district));
@@ -428,9 +492,13 @@ public class DailyEvangelismService {
         var groups=new ArrayList<DailyEvangelismWorkbook.Input>();
         for(var area:selected) {
             var rows=exportRows(area,from,to);
-            if(rows!=null) groups.add(new DailyEvangelismWorkbook.Input(area,rows.activity(),rows.changes(),rows.details()));
+            if(rows!=null) {
+                var roster=new LinkedHashMap<Long,Employee>();
+                records.roster(key(area),from).forEach(member->roster.put(member.id(),member));
+                groups.add(new DailyEvangelismWorkbook.Input(area,rows.activity(),rows.changes(),rows.details()).withRoster(List.copyOf(roster.values())));
+            }
         }
-        if(groups.isEmpty()) throw ApiException.badRequest("NO_CONFIRMED_REPORTS","선택한 기간에 최종 확정된 일보가 없습니다.");
+        if(groups.isEmpty()) throw ApiException.badRequest("NO_CONFIRMED_REPORTS","선택한 일자에 최종 확정된 일보가 없습니다.");
         if(groups.stream().mapToLong(g->g.activity().size()+g.changes().size()).sum()>100_000)
             throw ApiException.badRequest("REPORT_TOO_LARGE","기간을 줄여 100,000행 이하로 내려받아 주세요.");
         return List.copyOf(groups);
@@ -439,9 +507,21 @@ public class DailyEvangelismService {
     private ExportRows exportRows(DistrictOption selected,LocalDate from,LocalDate to) {
         DistrictKey key = key(selected);
         var frozen=records.snapshots(key,from,to).entrySet().stream()
-                .filter(row->records.isFinalized(selected.regionCode(),row.getKey())).sorted(Map.Entry.comparingByKey()).toList();
+                .filter(row->records.isFinalized(selected.regionCode(),row.getKey()))
+                .map(row->Map.entry(row.getKey(),effectiveSnapshot(key,row.getKey(),row.getValue())))
+                .sorted(Map.Entry.comparingByKey()).toList();
         if (frozen.isEmpty()) return null;
-        var activity=frozen.stream().flatMap(row -> row.getValue().activity().stream().filter(entry -> row.getKey().equals(entry.date()))).toList();
+        var workbookCodes=new WorkbookCodeNames(records::codes);
+        var rosterByDay=new HashMap<LocalDate,Map<Long,Employee>>();
+        var activity=frozen.stream().flatMap(row -> row.getValue().activity().stream().filter(entry -> row.getKey().equals(entry.date())))
+                .map(entry -> {
+                    var roster=rosterByDay.computeIfAbsent(entry.date(),date -> records.roster(key,date).stream()
+                            .collect(java.util.stream.Collectors.toMap(Employee::id,java.util.function.Function.identity(),(a,b)->a)));
+                    var member=roster.get(entry.employeeId());
+                    String title=member==null?entry.titleName():member.titleName();
+                    String className=workbookCodes.value("PS02",entry.className());
+                    return new RecordedActivity(entry.date(),entry.employeeId(),entry.name(),className,entry.status(),title);
+                }).filter(entry->!"지역장".equals(entry.titleName())).sorted(ActivityRosterOrder.activities()).toList();
         var changes=new ArrayList<Change>();
         var details=new LinkedHashMap<Change,Map<String,String>>();
         for (var row : frozen) {
@@ -450,9 +530,10 @@ public class DailyEvangelismService {
                     : snapshot.changes();
             for (var event : events) {
                 if (!row.getKey().equals(event.date())) continue;
-                changes.add(event);
+                var displayed=workbookCodes.change(event);
+                changes.add(displayed);
                 if (snapshot.details()!=null && snapshot.details().containsKey(event.personId()))
-                    details.put(event,snapshot.details().get(event.personId()));
+                    details.put(displayed,workbookCodes.details(snapshot.details().get(event.personId())));
             }
         }
         if (activity.size() + changes.size() > 100_000) {
@@ -465,7 +546,8 @@ public class DailyEvangelismService {
         DistrictKey key = key(selected);
         var stages = reportStages();
         var frozen=records.snapshots(key,day,day).get(day);
-        if (frozen!=null && !grant.superAdmin()) return new Context(day,options,frozen.members(),reportTargets(frozen.targets()),stages,List.of(),type1Options(),activityOptions(),true,List.of(),writable(grant,key));
+        if(frozen!=null)frozen=effectiveSnapshot(key,day,frozen);
+        if (frozen!=null && !grant.superAdmin()) return new Context(day,options,orderedMembers(frozen.members(),key,day),reportTargets(frozen.targets()),stages,List.of(),type1Options(),activityOptions(),true,List.of(),writable(grant,key));
         return liveContext(grant,options,selected,day,frozen!=null || records.isFinalized(key.regionCode(),day));
     }
 
@@ -474,10 +556,20 @@ public class DailyEvangelismService {
         var stages=reportStages();
         Map<Long, Integer> statuses = new HashMap<>();
         records.activity(key, day, day).forEach(row -> statuses.put(row.employeeId(), row.status()));
-        var members = records.roster(key, day).stream()
+        var members = records.roster(key, day).stream().filter(row->!"지역장".equals(row.titleName())).sorted(ActivityRosterOrder.employees())
                 .map(row -> new Member(Long.toString(row.id()), row.name(), row.className(), statuses.get(row.id()))).toList();
         var targets = reportTargets(records.reportTargets(key,day).stream().map(row->target(row.person(),stages,row.group())).toList());
         return new Context(day, options, members, targets, stages, pendingIntake(grant, stages), type1Options(), activityOptions(),confirmed,List.of(),writable(grant,key));
+    }
+
+    private List<Member> orderedMembers(List<Member> members,DistrictKey key,LocalDate day) {
+        var roster=records.roster(key,day).stream().collect(java.util.stream.Collectors.toMap(Employee::id,java.util.function.Function.identity(),(a,b)->a));
+        return members.stream().filter(member->{var row=roster.get(DailyEvangelismRules.id(member.employeeId()));return row==null||!"지역장".equals(row.titleName());})
+                .sorted((left,right)-> {
+                    var a=roster.getOrDefault(DailyEvangelismRules.id(left.employeeId()),new Employee(DailyEvangelismRules.id(left.employeeId()),left.name(),left.className()));
+                    var b=roster.getOrDefault(DailyEvangelismRules.id(right.employeeId()),new Employee(DailyEvangelismRules.id(right.employeeId()),right.name(),right.className()));
+                    return ActivityRosterOrder.employees().compare(a,b);
+                }).toList();
     }
 
     static boolean writable(AccessGrant grant,DistrictKey key) {

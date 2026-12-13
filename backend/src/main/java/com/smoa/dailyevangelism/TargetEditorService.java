@@ -25,7 +25,8 @@ public class TargetEditorService {
     private final DailyEvangelismRepository records;
     private final ContactVault vault;
     private static final List<String> MILESTONES = List.of("manpikDate", "findADate", "habBDate", "habADate", "youngTtaDate", "bokshinDate", "cardReceivedDate", "centerRegisteredDate");
-    private static final List<String> PEOPLE_MILESTONES = List.of("cardReceivedDate", "centerRegisteredDate");
+    // Every configured stage, including card receipt and center registration, belongs to the daily report.
+    private static final List<String> PEOPLE_MILESTONES = List.of();
     private static final Map<String,Integer> TEXT = Map.of("gender",20,"age",50,"residence",120,"tool",100,
             "place",80,"foundTime",5,"teacher",100,"notes",250);
     TargetEditorService(DailyEvangelismService daily, DailyEvangelismRepository records, ContactVault vault) {
@@ -76,9 +77,6 @@ public class TargetEditorService {
         if (!DailyEvangelismRules.blank(nextStage) && (old == null || !nextStage.equals(old.stageCode()))) {
             values.put("stageCode",DailyEvangelismRules.stage(nextStage,daily.reportStages()));
         } else if (old == null) throw ApiException.badRequest("INVALID_REPORT_CODE","전도 단계를 선택해 주세요.");
-        for (String field : PEOPLE_MILESTONES) {
-            if (input.containsKey(field)) throw ApiException.badRequest("INVALID_REPORT_CODE","신카접수와 센터등록은 대상자 관리에서 수정해 주세요.");
-        }
         for (String field : MILESTONES) {
             if (!input.containsKey(field)) continue;
             var prior = Objects.toString(before.get(field),"");
@@ -197,6 +195,7 @@ public class TargetEditorService {
                 ? DailyEvangelismRules.date(input.get("stageApplyDate"),false) : day;
         if (changeStage && (stageDay.isAfter(day) || found != null && stageDay.isBefore(found)))
             throw ApiException.badRequest("INVALID_TARGET_DATE","단계 상신일은 찾B 날짜부터 보고일까지여야 합니다.");
+        if(changeStage)fields.putAll(daily.rollbackFields(key,stageDay,id,java.util.Objects.toString(before.get("stageCode"),""),requestedStage,before,false));
         if(peopleOnlyStage) daily.requireNotFinalized(grant,key,stageDay);
         LocalDate priorDrop = DailyEvangelismRules.storedDate(before.get("failDate"));
         LocalDate nextDrop = !input.containsKey("failDate") ? priorDrop : DailyEvangelismRules.blank(input.get("failDate")) ? null :

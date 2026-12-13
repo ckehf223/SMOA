@@ -28,7 +28,7 @@ class CumulativeIntegrityTest {
             assertThat(cell(t,1,"만픽").getLocalDateTimeCellValue().toLocalDate()).isEqualTo(DAY.minusDays(8));
             assertThat(cell(t,1,"찾A").getLocalDateTimeCellValue().toLocalDate()).isEqualTo(DAY.minusDays(5));
             assertThat(cell(t,1,"거주지").toString()).isEqualTo("가상동");
-            assertThat(cell(t,1,"상담사").toString()).isEqualTo("변경교사");
+            assertThat(cell(t,1,"상담사").toString()).isEqualTo("이전교사");
             assertThat(cell(f,2,"탈락일").getCellType()).isEqualTo(CellType.BLANK);
         }
     }

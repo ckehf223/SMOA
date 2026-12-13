@@ -88,7 +88,7 @@ function memberPicker(ctx, members, person, required) {
 export async function openTargetEditor(ctx, initial, id, refresh) {
   const daily = ctx.programId === 'dailyEvangelism';
   const requestId = daily && !id ? crypto.randomUUID() : null;
-  const visibleMilestones = daily ? milestones.slice(0, -2) : milestones;
+  const visibleMilestones = milestones;
   const api = '/api/programs/' + encodeURIComponent(ctx.programId) + '/target-editor';
   const date = initial.date || new Date(Date.now() + 32400000).toISOString().slice(0, 10);
   const scope = { date, regionCode: initial.regionCode || '', districtCode: initial.districtCode || '' };

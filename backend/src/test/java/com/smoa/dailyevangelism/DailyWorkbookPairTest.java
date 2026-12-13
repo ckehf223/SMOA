@@ -16,8 +16,11 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.security.core.context.SecurityContextHolder;
 import com.smoa.access.AccessGrant;
 import com.smoa.imports.DailySheets;
+import com.smoa.imports.DailyImportMapper;
 import com.smoa.imports.DailyWorkbookController;
+import com.smoa.organization.RegionalActivityStore;
 import com.smoa.permission.DataScope;
+import com.smoa.reference.ReferenceRepository;
 import com.smoa.security.AccountAuthentication;
 import static org.assertj.core.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -33,7 +36,14 @@ class DailyWorkbookPairTest {
         SecurityContextHolder.getContext().setAuthentication(new AccountAuthentication(grant));
         var daily=mock(DailyEvangelismService.class);
         when(daily.districts(grant)).thenReturn(List.of(new DailyEvangelismData.DistrictOption("R","D","1구역","가상지역")));
-        controller=new DailyWorkbookController(new DailyWorkbookImport(daily,null,null,null,null,null,null,null,null));
+        var repo=mock(DailyEvangelismRepository.class);
+        when(repo.codes("JD01")).thenReturn(DailyEvangelismRules.STAGES);
+        var mapper=mock(DailyImportMapper.class);
+        when(mapper.roster(anyMap())).thenReturn(List.of());
+        var rules=mock(RegionalActivityStore.class);
+        when(rules.readRules()).thenReturn(new RegionalActivityStore.Rules(Map.of(),Map.of()));
+        controller=new DailyWorkbookController(new DailyWorkbookImport(daily,repo,mapper,null,null,null,null,
+                mock(ReferenceRepository.class),rules));
     }
     @AfterEach void clearAccount(){SecurityContextHolder.clearContext();}
 

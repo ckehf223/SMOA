@@ -410,18 +410,18 @@
   .calling-sheet-dialog :is(input:not([type="checkbox"]), select, .btn),
   .calling-sheet-grid-actions .btn { min-height: 44px; }
 }
-/* Keep assignment and outcome on one line in the worksheet; cards retain their readable detail layout. */
-.calling-sheet-grid .calling-sheet-latest-result,
+/* Latest result and its history action stay inside even a resized worksheet column. */
+.calling-sheet-grid .calling-sheet-latest-result { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; justify-items:center; inline-size:100%; min-width:0; max-inline-size:100%; box-sizing:border-box; text-align:center; }
+.calling-sheet-grid .calling-sheet-latest-result > strong { display:block; inline-size:100%; min-width:0; max-inline-size:100%; white-space:pre-wrap; overflow-wrap:anywhere; }
+.calling-sheet-grid .calling-sheet-latest-result > small { display:none; }
+.calling-sheet-module .calling-sheet-grid tbody .calling-sheet-latest-result > .btn { justify-self:center; min-width:0; max-inline-size:100%; box-sizing:border-box; margin:0; white-space:normal; overflow-wrap:anywhere; }
+/* Assignment and the per-round outcome retain their compact row layout. */
 .calling-sheet-grid .calling-sheet-round-result { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; text-align: center; }
-.calling-sheet-grid .calling-sheet-latest-result > strong { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.calling-sheet-grid .calling-sheet-latest-result > small { display: none; }
-.calling-sheet-grid .calling-sheet-latest-result > .btn { flex: none; margin: 0; white-space: nowrap; }
 .calling-sheet-grid .calling-sheet-round-result > .btn { flex: 1 1 0; display: inline-flex; justify-content: center; width: auto; min-width: 0; margin: 0; white-space: nowrap; }
 .calling-sheet-grid .calling-sheet-round-result > .calling-sheet-round-owner { flex: 0 1 42%; }
 .calling-sheet-round-preview .calling-sheet-grid > thead > tr > [data-width="round"] { --grid-default-width: 214; }
 .calling-sheet-grid .calling-sheet-round-result > span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.calling-sheet-module .calling-sheet-grid tbody .calling-sheet-round-result > .btn,
-.calling-sheet-module .calling-sheet-grid tbody .calling-sheet-latest-result > .btn { white-space: nowrap; }
+.calling-sheet-module .calling-sheet-grid tbody .calling-sheet-round-result > .btn { white-space: nowrap; }
 .calling-sheet-column-head { display:flex; align-items:center; gap:2px; min-width:0; }
 .calling-sheet-column-head > :first-child { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .calling-sheet-grid .calling-sheet-column-head > .grid-sort-button { position:static; width:auto; padding:3px 0; }

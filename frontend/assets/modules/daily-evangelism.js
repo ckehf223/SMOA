@@ -6,6 +6,8 @@ import { action, anyText, districtKey, districtSelect, editor, input } from './b
 import { calendarPeriod, reportScopeFromQuery } from './report-view.js';
 import { deletionList, submitDeletion } from './daily-deletions.js';
 import { styleStatusTabs } from './status-tabs.js';
+import { activityButtons } from './daily-activity-buttons.js';
+import { cumulativeExportScope } from './daily-cumulative-export-scope.js';
 
 const API = '/api/programs/dailyEvangelism';
 const ACTIVITY = [['1', '적극적 활동자'], ['2', '전도비 후원자'], ['3', '소극적 활동자'], ['4', '비활동자']];
@@ -152,6 +154,11 @@ export async function mount(ctx) {
   }
 
   async function load(next = scope, { chooseSingleDistrict = false, keepDraft = false } = {}) {
+    const changingScope = context && (next.date !== scope.date || next.regionCode !== scope.regionCode || next.districtCode !== scope.districtCode);
+    if (changingScope && activityDraft.size && !keepDraft && !confirmAction('저장하지 않은 구성원 활동이 있습니다. 저장하지 않고 다른 일자·구역으로 이동하시겠습니까?')) {
+      renderControls();
+      return;
+    }
     const hadContext = Boolean(context);
     setLoading(true);
     status.replaceChildren(notice('info', '전도 일보를 조회하는 중입니다.'));
@@ -217,6 +224,8 @@ export async function mount(ctx) {
     const noMembers = h('p', { class: 'daily-empty', hidden: true });
     const fields = [search];
     const save = h('button', { type: 'submit', class: 'btn primary', text: '활동 상태 저장', disabled: !activityDraft.size });
+    const selectedDistrict = context.districts.find(row => row.regionCode === scope.regionCode && row.districtCode === scope.districtCode);
+    const saveScope = h('small', { class: 'daily-save-scope', text: [scope.date, selectedDistrict?.name].filter(Boolean).join(' · ') });
     const entries = [];
     const selectAll = canWrite ? h('input', { type:'checkbox', 'aria-label':'조회된 구성원 전체 선택' }) : null;
     const selectedCount = h('span', { class:'daily-roster-selected-count', role:'status' });
@@ -228,7 +237,7 @@ export async function mount(ctx) {
       const selected = entries.filter(entry => !entry.row.hidden && entry.check.checked);
       if (!selected.length) return;
       for (const entry of selected) {
-        entry.value.value = bulkType.value;
+        entry.current = bulkType.value;
         updateEntry(entry);
       }
       updateDraftStatus();
@@ -254,14 +263,18 @@ export async function mount(ctx) {
     }
 
     function updateEntry(entry) {
-      if (entry.value.value === entry.stored) activityDraft.delete(entry.member.employeeId);
-      else activityDraft.set(entry.member.employeeId, entry.value.value);
-      entry.row.dataset.edited = String(entry.value.value !== entry.stored);
+      if (entry.current === entry.stored) activityDraft.delete(entry.member.employeeId);
+      else activityDraft.set(entry.member.employeeId, entry.current);
+      entry.row.dataset.edited = String(entry.current !== entry.stored);
+      entry.choices?.setValue(entry.current);
+      entry.changed.hidden = entry.current === entry.stored;
     }
 
     function updateDraftStatus() {
-      save.disabled = !activityDraft.size;
-      saveStatus.textContent = activityDraft.size ? `${count(activityDraft.size)}명 변경` : lastSave || '변경 사항 없음';
+      save.disabled = saving || !activityDraft.size;
+      saveStatus.textContent = activityDraft.size ? `${count(activityDraft.size)}명 미저장` : lastSave || '변경 사항 없음';
+      const label = tabButtons[0].querySelector(':scope > span');
+      if (label) label.textContent = activityDraft.size ? `구성원 활동 (${count(activityDraft.size)})` : VIEWS[0][1];
       updateProgress();
     }
 
@@ -275,25 +288,29 @@ export async function mount(ctx) {
     const rows = context.members.map((member) => {
       const stored = member.status == null ? '' : String(member.status);
       const current = activityDraft.has(member.employeeId) ? activityDraft.get(member.employeeId) : stored;
-      const value = canWrite ? select([['', '미기록'], ...activityOptions()], current, { 'aria-label': `${member.name} 활동 상태` })
-        : h('span', { class: 'badge', text: activityOptions().find(([key]) => key === stored)?.[1] || '미기록' });
+      let entry;
+      const choices = canWrite ? activityButtons({ name: member.name, options: bulkOptions, value: current,
+        onchange: value => {
+          if (saving || loading) return;
+          entry.current = value;
+          updateEntry(entry);
+          updateDraftStatus();
+        } }) : null;
+      const value = choices?.element || h('span', { class: 'badge', text: activityOptions().find(([key]) => key === stored)?.[1] || '미기록' });
       const check = canWrite ? h('input', { type:'checkbox', 'aria-label':member.name+' 선택', onchange:updateSelection }) : null;
+      const changed = h('small', { class: 'daily-roster-edited', text: '미저장', hidden: current === stored });
       const row = h('li', { 'data-edited': String(current !== stored) },
         check ? h('label', { class:'daily-roster-check' }, check) : null,
         h('div', { class:'daily-roster-name' }, h('strong', { text: member.name }),
-        member.className ? h('span', { class: 'muted', text: member.className }) : null), value);
-      const entry = { member, stored, value, check, row };
+        member.className ? h('span', { class: 'muted', text: member.className }) : null, changed), value);
+      entry = { member, stored, current, choices, check, row, changed };
       entries.push(entry);
       if (canWrite) {
-        fields.push(value, check);
-        value.addEventListener('change', () => {
-          updateEntry(entry);
-          updateDraftStatus();
-        });
+        fields.push(check);
       }
       return row;
     });
-    updateProgress();
+    updateDraftStatus();
     function filterRows() {
       let visible = 0;
       for (const {row, member, check} of entries) {
@@ -313,15 +330,22 @@ export async function mount(ctx) {
       rosterSearch=search.value;
     }});
     filterRows();
-    const form = h('form', { onsubmit: async (event) => {
+    const bulk = canWrite && rows.length ? h('details', { class: 'daily-roster-bulk-tools' },
+      h('summary', { text: '여러 명 한꺼번에 변경' }),
+      h('div', { class:'daily-roster-bulk' }, field('활동 종류', bulkType), apply),
+      h('p', { class:'muted daily-roster-bulk-help', text:'구성원을 체크하고 선택 적용을 누르세요. 마지막에 활동 상태를 저장하면 반영됩니다.' })) : null;
+    const form = h('form', { class: 'daily-activity-form', onsubmit: async (event) => {
       event.preventDefault();
-      if (saving || loading || !activityDraft.size) return;
+      if (!canWrite || saving || loading || !activityDraft.size) return;
       saving = true;
       setScopeControlsDisabled(true);
       confirmation.inert = true;
       save.disabled = true;
       save.textContent = '저장 중…';
+      form.setAttribute('aria-busy', 'true');
+      saveStatus.textContent = `${count(activityDraft.size)}명 저장 중…`;
       for (const control of fields) control.disabled = true;
+      for (const entry of entries) entry.choices?.setDisabled(true);
       try {
         const activities = Array.from(activityDraft, ([employeeId, value]) => ({ employeeId, status: value ? Number(value) : null }));
         context = await ctx.api.put(API + '/data/activities', { ...scope, activities });
@@ -339,19 +363,29 @@ export async function mount(ctx) {
         setScopeControlsDisabled(loading);
         confirmation.inert = loading;
         if (form.isConnected) {
+          form.removeAttribute('aria-busy');
           for (const control of fields) control.disabled = false;
+          for (const entry of entries) entry.choices?.setDisabled(false);
           updateSelection();
         }
       }
-    } }, canWrite && rows.length ? h('div', { class:'daily-roster-selection' },
+    } }, canWrite && rows.length ? h('div', { class: 'daily-save-bar' }, h('div', {}, saveScope, saveStatus), save) : null,
+    rows.length ? h('div', { class: 'daily-roster-toolbar' },
+      h('div', { class: 'daily-roster-progress' }, completion, progress),
+      h('div', { class:'daily-roster-search' }, field('구성원 검색', search))) : null,
+    canWrite && rows.length ? h('p', { class: 'muted daily-roster-tap-help', text: '활동 종류를 누르고 저장하세요.' }) : null,
+    bulk, canWrite && rows.length ? h('div', { class:'daily-roster-selection' },
       h('label', {}, selectAll, h('span', { text:'조회된 구성원 전체 선택' })), selectedCount) : null,
     rows.length ? h('ul', { class: 'daily-report-list daily-roster'+(canWrite?' daily-roster-selectable':'') }, rows) : h('p', { class: 'daily-empty', text: '선택한 일자의 구역 명부가 없습니다.' }),
-    noMembers, canWrite && rows.length ? h('div', { class: 'daily-save-bar' }, saveStatus, save) : null);
-    return h('section', { class: 'panel daily-activity-panel' }, heading('구성원 활동 상태'), rows.length ? h('div', { class: 'daily-roster-toolbar' },
-      h('div', { class: 'daily-roster-progress' }, completion, progress),
-      h('div', { class:'daily-roster-search' }, field('구성원 검색', search)),
-      canWrite ? h('div', { class:'daily-roster-bulk' }, field('활동 종류', bulkType), apply) : null) : null,
-      canWrite && rows.length ? h('p', { class:'muted daily-roster-bulk-help', text:'구성원을 체크하고 선택 적용한 뒤, 활동 상태 저장을 눌러 반영하세요.' }) : null, form);
+    noMembers);
+    if (bulk) bulk.addEventListener('toggle', () => {
+      form.classList.toggle('daily-roster-bulk-open', bulk.open);
+      if (!bulk.open) {
+        for (const entry of entries) if (entry.check) entry.check.checked = false;
+        updateSelection();
+      }
+    });
+    return h('section', { class: 'panel daily-activity-panel' }, heading('구성원 활동 상태'), form);
   }
 
   function editTarget(kind, target) {
@@ -592,8 +626,7 @@ export async function mount(ctx) {
   }
 
   function renderExport() {
-    const from = input('from', scope.date, { type: 'date', required: true });
-    const to = input('to', scope.date, { type: 'date', required: true });
+    const reportDate = input('reportDate', scope.date, { type: 'date', required: true });
     const areas=[['','전체 지역 · 전체 구역'],...[...new Map((context?.districts||[]).map(d=>[d.regionCode,d])).values()]
       .map(d=>[JSON.stringify([d.regionCode,'']),d.regionName+' · 전체 구역']),
       ...(context?.districts||[]).map(d=>[JSON.stringify([d.regionCode,d.districtCode]),d.regionName+' / '+d.name])];
@@ -615,16 +648,17 @@ export async function mount(ctx) {
       event.preventDefault();
       if (button.disabled) return;
       clear(exportStatus);
-      if (from.value > to.value) {
-        exportStatus.append(notice('error', '종료일은 시작일과 같거나 뒤여야 합니다.'));
+      let selected;
+      try { selected = cumulativeExportScope(reportDate.value, area.value); }
+      catch (error) {
+        exportStatus.append(notice('error', errorMessage(error)));
         return;
       }
-      const [regionCode,districtCode]=area.value?JSON.parse(area.value):['',''];
-      const params = scopeQuery({ from: from.value, to: to.value, regionCode, districtCode });
+      const params = scopeQuery(selected);
       button.disabled = true;
-      workbook.disabled = password.disabled = true;
+      reportDate.disabled = area.disabled = workbook.disabled = password.disabled = true;
       try {
-        const filename = `SMOA-전도일보-${from.value}-${to.value}.xlsx`;
+        const filename = `SMOA-전도일보-${selected.from}.xlsx`;
         const file = workbook.files[0];
         if (file) {
           const body = new FormData();
@@ -637,13 +671,13 @@ export async function mount(ctx) {
         exportStatus.append(notice('error', errorMessage(error)));
       } finally {
         button.disabled = false;
-        workbook.disabled = false;
+        reportDate.disabled = area.disabled = workbook.disabled = false;
         password.disabled = !workbook.files.length;
       }
-    } }, field('반영 범위',area),field('시작일', from), field('종료일', to), fileField, passwordField, button);
-    ctx.viewState?.bind('daily.export.filters',{from,to,area});
+    } }, field('반영 범위',area),field('반영할 일보 일자', reportDate), fileField, passwordField, button);
+    ctx.viewState?.bind('daily.export.single-day.filters',{area});
     return h('section', { id: 'daily-export', class: 'panel daily-report-section' }, heading('누적 엑셀'),
-      h('p', { class: 'muted', text: '관리자가 최종 확정한 일자의 모든 구역을 누적 엑셀에 함께 반영합니다. 지역 또는 구역을 선택해 범위를 좁힐 수도 있습니다.' }), form, exportStatus);
+      h('p', { class: 'muted', text: '선택한 하루의 최종 확정 일보만 누적 엑셀에 반영합니다. 지역 또는 구역을 선택해 범위를 좁힐 수 있습니다.' }), form, exportStatus);
   }
 
   async function showReport(id) {

@@ -72,10 +72,7 @@ final class DailyEvangelismRules {
     }
 
     static boolean isReportStage(String stage, List<Stage> stages) {
-        if (blank(stage)) return true;
-        return !List.of("SC", "SD", "신카접수", "신커접수", "신가접수", "신카", "수강신청서", "수신서", "센터등록")
-                .contains(normalized(displayStage(stage, stages)))
-                && !List.of("SC", "SD").contains(normalized(stage));
+        return true;
     }
 
     static String dropReason(String value, boolean required) {

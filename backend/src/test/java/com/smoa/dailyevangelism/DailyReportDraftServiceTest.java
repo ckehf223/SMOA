@@ -110,32 +110,45 @@ class DailyReportDraftServiceTest {
     }
 
     @Test
-    void 신카_센터는_일보와_일보_엑셀에서_빠지며_확정일에도_대상자_관리에서만_수정된다() throws Exception {
-        var form = base(DAY,"가상 별도");
-        var id = Long.parseLong(editor.save(district,"people",null,form));
-        drafts.confirm(admin,scope(DAY));
+    void 신카_센터를_일보에서_입력하고_확정하면_단계와_상신일이_누적에_남는다() throws Exception {
         var all = editor.options(district,"people",DAY,"R1","D1");
         var report = editor.options(district,"dailyEvangelism",DAY,"R1","D1");
         var expected = new DailyEvangelismData.Stage("SC","신카접수");
         assertThat((List<?>) all.get("stages")).anyMatch(expected::equals);
-        assertThat((List<?>) report.get("stages")).noneMatch(expected::equals);
-        var bad = base(NEXT,"가상 별도");
-        bad.put("stageCode","SC");
-        assertThatThrownBy(() -> drafts.saveForm(district,null,bad)).isInstanceOf(ApiException.class)
-                .extracting("code").isEqualTo("INVALID_REPORT_CODE");
+        assertThat((List<?>) report.get("stages")).anyMatch(expected::equals)
+                .anyMatch(new DailyEvangelismData.Stage("SD","센터등록")::equals);
+        var form = base(DAY,"가상 신카");
         form.put("stageCode","SC");
         form.put("cardReceivedDate",DAY);
-        form.put("revision",editor.read(district,"people","R1","D1",id).get("revision").toString());
-        editor.save(district,"people",id,form);
+        var temporary = Long.parseLong(drafts.saveForm(district,null,form));
+        assertThat(drafts.readForm(district,DAY,"R1","D1",temporary)).containsEntry("cardReceivedDate",DAY);
+        drafts.confirm(admin,scope(DAY));
+        var id = repo.targets(KEY,LocalDate.parse(DAY)).stream().filter(row->row.name().equals("가상 신카")).findFirst().orElseThrow().id();
         assertThat(editor.read(district,"people","R1","D1",id)).containsEntry("stageCode","SC").containsEntry("cardReceivedDate",DAY);
+        var current=drafts.context(district,NEXT,"R1","D1").targets().stream().filter(row->row.personId().equals(Long.toString(id))).findFirst().orElseThrow();
+        drafts.change(district,Long.toString(id),new UpdateTargetRequest(NEXT,"R1","D1","센터등록",null,current.revision()),false);
+        drafts.confirm(admin,scope(NEXT));
+        assertThat(editor.read(district,"people","R1","D1",id)).containsEntry("stageCode","SD").containsEntry("centerRegisteredDate",NEXT);
         assertThat(drafts.context(district,DAY,"R1","D1").targets()).filteredOn(row -> row.personId().equals(Long.toString(id)))
-                .extracting(DailyEvangelismData.Target::stageCode).containsExactly("CB");
-        assertThat(drafts.context(district,NEXT,"R1","D1").targets()).noneMatch(row -> row.personId().equals(Long.toString(id)));
-        form.put("stageCode","SD");form.put("centerRegisteredDate",DAY);
-        form.put("revision",editor.read(admin,"people","R1","D1",id).get("revision").toString());
-        editor.save(admin,"people",id,form);
-        assertThat(drafts.context(district,DAY,"R1","D1").targets()).filteredOn(row -> row.personId().equals(Long.toString(id)))
-                .extracting(DailyEvangelismData.Target::stageCode).containsExactly("CB");
+                .extracting(DailyEvangelismData.Target::stageCode).containsExactly("SC");
+        assertThat(drafts.context(district,NEXT,"R1","D1").targets()).filteredOn(row -> row.personId().equals(Long.toString(id)))
+                .extracting(DailyEvangelismData.Target::stageCode).containsExactly("SD");
+        var correction=base(NEXT,"가상 신카");correction.put("stageCode","SC");correction.put("cardReceivedDate",NEXT);
+        correction.put("revision",editor.read(district,"people","R1","D1",id).get("revision").toString());
+        assertThatThrownBy(()->editor.save(district,"people",id,correction)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("REPORT_CONFIRMED");
+        repo.setFinalized("R1",LocalDate.parse(DAY),true,com.smoa.audit.AuditStamp.system());
+        repo.setFinalized("R1",LocalDate.parse(NEXT),true,com.smoa.audit.AuditStamp.system());
+        byte[] first=daily.export(admin,DAY,DAY,"R1","D1");
+        byte[] applied=daily.applyWorkbook(admin,NEXT,NEXT,"R1","D1",new ByteArrayInputStream(first),"");
+        try(var book=new XSSFWorkbook(new ByteArrayInputStream(applied))) {
+            var sheet=book.getSheet("교사DB");
+            var columns=new HashMap<String,Integer>();sheet.getRow(0).forEach(cell->columns.put(cell.toString(),cell.getColumnIndex()));
+            assertThat(sheet.getLastRowNum()).isOne();
+            assertThat(sheet.getRow(1).getCell(columns.get("현재단계")).getStringCellValue()).isEqualTo("센터등록");
+            assertThat(sheet.getRow(1).getCell(columns.get("신카접수")).getLocalDateTimeCellValue().toLocalDate()).isEqualTo(LocalDate.parse(DAY));
+            assertThat(sheet.getRow(1).getCell(columns.get("센터등록")).getLocalDateTimeCellValue().toLocalDate()).isEqualTo(LocalDate.parse(NEXT));
+        }
     }
 
     @Test

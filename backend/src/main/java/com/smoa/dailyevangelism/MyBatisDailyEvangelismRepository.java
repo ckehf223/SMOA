@@ -53,7 +53,8 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         var parameters = query(district, date, date);
         parameters.put("rosterSort", reference.hasRosterSort());
         return mapper.roster(parameters).stream().map(row -> new Employee(
-                number(row, "employeeId"), text(row, "name"), text(row, "className"))).toList();
+                number(row, "employeeId"), text(row, "name"), text(row, "className"), text(row,"titleName")))
+                .sorted(ActivityRosterOrder.employees()).toList();
     }
 
     @Override public void lockDeletionWrites() { recordMapper.lockBusinessWrites(compatibilityKey,AuditStamp.current()); }
@@ -151,7 +152,8 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         parameters.put("rosterSort", reference.hasRosterSort());
         return mapper.activity(parameters).stream().map(row -> new RecordedActivity(
                 storedDate(row.get("date")), number(row, "employeeId"), text(row, "name"), text(row, "className"),
-                status(row.get("status")))).filter(row -> row.date() != null && row.status() >= 1).toList();
+                status(row.get("status")),text(row,"titleName"))).filter(row -> row.date() != null && row.status() >= 1)
+                .sorted(ActivityRosterOrder.activities()).toList();
     }
 
     @Override
@@ -448,6 +450,7 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         values.put("preserveLifecycle",input.preserveLifecycle());
         values.put("dropReason", input.dropReason());
         values.put("teacher",input.teacher());
+        values.put("clearedMilestones",input.clearedMilestones());
         values.put("stamp", stamp);
         values.put("kind", drop ? "DROP" : "STAGE");
         if (input.restore()) {
@@ -473,11 +476,19 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         includeIntroducerSnapshot(values);
         var historical = mapper.listHistoricalChanges(values).stream();
         var recorded = hasJournal ? mapper.listChanges(values).stream() : java.util.stream.Stream.<Map<String, Object>>empty();
-        return java.util.stream.Stream.concat(historical, recorded).map(row -> new Change(
+        var sourceRows=java.util.stream.Stream.concat(historical,recorded).toList();
+        var events=new java.util.ArrayList<Change>();
+        for(var row:sourceRows) {
+            var event=new Change(
                 storedDate(row.get("date")), Long.toString(number(row, "personId")), text(row, "name"), text(row, "action"),
                 text(row, "fromStage"), text(row, "toStage"), text(row, "dropReason"), text(row, "employeeName"),
-                text(row, "className"), storedDate(row.get("findDate")), text(row, "type1"), text(row, "type2")))
-                .filter(row -> row.date() != null).sorted(java.util.Comparator.comparing(Change::date)).toList();
+                text(row, "className"), storedDate(row.get("findDate")), text(row, "type1"), text(row, "type2"));
+            if(event.date()==null)continue;
+            var effective=DailyTargetHistory.effectiveChange(event,row);
+            if(effective==null)continue;
+            events.add(effective);
+        }
+        return DailyTargetHistory.uniqueChanges(events).stream().sorted(java.util.Comparator.comparing(Change::date)).toList();
     }
 
     @Override

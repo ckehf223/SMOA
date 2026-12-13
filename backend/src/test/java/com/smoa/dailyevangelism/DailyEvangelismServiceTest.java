@@ -16,7 +16,6 @@ import org.apache.poi.poifs.filesystem.FileMagic;
 import org.apache.poi.poifs.filesystem.POIFSFileSystem;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellType;
-import org.apache.poi.ss.usermodel.DateUtil;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
@@ -172,7 +171,9 @@ class DailyEvangelismServiceTest {
             assertThat(cell(finding, 1, "탈락일").getLocalDateTimeCellValue().toLocalDate()).isEqualTo(LocalDate.parse(DAY));
             var teacherDate = cell(teacher, 1, "합B");
             assertThat(teacherDate.getCellType()).isEqualTo(CellType.NUMERIC);
-            assertThat(DateUtil.isCellDateFormatted(teacherDate)).isTrue();
+            // POI's date-format heuristic does not recognize Korean literal month/day formats.
+            // Verify the numeric Excel date and the intended visible format directly.
+            assertThat(teacherDate.getCellStyle().getDataFormatString()).isEqualTo("m\"월\" d\"일\"");
             assertThat(teacherDate.getLocalDateTimeCellValue().toLocalDate()).isEqualTo(LocalDate.parse(DAY));
             assertThat(teacher.getRow(0).getCell(30).getCellFormula()).isEqualTo("1+1");
             assertThat(book.getSheet("SMOA 반영 확인")).isNull();
@@ -213,11 +214,13 @@ class DailyEvangelismServiceTest {
     }
 
     @Test
-    void 활동수에_날짜_열이_없으면_여러_업무일의_기록을_덮어쓰지_않는다() throws Exception {
+    void 누적은_보고일_하루만_내려받거나_반영한다() throws Exception {
         save("2026-11-29", new ActivityInput("101", 1));
         save(DAY, new ActivityInput("101", 3));
         confirm(PREVIOUS);
         confirm(DAY);
+        assertThatThrownBy(()->service.export(administrator,PREVIOUS,DAY,"R1","D1"))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("INVALID_REPORT_RANGE");
         byte[] base;
         try (var book = new XSSFWorkbook(); var bytes = new ByteArrayOutputStream()) {
             headers(book.createSheet("활동수"), "부", "구역", "반", "이름", "활동여부", "note");
@@ -228,7 +231,7 @@ class DailyEvangelismServiceTest {
             base = bytes.toByteArray();
         }
         assertThatThrownBy(() -> apply(base, null, "2026-11-29", DAY))
-                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("WORKBOOK_DATE_REQUIRED");
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("INVALID_REPORT_RANGE");
         try (var book = new XSSFWorkbook(new ByteArrayInputStream(apply(base, null, DAY, DAY)))) {
             assertThat(cell(book.getSheet("활동수"), 1, "활동여부").getNumericCellValue()).isEqualTo(3);
         }

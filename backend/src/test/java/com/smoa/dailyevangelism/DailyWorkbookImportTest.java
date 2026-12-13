@@ -65,8 +65,8 @@ class DailyWorkbookImportTest {
             Map.of("id","3","district","D","name","현재이름"),Map.of("id","4","district","E","name","이전이름"),
             Map.of("id","5","district","D","name","첫별칭"),Map.of("id","6","district","D","name","둘별칭")));
         var roster=importer.members(grant,day,"R");
-        assertThat(roster).extracting(DailyWorkbookImport.Member::id).containsExactly("2","3","4","5");
-        assertThat(roster).extracting(DailyWorkbookImport.Member::name).containsExactly("현재이름","현재이름","이전이름","통합이름");
+        assertThat(roster).extracting(DailyWorkbookImport.Member::id).containsExactly("5","2","3","4");
+        assertThat(roster).extracting(DailyWorkbookImport.Member::name).containsExactly("통합이름","현재이름","현재이름","이전이름");
     }
 
     @Test void firstManpikInEitherSheetCreatesOneTargetWithSameFindingAndManpikDateAndSuffixOwner() {

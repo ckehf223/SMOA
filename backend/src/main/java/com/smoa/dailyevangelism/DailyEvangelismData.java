@@ -71,12 +71,23 @@ public final class DailyEvangelismData {
             this(id,employeeId,name,employeeName,className,stageCode,findDate,failDate,failReason,source,revision,type1,type2,null);
         }
     }
-    record Employee(long id, String name, String className) {}
-    record RecordedActivity(LocalDate date, long employeeId, String name, String className, int status) {}
+    record Employee(long id, String name, String className, String titleName) {
+        Employee { titleName=java.util.Objects.toString(titleName,""); }
+        Employee(long id, String name, String className) { this(id,name,className,null); }
+    }
+    record RecordedActivity(LocalDate date, long employeeId, String name, String className, int status, String titleName) {
+        RecordedActivity(LocalDate date, long employeeId, String name, String className, int status) {
+            this(date,employeeId,name,className,status,null);
+        }
+    }
     record NewPerson(DistrictKey district, LocalDate date, Employee employee, String name, String stageCode,
             LocalDate findDate, String type1, String type2) {}
     record TargetChange(DistrictKey district, LocalDate date, Person person, String nextStage, String dropReason,
-            boolean preserveStage, boolean preserveLifecycle, boolean restore, String teacher) {
+            boolean preserveStage, boolean preserveLifecycle, boolean restore, String teacher, Map<String,String> clearedMilestones) {
+        TargetChange(DistrictKey district, LocalDate date, Person person, String nextStage, String dropReason,
+                boolean preserveStage, boolean preserveLifecycle, boolean restore, String teacher) {
+            this(district,date,person,nextStage,dropReason,preserveStage,preserveLifecycle,restore,teacher,Map.of());
+        }
         TargetChange(DistrictKey district, LocalDate date, Person person, String nextStage, String dropReason,
                 boolean preserveStage, boolean preserveLifecycle, boolean restore) {
             this(district,date,person,nextStage,dropReason,preserveStage,preserveLifecycle,restore,null);

@@ -28,7 +28,11 @@ import com.smoa.reference.MemberNames;
 @Service
 @Profile({"local","prod"})
 public class DailyWorkbookImport {
-    public record Member(String id,String name,String className,String region,String district,String districtName,int status) {}
+    public record Member(String id,String name,String className,String region,String district,String districtName,int status,String titleName) {
+        public Member(String id,String name,String className,String region,String district,String districtName,int status) {
+            this(id,name,className,region,district,districtName,status,null);
+        }
+    }
     public record Result(String sheet,int row,String name,String district,String action,String detail,String dropReason) {}
     public record View(int total,int changes,int skipped,int errors,int warnings,List<Result> rows,String version,
                        Map<String,Map<String,Integer>> sheetCounts) {}
@@ -104,9 +108,11 @@ public class DailyWorkbookImport {
             if(!DailySheets.key(name).equals(DailySheets.key(displayName)) && !currentNames.add(List.of(district,DailySheets.key(displayName))))continue;
             var s=v(row,"status").replace("AT","");
             result.add(new Member(v(row,"id"),displayName,v(row,"className"),region,district,
-                    labels.getOrDefault(district,"지역장가편"),s.matches("[1-4]")?Integer.parseInt(s):0));
+                    labels.getOrDefault(district,"지역장가편"),s.matches("[1-4]")?Integer.parseInt(s):0,v(row,"titleName")));
         }
-        return result;
+        return result.stream().sorted(Comparator.comparingInt((Member row)->row.district().isBlank()?-1:ActivityRosterOrder.number(row.districtName()))
+                .thenComparingInt(row->ActivityRosterOrder.roleRank(row.titleName())).thenComparing(Member::name,ActivityRosterOrder::names)
+                .thenComparing(Member::id)).toList();
     }
     @Transactional(readOnly=true)
     public View preview(AccessGrant g,Data data,String region) { return plan(g,data,region).view(); }
@@ -183,6 +189,8 @@ public class DailyWorkbookImport {
         if(password.length()>256 || (bytes!=null && (bytes.length>15*1024*1024 || bytes.length<4)))throw DailySheets.invalid("15MB 이하의 누적 XLSX를 선택하세요.");
         if(bytes!=null && bytes[0]=='P' && bytes[1]=='K')DailySheets.checkZip(bytes);
         var groups=new ArrayList<DailyEvangelismWorkbook.Input>();
+        var workbookCodes=new WorkbookCodeNames(repo::codes);
+        var roster=members(g,data.date(),region);
         var scopes=new ArrayList<>(daily.districts(g).stream().filter(d->d.regionCode().equals(region)).toList());
         if(g.scope().type()==ScopeType.ALL && !scopes.isEmpty())scopes.add(new DailyEvangelismData.DistrictOption(region,"_DIRECT","지역장가편",scopes.getFirst().regionName()));
         for(var d:scopes) {
@@ -192,11 +200,15 @@ public class DailyWorkbookImport {
                 if(!eq(e.district(),d.name())&&!eq(e.district(),d.districtCode()))continue;
                 if(e.sheet().equals(DailySheets.ACTIVITY)){
                     if(!e.get("활동여부").matches("[1-4]"))throw DailySheets.invalid("활동 여부는 1~4여야 합니다.");
-                    activity.add(new DailyEvangelismData.RecordedActivity(data.date(),0,e.get("이름"),e.get("반"),Integer.parseInt(e.get("활동여부"))));continue;
+                    var matching=roster.stream().filter(member->eq(member.district(),d.districtCode()) && eq(member.name(),e.get("이름"))).toList();
+                    String title=matching.size()==1?matching.getFirst().titleName():"";
+                    activity.add(new DailyEvangelismData.RecordedActivity(data.date(),0,e.get("이름"),workbookCodes.value("PS02",e.get("반")),Integer.parseInt(e.get("활동여부")),title));continue;
                 }
-                targets.add(e);
+                targets.add(workbookCodes.entry(e));
             }
-            if(!activity.isEmpty()||!targets.isEmpty())groups.add(new DailyEvangelismWorkbook.Input(d,activity,new Data(data.date(),targets),fromClean));
+            if(!activity.isEmpty()||!targets.isEmpty())groups.add(new DailyEvangelismWorkbook.Input(d,activity,new Data(data.date(),targets),fromClean)
+                    .withRoster(roster.stream().filter(member->eq(member.district(),d.districtCode()))
+                            .map(member->new DailyEvangelismData.Employee(Long.parseLong(member.id()),member.name(),member.className(),member.titleName())).toList()));
         }
         if(groups.isEmpty())throw DailySheets.invalid("누적할 기록이 없습니다.");
         return bytes==null ? DailyEvangelismWorkbook.create(groups)

@@ -22,10 +22,14 @@ import org.apache.poi.poifs.filesystem.POIFSFileSystem;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.CellType;
+import org.apache.poi.ss.usermodel.CellCopyPolicy;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.ss.usermodel.DateUtil;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.HorizontalAlignment;
+import org.apache.poi.ss.usermodel.VerticalAlignment;
+import org.apache.poi.xssf.usermodel.XSSFCell;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.http.HttpStatus;
 
@@ -33,13 +37,15 @@ import com.smoa.common.ApiException;
 import com.smoa.imports.DailySheets;
 import com.smoa.dailyevangelism.DailyEvangelismData.Change;
 import com.smoa.dailyevangelism.DailyEvangelismData.DistrictOption;
+import com.smoa.dailyevangelism.DailyEvangelismData.Employee;
 import com.smoa.dailyevangelism.DailyEvangelismData.RecordedActivity;
 
 final class DailyEvangelismWorkbook {
     private static final List<String> ACTIVITY = List.of("지역", "구역", "반", "이름", "활동여부", "일자", "구성원ID");
     private static final List<String> TARGET = List.of("지역", "구역", "반", "대상자", "인도자", "분류1", "분류2", "현재단계",
             "찾B", "콜링", "만픽", "찾A", "합B", "합A", "영따", "복음방", "신카접수", "센터등록", "입교",
-            "탈락일", "탈락사유", "대상자ID", "도구", "성별", "나이", "거주지", "찾기장소", "찾기시간", "상담사","연락처");
+            "탈락일", "탈락사유", "대상자ID", "도구", "성별", "나이", "거주지", "찾기장소", "찾기시간", "상담사","교사지역","교사구역","교사반","연락처");
+    private static final List<String> TEACHER_DETAILS = List.of("상담사","교사지역","교사구역","교사반");
     private static final List<String> CHANGES = List.of("일자", "지역", "구역", "대상자ID", "대상자", "인도자", "변경구분",
             "이전단계", "변경단계", "탈락사유");
     private static final List<String> FINDING_STAGES = List.of("찾b", "콜링", "만픽", "찾a");
@@ -71,14 +77,19 @@ final class DailyEvangelismWorkbook {
     }
 
     record Input(DistrictOption district,List<RecordedActivity> activity,List<Change> changes,
-            Map<Change,Map<String,String>> details,DailySheets.Data converted,boolean fromClean) {
+            Map<Change,Map<String,String>> details,DailySheets.Data converted,boolean fromClean,List<Employee> roster) {
+        Input(DistrictOption district,List<RecordedActivity> activity,List<Change> changes,
+                Map<Change,Map<String,String>> details,DailySheets.Data converted,boolean fromClean) {
+            this(district,activity,changes,details,converted,fromClean,List.of());
+        }
         Input(DistrictOption district,List<RecordedActivity> activity,List<Change> changes,Map<Change,Map<String,String>> details) {
-            this(district,activity,changes,details,null,false);
+            this(district,activity,changes,details,null,false,List.of());
         }
         Input(DistrictOption district,List<RecordedActivity> activity,DailySheets.Data converted,boolean fromClean) {
-            this(district,activity,List.of(),Map.of(),converted,fromClean);
+            this(district,activity,List.of(),Map.of(),converted,fromClean,List.of());
         }
         boolean finalized() {return converted==null;}
+        Input withRoster(List<Employee> value) {return new Input(district,activity,changes,details,converted,fromClean,List.copyOf(value));}
     }
 
     static byte[] apply(InputStream input,String password,List<Input> groups) throws IOException {
@@ -98,10 +109,136 @@ final class DailyEvangelismWorkbook {
     }
 
     private static void applyGroups(XSSFWorkbook book,List<Input> groups,boolean newWorkbook) {
-        for (var group : groups) {
+        for (var group : ActivityRosterOrder.sortedGroups(groups)) {
             applyRows(book,group,newWorkbook);
             if (group.finalized()) updateHistory(book,group.district(),group.changes());
         }
+        applyRegionalLeader(book,groups);
+        orderActivityRows(book,groups);
+        book.setForceFormulaRecalculation(true);
+    }
+
+    private static void applyRegionalLeader(XSSFWorkbook book,List<Input> groups) {
+        var leader=ActivityRosterOrder.regionalLeader(groups);
+        if(leader==null) return;
+        var attendance=new Table(book.getSheet("활동수"),List.of("구역","이름","활동여부"),new LinkedHashMap<>());
+        var matches=new ArrayList<Row>();
+        for(Row row:attendance.sheet) if(row.getRowNum()>attendance.headerRow
+                && normalized(attendance.text(row,"이름")).equals(normalized(leader.name()))
+                && normalized(attendance.text(row,"구역")).equals(normalized(leader.district()))) matches.add(row);
+        Row row;
+        if(matches.isEmpty())row=attendance.addRow();
+        else {
+            row=matches.stream().filter(value->"1".equals(normalized(attendance.text(value,"반")).replaceFirst("^(\\d+)반$","$1")))
+                    .min(java.util.Comparator.comparingInt(Row::getRowNum)).orElse(matches.getFirst());
+            if(matches.size()>1&&!mergeLeaderRows(attendance,row,matches)) {
+                workbookWarning(book,"활동수 · 중복 지역장 행의 추가 정보·수식·주석이 달라 기존 행을 보존했습니다. 지역장 행을 확인해 주세요.");return;
+            }
+        }
+        attendance.put(row,"지역",leader.region());attendance.put(row,"구역",leader.district());
+        attendance.put(row,"반",Integer.parseInt(leader.className()));attendance.put(row,"이름",leader.name());attendance.put(row,"활동여부",leader.status());
+        groups.stream().flatMap(group->java.util.stream.Stream.concat(group.activity().stream().map(RecordedActivity::date),
+                group.converted()==null?group.changes().stream().map(Change::date):java.util.stream.Stream.of(group.converted().date())))
+                .max(LocalDate::compareTo).ifPresent(day->attendance.put(row,"일자",day));
+    }
+
+    private static boolean mergeLeaderRows(Table table,Row selected,List<Row> matches) {
+        var known=ACTIVITY.stream().map(DailyEvangelismWorkbook::header).map(table.columns::get).filter(java.util.Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+        var values=new LinkedHashMap<Integer,Cell>();
+        for(Row row:matches)for(Cell cell:row) {
+            if(cell.getCellType()==CellType.FORMULA||cell.getCellComment()!=null||cell.getHyperlink()!=null)return false;
+            if(known.contains(cell.getColumnIndex())||cell.getCellType()==CellType.BLANK||cell.toString().isBlank())continue;
+            var previous=values.putIfAbsent(cell.getColumnIndex(),cell);
+            if(previous!=null&&!sameCellValue(previous,cell))return false;
+        }
+        // Copy missing extra information before clearing any duplicate identity. Extra cells in
+        // the original duplicate row remain untouched, including their styles and annotations.
+        for(var entry:values.entrySet()) {
+            var target=selected.getCell(entry.getKey());
+            if(target!=null&&target.getCellType()!=CellType.BLANK&&!target.toString().isBlank())continue;
+            Cell source=entry.getValue();
+            target=selected.getCell(entry.getKey(),Row.MissingCellPolicy.CREATE_NULL_AS_BLANK);
+            target.setCellStyle(source.getCellStyle());
+            switch(source.getCellType()) {
+                case NUMERIC->target.setCellValue(source.getNumericCellValue());
+                case BOOLEAN->target.setCellValue(source.getBooleanCellValue());
+                case ERROR->target.setCellErrorValue(source.getErrorCellValue());
+                case STRING->target.setCellValue(source.getRichStringCellValue());
+                default->target.setBlank();
+            }
+        }
+        for(Row row:matches)if(row!=selected)for(int column:known) {
+            Cell cell=row.getCell(column);if(cell!=null)cell.setBlank();
+        }
+        return true;
+    }
+
+    private static boolean sameCellValue(Cell left,Cell right) {
+        if(left.getCellType()!=right.getCellType())return false;
+        return switch(left.getCellType()) {
+            case NUMERIC->Double.compare(left.getNumericCellValue(),right.getNumericCellValue())==0;
+            case BOOLEAN->left.getBooleanCellValue()==right.getBooleanCellValue();
+            case ERROR->left.getErrorCellValue()==right.getErrorCellValue();
+            default->left.toString().equals(right.toString());
+        };
+    }
+
+    private static void orderActivityRows(XSSFWorkbook book,List<Input> groups) {
+        var sheet=book.getSheet("활동수");
+        var table=new Table(sheet,List.of("구역","이름","활동여부"),new LinkedHashMap<>());
+        var rows=new ArrayList<Row>();
+        for(Row row:sheet) if(row.getRowNum()>table.headerRow && !blankCell(table.text(row,"이름"))) rows.add(row);
+        if(rows.size()<2) return;
+        var metadata=new java.util.HashMap<String,String>();
+        for(var group:groups) {
+            for(var person:group.roster()) metadata.put(activityKey(group.district().regionName(),group.district().name(),person.name(),person.className()),person.titleName());
+            for(var activity:group.activity()) metadata.putIfAbsent(activityKey(group.district().regionName(),group.district().name(),activity.name(),activity.className()),activity.titleName());
+        }
+        var leader=ActivityRosterOrder.regionalLeader(groups);
+        java.util.function.Predicate<Row> regional=row->leader!=null
+                && normalized(table.text(row,"이름")).equals(normalized(leader.name()))
+                && normalized(table.text(row,"구역")).equals(normalized(leader.district()));
+        var ordered=rows.stream().sorted((left,right)->{
+            int compared=Boolean.compare(!regional.test(left),!regional.test(right));if(compared!=0)return compared;
+            compared=ActivityRosterOrder.names(table.text(left,"지역"),table.text(right,"지역"));if(compared!=0)return compared;
+            compared=Integer.compare(ActivityRosterOrder.number(table.text(left,"구역")),ActivityRosterOrder.number(table.text(right,"구역")));if(compared!=0)return compared;
+            compared=ActivityRosterOrder.names(table.text(left,"구역"),table.text(right,"구역"));if(compared!=0)return compared;
+            var one=metadata.get(activityKey(table.text(left,"지역"),table.text(left,"구역"),table.text(left,"이름"),table.text(left,"반")));
+            var two=metadata.get(activityKey(table.text(right,"지역"),table.text(right,"구역"),table.text(right,"이름"),table.text(right,"반")));
+            if(one==null&&two==null)return Integer.compare(left.getRowNum(),right.getRowNum());
+            compared=Integer.compare(one==null?4:ActivityRosterOrder.roleRank(one),two==null?4:ActivityRosterOrder.roleRank(two));if(compared!=0)return compared;
+            compared=ActivityRosterOrder.names(table.text(left,"이름"),table.text(right,"이름"));
+            return compared!=0?compared:Integer.compare(left.getRowNum(),right.getRowNum());
+        }).toList();
+        if(java.util.stream.IntStream.range(0,rows.size()).allMatch(index->rows.get(index)==ordered.get(index))) return;
+        var positions=rows.stream().map(Row::getRowNum).toList();
+        if(rows.stream().anyMatch(row->{for(Cell cell:row)if(cell.getCellComment()!=null)return true;return false;})
+                ||sheet.getSheetConditionalFormatting().getNumConditionalFormattings()>0) {
+            workbookWarning(book,"활동수 · 주석 또는 조건부 서식이 있어 값과 서식을 보존하고 정렬은 적용하지 않았습니다.");return;
+        }
+        if(sheet.getMergedRegions().stream().anyMatch(range->positions.stream().anyMatch(index->index>=range.getFirstRow()&&index<=range.getLastRow()))) {
+            workbookWarning(book,"활동수 · 병합된 구성원 행이 있어 값과 서식을 보존하고 정렬은 적용하지 않았습니다.");return;
+        }
+        String temporary="SMOA 활동 정렬";int suffix=0;
+        while(book.getSheet(temporary)!=null)temporary="SMOA 활동 정렬 "+(++suffix);
+        var scratch=book.createSheet(temporary);
+        var policy=new CellCopyPolicy.Builder().cellValue(true).cellStyle(true).cellFormula(true).rowHeight(true).mergedRegions(false).build();
+        try {
+            for(Row row:rows) scratch.copyRows(List.of(row),row.getRowNum(),policy);
+            var output=(org.apache.poi.xssf.usermodel.XSSFSheet)sheet;
+            for(int index=0;index<ordered.size();index++) output.copyRows(List.of(scratch.getRow(ordered.get(index).getRowNum())),positions.get(index),policy);
+        } finally {book.removeSheetAt(book.getSheetIndex(scratch));}
+    }
+
+    private static String activityKey(String region,String district,String name,String className) {
+        return normalized(region)+"/"+districtKey(district)+"/"+normalized(name)+"/"+normalized(className).replaceFirst("^(\\d+)반$","$1");
+    }
+
+    private static void workbookWarning(XSSFWorkbook book,String message) {
+        Sheet sheet=book.getSheet("SMOA 반영 확인");if(sheet==null)sheet=makeSheet(book,"SMOA 반영 확인",List.of("검토 사항"));
+        for(Row row:sheet)if(row.getCell(0)!=null&&message.equals(row.getCell(0).toString()))return;
+        append(sheet.createRow(sheet.getLastRowNum()+1),message);
     }
 
     private static void updateHistory(XSSFWorkbook book,DistrictOption district,List<Change> changes) {
@@ -206,7 +343,7 @@ final class DailyEvangelismWorkbook {
         var activity=group.activity();
         var details=group.details();
         boolean finalized=group.finalized();
-        var dateStyles = new LinkedHashMap<Short, CellStyle>();
+        var dateStyles = new LinkedHashMap<String, CellStyle>();
         Table attendance = new Table(book.getSheet("활동수"), List.of("구역", "이름", "활동여부"), dateStyles);
         Table finding = new Table(book.getSheet("찾기DB"), List.of("구역", "대상자", "인도자", "현재단계", "찾B"), dateStyles);
         Table teacher = new Table(book.getSheet("교사DB"), List.of("구역", "대상자", "인도자", "현재단계", "합B"), dateStyles);
@@ -214,7 +351,7 @@ final class DailyEvangelismWorkbook {
         if (!attendance.has("일자") && activity.stream().map(RecordedActivity::date).distinct().limit(2).count() > 1) {
             throw ApiException.badRequest("WORKBOOK_DATE_REQUIRED", "활동수에 날짜 열이 없으면 하루씩 반영해 주세요.");
         }
-        for (RecordedActivity entry : activity) {
+        for (RecordedActivity entry : activity.stream().sorted(ActivityRosterOrder.activities()).toList()) {
             String memberId=entry.employeeId()>0 ? Long.toString(entry.employeeId()) : "";
             List<Row> matches = attendance.matches(district, memberId, entry.name(), null,
                     entry.className(), entry.date());
@@ -245,6 +382,7 @@ final class DailyEvangelismWorkbook {
             boolean isDrop = "DROP".equals(change.action());
             boolean isReturn = returning(change);
             boolean metadataOnly = "DETAIL".equals(change.action());
+            boolean rollback=metadataOnly && "true".equals(details.getOrDefault(change,Map.of()).get("_stageRollback"));
             String stage = isDrop || isReturn ? current : next;
             if (FINDING_STAGES.contains(header(current)) && !isDrop && TEACHER_STAGES.contains(header(next))) {
                 promote(finding, teacher, district, change, current, next, warnings, newWorkbook);
@@ -252,7 +390,7 @@ final class DailyEvangelismWorkbook {
                     var matched=targetMatches(teacher,district,change);
                     if(matched.size()==1 && !teacher.hasLaterMilestone(matched.getFirst(),change.date())
                             && change.date().equals(teacher.readDate(matched.getFirst(),next,change.date())))
-                        addDetails(teacher,matched.getFirst(),details.get(change),finalized);
+                        addDetails(teacher,matched.getFirst(),details.get(change),finalized,next);
                 }
                 continue;
             }
@@ -286,7 +424,7 @@ final class DailyEvangelismWorkbook {
                     describe(selected,row,district,change);
                     selected.put(row,"현재단계",stage);
                     selected.put(row,"찾B",change.findDate());
-                    if (details.containsKey(change)) addDetails(selected,row,details.get(change),finalized);
+                    if (details.containsKey(change)) addDetails(selected,row,details.get(change),finalized,stage);
                 }
                 if (row == null) {
                     warn(warnings, change, "탈락을 반영할 기존 대상자 행을 찾지 못했습니다.");
@@ -297,14 +435,18 @@ final class DailyEvangelismWorkbook {
                 }
                 continue;
             }
+            if (row == null && rollback) {
+                warn(warnings,change,"단계 정정을 반영할 기존 대상자 행을 찾지 못했습니다.");continue;
+            }
             if (row == null) row = selected.addRow();
             boolean later = finalized && selected.hasLaterMilestone(row,change.date());
             if (!later) {
                 describe(selected, row, district, change);
-                if (details.containsKey(change)) addDetails(selected,row,details.get(change),finalized);
+                if (details.containsKey(change)) addDetails(selected,row,details.get(change),finalized,stage);
             }
             if (metadataOnly) {
-                selected.putIfBlank(row,"현재단계",stage);
+                if(rollback && !later) selected.put(row,"현재단계",stage);
+                else selected.putIfBlank(row,"현재단계",stage);
                 selected.putIfBlank(row,"찾B",change.findDate());
             } else recordStage(selected, row, change, next);
         }
@@ -322,24 +464,39 @@ final class DailyEvangelismWorkbook {
         }
     }
 
-    private static void addDetails(Table table,Row row,Map<String,String> fields,boolean finalized) {
-        for(String field:List.of("도구","성별","나이","거주지","찾기장소","찾기시간","상담사")) {
-            if (!fields.containsKey(field)) continue;
-            String value = safe(fields.get(field));
-            if (finalized && value.isBlank()) table.clear(row,field);
-            else if (finalized) table.put(row,field,value);
-            else if (!value.isBlank()) table.putIfBlank(row,field,value);
-        }
+    private static void addDetails(Table table,Row row,Map<String,String> fields,boolean finalized,String stage) {
+        // Existing cumulative workbooks own their descriptive cells. A daily report updates
+        // stage dates; it must not replace a manually registered address, classification or teacher.
+        if (table.isNew(row)) for(String field:List.of("도구","성별","나이","거주지","찾기장소","찾기시간"))
+            if (fields.containsKey(field)) table.putIfBlank(row,field,safe(fields.get(field)));
+        fillTeacher(table,row,fields,stage);
         String phone=fields.getOrDefault("연락처","");
-        if(!phone.isBlank()) table.putIfBlank(row,"연락처",safe(phone));
+        if(table.isNew(row) && !phone.isBlank()) table.putIfBlank(row,"연락처",safe(phone));
         if (finalized && "v1".equals(fields.get("_stageDates"))) {
-            for (String stage:List.of("만픽","찾A","합B","합A","영따","복음방","신카접수","센터등록")) {
-                if (!fields.containsKey(stage)) continue;
-                var value=DailyEvangelismRules.storedDate(fields.get(stage).replace("-",""));
-                if (value==null && !fields.get(stage).isBlank()) throw invalidWorkbook();
-                if (value==null) table.clear(row,stage);
-                else table.put(row,stage,value);
+            for (String milestone:List.of("만픽","찾A","합B","합A","영따","복음방","신카접수","센터등록")) {
+                if (!fields.containsKey(milestone)) continue;
+                var value=DailyEvangelismRules.storedDate(fields.get(milestone).replace("-",""));
+                if (value==null && !fields.get(milestone).isBlank()) throw invalidWorkbook();
+                if (value==null) table.clear(row,milestone);
+                else table.put(row,milestone,value);
             }
+        }
+    }
+
+    static boolean teacherStage(String stage) {
+        String value=header(stage);
+        return "찾a".equals(value)||TEACHER_STAGES.contains(value);
+    }
+
+    static void fillTeacher(Table table,Row row,Map<String,String> fields,String stage) {
+        if (!teacherStage(stage)) return;
+        String existing=table.text(row,"상담사"),incoming=java.util.Objects.toString(fields.get("상담사"),"");
+        if(blankCell(incoming))incoming=java.util.Objects.toString(fields.get("교사명"),"");
+        if(!blankCell(existing)&&!blankCell(incoming)&&!normalized(existing).equals(normalized(incoming)))return;
+        for(String field:TEACHER_DETAILS) {
+            String value=fields.get(field);
+            if (field.equals("상담사") && blankCell(java.util.Objects.toString(value,""))) value=fields.get("교사명");
+            table.putIfBlank(row,field,safe(value));
         }
     }
 
@@ -383,7 +540,7 @@ final class DailyEvangelismWorkbook {
         if(!teacher.hasLaterMilestone(destination,change.date())) {
             for(String step:List.of("찾B","만픽","찾A"))
                 teacher.putIfBlank(destination,step,finding.readDate(source,step,change.date()));
-            for(String field:List.of("반","분류1","분류2","도구","성별","나이","거주지","찾기장소","찾기시간","상담사","연락처"))
+            for(String field:List.of("반","분류1","분류2","도구","성별","나이","거주지","찾기장소","찾기시간","상담사","교사지역","교사구역","교사반","연락처"))
                 teacher.putIfBlank(destination,field,finding.text(source,field));
             describe(teacher, destination, district, change);
         }
@@ -396,14 +553,15 @@ final class DailyEvangelismWorkbook {
     }
 
     private static void describe(Table table, Row row, DistrictOption district, Change change) {
-        table.put(row, "지역", district.regionName());
-        table.put(row, "구역", district.name());
-        table.put(row, "반", change.className());
-        table.put(row, "대상자", safe(change.name()));
-        table.put(row, "인도자", safe(change.employeeName()));
-        table.put(row, "분류1", change.type1());
-        table.put(row, "분류2", change.type2());
-        table.put(row, "대상자ID", change.personId());
+        if (!table.isNew(row)) return;
+        table.putIfBlank(row, "지역", district.regionName());
+        table.putIfBlank(row, "구역", district.name());
+        table.putIfBlank(row, "반", change.className());
+        table.putIfBlank(row, "대상자", safe(change.name()));
+        table.putIfBlank(row, "인도자", safe(change.employeeName()));
+        table.putIfBlank(row, "분류1", change.type1());
+        table.putIfBlank(row, "분류2", change.type2());
+        table.putIfBlank(row, "대상자ID", change.personId());
     }
 
     private static void recordStage(Table table, Row row, Change change, String stage) {
@@ -433,8 +591,14 @@ final class DailyEvangelismWorkbook {
 
     private static Sheet makeSheet(XSSFWorkbook book, String name, List<String> columns) {
         Sheet sheet = book.createSheet(name);
+        var body=book.createCellStyle();
+        body.setAlignment(HorizontalAlignment.CENTER);
+        body.setVerticalAlignment(VerticalAlignment.CENTER);
         append(sheet.createRow(0), columns.toArray());
-        for (int index = 0; index < columns.size(); index++) sheet.setColumnWidth(index, 16 * 256);
+        for (int index = 0; index < columns.size(); index++) {
+            sheet.setColumnWidth(index, 16 * 256);
+            sheet.setDefaultColumnStyle(index,body);
+        }
         sheet.createFreezePane(0, 1);
         return sheet;
     }
@@ -453,7 +617,8 @@ final class DailyEvangelismWorkbook {
     }
 
     private static void write(Cell cell, Object value) {
-        if (value instanceof Number n) cell.setCellValue(n.doubleValue());
+        if (value==null || blankCell(value.toString())) cell.setBlank();
+        else if (value instanceof Number n) cell.setCellValue(n.doubleValue());
         else cell.setCellValue(value.toString());
     }
 
@@ -470,10 +635,11 @@ final class DailyEvangelismWorkbook {
         private final Sheet sheet;
         private final int headerRow;
         private final Map<String, Integer> columns;
-        private final Map<Short, CellStyle> dateStyles;
+        private final Map<String, CellStyle> dateStyles;
+        private final java.util.Set<Integer> addedRows=new java.util.HashSet<>();
         private final DataFormatter format = new DataFormatter(Locale.KOREAN);
 
-        Table(Sheet sheet, List<String> required, Map<Short, CellStyle> dateStyles) {
+        Table(Sheet sheet, List<String> required, Map<String, CellStyle> dateStyles) {
             this.sheet = sheet;
             this.dateStyles = dateStyles;
             if (sheet == null) {
@@ -523,7 +689,80 @@ final class DailyEvangelismWorkbook {
         }
 
         Row addRow() {
-            return sheet.createRow(sheet.getLastRowNum() + 1);
+            String main=has("대상자")?"대상자":"이름";
+            int last=headerRow;
+            for(int index=headerRow+1;index<=sheet.getLastRowNum();index++) {
+                Row row=sheet.getRow(index);
+                if(row!=null && !blankCell(text(row,main))) last=index;
+            }
+            int next=last+1;
+            var writable=java.util.stream.Stream.concat(TARGET.stream(),ACTIVITY.stream()).map(DailyEvangelismWorkbook::header)
+                    .collect(java.util.stream.Collectors.toSet());
+            while(next<=sheet.getLastRowNum()) {
+                Row candidate=sheet.getRow(next);
+                if(candidate==null || columns.entrySet().stream().filter(column->writable.contains(column.getKey())).allMatch(column->{
+                    Cell cell=candidate.getCell(column.getValue());
+                    return cell==null || cell.getCellType()!=CellType.FORMULA && blankCell(format.formatCellValue(cell).strip());
+                })) break;
+                next++;
+            }
+            Row row=sheet.getRow(next);
+            boolean created=row==null;
+            if(created) row=sheet.createRow(next);
+            Row model=sheet.getRow(last);
+            if(created && last>headerRow && model!=null) row.setHeight(model.getHeight());
+            int width=Math.max(columns.values().stream().mapToInt(Integer::intValue).max().orElse(0)+1,
+                    model==null?0:model.getLastCellNum());
+            for(int col=0;col<width;col++) {
+                Cell cell=row.getCell(col,Row.MissingCellPolicy.CREATE_NULL_AS_BLANK);
+                if (!explicitStyle(cell)) cell.setCellStyle(row.isFormatted()?row.getRowStyle():columnStyle(col,last));
+                final int column=col;
+                boolean editable=columns.entrySet().stream().anyMatch(entry->entry.getValue()==column&&writable.contains(entry.getKey()));
+                if(editable&&cell.getCellType()!=CellType.FORMULA&&blankCell(format.formatCellValue(cell).strip()))cell.setBlank();
+            }
+            addedRows.add(next);
+            extendRanges(next);
+            return row;
+        }
+
+        boolean isNew(Row row) {return addedRows.contains(row.getRowNum());}
+
+        private boolean explicitStyle(Cell cell) {
+            return cell instanceof XSSFCell value && value.getCTCell().isSetS();
+        }
+
+        private CellStyle columnStyle(int col,int before) {
+            for(int index=Math.min(before,sheet.getLastRowNum());index>headerRow;index--) {
+                Row row=sheet.getRow(index);Cell sample=row==null?null:row.getCell(col);
+                if(sample!=null && explicitStyle(sample)) return sample.getCellStyle();
+            }
+            CellStyle column=sheet.getColumnStyle(col);
+            if(column!=null) return column;
+            var centered=sheet.getWorkbook().createCellStyle();
+            centered.setAlignment(HorizontalAlignment.CENTER);centered.setVerticalAlignment(VerticalAlignment.CENTER);
+            sheet.setDefaultColumnStyle(col,centered);
+            return centered;
+        }
+
+        private void extendRanges(int lastRow) {
+            var worksheet=((org.apache.poi.xssf.usermodel.XSSFSheet)sheet).getCTWorksheet();
+            if(worksheet.isSetAutoFilter()) {
+                var filter=worksheet.getAutoFilter();filter.setRef(extendedRange(filter.getRef(),lastRow));
+            }
+            for(var table:((org.apache.poi.xssf.usermodel.XSSFSheet)sheet).getTables()) {
+                var xml=table.getCTTable();
+                if(xml.getTotalsRowCount()>0 && lastRow>=table.getEndRowIndex())
+                    throw ApiException.badRequest("INVALID_REPORT_WORKBOOK","누적 엑셀 표의 합계 행 위에 빈 행을 만들어 주세요.");
+                xml.setRef(extendedRange(xml.getRef(),lastRow));
+                if(xml.isSetAutoFilter()) xml.getAutoFilter().setRef(extendedRange(xml.getAutoFilter().getRef(),lastRow));
+            }
+        }
+
+        private String extendedRange(String ref,int row) {
+            if(ref==null || ref.isBlank()) return ref;
+            var range=org.apache.poi.ss.util.CellRangeAddress.valueOf(ref);
+            if(range.getFirstRow()!=headerRow || row<=range.getLastRow()) return ref;
+            range.setLastRow(row);return range.formatAsString();
         }
 
         boolean has(String input) {
@@ -622,19 +861,21 @@ final class DailyEvangelismWorkbook {
         }
 
         void put(Row row, String label, Object value) {
-            if (value == null || value.toString().isBlank()) return;
+            if (value == null || blankCell(value.toString())) return;
             Integer index = columns.get(header(label));
             if (index == null) return;
             Cell cell = row.getCell(index, Row.MissingCellPolicy.CREATE_NULL_AS_BLANK);
             if (cell.getCellType() == CellType.FORMULA) return;
+            if (!explicitStyle(cell)) cell.setCellStyle(row.isFormatted()?row.getRowStyle():columnStyle(index,row.getRowNum()-1));
             if (value instanceof LocalDate date) {
                 CellStyle source = cell.getCellStyle();
-                if (!DateUtil.isADateFormat(source.getDataFormat(), source.getDataFormatString())) {
-                    cell.setCellStyle(dateStyles.computeIfAbsent(source.getIndex(), unused -> {
+                if (!dateStyle(source)) {
+                    String dateFormat=columnDateFormat(index);
+                    cell.setCellStyle(dateStyles.computeIfAbsent(source.getIndex()+":"+dateFormat, unused -> {
                         var book = sheet.getWorkbook();
                         var style = book.createCellStyle();
                         style.cloneStyleFrom(source);
-                        style.setDataFormat(book.createDataFormat().getFormat("yyyy-mm-dd"));
+                        style.setDataFormat(book.createDataFormat().getFormat(dateFormat));
                         return style;
                     }));
                 }
@@ -642,6 +883,30 @@ final class DailyEvangelismWorkbook {
             } else {
                 write(cell, value);
             }
+        }
+
+        private String columnDateFormat(int index) {
+            CellStyle column=sheet.getColumnStyle(index);
+            if(column!=null && dateStyle(column)) return column.getDataFormatString();
+            String fallback=null;
+            for(int i=headerRow+1;i<=sheet.getLastRowNum();i++) {
+                Row row=sheet.getRow(i);Cell cell=row==null?null:row.getCell(index);
+                if(cell==null) continue;
+                var style=cell.getCellStyle();
+                if(!dateStyle(style))continue;
+                if(cell.getCellType()==CellType.NUMERIC) return style.getDataFormatString();
+                if(fallback==null) fallback=style.getDataFormatString();
+            }
+            return fallback==null?"m\"월\" d\"일\"":fallback;
+        }
+
+        private boolean dateStyle(CellStyle style) {
+            if(DateUtil.isADateFormat(style.getDataFormat(),style.getDataFormatString()))return true;
+            // POI does not recognize some Korean date formats with a text section (;@).
+            // Detect date tokens outside literals, escaped characters and locale/color brackets.
+            String format=java.util.Objects.toString(style.getDataFormatString(),"")
+                    .replaceAll("\"[^\"]*\"|\\\\.|\\[[^\\]]*\\]","");
+            return format.matches("(?is).*[yd].*");
         }
 
         void putIfBlank(Row row, String label, Object value) {
@@ -671,7 +936,7 @@ final class DailyEvangelismWorkbook {
             case "활동상태" -> "활동여부";
             case "날짜", "보고일", "활동일자", "활동일" -> "일자";
             case "대상자명" -> "대상자";
-            case "교사","상담사/교사","상담사·교사","상담사/교사명" -> "상담사";
+            case "교사","교사명","상담사명","상담사/교사","상담사·교사","상담사/교사명" -> "상담사";
             case "전도도구" -> "도구";
             case "연령" -> "나이";
             case "거주지역" -> "거주지";

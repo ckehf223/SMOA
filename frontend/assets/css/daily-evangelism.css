@@ -23,25 +23,41 @@
 .daily-roster > li { display: grid; grid-template-columns: minmax(0, 1fr) max-content; padding-inline: 8px; }
 .daily-roster > li[data-edited="true"] { background: color-mix(in srgb, var(--primary) 8%, var(--panel)); }
 .daily-roster > li > div:first-child { align-items: baseline; }
-.daily-roster-selectable > li { grid-template-columns:28px minmax(0,1fr) max-content; }
+.daily-roster-selectable > li { grid-template-columns:minmax(0,1fr) minmax(17rem,22rem); }
+.daily-roster-bulk-open .daily-roster-selectable > li { grid-template-columns:28px minmax(0,1fr) minmax(17rem,22rem); }
 .daily-roster-name { display:flex; flex-wrap:wrap; align-items:baseline; gap:3px 8px; min-width:0; }
-.daily-roster-check { display:grid; place-items:center; min-height:44px; cursor:pointer; }
-.daily-roster-selection { display:flex; flex-wrap:wrap; align-items:center; gap:6px 18px; padding-inline:8px; border-bottom:1px solid var(--line); }
+.daily-roster-edited { color:var(--primary); font-size:11px; font-weight:700; }
+.daily-roster-check { display:none; place-items:center; min-height:44px; cursor:pointer; }
+.daily-roster-selection { display:none; flex-wrap:wrap; align-items:center; gap:6px 18px; padding-inline:8px; border-bottom:1px solid var(--line); }
+.daily-roster-bulk-open .daily-roster-check { display:grid; }
+.daily-roster-bulk-open .daily-roster-selection { display:flex; }
 .daily-roster-selection > label { display:inline-flex; align-items:center; gap:8px; min-height:44px; cursor:pointer; }
 .daily-roster-selected-count { font-size:13px; font-weight:700; }
-.daily-roster-toolbar { display: grid; grid-template-columns: minmax(7rem, 13rem) minmax(7rem, 19rem) minmax(17rem, 1fr); align-items: end; gap: 10px 15px; margin-block: 0 8px; }
-.daily-roster-toolbar:not(:has(.daily-roster-bulk)) { grid-template-columns:minmax(7rem,13rem) minmax(7rem,19rem); }
+.daily-roster-toolbar { display: grid; grid-template-columns: minmax(7rem, 13rem) minmax(7rem, 19rem); align-items: end; gap: 10px 15px; margin-block: 0 8px; }
+.daily-roster-bulk-tools { margin-block:0 8px; border-block:1px solid var(--line); }
+.daily-roster-bulk-tools > summary { min-height:44px; align-content:center; cursor:pointer; font-size:13px; font-weight:650; }
+.daily-roster-bulk-tools[open] { padding-block-end:8px; }
 .daily-roster-bulk { display:flex; align-items:flex-end; gap:8px; min-width:0; }
 .daily-roster-bulk > .field { flex:1 1 10rem; }
 .daily-roster-bulk > .btn { flex:0 0 auto; min-height:38px; }
-.daily-roster-bulk-help { font-size:12px; margin:6px 0; }
+.daily-roster-bulk-help,.daily-roster-tap-help { font-size:12px; margin:6px 0; }
 .daily-roster-progress { display: grid; gap: 5px; align-content: center; min-height: 44px; }
 .daily-roster-progress strong { color: var(--text); font-size: 13px; }
 .daily-roster-progress progress { width: 100%; height: 8px; accent-color: var(--primary); }
-.daily-save-bar { position: sticky; inset-block-end: 0; z-index: 2; display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 10px -14px -14px; padding: 10px 14px max(10px, env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); border-radius: 0 0 var(--radius) var(--radius); box-shadow: 0 -3px 12px color-mix(in srgb, var(--text) 7%, transparent); }
+.daily-save-bar { position: sticky; inset-block-start:max(8px,env(safe-area-inset-top)); z-index:5; display:flex; justify-content:space-between; align-items:center; gap:8px; margin:0 0 12px; padding:9px 12px; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius); box-shadow:0 3px 12px color-mix(in srgb,var(--text) 8%,transparent); }
+.daily-save-bar > div { min-width:0; }
 .daily-save-bar .btn { flex: 0 0 auto; min-height: 44px; }
+.daily-save-scope { display:block; color:var(--muted); font-size:11px; }
 .daily-save-message { min-width: 0; color: var(--text); font-size: 13px; }
 .daily-save-message .notice { margin: 0; padding: 6px 8px; }
+.daily-activity-choices { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:4px; min-width:0; }
+.daily-activity-choice { display:grid; justify-items:center; align-content:center; gap:0; min-width:0; min-height:44px; padding:4px 3px; border:1px solid var(--line); border-radius:6px; background:var(--panel); color:var(--muted); cursor:pointer; font:inherit; line-height:1.2; }
+.daily-activity-choice:hover { background:var(--design-table-hover); }
+.daily-activity-choice[aria-pressed="true"] { color:var(--primary); border-color:var(--primary); background:var(--design-rate-tint,color-mix(in srgb,var(--primary) 10%,var(--panel))); box-shadow:inset 0 0 0 1px var(--primary); }
+.daily-activity-choice:focus-visible { outline:2px solid var(--primary); outline-offset:2px; }
+.daily-activity-choice:disabled { cursor:wait; opacity:.65; }
+.daily-activity-choice-code { font-size:13px; font-weight:800; }
+.daily-activity-choice-label { font-size:12px; overflow-wrap:anywhere; }
 .daily-empty { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: var(--radius); color: var(--muted); background: var(--design-table-row, var(--panel)); }
 .daily-report-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 108px), 1fr)); gap: 8px; margin: 0 0 12px; }
 .daily-report-counts > div { border: 1px solid var(--line); border-radius: var(--radius); background: color-mix(in srgb, var(--panel) 80%, var(--bg)); padding: 8px 10px; }
@@ -92,11 +108,15 @@
   .daily-report-comparison table.data :is(th, td) { padding-inline: 6px; }
   .daily-report-list select { min-width: 124px; min-height: 44px; max-width: 10.5rem; }
   .daily-roster-toolbar { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  .daily-roster-toolbar .daily-roster-progress { grid-column: 1 / -1; min-height: 0; }
-  .daily-roster-toolbar :is(.daily-roster-search,.daily-roster-bulk) { grid-column:1/-1; }
+  .daily-roster-toolbar .daily-roster-progress { min-height:44px; }
   .daily-roster-bulk > .btn { min-height:44px; }
   .daily-roster-toolbar :is(input, select) { min-height: 44px; }
-  .daily-roster > li { padding-inline: 5px; }
+  .daily-roster-selectable > li { grid-template-columns:minmax(0,1fr); gap:7px; padding:10px 0; }
+  .daily-roster-bulk-open .daily-roster-selectable > li { grid-template-columns:24px minmax(0,1fr); column-gap:5px; }
+  .daily-roster-bulk-open .daily-activity-choices { grid-column:2; }
+  .daily-roster-bulk-open .daily-roster-check { grid-row:1/3; align-self:stretch; }
+  .daily-save-bar { padding:8px; }
+  .daily-save-bar .btn { padding-inline:10px; font-size:13px; }
   .daily-report-target-actions { flex-basis: 100%; justify-content: flex-start; }
 }
 @media (max-width: 760px) {

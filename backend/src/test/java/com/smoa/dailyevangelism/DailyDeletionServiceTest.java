@@ -152,7 +152,7 @@ class DailyDeletionServiceTest {
         assertThat(original.reportGroup()).isEqualTo("KEEP");
         var changed=drafts.change(user,"1",new DailyEvangelismData.UpdateTargetRequest(DAY,"R1","D1","MP",null,original.revision()),false);
         var restored=drafts.change(user,"1",new DailyEvangelismData.UpdateTargetRequest(DAY,"R1","D1","CB",null,changed.revision()),false);
-        assertThat(restored.reportGroup()).isEqualTo("NEW");
+        assertThat(restored.reportGroup()).isEqualTo("KEEP");
         assertThatThrownBy(()->submit("1")).isInstanceOf(ApiException.class).extracting("code").isEqualTo("ONLY_NEW_FIND_B");
         assertThatThrownBy(()->service.delete(user,"1",input())).isInstanceOf(ApiException.class).extracting("code").isEqualTo("ONLY_NEW_FIND_B");
         assertThat(repo.targets(KEY,LocalDate.parse(DAY))).extracting(DailyEvangelismData.Person::id).contains(1L);
