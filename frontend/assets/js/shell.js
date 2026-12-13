@@ -22,6 +22,7 @@ const navClose = document.getElementById('nav-close');
 const backdrop = document.getElementById('nav-backdrop');
 const workarea = document.getElementById('workarea');
 const mobileDisplay = document.getElementById('mobile-display');
+const sidebarAccount = document.getElementById('sidebar-account');
 const displayControls = document.getElementById('display-controls');
 const topbar = displayControls.parentElement;
 const compact = window.matchMedia('(max-width: 760px)');
@@ -165,6 +166,8 @@ function updateMenuLayout() {
   else navRail.append(navToggle);
   setMenu(false);
   mobileDisplay.hidden = !compact.matches;
+  sidebarAccount.open = !compact.matches;
+  mobileDisplay.open = false;
   (compact.matches ? mobileDisplay : topbar).append(displayControls);
   if (compact.matches && menuHadFocus) navToggle.focus({ preventScroll: true });
   if (!compact.matches) {

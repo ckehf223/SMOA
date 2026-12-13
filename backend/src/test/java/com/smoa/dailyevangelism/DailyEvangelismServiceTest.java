@@ -235,6 +235,47 @@ class DailyEvangelismServiceTest {
     }
 
     @Test
+    void 늦게_기록된_찾B_등록은_찾은_날만_신규이며_이후_일보와_집계는_유지한다() {
+        var target=service.create(district,new NewTargetRequest(DAY,"R1","D1","가상 지연등록","101","CB",PREVIOUS,"GC","노방"));
+        assertThat(onDay(target.personId(),PREVIOUS).reportGroup()).isEqualTo("NEW");
+        confirm(PREVIOUS);
+        assertThat(onDay(target.personId(),PREVIOUS).reportGroup()).isEqualTo("NEW");
+        assertThat(onDay(target.personId(),DAY).reportGroup()).isEqualTo("KEEP");
+        assertThat(service.summary(administrator,PREVIOUS,"R1","D1").day().changes())
+                .filteredOn(c->c.personId().equals(target.personId())).singleElement()
+                .satisfies(c->{assertThat(c.action()).isEqualTo("NEW");assertThat(c.date()).isEqualTo(LocalDate.parse(PREVIOUS));});
+        assertThat(service.summary(administrator,DAY,"R1","D1").day().changes())
+                .noneMatch(c->c.personId().equals(target.personId()));
+    }
+
+    @Test
+    void 찾B_승인후_찾기일을_전날로_정정해도_승인일에_중복_신규로_세지_않는다() {
+        var approvalDay=LocalDate.parse(DAY);var findingDay=LocalDate.parse(PREVIOUS);
+        var person=new DailyEvangelismData.Person(1L,101L,"가상","가상 인도자","1B","CB",findingDay,null,null,"YEOBEAK","1",null,null);
+        var event=new DailyEvangelismData.Change(approvalDay,"1","가상","NEW",null,"CB",null,null,null,approvalDay,null,null);
+        var history=List.of(event);
+        assertThat(DailyTargetHistory.at(person,Map.of(),history,findingDay).group()).isEqualTo("NEW");
+        assertThat(DailyTargetHistory.at(person,Map.of(),history,approvalDay).group()).isEqualTo("KEEP");
+        assertThat(DailyTargetHistory.at(person,Map.of(),history,approvalDay.plusDays(1)).group()).isEqualTo("KEEP");
+        assertThat(event.date()).isEqualTo(approvalDay);
+        assertThat(event.findDate()).isEqualTo(approvalDay);
+    }
+
+    @Test
+    void 지연된_최초_등록이_같은날_단계진행과_실제_탈락을_덮어쓰지_않는다() {
+        var found=LocalDate.parse(PREVIOUS);var registered=LocalDate.parse(DAY);
+        var person=new DailyEvangelismData.Person(1L,101L,"가상","가상 인도자","1B","MP",found,null,null,"MANUAL","1",null,null);
+        var events=List.of(new DailyEvangelismData.Change(registered,"1","가상","NEW",null,"CB",null,null,null,registered,null,null));
+        var arrival=Map.of("manpikDate","20261130");
+        var current=DailyTargetHistory.at(person,arrival,events,registered);
+        assertThat(current.person().stageCode()).isEqualTo("MP");assertThat(current.group()).isEqualTo("NEW");
+        assertThat(DailyTargetHistory.at(person,arrival,events,registered.plusDays(1)).group()).isEqualTo("KEEP");
+        var dropped=new DailyEvangelismData.Person(1L,101L,"가상","가상 인도자","1B","CB",found,registered,"가상 사유","MANUAL","1",null,null);
+        assertThat(DailyTargetHistory.at(dropped,Map.of(),events,registered).group()).isEqualTo("DROP");
+        assertThat(DailyTargetHistory.at(dropped,Map.of(),events,registered.plusDays(1))).isNull();
+    }
+
+    @Test
     void 과거_도달일_없는_이관_단계는_관측일_이후_유지로_본다() {
         var p=new DailyEvangelismData.Person(1L,101L,"가상","인도자","1B","MP",LocalDate.parse("2026-11-25"),null,null,"EXISTING","1",null,null);
         var fields=Map.of("observedDate","20261128");

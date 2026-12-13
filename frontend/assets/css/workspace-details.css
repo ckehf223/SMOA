@@ -8,6 +8,30 @@ html .shell-body .field-label { display: block; line-height: 1.5; overflow-wrap:
 .sidebar .operator-actions :is(.btn, .operator-password) { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 36px; margin: 0; padding: 7px 6px; color: var(--design-nav-ink, var(--text)); font-size: 11px; line-height: 1.3; white-space: nowrap; text-decoration: none; border: 1px solid var(--design-nav-line, var(--line)); background: var(--design-nav-control, transparent); border-radius: 7px; }
 .sidebar .operator-actions :is(.btn, .operator-password):hover { background: var(--design-nav-active, var(--primary)); color: var(--design-nav-active-ink, var(--primary-text)); }
 .operator-actions :is(.btn, .operator-password):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.sidebar-account > summary { display: none; }
+@media (max-width: 760px) {
+  .shell-body .sidebar :is(.sidebar-scope, .program-find) { display: none; }
+  .shell-body .sidebar { padding-block: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-bottom)); }
+  .shell-body .sidebar .brand { padding-block-end: 4px; margin-block-end: 4px; }
+  .sidebar .brand-sub { display: none; }
+  .sidebar .menu-heading { min-block-size: 20px; margin-block-end: 4px; }
+  .sidebar .sidenav { flex: 1 1 0; min-block-size: 0; max-block-size: none; overflow-y: auto; }
+  .sidebar .sidebar-bottom {
+    flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 8px; margin-block-start: 6px; padding-block-start: 4px;
+    max-block-size: 45dvh; overflow-y: auto; overscroll-behavior: contain;
+  }
+  .sidebar-bottom > details[open] { grid-column: 1 / -1; }
+  .sidebar .sidebar-bottom > details > summary {
+    display: flex; align-items: center; gap: 6px; min-block-size: 44px;
+    padding: 6px 8px; font-size: 12px; cursor: pointer; list-style: none;
+  }
+  .sidebar .sidebar-bottom > details > summary::-webkit-details-marker { display: none; }
+  .sidebar .sidebar-bottom > details > summary::after { content: '+'; margin-inline-start: auto; }
+  .sidebar .sidebar-bottom > details[open] > summary::after { content: '−'; }
+  .sidebar .operator { gap: 4px; padding-block-end: 4px; }
+  .sidebar .operator-text { line-height: 1.35; }
+}
 @media (max-width: 760px) { .sidebar .operator-actions :is(.btn, .operator-password) { min-height: 44px; font-size: 12px; } }
 html .shell-body fieldset { margin-inline: 0; max-inline-size: 100%; }
 html .shell-body legend { max-inline-size: 100%; line-height: 1.5; white-space: normal; }

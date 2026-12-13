@@ -296,6 +296,12 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
         for (int i = changes.size() - 1; i >= 0; i--) {
             var stored = changes.get(i);
             var event = stored.change();
+            var person = people.get(Long.parseLong(event.personId()));
+            if (person!=null && "NEW".equals(event.action()) && "CB".equals(event.toStage())
+                    && person.row().findDate()!=null && person.row().findDate().isBefore(event.date())) {
+                event=new Change(person.row().findDate(),event.personId(),event.name(),event.action(),event.fromStage(),
+                        event.toStage(),event.dropReason(),event.employeeName(),event.className(),person.row().findDate(),event.type1(),event.type2());
+            }
             if (isReturn(event) || event.date().isBefore(from) || event.date().isAfter(to)) continue;
             if ("DROP".equals(event.action()) && !seenDrops.add(new DropDay(event.personId(),event.date()))) continue;
             if (stored.district().equals(district)) result.addFirst(event);

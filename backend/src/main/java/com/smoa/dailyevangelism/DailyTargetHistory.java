@@ -44,7 +44,11 @@ final class DailyTargetHistory {
                 dropped=null; reason=null;
                 if (e.from()!=null) stage=e.from();
             } else if (e.to()!=null) {
-                if (registrationBaseline && stage!=null && !stage.equals(e.to())) continue;
+                // A delayed registration observes the existing finding; it does not reach CB again.
+                if (registrationBaseline) {
+                    if (stage==null) { stage=e.to(); reached=person.findDate(); }
+                    continue;
+                }
                 stage=e.to(); reached=e.date();
             }
         }

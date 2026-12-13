@@ -405,21 +405,30 @@
         )
     </insert>
 
+    <!-- Match reportTargets: an initial CB registration recorded later belongs to the finding day. -->
+    <sql id="effectiveChangeDate">
+        CASE WHEN l.EVENT_KIND='NEW' AND l.TO_STAGE='CB'
+                   AND p.FIND_DATE REGEXP '^[0-9]{8}$' AND p.FIND_DATE &lt; l.BASE_DATE
+             THEN p.FIND_DATE ELSE l.BASE_DATE END
+    </sql>
     <select id="listChanges" resultType="map">
-        SELECT BASE_DATE AS date, PERSON_ID AS personId, PERSON_NAME AS name, EVENT_KIND AS action,
-               FROM_STAGE AS fromStage, TO_STAGE AS toStage, FAIL_RSN AS dropReason, EMPL_NAME_HAN AS employeeName,
-               BAN_CODE AS className, FIND_DATE AS findDate, TYPE1 AS type1, TYPE2 AS type2
+        SELECT <include refid="effectiveChangeDate"/> AS date, l.PERSON_ID AS personId, l.PERSON_NAME AS name, l.EVENT_KIND AS action,
+               l.FROM_STAGE AS fromStage, l.TO_STAGE AS toStage, l.FAIL_RSN AS dropReason, l.EMPL_NAME_HAN AS employeeName,
+               l.BAN_CODE AS className,
+               CASE WHEN l.EVENT_KIND='NEW' AND l.TO_STAGE='CB' THEN COALESCE(NULLIF(p.FIND_DATE,''),l.FIND_DATE)
+                    ELSE l.FIND_DATE END AS findDate, l.TYPE1 AS type1, l.TYPE2 AS type2
           FROM DAILY_EVANGELISM_TARGET_LOG l
+          LEFT JOIN PERSON_MSTR p ON p.PERSON_ID=l.PERSON_ID
          WHERE l.ORG_MSTR_CODE = #{regionCode} AND l.ORG_CODE = #{districtCode}
            <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="l.PERSON_ID"/></include>
-           AND l.BASE_DATE BETWEEN #{from} AND #{to}
+           AND <include refid="effectiveChangeDate"/> BETWEEN #{from} AND #{to}
            AND (l.EVENT_KIND &lt;&gt; 'STAGE' OR l.TO_STAGE IS NOT NULL)
            AND (l.EVENT_KIND &lt;&gt; 'DROP' OR NOT EXISTS (
                SELECT 1 FROM DAILY_EVANGELISM_TARGET_LOG newer
                 WHERE newer.PERSON_ID = l.PERSON_ID AND newer.BASE_DATE = l.BASE_DATE
                   AND newer.EVENT_KIND = 'DROP' AND newer.LOG_ID &gt; l.LOG_ID
            ))
-         ORDER BY l.BASE_DATE, l.LOG_ID
+         ORDER BY date, l.LOG_ID
     </select>
 
     <select id="listHistoricalChanges" resultType="map">
