@@ -341,6 +341,7 @@ export async function mount(ctx) {
   let mobileWorkspace;
   const attempts = opts.roundResultsEnabled ? createRoundAttempts({ ctx, opts, root,
     saveImmediately: () => narrowScreen.matches,
+    inlineHistory: () => narrowScreen.matches,
     saveRow: row => persist(row.id), afterSaved: row => mobileWorkspace?.afterSaved(row),
     getAssigned: (row,code) => drafts.get(row.id)?.rounds.get(code) || row.rounds.find(round => round.code === code),
     getDraft: (row,code) => drafts.get(row.id)?.attempts.get(code),

@@ -4,10 +4,12 @@ const BASE = '/api/programs/callingSheet/items';
 const button = (text, onclick, cls = 'btn') => h('button', { type: 'button', class: cls, text, onclick });
 const stamp = r => [r.date, r.time ? `${Number(r.time.slice(0,2))}시` : ''].filter(Boolean).join(' ');
 let nextTimeId = 0;
+let nextHistoryId = 0;
 
 export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, setDraft,
-  saveImmediately = () => false, saveRow = async () => false, afterSaved = () => {} }) {
+  saveImmediately = () => false, saveRow = async () => false, afterSaved = () => {}, inlineHistory = () => false }) {
   const rounds = opts.defaultRounds.map(({code, label}) => [code, label]);
+  const inlinePanels = new WeakMap();
   function openDialog(title, opener) {
     const dialog = h('dialog', { class: 'panel calling-sheet-dialog calling-sheet-attempt-dialog', 'aria-label': title });
     const dismiss = () => { if (!dialog.querySelector('[aria-busy="true"]')) dialog.close(); };
@@ -52,7 +54,7 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
     const result = h('input', { type: 'text', maxlength: 100, required: true, autocomplete: 'off', value:previous?.result || '', placeholder: '예: 부재, 재통화, 만픽' });
     const notes = h('textarea', { rows: 3, maxlength: 2000, value:previous?.notes || '', class: 'calling-sheet-attempt-notes', placeholder: '이번 콜링에서 확인한 내용을 입력하세요.' });
     const prior = h('div', { class: 'calling-sheet-attempt-prior' });
-    const priorHistory = button('이 차수 이력 보기', event => history(row, event.currentTarget, code), 'btn small');
+    const priorHistory = button(inlineHistory() ? '전체 이력 보기' : '이 차수 이력 보기', event => history(row, event.currentTarget, code), 'btn small');
     const updatePrior = () => {
       clear(prior).append(previous ? h('p', {}, h('strong', { text: `이 차수 최근 결과: ${previous.result}` }),
         h('small', { text: `${stamp(previous)} · ${previous.caller}` }))
@@ -129,7 +131,71 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
     result.focus();
   }
 
+  function historyRows(body, visible, all = visible) {
+    clear(body).append(...(visible.length ? visible.map(r => h('article', { class: 'calling-sheet-attempt-entry' },
+      h('header', {}, h('span', { class: 'badge', text: r.roundLabel }), h('strong', { text: r.result }),
+        all[0].id === r.id ? h('span', { class: 'calling-sheet-attempt-latest', text: '최신' }) : null),
+      h('small', { class: 'muted', text: `${stamp(r)} · ${r.caller}` }),
+      r.notes ? h('p', { text: r.notes }) : null)) : [h('p', { class: 'muted', text: '저장된 콜링 기록이 없습니다.' })]));
+  }
+
+  function historyToggle(row) {
+    const body = h('div', { class: 'calling-sheet-attempt-history', role: 'region', 'aria-label': row.targetName + ' 전체 콜링 이력' });
+    const disclosure = h('details', { class: 'calling-sheet-history-inline', id: 'calling-history-' + ++nextHistoryId },
+      h('summary', { text: `전체 콜링 이력 ${row.attemptCount || 0}건` }), body);
+    let loaded = false, loading = false;
+    async function load() {
+      if (loaded || loading) return;
+      loading = true;
+      body.setAttribute('aria-busy', 'true');
+      clear(body).append(notice('info', '전체 콜링 이력을 불러오는 중입니다.'));
+      try {
+        const rows = await ctx.api.get(`${BASE}/${row.id}/attempts`);
+        if (!disclosure.isConnected) return;
+        historyRows(body, rows);
+        loaded = true;
+      } catch (err) {
+        if (disclosure.isConnected) clear(body).append(notice('error', errorMessage(err)), button('다시 불러오기', load, 'btn small'));
+      } finally {
+        loading = false;
+        body.removeAttribute('aria-busy');
+      }
+    }
+    disclosure.addEventListener('toggle', () => { if (disclosure.open) void load(); });
+    return disclosure;
+  }
+
   async function history(row, opener, code = '') {
+    if (inlineHistory() && opener) {
+      let panel = inlinePanels.get(opener);
+      const tableRow = opener.closest('.calling-sheet-grid tbody > tr');
+      if (!panel) {
+        const disclosure = historyToggle(row);
+        disclosure.querySelector('summary').hidden = true;
+        const host = tableRow ? h('tr', { class: 'calling-sheet-history-row' }, h('td', {
+          colspan: [...tableRow.cells].reduce((count, cell) => count + cell.colSpan, 0),
+        }, h('section', { class: 'calling-sheet-history-panel' },
+          h('header', { class: 'calling-sheet-inline-history-head' }, h('strong', { text: row.targetName + ' · 전체 콜링 이력' }),
+            button('접기', () => history(row, opener), 'btn small')), disclosure))) : disclosure;
+        opener.setAttribute('aria-controls', disclosure.id);
+        disclosure.addEventListener('toggle', () => opener.setAttribute('aria-expanded', String(disclosure.open)));
+        panel = { disclosure, host };
+        inlinePanels.set(opener, panel);
+      }
+      const { disclosure, host } = panel;
+      if (!host.isConnected) {
+        if (tableRow) {
+          tableRow.after(host);
+          tableRow.closest('table').tHead.addEventListener('click', () => {
+            disclosure.open = false; opener.setAttribute('aria-expanded', 'false'); host.remove();
+          }, { capture: true, once: true });
+        } else opener.after(host);
+      }
+      disclosure.open = !disclosure.open;
+      host.hidden = !disclosure.open;
+      opener.setAttribute('aria-expanded', String(disclosure.open));
+      return;
+    }
     const { dialog, dismiss } = openDialog(`${row.targetName} · 콜링 이력`, opener);
     const body = h('div', { class: 'calling-sheet-attempt-history' }, notice('info', '콜링 이력을 불러오는 중입니다.'));
     const round = select([['', '전체 차수'], ...rounds], code, { 'aria-label': '이력 차수' });
@@ -142,11 +208,7 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
       if (!dialog.isConnected) return;
       const render = () => {
         const visible = rows.filter(r => !round.value || r.roundCode === round.value);
-        clear(body).append(...(visible.length ? visible.map(r => h('article', { class: 'calling-sheet-attempt-entry' },
-          h('header', {}, h('span', { class: 'badge', text: r.roundLabel }), h('strong', { text: r.result }),
-            rows[0].id === r.id ? h('span', { class: 'calling-sheet-attempt-latest', text: '최신' }) : null),
-          h('small', { class: 'muted', text: `${stamp(r)} · ${r.caller}` }),
-          r.notes ? h('p', { text: r.notes }) : null)) : [h('p', { class: 'muted', text: '저장된 콜링 기록이 없습니다.' })]));
+        historyRows(body, visible, rows);
       };
       round.addEventListener('change', render);
       render();
@@ -155,10 +217,13 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
 
   function resultCell(row) {
     const latest = row.latestAttempt;
+    const trigger = button(`${inlineHistory() ? '전체 이력' : '이력'} ${row.attemptCount || 0}건`,
+      event => history(row, event.currentTarget), 'btn small calling-sheet-history-button');
+    if (inlineHistory()) trigger.setAttribute('aria-expanded', 'false');
     return h('div', { class: 'calling-sheet-latest-result', title: latest ? `${row.callResult || '결과 미입력'} · ${latest.roundLabel} · ${stamp(latest)}` : row.callResult || '결과 미입력' }, h('strong', { text: row.callResult || '결과 미입력' }),
       latest ? h('small', { class: 'muted', text: `${latest.roundLabel} · ${stamp(latest)}` })
         : row.callResult ? h('small', { class: 'muted', text: '기존 결과 · 차수 이력 없음' }) : null,
-      button(`이력 ${row.attemptCount || 0}건`, event => history(row, event.currentTarget), 'btn small calling-sheet-history-button'));
+      trigger);
   }
 
   function roundCell(row, round, assignment) {
@@ -191,5 +256,5 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
     for(const button of root.querySelectorAll('[data-calling-outcome]'))
       if(button.dataset.callingOutcome===code && button.dataset.callingRow===String(row.id)) paint(button,row,code);
   }
-  return { resultCell, roundCell, history, refresh, input };
+  return { resultCell, roundCell, history, historyToggle, refresh, input };
 }

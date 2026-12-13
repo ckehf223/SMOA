@@ -3,7 +3,6 @@ import { icon } from '../js/icons.js';
 import { callingRowState, preferredCallingRound } from './calling-sheet-state.js';
 
 const button = (text, onclick, className = 'btn') => h('button', { type: 'button', class: className, text, onclick });
-const phoneNumber = row => (row.phone || '').split(' / ').find(value => /^[+\d\s()-]{7,30}$/.test(value))?.replace(/[\s()-]/g, '');
 
 /** A short work list and one person workspace share the worksheet's draft map. */
 export function createCallingMobile({ root, opts, rounds, districtName, getDraft, draftCount, isSaving,
@@ -114,13 +113,11 @@ export function createCallingMobile({ root, opts, rounds, districtName, getDraft
     const value = state(row), writable = opts.canWrite && !row.deleted;
     heading.textContent = row.targetName;
     position.textContent = [districtName(row), (rows.indexOf(row) + 1) + ' / ' + rows.length + '명'].join(' · ');
-    const number = phoneNumber(row);
     const contact = h('section', { class: 'calling-work-contact' },
       h('div', {}, h('strong', { text: row.phone || (row.phoneLast4 ? '연락처 끝 ' + row.phoneLast4 : '연락처 없음') }),
         h('small', { class: 'muted calling-work-contact-meta' },
           row.introducerName ? h('span', { text: '인도자 ' + row.introducerName }) : null,
-          row.foundDate ? h('span', { class:'calling-work-contact-date', text: '찾기 ' + row.foundDate }) : null)),
-      number ? h('a', { href: 'tel:' + number, class: 'btn primary', text: row.phone.includes(' / ') ? '첫 번호 전화' : '전화', 'aria-label': row.targetName + ' 전화 걸기' }) : null);
+          row.foundDate ? h('span', { class:'calling-work-contact-date', text: '찾기 ' + row.foundDate }) : null)));
     const record = h('section', { class: 'calling-work-record' });
     if (attempts) {
       const round = h('select', { 'aria-label': '기록할 콜링 차수' }, rounds.map(option =>
@@ -152,7 +149,7 @@ export function createCallingMobile({ root, opts, rounds, districtName, getDraft
     } else {
       record.append(field('콜링 상태', renderField('callStatus', row)), field('콜링 결과', renderField('callResult', row)));
     }
-    if (attempts) record.append(button('콜링 이력 ' + (row.attemptCount || 0) + '건 보기', event => attempts.history(row, event.currentTarget), 'btn calling-work-history'));
+    if (attempts) record.append(attempts.historyToggle(row));
     const extras = h('details', { class: 'calling-work-extra' }, h('summary', { text: '만픽 정보 · 콜링 특이사항' }),
       h('div', { class: 'calling-work-extra-fields' }, ['manpikConfirmedAt', 'manpikInfo', 'notes'].map(key =>
         field({ manpikConfirmedAt: '만픽 날짜', manpikInfo: '만픽 정보', notes: '콜링 특이사항' }[key], renderField(key, row)))));
