@@ -27,7 +27,7 @@ function reportTable(data, definition) {
       supporting?.length ? h('span', { class: 'district-table-measures' },
         supporting.map(([name, label]) => h('span', {},
           h('span', { class: name === 'rate' ? 'district-table-rate-label' : null, text: `${label} ` }),
-          metric(value?.[name], name)))) : null);
+          h('span', { class: 'district-table-detail-value', text: metric(value?.[name], name) })))) : null);
   }
 
   function rowCells(row, isTotal) {

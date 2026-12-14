@@ -1,76 +1,117 @@
 import { h } from '../js/ui.js';
 import { reportNumber } from './report-view.js';
 
-const priority = new Set(['findB', 'findA', 'hapB']);
-const rateFormat = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 });
-const order = ['day', 'dayOther', 'week', 'month', 'holdings', 'findBManpik', 'findAHapB'];
-const progressKeys = new Set(['findBManpik', 'findAHapB']);
+const rates = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 });
+const COLORS = { ink: '#15291a', grid: '#d8ddda', green: '#a9d08e', pale: '#e2efda',
+  white: '#ffffff', gray: '#f2f3f2', yellow: '#fff09b', rate: '#fff2a4' };
+const FONT = '"Malgun Gothic", "Noto Sans CJK KR", system-ui, sans-serif';
 
-function format(value, unit) {
+function svg(tag, attrs, ...children) {
+  const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+  for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
+  node.append(...children);
+  return node;
+}
+
+function number(value, kind) {
   if (!Number.isFinite(value)) return '—';
-  return unit === 'rate' ? rateFormat.format(value) + '%' : reportNumber(value);
+  return kind === 'rate' ? rates.format(value) + '%' : reportNumber(value);
 }
 
-function label(row, multipleRegions) {
-  const name = row.districtName || row.districtCode;
-  return h('div', { class: 'district-visual-row-title' }, h('strong', { text: name }),
-    multipleRegions && row.regionName ? h('small', { text: row.regionName }) : null);
+function shortDate(day) {
+  return Number(day.slice(5, 7)) + '월 ' + Number(day.slice(8)) + '일';
 }
 
-function visualReport(data, definition) {
-  const { title, key, groups, week } = definition;
-  const source = definition.source || key;
-  const period = data.periods[definition.period];
-  const range = period.from === period.to ? period.from : period.from + ' ~ ' + period.to;
+function reportImage(data, definition) {
+  const { key, title, groups } = definition;
+  const paired = key === 'findBManpik' || key === 'findAHapB';
+  const mini = key === 'findBSummary';
   const multipleRegions = new Set(data.rows.map(row => row.regionCode)).size > 1;
-  const stageReport = progressKeys.has(key);
-  const valueKey = stageReport ? 'cumulative' : 'actual';
-  const peak = key === 'day' ? Math.max(1, ...data.rows.flatMap(row =>
-    groups.map(([name]) => row.day?.[name]?.actual).filter(Number.isFinite))) : null;
-  const labelId = 'district-visual-title-' + key;
-
-  function row(item, total = false) {
-    const name = total ? h('div', { class: 'district-visual-row-title' }, h('strong', { text: '합계' })) : label(item, multipleRegions);
-    const metrics = groups.map(([group, name, measures]) => {
-      const value = item[source]?.[group];
-      const amount = measures ? value?.[valueKey] : value;
-      const supporting = measures?.filter(([name]) => name !== valueKey) || [];
-      return h('div', { class: 'district-visual-metric', 'data-metric': group },
-        h('dt', { text: name }),
-        h('dd', {}, h('strong', { class: 'district-visual-number', text: format(amount) }),
-          peak !== null && !total && Number.isFinite(amount) ? h('meter', {
-            'aria-hidden': 'true', min: 0, max: peak, optimum: peak, value: amount,
-          }) : null,
-          supporting.length ? h('span', { class: 'district-visual-support' },
-            supporting.map(([kind, detail]) => h('span', { text: (kind === 'rate' ? '달성 ' : detail + ' ') + format(value?.[kind], kind) })))
-            : null));
-    });
-    return h(total ? 'div' : 'li', { class: total ? 'district-visual-row district-visual-total' : 'district-visual-row' },
-      name, h('dl', { class: 'district-visual-metrics' }, metrics));
+  const firstWidth = multipleRegions ? 116 : 82;
+  const columns = groups.flatMap(([group, label, measures]) =>
+    measures.map(([kind, caption]) => ({ group, label, kind, caption })));
+  const cellWidth = mini ? 76 : paired ? 58 : 46;
+  const width = firstWidth + cellWidth * columns.length;
+  const rowHeight = 22;
+  const titleHeight = 34, groupHeight = 32, measureHeight = 24;
+  const bodyTop = titleHeight + groupHeight + measureHeight;
+  const footerY = bodyTop + (data.rows.length + 1) * rowHeight;
+  const height = footerY + 25;
+  const { from, to } = data.periods[definition.period];
+  const period = from === to ? shortDate(from) : shortDate(from) + ' ~ ' + shortDate(to);
+  const regions = [...new Set(data.rows.map(row => row.regionName).filter(Boolean))];
+  const region = regions.length === 1 ? regions[0] : '전체 지역';
+  const month = Number(data.date.slice(5, 7));
+  const captions = { day: shortDate(data.date) + ' 신규데이터', week: month + '월 개강 현황',
+    month: month + '월 전도 현황 통계' };
+  const caption = captions[key] ? region + ' ' + captions[key] : title;
+  const shapes = [];
+  const annotations = [];
+  function cell(x, y, w, height, text, fill = COLORS.white, bold = false, color = COLORS.ink) {
+    shapes.push(svg('rect', { x, y, width: w, height, fill, stroke: COLORS.grid, 'stroke-width': 0.7 }));
+    const size = 12;
+    const limits = String(text).length * size * 0.6 > w - 6 ? { textLength: w - 8, lengthAdjust: 'spacingAndGlyphs' } : {};
+    shapes.push(svg('text', { x: x + w / 2, y: y + height / 2 + 4, fill: color,
+      'text-anchor': 'middle', 'font-size': size, 'font-weight': bold ? 700 : 400, ...limits }, String(text)));
   }
-
-  return h('figure', { class: 'panel district-visual-sheet', id: 'district-report-' + key,
-    'data-report': key, 'data-metric-count': groups.length, 'aria-labelledby': labelId },
-    h('figcaption', { class: 'district-visual-caption' },
-      h('div', { class: 'district-report-section-title' }, h('h3', { id: labelId, tabindex: '-1', text: title }),
-        h('p', { text: week ? range + ' · ' + week : range })),
-      stageReport ? h('p', { class: 'district-visual-caption-note', text: '큰 숫자는 주간 누적 결과입니다.' }) : null),
-    h('div', { class: 'district-visual-headers', 'aria-hidden': 'true' },
-      h('span', { text: '구역' }), h('div', { class: 'district-visual-metrics' },
-        groups.map(([, name]) => h('span', { text: name })))),
-    h('ul', { class: 'district-visual-rows', 'aria-label': '구역별 실적' }, data.rows.map(item => row(item))),
-    data.total ? row(data.total, true) : null,
-    key === 'dayOther' ? h('p', { class: 'district-visual-attribution', text: '영따는 일일 실적을 교사 구역, 주·월간 실적을 인도자 구역으로 집계합니다.' }) : null);
+  cell(0, 0, width, titleHeight, caption, paired ? COLORS.yellow : COLORS.white, true);
+  cell(0, titleHeight, firstWidth, groupHeight + measureHeight, region, COLORS.white, true);
+  let offset = firstWidth;
+  for (const [index, [, label, measures]] of groups.entries()) {
+    const groupWidth = measures.length * cellWidth;
+    cell(offset, titleHeight, groupWidth, groupHeight, label, index % 2 ? COLORS.green : COLORS.pale, true);
+    for (const [sub, [, caption]] of measures.entries()) {
+      cell(offset + sub * cellWidth, titleHeight + groupHeight, cellWidth, measureHeight, caption, COLORS.white, true);
+    }
+    offset += groupWidth;
+  }
+  function row(item, index, total) {
+    const y = bodyTop + index * rowHeight;
+    const name = total ? '총합' : [multipleRegions ? item.regionName : null, item.districtName || item.districtCode].filter(Boolean).join(' ');
+    cell(0, y, firstWidth, rowHeight, name, total ? COLORS.green : COLORS.gray, true);
+    const values = [];
+    columns.forEach(({ group, label, kind, caption }, column) => {
+      const value = item[key]?.[group]?.[kind];
+      const formatted = number(value, kind);
+      values.push(label + ' ' + caption + ' ' + formatted);
+      const fill = total ? COLORS.green : paired && kind === 'rate' ? COLORS.rate : COLORS.white;
+      cell(firstWidth + column * cellWidth, y, cellWidth, rowHeight, formatted, fill, total,
+        paired && kind === 'rate' && Number.isFinite(value) ? '#b93c25' : COLORS.ink);
+    });
+    annotations.push(name + ' ' + values.join(', '));
+  }
+  data.rows.forEach((item, index) => row(item, index, false));
+  if (data.total) row(data.total, data.rows.length, true);
+  cell(0, footerY, width, 25, (definition.week ? '주간 기준 ' + definition.week + ' · ' : '') + period,
+    paired ? COLORS.green : COLORS.pale, true);
+  return svg('svg', { class: 'district-report-image', viewBox: '0 0 ' + width + ' ' + height,
+    width, height, role: 'img', 'aria-label': caption + ' · ' + period + ' · ' + annotations.join(' / '),
+    'font-family': FONT, 'data-report-image': key },
+    svg('title', {}, caption), ...shapes);
 }
 
-export function districtVisualDefinitions(definitions) {
-  const daily = definitions.find(report => report.key === 'day');
-  const dailyPriority = { ...daily, title: '구역별 일일 결과', groups: daily.groups.filter(([key]) => priority.has(key)) };
-  const dailyOther = { ...daily, key: 'dayOther', source: 'day', title: '일일 기타 실적', groups: daily.groups.filter(([key]) => !priority.has(key)) };
-  const reports = [dailyPriority, dailyOther, ...definitions.filter(report => report !== daily)];
-  return order.map(key => reports.find(report => report.key === key)).filter(Boolean);
+function enlarge(image, heading, trigger, container) {
+  const close = h('button', { class: 'btn small', type: 'button', text: '닫기', onclick: () => dialog.close() });
+  const dialog = h('dialog', { class: 'district-report-image-dialog', 'aria-label': heading + ' 확대',
+    onclose: () => { dialog.remove(); trigger.focus({ preventScroll: true }); } },
+    h('header', {}, h('h3', { text: heading }), close),
+    h('div', { class: 'district-report-image-scroll', tabindex: 0, role: 'region', 'aria-label': heading },
+      image.cloneNode(true)));
+  container.append(dialog);
+  dialog.showModal();
+  close.focus();
 }
 
 export function districtVisuals(data, definitions) {
-  return h('div', { class: 'district-report-visuals' }, definitions.map(definition => visualReport(data, definition)));
+  const gallery = h('div', { class: 'district-report-images' });
+  for (const definition of definitions) {
+    const image = reportImage(data, definition);
+    const button = h('button', { class: 'district-report-image-button', type: 'button',
+      'aria-label': definition.title + ' 이미지 확대', onclick: () => enlarge(image, definition.title, button, gallery) }, image);
+    gallery.append(h('figure', { class: 'district-report-image-card', id: 'district-report-' + definition.key,
+      'data-report': definition.key },
+      h('figcaption', {}, h('h3', { tabindex: -1, text: definition.title }),
+        h('span', { class: 'muted', text: '확대' })), button));
+  }
+  return gallery;
 }
