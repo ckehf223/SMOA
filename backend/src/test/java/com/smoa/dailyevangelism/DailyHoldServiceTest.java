@@ -44,7 +44,7 @@ class DailyHoldServiceTest {
         var env=new MockEnvironment();env.setActiveProfiles("local-memory");
         vault=new ContactVault(new SmoaProperties(null,null,null,null,new SmoaProperties.Contact("")),env);
         var reference=new MemoryReferenceRepository();
-        daily=new DailyEvangelismService(repo,reference,new ScopeEnforcer(reference));
+        daily=new DailyEvangelismService(repo,reference,new ScopeEnforcer(reference),vault);
         editor=new TargetEditorService(daily,repo,vault);
         drafts=new DailyReportDraftService(daily,repo,editor,vault);
         var library=mock(LibraryContext.class);when(library.id()).thenReturn("fixture");

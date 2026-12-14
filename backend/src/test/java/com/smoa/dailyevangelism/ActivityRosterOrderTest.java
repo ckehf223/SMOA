@@ -43,7 +43,7 @@ class ActivityRosterOrderTest {
     @Test void liveAndPreviouslyFrozenMemberListsUseTheSameRoleOrderWithoutARegionalLeader() {
         var employees=new java.util.ArrayList<>(staff());employees.add(new Employee(99,"가상지역장","1반","지역장"));
         var repo=new MemoryDailyEvangelismRepository(){@Override public List<Employee> roster(DistrictKey district,LocalDate date){return employees;}};
-        var reference=new MemoryReferenceRepository();var service=new DailyEvangelismService(repo,reference,new ScopeEnforcer(reference));
+        var reference=new MemoryReferenceRepository();var service=new DailyEvangelismService(repo,reference,new ScopeEnforcer(reference),org.mockito.Mockito.mock(com.smoa.crypto.ContactVault.class));
         var current=service.context(grant(),DAY.toString(),"R1","D1");
         assertThat(current.members()).extracting(Member::employeeId).containsExactly("6","1","2","3","5","7","8");
         var unsorted=employees.stream().map(row->new Member(Long.toString(row.id()),row.name(),row.className(),null)).toList();

@@ -620,10 +620,15 @@ export async function mount(ctx) {
     workbook.addEventListener('change', () => {
       password.value = '';
       passwordField.hidden = password.disabled = !workbook.files.length;
+      const filename = workbook.files[0]?.name;
+      fileHelp.textContent = filename ? `선택한 파일: ${filename}` : '선택하지 않으면 새 누적 엑셀로 저장합니다.';
+      workbook.title = filename || '';
     });
     const exportStatus = h('div', { role: 'status' });
-    const fileField = field('기존 누적 엑셀 (선택)', workbook);
-    fileField.classList.add('daily-report-template');
+    const fileField = field('기존 누적 엑셀 (선택)', workbook, '선택하지 않으면 새 누적 엑셀로 저장합니다.');
+    fileField.classList.add('daily-report-template', 'daily-report-file');
+    const fileHelp = fileField.querySelector('small');
+    fileHelp.setAttribute('role', 'status');
       const button = h('button', { type: 'submit', class: 'btn primary' }, icon('download'), '엑셀 다운로드');
     const form = h('form', { class: 'daily-report-export', onsubmit: async (event) => {
       event.preventDefault();

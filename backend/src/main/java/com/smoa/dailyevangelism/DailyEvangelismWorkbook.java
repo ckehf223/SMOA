@@ -387,6 +387,10 @@ final class DailyEvangelismWorkbook {
             if (FINDING_STAGES.contains(header(current)) && !isDrop && TEACHER_STAGES.contains(header(next))) {
                 promote(finding, teacher, district, change, current, next, warnings, newWorkbook);
                 if(details.containsKey(change)) {
+                    for (var table:List.of(finding,teacher)) {
+                        var contactRows=targetMatches(table,district,change);
+                        if (contactRows.size()==1) fillContact(table,contactRows.getFirst(),details.get(change));
+                    }
                     var matched=targetMatches(teacher,district,change);
                     if(matched.size()==1 && !teacher.hasLaterMilestone(matched.getFirst(),change.date())
                             && change.date().equals(teacher.readDate(matched.getFirst(),next,change.date())))
@@ -405,6 +409,7 @@ final class DailyEvangelismWorkbook {
                 continue;
             }
             Row row = matches.isEmpty() ? null : matches.getFirst();
+            if (row!=null && details.containsKey(change)) fillContact(selected,row,details.get(change));
             if (isReturn) {
                 if (row == null) {
                     if (newWorkbook && change.findDate()!=null) {
@@ -412,6 +417,7 @@ final class DailyEvangelismWorkbook {
                         describe(selected,row,district,change);
                         selected.put(row,"현재단계",stage);
                         selected.put(row,"찾B",change.findDate());
+                        if (details.containsKey(change)) addDetails(selected,row,details.get(change),finalized,stage);
                     } else warn(warnings,change,"복귀를 반영할 기존 대상자 행을 찾지 못했습니다.");
                 } else if (selected.hasClosure(row) && !selected.reopen(row,change.date())) {
                     warn(warnings,change,"복귀일 이후의 탈락 기록 또는 탈락 셀의 수식을 확인해 주세요.");
@@ -470,8 +476,7 @@ final class DailyEvangelismWorkbook {
         if (table.isNew(row)) for(String field:List.of("도구","성별","나이","거주지","찾기장소","찾기시간"))
             if (fields.containsKey(field)) table.putIfBlank(row,field,safe(fields.get(field)));
         fillTeacher(table,row,fields,stage);
-        String phone=fields.getOrDefault("연락처","");
-        if(table.isNew(row) && !phone.isBlank()) table.putIfBlank(row,"연락처",safe(phone));
+        fillContact(table,row,fields);
         if (finalized && "v1".equals(fields.get("_stageDates"))) {
             for (String milestone:List.of("만픽","찾A","합B","합A","영따","복음방","신카접수","센터등록")) {
                 if (!fields.containsKey(milestone)) continue;
@@ -481,6 +486,12 @@ final class DailyEvangelismWorkbook {
                 else table.put(row,milestone,value);
             }
         }
+    }
+
+    private static void fillContact(Table table,Row row,Map<String,String> fields) {
+        // The authorized contact column carries the complete number; free text still uses safe().
+        String phone=fields.getOrDefault("연락처","");
+        if(!phone.isBlank()) table.putIfBlank(row,"연락처",phone);
     }
 
     static boolean teacherStage(String stage) {
@@ -862,6 +873,7 @@ final class DailyEvangelismWorkbook {
 
         void put(Row row, String label, Object value) {
             if (value == null || blankCell(value.toString())) return;
+            value = exportValue(label,value);
             Integer index = columns.get(header(label));
             if (index == null) return;
             Cell cell = row.getCell(index, Row.MissingCellPolicy.CREATE_NULL_AS_BLANK);
@@ -912,6 +924,30 @@ final class DailyEvangelismWorkbook {
         void putIfBlank(Row row, String label, Object value) {
             if (blankCell(text(row, label))) put(row, label, value);
         }
+    }
+
+    private static Object exportValue(String label,Object value) {
+        String text=value.toString().strip();
+        switch(header(label)) {
+            case "반", "교사반" -> {
+                String number=text.replaceAll("\\s","").replaceFirst("반$","");
+                if(number.matches("[0-9]{1,3}"))return Integer.parseInt(number);
+            }
+            case "연락처" -> {
+                if(!text.matches("\\+?[0-9 ()-]+"))return value;
+                String digits=text.replaceAll("\\D","");
+                if(digits.startsWith("82"))digits="0"+digits.substring(2);
+                if(digits.matches("0[0-9]{10}"))return digits.substring(0,3)+"-"+digits.substring(3,7)+"-"+digits.substring(7);
+                if(digits.matches("02[0-9]{7,8}"))return "02-"+digits.substring(2,digits.length()-4)+"-"+digits.substring(digits.length()-4);
+                if(digits.matches("0[0-9]{9}"))return digits.substring(0,3)+"-"+digits.substring(3,6)+"-"+digits.substring(6);
+            }
+            case "찾기시간" -> {
+                if(text.matches("([01][0-9]|2[0-3])[0-5][0-9]"))return Integer.parseInt(text.substring(0,2))+"시";
+                var time=java.util.regex.Pattern.compile("^([01]?[0-9]|2[0-3])(?::[0-5][0-9](?::[0-5][0-9])?|시(?:\\s*[0-5]?[0-9]분)?)?$").matcher(text);
+                if(time.matches())return Integer.parseInt(time.group(1))+"시";
+            }
+        }
+        return value;
     }
 
     static boolean blankCell(String value) {

@@ -49,11 +49,14 @@ public class DailyEvangelismService {
     private final DailyEvangelismRepository records;
     private final ReferenceRepository reference;
     private final ScopeEnforcer scope;
+    private final com.smoa.crypto.ContactVault vault;
 
-    DailyEvangelismService(DailyEvangelismRepository records, ReferenceRepository reference, ScopeEnforcer scope) {
+    DailyEvangelismService(DailyEvangelismRepository records, ReferenceRepository reference, ScopeEnforcer scope,
+            com.smoa.crypto.ContactVault vault) {
         this.records = records;
         this.reference = reference;
         this.scope = scope;
+        this.vault = vault;
     }
 
     @Transactional(readOnly = true)
@@ -529,8 +532,9 @@ public class DailyEvangelismService {
             if(selected.isEmpty()) throw ApiException.badRequest("INVALID_REGION","반영할 지역과 구역을 확인해 주세요.");
         }
         var groups=new ArrayList<DailyEvangelismWorkbook.Input>();
+        var contacts=new HashMap<DistrictKey,Map<String,String>>();
         for(var area:selected) {
-            var rows=exportRows(area,from,to);
+            var rows=exportRows(area,from,to,contacts.computeIfAbsent(key(area),ignored->new HashMap<>()));
             if(rows!=null) {
                 var roster=new LinkedHashMap<Long,Employee>();
                 records.roster(key(area),from).forEach(member->roster.put(member.id(),member));
@@ -543,7 +547,7 @@ public class DailyEvangelismService {
         return List.copyOf(groups);
     }
 
-    private ExportRows exportRows(DistrictOption selected,LocalDate from,LocalDate to) {
+    private ExportRows exportRows(DistrictOption selected,LocalDate from,LocalDate to,Map<String,String> contacts) {
         DistrictKey key = key(selected);
         var frozen=records.snapshots(key,from,to).entrySet().stream()
                 .filter(row->records.isFinalized(selected.regionCode(),row.getKey()))
@@ -571,8 +575,15 @@ public class DailyEvangelismService {
                 if (!row.getKey().equals(event.date())) continue;
                 var displayed=workbookCodes.change(event);
                 changes.add(displayed);
+                var fields=new LinkedHashMap<String,String>();
                 if (snapshot.details()!=null && snapshot.details().containsKey(event.personId()))
-                    details.put(displayed,workbookCodes.details(snapshot.details().get(event.personId())));
+                    fields.putAll(workbookCodes.details(snapshot.details().get(event.personId())));
+                // Historical snapshots intentionally omit contacts. Enrich only this authorized
+                // export from the scoped, non-locking contact source; never rewrite the snapshot.
+                String phone=contacts.computeIfAbsent(event.personId(),id->
+                        TargetContacts.open(vault,DailyEvangelismRules.id(id),records.readTargetForm(key,DailyEvangelismRules.id(id))));
+                if (!phone.isBlank()) fields.put("연락처",phone);
+                if (!fields.isEmpty()) details.put(displayed,Map.copyOf(fields));
             }
         }
         if (activity.size() + changes.size() > 100_000) {

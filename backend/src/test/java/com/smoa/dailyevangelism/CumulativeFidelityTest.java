@@ -71,7 +71,7 @@ class CumulativeFidelityTest {
             assertThat(cell(finding,1,"상담사").toString()).isEqualTo("수기 교사");
             assertThat(cell(finding,1,"교사지역").toString()).isEqualTo("수기 지역");
             assertThat(cell(finding,1,"교사구역").toString()).isEqualTo("수기 구역");
-            assertThat(cell(finding,1,"교사반").toString()).isEqualTo("2");
+            assertThat(cell(finding,1,"교사반").getNumericCellValue()).isEqualTo(2);
         }
     }
 

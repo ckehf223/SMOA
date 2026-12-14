@@ -1,15 +1,12 @@
 package com.smoa.dailyevangelism;
 
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
 import org.springframework.stereotype.Service;
-import org.springframework.http.HttpStatus;
-import com.smoa.crypto.ContactCrypto.ContactCryptoException;
 import org.springframework.transaction.annotation.Transactional;
 import com.smoa.access.AccessGrant;
 import com.smoa.audit.AuditStamp;
@@ -112,7 +109,7 @@ public class TargetEditorService {
         if (row == null) throw ApiException.notFound("구역에서 대상자를 찾을 수 없습니다.");
         return new HashMap<>(row);
     }
-    private static String aad(long id) { return "SMOA:v1:PERSON_MSTR:" + id + ":PHONE_ENC"; }
+    private static String aad(long id) { return TargetContacts.aad(id); }
     @Transactional(readOnly=true)
     public Map<String,Object> read(AccessGrant grant, String program, String region, String districtCode, long id) {
         require(grant,program);
@@ -126,22 +123,8 @@ public class TargetEditorService {
         var found = records.readTargetForm(district,id);
         if(found==null) throw ApiException.notFound("구역에서 대상자를 찾을 수 없습니다.");
         var row = new HashMap<>(found);
-        var encrypted = Objects.toString(row.remove("phoneEnc"),"");
-        var migrated = Objects.toString(row.remove("migKey"),"");
-        String legacy = Objects.toString(row.remove("legacyPhone"),"");
-        var accepted = new ArrayList<>(List.of(aad(id)));
-        if (!migrated.isBlank()) accepted.add("SMOA:PERSON_MSTR:MIG:" + migrated);
-        String application = Objects.toString(row.remove("applicationId"),"");
-        String intakePhone = Objects.toString(row.remove("intakePhone"),"");
-        try {
-            if (!encrypted.isBlank()) row.put("phone",vault.openForVerification(encrypted,accepted));
-            else if (!legacy.isBlank()) row.put("phone",legacy);
-            else if (!intakePhone.isBlank() && !application.isBlank())
-                row.put("phone",vault.openText(intakePhone,"SMOA:v1:CALLING_SHEET:application:" + application + ":PHONE_ENC"));
-            else row.put("phone","");
-        } catch (ContactCryptoException invalid) {
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,"CONTACT_UNAVAILABLE","저장된 연락처를 열 수 없습니다.");
-        }
+        row.put("phone",TargetContacts.open(vault,id,found));
+        for (String field:List.of("phoneEnc","migKey","legacyPhone","applicationId","intakePhone")) row.remove(field);
         if(maskPhone) {
             String phone=Objects.toString(row.remove("phone"),"").replaceAll("\\D","");
             row.put("phoneLast4",phone.length()<4?"":phone.substring(phone.length()-4));

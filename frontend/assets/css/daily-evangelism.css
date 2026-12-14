@@ -2,10 +2,17 @@
 .daily-evangelism .field { min-width: 0; margin: 0; }
 .daily-evangelism .field :is(input, select, textarea) { width: 100%; min-width: 0; }
 .daily-report-scope { display: grid; grid-template-columns: minmax(9rem, 13rem) minmax(10rem, 22rem) max-content; gap: 9px 12px; align-items: end; }
-.daily-report-export { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: end; }
+.daily-report-export { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: start; }
 .daily-report-export > .field { flex: 1 1 140px; max-width: 230px; }
 .daily-report-export .btn { flex: 0 0 auto; }
-.daily-report-export input[type="file"] { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.daily-report-export > .btn { min-height: 44px; margin-block-start: 21px; }
+.daily-report-export .field > :is(input, select) { min-height: 44px; }
+.daily-report-export > .daily-report-file { flex-basis: 20rem; max-width: 28rem; }
+.daily-report-export input[type="file"] { min-height: 44px; padding: 0 12px 0 0; border: 1px solid var(--line); border-radius: var(--radius-control, 6px); background: var(--design-control, var(--panel)); color: var(--text); font: inherit; font-size: 13px; line-height: 42px; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; cursor: pointer; }
+.daily-report-export input[type="file"]::file-selector-button { min-height: 42px; margin-inline-end: 12px; padding: 0 14px; border: 0; border-inline-end: 1px solid var(--line); background: var(--design-table-head, var(--panel)); color: var(--text); font: inherit; font-weight: 650; cursor: pointer; }
+.daily-report-export input[type="file"]:hover::file-selector-button { background: var(--design-control-hover, var(--bg)); }
+.daily-report-export input[type="file"]:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.daily-report-file > small { display: block; line-height: 1.5; overflow-wrap: anywhere; }
 .daily-report-filter-actions { display: flex; gap: 6px; }
 .daily-report-filter-actions .btn { padding-inline: 12px; }
 .daily-report-view .panel { min-width: 0; }
@@ -96,7 +103,7 @@
   .daily-report-export { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   .daily-report-export > .field { max-width: none; }
   .daily-report-export > :is(.daily-report-template, .btn) { grid-column: 1/-1; }
-  .daily-report-export .btn { justify-self: end; min-height: 44px; }
+  .daily-report-export .btn { justify-self: end; min-height: 44px; margin-block-start: 0; }
   .daily-report-jumps .btn { flex: 1 1 auto; min-height: 44px; padding-inline: 6px; }
   .daily-change-list > li { grid-template-columns: minmax(0, 1fr) max-content; }
   .daily-change-date { grid-column: 1; grid-row: 2; }

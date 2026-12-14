@@ -29,8 +29,8 @@ class TargetEditorServiceTest {
         var environment = new MockEnvironment();
         environment.setActiveProfiles("local-memory");
         var reference = new MemoryReferenceRepository();
-        daily = new DailyEvangelismService(repository,reference,new ScopeEnforcer(reference));
         var vault = new ContactVault(new SmoaProperties(null,null,null,null,new SmoaProperties.Contact("")),environment);
+        daily = new DailyEvangelismService(repository,reference,new ScopeEnforcer(reference),vault);
         editor = new TargetEditorService(daily,repository,vault);
     }
 

@@ -56,7 +56,7 @@ class StageRollbackIntegrationTest {
         environment.setActiveProfiles("local-memory");
         var vault = new ContactVault(new SmoaProperties(null, null, null, null,
                 new SmoaProperties.Contact("")), environment);
-        daily = new DailyEvangelismService(repo, reference, new ScopeEnforcer(reference));
+        daily = new DailyEvangelismService(repo, reference, new ScopeEnforcer(reference),vault);
         editor = new TargetEditorService(daily, repo, vault);
         drafts = new DailyReportDraftService(daily, repo, editor, vault);
         finalization = new DailyFinalizationService(repo, daily, drafts);

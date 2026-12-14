@@ -25,7 +25,7 @@ class DailyWriteScopeTest {
     private static final DistrictKey FIRST=new DistrictKey("R1","D1"),SECOND=new DistrictKey("R1","D2");
     private final MemoryDailyEvangelismRepository records=new MemoryDailyEvangelismRepository();
     private final MemoryReferenceRepository reference=new MemoryReferenceRepository();
-    private final DailyEvangelismService daily=new DailyEvangelismService(records,reference,new ScopeEnforcer(reference));
+    private final DailyEvangelismService daily=new DailyEvangelismService(records,reference,new ScopeEnforcer(reference),org.mockito.Mockito.mock(com.smoa.crypto.ContactVault.class));
     private final DailyReportDraftService drafts;
     private final DailyFinalizationService finalization;
     private final AccessGrant admin=grant(true,DataScope.all());

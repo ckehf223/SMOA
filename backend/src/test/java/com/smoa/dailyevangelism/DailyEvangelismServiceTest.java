@@ -45,7 +45,7 @@ class DailyEvangelismServiceTest {
 
     DailyEvangelismServiceTest() {
         var reference = new MemoryReferenceRepository();
-        this.service = new DailyEvangelismService(records, reference, new ScopeEnforcer(reference));
+        this.service = new DailyEvangelismService(records, reference, new ScopeEnforcer(reference),org.mockito.Mockito.mock(com.smoa.crypto.ContactVault.class));
     }
 
     @Test

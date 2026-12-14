@@ -35,7 +35,7 @@ class DailyReportBaselineTest {
         var reference=new MemoryReferenceRepository();
         var environment=new MockEnvironment();environment.setActiveProfiles("local-memory");
         vault=new ContactVault(new SmoaProperties(null,null,null,null,new SmoaProperties.Contact("")),environment);
-        daily=new DailyEvangelismService(repo,reference,new ScopeEnforcer(reference));
+        daily=new DailyEvangelismService(repo,reference,new ScopeEnforcer(reference),vault);
         editor=new TargetEditorService(daily,repo,vault);drafts=new DailyReportDraftService(daily,repo,editor,vault);
     }
     long existing() {
@@ -174,7 +174,7 @@ class DailyReportBaselineTest {
         long id=existing();stage(DAY,id,"MP");confirm(DAY);reopen(DAY);
         var original=repo.baselines(KEY,LocalDate.parse(DAY));
         var reference=new MemoryReferenceRepository();
-        var restartedDaily=new DailyEvangelismService(repo,reference,new ScopeEnforcer(reference));
+        var restartedDaily=new DailyEvangelismService(repo,reference,new ScopeEnforcer(reference),vault);
         var restartedEditor=new TargetEditorService(restartedDaily,repo,vault);
         var restarted=new DailyReportDraftService(restartedDaily,repo,restartedEditor,vault);
         var current=restarted.context(writer,DAY,"R1","D1");assertThat(current.changedTargets()).containsExactly(""+id);

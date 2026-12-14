@@ -43,7 +43,7 @@ class DailyReportDraftServiceTest {
         var environment = new MockEnvironment();
         environment.setActiveProfiles("local-memory");
         vault = new ContactVault(new SmoaProperties(null,null,null,null,new SmoaProperties.Contact("")),environment);
-        daily = new DailyEvangelismService(repo,reference,new ScopeEnforcer(reference));
+        daily = new DailyEvangelismService(repo,reference,new ScopeEnforcer(reference),vault);
         editor = new TargetEditorService(daily,repo,vault);
         drafts = new DailyReportDraftService(daily,repo,editor,vault);
     }

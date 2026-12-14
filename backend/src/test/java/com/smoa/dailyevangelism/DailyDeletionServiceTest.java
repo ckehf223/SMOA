@@ -31,7 +31,7 @@ class DailyDeletionServiceTest {
     DailyDeletionServiceTest(){
         var reference=new MemoryReferenceRepository();var env=new MockEnvironment();env.setActiveProfiles("local-memory");
         var vault=new ContactVault(new SmoaProperties(null,null,null,null,new SmoaProperties.Contact("")),env);
-        daily=new DailyEvangelismService(repo,reference,new ScopeEnforcer(reference));
+        daily=new DailyEvangelismService(repo,reference,new ScopeEnforcer(reference),vault);
         drafts=new DailyReportDraftService(daily,repo,new TargetEditorService(daily,repo,vault),vault);
         service=new DailyDeletionService(repo,daily,drafts);
     }

@@ -20,7 +20,7 @@ class DailyFinalizationServiceTest {
     private static final String DAY="2026-12-04";
     private final MemoryDailyEvangelismRepository repo=new MemoryDailyEvangelismRepository();
     private final MemoryReferenceRepository reference=new MemoryReferenceRepository();
-    private final DailyEvangelismService daily=new DailyEvangelismService(repo,reference,new ScopeEnforcer(reference));
+    private final DailyEvangelismService daily=new DailyEvangelismService(repo,reference,new ScopeEnforcer(reference),org.mockito.Mockito.mock(com.smoa.crypto.ContactVault.class));
     private final DailyFinalizationService finalization=new DailyFinalizationService(repo,daily,drafts());
     private final AccessGrant admin=grant(true,DataScope.all());
     private final AccessGrant district=grant(false,DataScope.org(List.of(new DistrictKey("R1","D1"))));
