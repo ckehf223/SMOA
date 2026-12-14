@@ -181,13 +181,22 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
     }
 
     private final Map<DistrictKey,Map<LocalDate,DailyEvangelismData.Snapshot>> confirmed = new java.util.HashMap<>();
-    private final java.util.Set<String> finalDays = new java.util.HashSet<>();
+    private final Map<String,java.util.Set<LocalDate>> finalDays = new java.util.HashMap<>();
     @Override public synchronized void cancelConfirmation(DistrictKey district, LocalDate day, AuditStamp stamp) {
         var days=confirmed.get(district); if(days!=null) days.remove(day);
     }
-    @Override public synchronized boolean isFinalized(String region, LocalDate day) { return finalDays.contains(region+"/"+day); }
+    @Override public synchronized boolean isFinalized(String region, LocalDate day) {
+        return finalDays.getOrDefault(region,java.util.Set.of()).contains(day);
+    }
     @Override public synchronized void setFinalized(String region, LocalDate day, boolean finalized, AuditStamp stamp) {
-        if(finalized) finalDays.add(region+"/"+day); else finalDays.remove(region+"/"+day);
+        var days=finalDays.computeIfAbsent(region,key->new java.util.HashSet<>());
+        if(finalized) days.add(day); else days.remove(day);
+    }
+    @Override public synchronized LocalDate latestDistrictConfirmation(DistrictKey district, boolean currentRead) {
+        return confirmed.getOrDefault(district,Map.of()).keySet().stream().max(LocalDate::compareTo).orElse(null);
+    }
+    @Override public synchronized LocalDate latestRegionalFinalization(String region, boolean currentRead) {
+        return finalDays.getOrDefault(region,java.util.Set.of()).stream().max(LocalDate::compareTo).orElse(null);
     }
 
     @Override public void lockDistrict(DistrictKey district) {}

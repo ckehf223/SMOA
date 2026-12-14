@@ -1,6 +1,7 @@
 package com.smoa.dailyevangelism;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
@@ -10,6 +11,7 @@ import org.springframework.mock.env.MockEnvironment;
 import com.smoa.access.AccessGrant;
 import com.smoa.account.Account;
 import com.smoa.audit.AuditStamp;
+import com.smoa.common.ApiException;
 import com.smoa.config.SmoaProperties;
 import com.smoa.crypto.ContactVault;
 import com.smoa.dailyevangelism.DailyEvangelismData.ConfirmRequest;
@@ -150,13 +152,14 @@ class DailyReportBaselineTest {
         assertThat(context(DAY).changedTargets()).containsExactly(""+changed);
         var nextFirst=form(NEXT,unchanged);nextFirst.put("place","가상 다음날 장소");drafts.saveForm(writer,unchanged,nextFirst);
         var nextSecond=form(NEXT,changed);nextSecond.put("place","가상 원래 장소");drafts.saveForm(writer,changed,nextSecond);confirm(NEXT);
-        // Retrying the original district confirmation is an idempotent no-op, not a new comparison baseline.
-        confirm(DAY);
+        assertThatThrownBy(()->confirm(DAY)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("REPORT_BEFORE_LATEST_CONFIRMATION");
         assertThat(context(DAY).changedTargets()).containsExactly(""+changed);
         assertThat(drafts.context(reader,DAY,"R1","D1").changedTargets()).containsExactly(""+changed);
         assertOriginalFingerprints(originals,repo.baselines(KEY,LocalDate.parse(DAY)));
-        reopen(DAY);
-        assertThat(context(DAY).changedTargets()).containsExactly(""+unchanged);
+        assertThatThrownBy(()->reopen(DAY)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("REPORT_BEFORE_LATEST_CONFIRMATION");
+        assertThat(context(DAY).changedTargets()).containsExactly(""+changed);
     }
     @Test void baselineJsonRoundTripsConfirmedMetadataAndAcceptsOlderTwoFieldValues() throws Exception {
         var mapper=new com.fasterxml.jackson.databind.ObjectMapper();

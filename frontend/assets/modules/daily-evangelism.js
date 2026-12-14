@@ -79,6 +79,8 @@ export async function mount(ctx) {
   let canWrite = writeGranted;
   const canExport = isAdmin && Boolean(ctx.permissions?.export);
   const activityDraft = new Map();
+  const historicalCutoff = ({ date = scope.date, latestConfirmedDate } = {}) =>
+    latestConfirmedDate && date < latestConfirmedDate ? latestConfirmedDate : null;
   const activityOptions = () => context?.activityOptions?.length
     ? context.activityOptions.map(({ status, name }) => [String(status), name]) : ACTIVITY;
   const date = input('date', scope.date, { type: 'date', required: true });
@@ -152,6 +154,12 @@ export async function mount(ctx) {
     confirmation.inert=value;
   }
 
+  function setContext(data) {
+    context = data;
+    canWrite = writeGranted && (data.writable ?? true) && (isAdmin || !data.confirmed);
+    if (!canWrite) activityDraft.clear();
+  }
+
   async function load(next = scope, { chooseSingleDistrict = false, keepDraft = false } = {}) {
     const changingScope = context && (next.date !== scope.date || next.regionCode !== scope.regionCode || next.districtCode !== scope.districtCode);
     if (changingScope && activityDraft.size && !keepDraft && !confirmAction('저장하지 않은 구성원 활동이 있습니다. 저장하지 않고 다른 일자·구역으로 이동하시겠습니까?')) {
@@ -185,9 +193,7 @@ export async function mount(ctx) {
       deletionRows=holdRows=null;
       deletionRequest=holdRequest=null;
       holdOpen=false;
-      context = data;
-      canWrite = writeGranted && (data.writable ?? true) && (isAdmin || !data.confirmed);
-      if (data.confirmed && !isAdmin) activityDraft.clear();
+      setContext(data);
       scope = { ...next, date: data.date };
       if (!keepDraft) {
         activityDraft.clear();
@@ -328,7 +334,7 @@ export async function mount(ctx) {
         const activities = context.members.map(({ employeeId, status }) => ({
           employeeId, status: Number((activityDraft.has(employeeId) ? activityDraft.get(employeeId) : status) || '4'),
         }));
-        context = await ctx.api.put(API + '/data/activities', { ...scope, activities });
+        setContext(await ctx.api.put(API + '/data/activities', { ...scope, activities }));
         activityDraft.clear();
         lastSave = `전체 ${count(activities.length)}명 저장됨`;
         ctx.toast?.(lastSave, 'ok');
@@ -403,6 +409,7 @@ export async function mount(ctx) {
   function renderHoldPanel() {
     if (!scope.districtCode) return null;
     const version=loadVersion, selected={...scope};
+    const cutoff = historicalCutoff(context);
     const total=h('span',{class:'muted daily-held-count','aria-live':'polite',text:holdRows?count(holdRows.length)+'건':'조회 중…'});
     const body=h('div',{class:'daily-held-body',role:'status'});
     const panel=h('details',{class:'panel daily-held-panel',open:holdOpen},
@@ -420,13 +427,14 @@ export async function mount(ctx) {
         }
         if(!panel.isConnected)return;
         total.textContent=count(holdRows.length)+'건';
-        body.replaceChildren(h('p',{class:'muted',text:'구역에서 직접 보류한 건은 구역에서 복귀할 수 있습니다. 관리자승인 대기중인 신청은 조회만 가능하며 신청서 검토·배정에서 관리합니다.'}),
+        const restoreHelp = cutoff ? '최신 확정일 이전의 일보에서는 보류 내역을 조회할 수 있습니다.' : '구역에서 직접 보류한 건은 오늘 날짜로 복귀할 수 있습니다.';
+        body.replaceChildren(h('p',{class:'muted',text:restoreHelp+' 관리자승인 대기중인 신청은 조회만 가능하며 신청서 검토·배정에서 관리합니다.'}),
           holdRows.length?h('ul',{class:'daily-report-list'},holdRows.map(held=>h('li',{},
         h('div',{},h('strong',{text:held.name}),badge(held.kind==='QUALIFICATION_PENDING'?'관리자승인 대기중':'보류','warn'),h('span',{class:'muted',text:(held.kind==='QUALIFICATION_PENDING'?'신청일 ':'보류일 ')+held.date}),
           held.reason?h('p',{class:'daily-held-reason',text:held.kind==='QUALIFICATION_PENDING'?'관리자 검토 후 승인되면 찾B로 등록됩니다.':held.reason}):null),
         held.kind==='QUALIFICATION_PENDING' ? (ctx.me?.permissions?.applicationReview?.write ? h('a',{
           class:'btn small',text:'관리자 검토',...programLinkAttrs('applicationReview',{applicationId:held.applicationId})}):null)
-          : writeGranted&&held.canResubmit?action('찾B로 복귀',()=>restoreHold(held),'small primary'):null))):notice('info','구역 보류 또는 관리자승인 대기중인 대상자가 없습니다.'));
+          : writeGranted&&!cutoff&&held.canResubmit?action('찾B로 복귀',()=>restoreHold(held),'small primary'):null))):notice('info','구역 보류 또는 관리자승인 대기중인 대상자가 없습니다.'));
       }catch(error){
         if(version!==loadVersion)return;
         holdRequest=null;
@@ -709,7 +717,10 @@ export async function mount(ctx) {
     let selected;
     if(scope.districtCode&&context) {
       selected=h('section',{class:'panel daily-district-confirmation'},h('strong',{text:scope.date+' · '+(context.districts.find(d=>d.regionCode===scope.regionCode&&d.districtCode===scope.districtCode)?.name||'선택 구역')}));
-      if(context.confirmed) {
+      const cutoff = historicalCutoff(context);
+      if (cutoff) {
+        selected.append(h('p', { class: 'muted', text: `최신 확정일 ${cutoff}보다 이전인 전도일보는 조회만 할 수 있습니다.` }));
+      } else if(context.confirmed) {
         selected.append(h('p',{class:'muted',text:isAdmin
           ? (region?.finalized?'최종 확정된 일보입니다. 관리자는 확정 상태를 유지한 채 수정할 수 있습니다.':'구역 일보가 확정되었습니다. 관리자는 확정을 취소하지 않고 수정할 수 있습니다.')+' '+targetDraftHelp()
           : region?.finalized?'관리자가 최종 확정한 일보입니다. 조회만 가능하며 수정은 관리자만 할 수 있습니다.':'구역 일보가 확정되어 수정할 수 없습니다. 수정하려면 구역 확정을 먼저 취소해 주세요.'}));
@@ -722,9 +733,10 @@ export async function mount(ctx) {
     }
     if(isAdmin) for(const region of confirmations.regions) {
       const done=region.districts.filter(d=>d.confirmed).length;
-      const finalButton=action(region.finalized?'최종 확정 취소':'최종 일보 확정',()=>changeConfirmation(region.finalized?'unfinalize':'finalize',
+      const cutoff = historicalCutoff(region);
+      const finalButton = cutoff ? null : action(region.finalized?'최종 확정 취소':'최종 일보 확정',()=>changeConfirmation(region.finalized?'unfinalize':'finalize',
         {date:scope.date,regionCode:region.regionCode},region.finalized?'최종 확정을 취소하시겠습니까? 구역별 확정은 유지됩니다.':scope.date+' '+region.name+' 일보를 최종 확정하시겠습니까? 미확정 구역도 저장된 자료와 반영 가능한 대상자 임시 변경으로 확정합니다. 이후에는 관리자만 수정할 수 있습니다.'),region.finalized?'small':'primary small');
-      finalButton.disabled=!writeGranted || region.writable===false;
+      if (finalButton) finalButton.disabled=!writeGranted || region.writable===false;
       confirmation.append(h('section',{class:'panel daily-finalization'},
         h('header',{},h('div',{},h('strong',{text:region.name+' 확정 현황'}),h('p',{class:'muted',text:done+' / '+region.districts.length+'개 구역 확정'})),finalButton),
         h('div',{class:'daily-confirmation-districts'},region.districts.map(d=>action(d.name+' · '+(d.confirmed?'확정':'미확정'),()=>{
@@ -732,7 +744,9 @@ export async function mount(ctx) {
           focusedTarget='';
           void load({date:scope.date,regionCode:d.regionCode,districtCode:d.districtCode});
         },d.confirmed?'small daily-district-confirmed':'small ghost'))),
-        region.finalized?badge('최종 확정','ok'):h('p',{class:'muted daily-finalization-help',text:'관리자는 구역별 확정 여부와 관계없이 저장된 자료를 최종 확정할 수 있습니다.'})));
+        region.finalized ? badge('최종 확정','ok') : null,
+        cutoff ? h('p', { class: 'muted daily-finalization-help', text: `${cutoff}보다 이전인 지역 일보는 최종 확정하거나 취소할 수 없습니다.` })
+          : !region.finalized ? h('p',{class:'muted daily-finalization-help',text:'관리자는 구역별 확정 여부와 관계없이 저장된 자료를 최종 확정할 수 있습니다.'}) : null));
     }
     if(selected) confirmation.append(selected);
   }

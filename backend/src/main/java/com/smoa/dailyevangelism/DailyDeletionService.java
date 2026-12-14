@@ -102,7 +102,10 @@ public class DailyDeletionService {
         DailyEvangelismService.require(grant,ProgramAction.READ);
         var r=request(grant,id);
         boolean current=false; String message="이미 처리된 삭제 상신입니다.";
-        if (r.status().equals("PENDING")) {
+        var latest = daily.latestConfirmedDate(key(r),false);
+        if (r.status().equals("PENDING") && DailyEvangelismService.beforeLatestConfirmation(r.date(),latest)) {
+            message=DailyEvangelismService.historicalReportMessage(latest);
+        } else if (r.status().equals("PENDING")) {
             try {
                 var target=candidate(grant,key(r),r.date(),r.personId());
                 current=r.fingerprint().equals(fingerprint(key(r),r.date(),target));

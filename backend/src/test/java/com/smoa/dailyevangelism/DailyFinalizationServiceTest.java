@@ -79,6 +79,58 @@ class DailyFinalizationServiceTest {
             .isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_REGION_SCOPE");
     }
 
+    @Test void laterDistrictConfirmationLocksHistoricWritesAndCancelsInThatDistrictOnly() {
+        var previous=LocalDate.parse(DAY).minusDays(1).toString();
+        var oldReport=new DailyEvangelismData.ConfirmRequest(previous,"R1","D1");
+        daily.saveActivities(district,new DailyEvangelismData.ActivityRequest(previous,"R1","D1",
+                List.of(new DailyEvangelismData.ActivityInput("101",1))));
+        daily.confirm(district,oldReport);
+        daily.confirm(district,scope("D1"));
+
+        var history=daily.context(admin,previous,"R1","D1");
+        assertThat(history.confirmed()).isTrue();
+        assertThat(history.writable()).isFalse();
+        assertThat(history.latestConfirmedDate()).isEqualTo(LocalDate.parse(DAY));
+        assertThat(history.members().getFirst().status()).isEqualTo(1);
+        assertThat(daily.context(admin,previous,"R1","D2").writable()).isTrue();
+        for(var writer:List.of(district,admin)) {
+            assertHistorical(()->daily.saveActivities(writer,new DailyEvangelismData.ActivityRequest(previous,"R1","D1",List.of())));
+            assertHistorical(()->daily.confirm(writer,oldReport));
+            assertHistorical(()->finalization.cancelDistrict(writer,oldReport));
+        }
+        var status=finalization.status(admin,previous).regions().getFirst();
+        assertThat(status.writable()).isFalse();
+        assertThat(status.latestConfirmedDate()).isEqualTo(LocalDate.parse(DAY));
+        assertThat(status.districts()).filteredOn(entry->entry.districtCode().equals("D1"))
+                .allSatisfy(entry->assertThat(entry.writable()).isFalse());
+        assertHistorical(()->finalization.finalizeRegion(admin,new DailyFinalizationService.Request(previous,"R1"),true));
+        assertHistorical(()->finalization.finalizeRegion(admin,new DailyFinalizationService.Request(previous,"R1"),false));
+        assertThat(repo.readConfirmation(new DistrictKey("R1","D2"),LocalDate.parse(previous))).isFalse();
+        assertThat(daily.context(district,LocalDate.parse(DAY).plusDays(1).toString(),"R1","D1").writable()).isTrue();
+        finalization.cancelDistrict(district,scope("D1"));
+        assertThat(daily.context(admin,previous,"R1","D1").writable()).isTrue();
+    }
+
+    @Test void regionalCutoffOnlyCountsActiveFinalizationsAndDoesNotCrossRegions() {
+        var date=LocalDate.parse(DAY);
+        var previous=date.minusDays(1).toString();
+        repo.setFinalized("R1",date,true,com.smoa.audit.AuditStamp.current());
+        repo.setFinalized("R1",date.plusDays(1),false,com.smoa.audit.AuditStamp.current());
+        var locked=daily.context(admin,previous,"R1","D2");
+        assertThat(locked.confirmed()).isFalse();
+        assertThat(locked.writable()).isFalse();
+        assertThat(locked.latestConfirmedDate()).isEqualTo(date);
+        assertThat(daily.context(admin,previous,"R2","D1").writable()).isTrue();
+
+        finalization.finalizeRegion(admin,region(),false);
+        assertThat(daily.context(admin,previous,"R1","D2").writable()).isTrue();
+    }
+
+    private static void assertHistorical(org.assertj.core.api.ThrowableAssert.ThrowingCallable operation) {
+        assertThatThrownBy(operation).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("REPORT_BEFORE_LATEST_CONFIRMATION");
+    }
+
     private DailyReportDraftService drafts() {
         var environment=new org.springframework.mock.env.MockEnvironment();environment.setActiveProfiles("local-memory");
         var vault=new com.smoa.crypto.ContactVault(new com.smoa.config.SmoaProperties(null,null,null,null,

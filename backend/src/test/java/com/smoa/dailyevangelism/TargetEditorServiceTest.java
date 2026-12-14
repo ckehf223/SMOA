@@ -165,7 +165,8 @@ class TargetEditorServiceTest {
         fields.put("date","2026-11-28");
         fields.put("revision",editor.read(writer,"people","R1","D1",id).get("revision").toString());
         fields.put("failDate","2026-11-26");
-        assertThatThrownBy(()->editor.save(writer,"people",id,fields)).isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_CONFIRMED");
+        assertThatThrownBy(()->editor.save(writer,"people",id,fields)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("REPORT_BEFORE_LATEST_CONFIRMATION");
         fields.put("failDate",""); fields.put("returnDate","2026-11-28");
         editor.save(writer,"people",id,fields);
         assertThat(daily.context(writer,"2026-11-27","R1","D1").targets()).filteredOn(t->t.personId().equals(Long.toString(id)))

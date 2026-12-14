@@ -70,8 +70,10 @@ public class DailyReportDraftService {
     public Context context(AccessGrant grant, String date, String region, String district) {
         var current = daily.context(grant,date,region,district);
         if (blank(region) && blank(district)) return current;
+        boolean historicalConfirmation=historicalConfirmation(current);
         var reportScope=new ReportScope(new DistrictKey(region,district),current.date());
-        var edits=current.confirmed() && !grant.superAdmin() ? List.<DraftEdit>of() : records.draft(reportScope.district(),current.date());
+        var edits=historicalConfirmation || current.confirmed() && !grant.superAdmin()
+                ? List.<DraftEdit>of() : records.draft(reportScope.district(),current.date());
         var projected=overlay(current,edits);
         var baselines=records.baselines(reportScope.district(),current.date());
         var changed=new ArrayList<String>();
@@ -81,13 +83,19 @@ public class DailyReportDraftService {
             if(baseline==null && edits.stream().anyMatch(e->e.id()==id)) baseline=baseline(grant,reportScope,id,current);
             boolean pending=edits.stream().anyMatch(e->e.id()==id);
             String comparison=baseline!=null && current.confirmed() && !pending ? baseline.confirmedFingerprint() : null;
-            if(baseline!=null && (!baseline.existed() || !baseline.fingerprint().equals(comparison!=null ? comparison
-                    : fingerprint(readForm(grant,reportScope,row,edits,true)))))
+            if (baseline==null) continue;
+            if (comparison==null && !historicalConfirmation)
+                comparison=fingerprint(readForm(grant,reportScope,row,edits,true));
+            if (!baseline.existed() || comparison!=null && !baseline.fingerprint().equals(comparison))
                 changed.add(row.personId());
         }
         return new Context(projected.date(),projected.districts(),projected.members(),projected.targets(),projected.stages(),
                 projected.pendingIntake(),projected.type1Options(),projected.activityOptions(),projected.confirmed(),projected.pendingChanges(),
-                projected.writable(),List.copyOf(changed));
+                projected.writable(),List.copyOf(changed),projected.latestConfirmedDate());
+    }
+
+    private static boolean historicalConfirmation(Context context) {
+        return context.confirmed() && DailyEvangelismService.beforeLatestConfirmation(context.date(),context.latestConfirmedDate());
     }
 
     private static Context overlay(Context context, List<DraftEdit> edits) {
@@ -105,7 +113,8 @@ public class DailyReportDraftService {
         var pending = context.pendingIntake().stream().filter(target -> !targets.containsKey(target.personId())).toList();
         return new Context(context.date(),context.districts(),context.members(),List.copyOf(targets.values()),
                 context.stages(),pending,context.type1Options(),context.activityOptions(),context.confirmed(),
-                edits.stream().map(edit -> edit.target().personId()).distinct().toList(),context.writable());
+                edits.stream().map(edit -> edit.target().personId()).distinct().toList(),context.writable(),
+                context.changedTargets(),context.latestConfirmedDate());
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
@@ -183,8 +192,9 @@ public class DailyReportDraftService {
     public Map<String,Object> readForm(AccessGrant grant,String date,String region,String district,long id) {
         DailyEvangelismService.require(grant,ProgramAction.WRITE);
         var scope = scope(grant,date,region,district);
-        var edits = records.draft(scope.district(),scope.day());
-        return readForm(grant,scope,target(current(grant,scope,edits).targets(),id),edits);
+        var context = daily.context(grant,date,region,district);
+        var edits = historicalConfirmation(context) ? List.<DraftEdit>of() : records.draft(scope.district(),scope.day());
+        return readForm(grant,scope,target(overlay(context,edits).targets(),id),edits);
     }
 
     private Map<String,Object> readForm(AccessGrant grant,ReportScope scope,Target projected,List<DraftEdit> edits) {
@@ -337,6 +347,7 @@ public class DailyReportDraftService {
         DailyEvangelismService.require(grant,ProgramAction.WRITE);
         var scope = scope(grant,input.date(),input.regionCode(),input.districtCode());
         records.lockDistrict(scope.district());
+        daily.requireCurrentReport(scope.district(),scope.day());
         if (!finalizing && !grant.superAdmin() && records.pendingDeletion(scope.district(),scope.day()))
             throw ApiException.conflict("DELETE_REQUEST_PENDING","삭제 상신을 승인 또는 반려한 뒤 일보를 확정해 주세요.");
         var editedForms = new java.util.LinkedHashSet<String>();

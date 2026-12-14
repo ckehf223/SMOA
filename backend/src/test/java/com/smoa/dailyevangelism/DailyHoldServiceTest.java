@@ -134,9 +134,6 @@ class DailyHoldServiceTest {
         drafts.saveForm(grant,Long.parseLong(id),edited);
         var request=request(id);
         String later=LocalDate.parse(DAY).plusDays(1).toString();
-        var frozen=daily.confirm(grant,new DailyEvangelismData.ConfirmRequest(later,"R1","D1"));
-        assertThat(frozen.targets()).anySatisfy(t->{assertThat(t.personId()).isEqualTo(id);assertThat(t.reportGroup()).isEqualTo("KEEP");});
-        assertThat(daily.context(grant,DAY,"R1","D1").confirmed()).isFalse();
         var original=editor.read(grant,"people","R1","D1",Long.parseLong(id));
         var pending=repo.draft(PAIR,LocalDate.parse(DAY));
         when(mapper.conflicts(anyMap())).thenReturn(Map.of("otherConfirmedReports",1L));
@@ -144,6 +141,11 @@ class DailyHoldServiceTest {
             assertThat(error.code()).isEqualTo("HOLD_OTHER_CONFIRMED_REPORT");
             assertThat(error.getMessage()).contains("확정을 먼저 취소");
         });
+        var frozen=daily.confirm(grant,new DailyEvangelismData.ConfirmRequest(later,"R1","D1"));
+        assertThat(frozen.targets()).anySatisfy(t->{assertThat(t.personId()).isEqualTo(id);assertThat(t.reportGroup()).isEqualTo("KEEP");});
+        assertThat(daily.context(grant,DAY,"R1","D1").confirmed()).isFalse();
+        assertThatThrownBy(()->service.hold(grant,id,request)).isInstanceOfSatisfying(ApiException.class,error->
+                assertThat(error.code()).isEqualTo("REPORT_BEFORE_LATEST_CONFIRMATION"));
         assertThat(daily.context(grant,later,"R1","D1")).isEqualTo(frozen);
         assertThat(editor.read(grant,"people","R1","D1",Long.parseLong(id))).isEqualTo(original);
         assertThat(repo.draft(PAIR,LocalDate.parse(DAY))).isEqualTo(pending).isNotEmpty();

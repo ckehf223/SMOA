@@ -25,6 +25,8 @@ interface DailyEvangelismRepository {
     void lockDistrict(DistrictKey district);
     boolean isConfirmed(DistrictKey district, LocalDate day);
     default boolean readConfirmation(DistrictKey district, LocalDate day) { return isConfirmed(district,day); }
+    LocalDate latestDistrictConfirmation(DistrictKey district, boolean currentRead);
+    LocalDate latestRegionalFinalization(String region, boolean currentRead);
     Map<LocalDate,DailyEvangelismData.Snapshot> snapshots(DistrictKey district, LocalDate from, LocalDate to);
     void confirm(DistrictKey district, LocalDate day, DailyEvangelismData.Snapshot snapshot, AuditStamp stamp);
     default void cancelConfirmation(DistrictKey district, LocalDate day, AuditStamp stamp) { throw new UnsupportedOperationException(); }

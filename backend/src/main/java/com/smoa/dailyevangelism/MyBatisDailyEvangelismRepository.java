@@ -201,6 +201,21 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         return mapper.confirmedDay(query)!=null;
     }
 
+    @Override public LocalDate latestDistrictConfirmation(DistrictKey scope, boolean currentRead) {
+        return latestStoredDay(scope,"DR1_",false,currentRead);
+    }
+
+    @Override public LocalDate latestRegionalFinalization(String region, boolean currentRead) {
+        return latestStoredDay(new DistrictKey(region,"ALL"),"DF1_",true,currentRead);
+    }
+
+    private LocalDate latestStoredDay(DistrictKey scope, String group, boolean finalization, boolean currentRead) {
+        var query=storedDayQuery(scope,LocalDate.of(1000,1,1),LocalDate.of(9999,12,31),group);
+        query.put("finalization",finalization);
+        query.put("currentRead",currentRead);
+        return storedDate(mapper.latestConfirmedDay(query));
+    }
+
     @Override public void cancelConfirmation(DistrictKey scope, LocalDate day, AuditStamp stamp) {
         mapper.deleteDraft(snapshotQuery(scope,day,day));
     }

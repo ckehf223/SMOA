@@ -26,11 +26,11 @@ public final class DailyEvangelismData {
     }
     public record Context(LocalDate date, List<DistrictOption> districts, List<Member> members, List<Target> targets,
             List<Stage> stages, List<Target> pendingIntake, List<Stage> type1Options, List<ActivityOption> activityOptions,
-            boolean confirmed, List<String> pendingChanges, boolean writable, List<String> changedTargets) {
+            boolean confirmed, List<String> pendingChanges, boolean writable, List<String> changedTargets, LocalDate latestConfirmedDate) {
         public Context(LocalDate date, List<DistrictOption> districts, List<Member> members, List<Target> targets,
                 List<Stage> stages, List<Target> pendingIntake, List<Stage> type1Options, List<ActivityOption> activityOptions,
                 boolean confirmed, List<String> pendingChanges, boolean writable) {
-            this(date,districts,members,targets,stages,pendingIntake,type1Options,activityOptions,confirmed,pendingChanges,writable,List.of());
+            this(date,districts,members,targets,stages,pendingIntake,type1Options,activityOptions,confirmed,pendingChanges,writable,List.of(),null);
         }
     }
 

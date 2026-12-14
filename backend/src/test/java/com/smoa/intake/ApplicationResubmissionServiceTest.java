@@ -150,6 +150,27 @@ class ApplicationResubmissionServiceTest {
         assertThat(service.resubmitHold(grant(true),"HLD1_77",input)).isEqualTo(result);verify(store,times(1)).insertPerson(anyMap());
         verifyNoInteractions(applications);
     }
+    @Test void heldFindingsCannotBeRestoredOrResubmittedIntoAnOlderReport() {
+        var previous=today.minusDays(1);
+        var head=new DailyHoldData.Header("HELD","77",previous.toString(),"R1","D1",null,"hold-revision",true,"protected");
+        var held=new DailyHoldService.Source("HLD1_77","HLD1_77",head,Map.of("name","가상 보류","employeeId","88"));
+        when(holds.sourceForResubmit(any(),eq(held.holdId()))).thenReturn(held);
+        when(holds.lockForResubmit(any(),eq(held.holdId()),eq(head.revision()))).thenReturn(held);
+        var locked=ApiException.conflict("REPORT_BEFORE_LATEST_CONFIRMATION","가상 이전 일보");
+        doThrow(locked).when(daily).requireCurrentReport(DISTRICT,previous);
+        assertCode(()->service.resubmitHold(grant(true),held.holdId(),new Request(
+                REQUEST,head.revision(),previous.toString(),"R1","D1","88","가상 재상신")),"REPORT_BEFORE_LATEST_CONFIRMATION");
+        assertCode(()->service.resubmitHold(grant(true),held.holdId(),new Request(
+                REQUEST,head.revision(),today.toString(),"R1","D1","88","가상 재상신",
+                Map.of("findDate",previous.toString()))),"REPORT_BEFORE_LATEST_CONFIRMATION");
+        doThrow(locked).when(daily).requireCurrentReport(DISTRICT,today);
+        assertCode(()->service.restoreHold(grant(true),held.holdId(),new Restore(
+                REQUEST,head.revision())),"REPORT_BEFORE_LATEST_CONFIRMATION");
+        verify(store,never()).insertPerson(anyMap());
+        verify(store,never()).insertFinding(anyMap());
+        verify(holds,never()).markResubmitted(any(),anyString(),anyString(),anyString(),any());
+    }
+
     @Test void deletedOriginalPersonCanBeResubmittedFromThePreservedApplicationButReadOnlyCannotWrite(){
         assertCode(()->service.resubmit(grant(false),ID,request("unused")),"RESUBMISSION_DENIED");
         people.remove(77L);var view=service.view(grant(true),ID);assertThat(view.canResubmit()).isTrue();

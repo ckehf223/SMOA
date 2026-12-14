@@ -164,6 +164,13 @@
         SELECT CONFIG_CODE FROM SYSCFG WHERE LIB_ID=#{storageKey} AND CONFIG_CODE=#{fromKey}
         <if test="readOnly == null or !readOnly">FOR UPDATE</if>
     </select>
+    <select id="latestConfirmedDay" resultType="string" useCache="false" flushCache="true">
+        SELECT RIGHT(CONFIG_CODE,8) FROM SYSCFG
+         WHERE LIB_ID=#{storageKey} AND CONFIG_CODE BETWEEN #{fromKey} AND #{toKey}
+        <if test="finalization">AND BINARY CONFIG_VALUE = 'true'</if>
+         ORDER BY CONFIG_CODE DESC LIMIT 1
+        <if test="currentRead">LOCK IN SHARE MODE</if>
+    </select>
     <select id="snapshots" resultType="map">
         SELECT RIGHT(CONFIG_CODE,8) AS day,CONFIG_VALUE AS snapshot FROM SYSCFG
          WHERE LIB_ID=#{storageKey} AND CONFIG_CODE BETWEEN #{fromKey} AND #{toKey}

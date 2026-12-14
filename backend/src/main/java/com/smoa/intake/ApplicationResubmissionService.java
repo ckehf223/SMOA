@@ -183,6 +183,7 @@ public class ApplicationResubmissionService {
             if(truth(heldPerson,"deletionPending"))throw ApiException.conflict("DELETE_REQUEST_PENDING","삭제 검토 중인 대상자는 재상신할 수 없습니다.");
         }
         LocalDate date=day(input.date());
+        if(held!=null) daily.requireCurrentReport(destination,date);
         if(!daily.lockUnconfirmedDay(grant,destination,date))throw ApiException.conflict("REPORT_CONFIRMED","재상신 일자의 전도일보가 확정되어 등록할 수 없습니다.");
         var employee=intake.members(date.format(DateTimeFormatter.BASIC_ISO_DATE)).stream()
                 .filter(m->Objects.equals(input.employeeId(),text(m,"memberId"))&&"Y".equals(m.get("assignable"))
@@ -192,8 +193,11 @@ public class ApplicationResubmissionService {
         if(held!=null)material=projected(material,held);
         var submitted=validatedForm(input);
         LocalDate found=submitted.containsKey("findDate")?day(submitted.get("findDate")):date;
-        if(!found.equals(date)&&!daily.lockUnconfirmedDay(grant,destination,found))
-            throw ApiException.conflict("REPORT_CONFIRMED","찾은 날짜의 전도일보가 확정되어 등록할 수 없습니다.");
+        if(!found.equals(date)) {
+            if(held!=null) daily.requireCurrentReport(destination,found);
+            if(!daily.lockUnconfirmedDay(grant,destination,found))
+                throw ApiException.conflict("REPORT_CONFIRMED","찾은 날짜의 전도일보가 확정되어 등록할 수 없습니다.");
+        }
         if(!submitted.isEmpty()) {
             var fields=new HashMap<String,String>();
             if(material.projected()!=null)fields.putAll(material.projected().form());

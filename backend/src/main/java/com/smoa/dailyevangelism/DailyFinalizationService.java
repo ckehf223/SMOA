@@ -15,8 +15,10 @@ import com.smoa.program.ProgramAction;
 
 @Service
 public class DailyFinalizationService {
-    public record District(String regionCode,String districtCode,String name,boolean confirmed,boolean writable) {}
-    public record Region(String regionCode,String name,boolean finalized,List<District> districts,boolean writable) {}
+    public record District(String regionCode,String districtCode,String name,boolean confirmed,boolean writable,
+            LocalDate latestConfirmedDate) {}
+    public record Region(String regionCode,String name,boolean finalized,List<District> districts,boolean writable,
+            LocalDate latestConfirmedDate) {}
     public record Status(LocalDate date,List<Region> regions) {}
     public record Request(String date,String regionCode) {}
     private final DailyEvangelismRepository records;
@@ -33,10 +35,20 @@ public class DailyFinalizationService {
         var writeScope=grant.scopeFor(DailyEvangelismRules.PROGRAM,ProgramAction.WRITE);
         var groups=new LinkedHashMap<String,java.util.ArrayList<DailyEvangelismData.DistrictOption>>();
         daily.districts(grant).forEach(d->groups.computeIfAbsent(d.regionCode(),k->new java.util.ArrayList<>()).add(d));
-        return new Status(day,groups.entrySet().stream().map(g->new Region(g.getKey(),g.getValue().getFirst().regionName(),
-            records.isFinalized(g.getKey(),day),g.getValue().stream().map(d->new District(d.regionCode(),d.districtCode(),d.name(),
-                records.readConfirmation(DailyEvangelismService.key(d),day),writeScope.allows(DailyEvangelismService.key(d)))).toList(),
-            grant.superAdmin() && writeScope.type()==ScopeType.ALL)).toList());
+        return new Status(day,groups.entrySet().stream().map(g->{
+            var region=g.getKey();
+            var latestFinalization=records.latestRegionalFinalization(region,false);
+            var districts=g.getValue().stream().map(d->{
+                var key=DailyEvangelismService.key(d);
+                var latest=DailyEvangelismService.laterDate(latestFinalization,records.latestDistrictConfirmation(key,false));
+                return new District(d.regionCode(),d.districtCode(),d.name(),records.readConfirmation(key,day),
+                        writeScope.allows(key) && !DailyEvangelismService.beforeLatestConfirmation(day,latest),latest);
+            }).toList();
+            var latest=districts.stream().map(District::latestConfirmedDate).filter(java.util.Objects::nonNull)
+                    .max(LocalDate::compareTo).orElse(latestFinalization);
+            return new Region(region,g.getValue().getFirst().regionName(),records.isFinalized(region,day),districts,
+                    grant.superAdmin() && writeScope.type()==ScopeType.ALL && !DailyEvangelismService.beforeLatestConfirmation(day,latest),latest);
+        }).toList());
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
@@ -46,6 +58,7 @@ public class DailyFinalizationService {
         var day=DailyEvangelismRules.date(input.date(),false);
         var selected=DailyEvangelismService.district(daily.districts(writer),input.regionCode(),input.districtCode());
         var key=DailyEvangelismService.key(selected);records.lockDistrict(key);
+        daily.requireCurrentReport(key,day);
         if(records.isFinalized(selected.regionCode(),day))
             throw ApiException.conflict("REPORT_FINALIZED","최종 확정된 일보입니다. 관리자가 최종 확정을 취소한 뒤 구역 확정을 취소할 수 있습니다.");
         records.cancelConfirmation(key,day,AuditStamp.current());
@@ -63,7 +76,13 @@ public class DailyFinalizationService {
             .sorted(Comparator.comparing(DailyEvangelismData.DistrictOption::districtCode)).toList();
         if(districts.isEmpty()) throw ApiException.badRequest("INVALID_REGION","최종 확정할 지역을 선택해 주세요.");
         // All district writers take these same locks; cancellation and finalization cannot pass each other.
-        districts.forEach(d->records.lockDistrict(DailyEvangelismService.key(d)));
+        var keys=districts.stream().map(DailyEvangelismService::key).toList();
+        keys.forEach(records::lockDistrict);
+        var latest=records.latestRegionalFinalization(input.regionCode(),true);
+        for(var key:keys) {
+            latest=DailyEvangelismService.laterDate(latest,records.latestDistrictConfirmation(key,true));
+        }
+        DailyEvangelismService.requireCurrentReport(day,latest);
         if(finalized) for(var district:districts) {
             var key=DailyEvangelismService.key(district);
             if(!records.isConfirmed(key,day) || !records.draft(key,day).isEmpty())

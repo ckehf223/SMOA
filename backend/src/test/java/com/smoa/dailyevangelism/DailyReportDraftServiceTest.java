@@ -88,24 +88,36 @@ class DailyReportDraftServiceTest {
     }
 
     @Test
-    void 다른_일자의_먼저_확정된_상신은_과거_일보를_확정해도_유지한다() throws Exception {
+    void 나중_일보를_확정하면_이전_일보의_미확정_초안을_조회할_수_있지만_수정은_할_수_없다() {
         var initial = base("2026-11-25","가상 이력");
         long id = Long.parseLong(editor.save(district,"people",null,initial));
-        var later = base(NEXT,"가상 이력");
-        later.put("findDate","2026-11-25");
-        later.put("stageCode","MP");
-        later.put("revision",editor.read(district,"people","R1","D1",id).get("revision").toString());
-        drafts.saveForm(district,id,later);
-        drafts.confirm(admin,scope(NEXT));
         var earlier = base(DAY,"가상 이력");
         earlier.put("findDate","2026-11-25");
         earlier.put("stageCode","CA");
         earlier.put("revision",drafts.readForm(district,DAY,"R1","D1",id).get("revision").toString());
         drafts.saveForm(district,id,earlier);
-        assertThat(editor.read(district,"people","R1","D1",id)).containsEntry("stageCode","MP");
-        drafts.confirm(admin,scope(DAY));
-        assertThat(drafts.context(district,DAY,"R1","D1").targets()).filteredOn(row -> row.personId().equals(Long.toString(id)))
+        assertThat(drafts.context(district,DAY,"R1","D1").pendingChanges()).containsExactly(Long.toString(id));
+
+        var later = base(NEXT,"가상 이력");
+        later.put("findDate","2026-11-25");
+        later.put("stageCode","MP");
+        later.put("revision",editor.read(district,"people","R1","D1",id).get("revision").toString());
+        drafts.saveForm(district,id,later);
+        var latest = drafts.confirm(admin,scope(NEXT));
+        assertThat(latest.latestConfirmedDate()).isEqualTo(LocalDate.parse(NEXT));
+
+        var history = drafts.context(admin,DAY,"R1","D1");
+        assertThat(history.writable()).isFalse();
+        assertThat(history.confirmed()).isFalse();
+        assertThat(history.latestConfirmedDate()).isEqualTo(LocalDate.parse(NEXT));
+        assertThat(history.pendingChanges()).containsExactly(Long.toString(id));
+        assertThat(history.targets()).filteredOn(row -> row.personId().equals(Long.toString(id)))
                 .extracting(DailyEvangelismData.Target::stageCode).containsExactly("CA");
+        assertThatThrownBy(()->drafts.saveForm(district,id,earlier)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("REPORT_BEFORE_LATEST_CONFIRMATION");
+        assertThatThrownBy(()->drafts.confirm(admin,scope(DAY))).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("REPORT_BEFORE_LATEST_CONFIRMATION");
+        assertThat(repo.draft(KEY,LocalDate.parse(DAY))).hasSize(1);
         assertThat(editor.read(district,"people","R1","D1",id)).containsEntry("stageCode","MP");
     }
 
@@ -208,14 +220,14 @@ class DailyReportDraftServiceTest {
 
     @Test
     void 신규_임시대상도_교사와_단계를_함께_확정하고_취소하면_기존교사를_유지한다() {
+        var fields=base("2026-11-25","가상 취소 교사");fields.put("teacher","가상 기존 교사");
+        long id=Long.parseLong(editor.save(district,"people",null,fields));
         long temporary=Long.parseLong(drafts.saveForm(district,null,base(DAY,"가상 신규 교사")));
         String revision=drafts.readForm(district,DAY,"R1","D1",temporary).get("revision").toString();
         drafts.change(district,""+temporary,new UpdateTargetRequest(DAY,"R1","D1","CA",null,revision,"가상 등록 교사"),false);
         var confirmed=drafts.confirm(district,scope(DAY));
         assertThat(confirmed.targets()).filteredOn(t->t.name().equals("가상 신규 교사")).singleElement()
                 .satisfies(t->{assertThat(Long.parseLong(t.personId())).isPositive();assertThat(t.teacher()).isEqualTo("가상 등록 교사");});
-        var fields=base("2026-11-25","가상 취소 교사");fields.put("teacher","가상 기존 교사");
-        long id=Long.parseLong(editor.save(district,"people",null,fields));
         var old=drafts.context(district,NEXT,"R1","D1").targets().stream().filter(t->t.personId().equals(""+id)).findFirst().orElseThrow();
         drafts.change(district,""+id,new UpdateTargetRequest(NEXT,"R1","D1","CA",null,old.revision(),"가상 미확정 교사"),false);
         drafts.discard(district,""+id,scope(NEXT));

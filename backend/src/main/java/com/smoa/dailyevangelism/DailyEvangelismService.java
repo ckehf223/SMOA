@@ -70,14 +70,46 @@ public class DailyEvangelismService {
 
     /** Call inside the writer's transaction, before changing a submitted business date. */
     public void requireEditable(DistrictKey district, LocalDate day) {
-        if (!lockUnconfirmedDay(district,day))
+        requireEditable(null,district,day);
+    }
+
+    /** Authenticated writers keep their own program and scope checks. */
+    public void requireEditable(AccessGrant grant,DistrictKey district,LocalDate day) {
+        records.lockDistrict(district);
+        requireCurrentReport(district,day);
+        requireOpenSameDay(grant,district,day);
+    }
+
+    private void requireOpenSameDay(AccessGrant grant,DistrictKey district,LocalDate day) {
+        if ((grant==null || !grant.superAdmin()) && !unconfirmedDay(district,day))
             throw ApiException.conflict("REPORT_CONFIRMED","해당 일자와 구역의 전도일보가 확정되어 수정할 수 없습니다.");
     }
 
-    /** Authenticated writers keep their own program/scope checks; only report administrators may correct a closed day. */
-    public void requireEditable(AccessGrant grant,DistrictKey district,LocalDate day) {
-        if (!lockUnconfirmedDay(grant,district,day))
-            throw ApiException.conflict("REPORT_CONFIRMED","해당 일자와 구역의 전도일보가 확정되어 수정할 수 없습니다.");
+    LocalDate latestConfirmedDate(DistrictKey district, boolean currentRead) {
+        return laterDate(records.latestDistrictConfirmation(district,currentRead),
+                records.latestRegionalFinalization(district.regionCode(),currentRead));
+    }
+
+    static LocalDate laterDate(LocalDate first,LocalDate second) {
+        return first==null || second!=null && second.isAfter(first) ? second : first;
+    }
+
+    static boolean beforeLatestConfirmation(LocalDate day,LocalDate latest) {
+        return latest!=null && day.isBefore(latest);
+    }
+
+    static String historicalReportMessage(LocalDate latest) {
+        return "최신 확정일(" + latest + ") 이전의 전도일보는 조회만 가능합니다.";
+    }
+
+    /** Call after acquiring the district lock in the writer's transaction. */
+    public void requireCurrentReport(DistrictKey district,LocalDate day) {
+        requireCurrentReport(day,latestConfirmedDate(district,true));
+    }
+
+    static void requireCurrentReport(LocalDate day,LocalDate latest) {
+        if (beforeLatestConfirmation(day,latest))
+            throw ApiException.conflict("REPORT_BEFORE_LATEST_CONFIRMATION",historicalReportMessage(latest));
     }
 
     public boolean lockUnconfirmedDay(AccessGrant grant,DistrictKey district,LocalDate day) {
@@ -85,9 +117,10 @@ public class DailyEvangelismService {
         return open || grant!=null && grant.superAdmin();
     }
 
-    /** Non-report milestones may progress after district confirmation, but may not rewrite a finalized business date. */
+    /** Non-report milestones can progress on a district-confirmed day within the writable date range. */
     void requireNotFinalized(AccessGrant grant,DistrictKey district,LocalDate day) {
         records.lockDistrict(district);
+        requireCurrentReport(district,day);
         if(records.isFinalized(district.regionCode(),day) && (grant==null || !grant.superAdmin()))
             throw ApiException.conflict("REPORT_CONFIRMED","해당 일자와 구역의 전도일보가 최종 확정되어 수정할 수 없습니다.");
     }
@@ -100,6 +133,7 @@ public class DailyEvangelismService {
     void refreshConfirmed(AccessGrant grant,DistrictKey district,LocalDate day,java.util.Set<String> editedForms) {
         if (grant==null || !grant.superAdmin()) return;
         records.lockDistrict(district);
+        if (beforeLatestConfirmation(day,latestConfirmedDate(district,true))) return;
         if (records.isConfirmed(district,day) || records.isFinalized(district.regionCode(),day)) {
             var options=districts(grant);
             var selected=district(options,district.regionCode(),district.districtCode());
@@ -110,6 +144,10 @@ public class DailyEvangelismService {
     /** Trusted intake writers use the same district lock as report confirmation, inside their transaction. */
     public boolean lockUnconfirmedDay(DistrictKey district, LocalDate day) {
         records.lockDistrict(district);
+        return unconfirmedDay(district,day);
+    }
+
+    private boolean unconfirmedDay(DistrictKey district,LocalDate day) {
         return !records.isConfirmed(district,day) && !records.isFinalized(district.regionCode(),day);
     }
 
@@ -125,8 +163,9 @@ public class DailyEvangelismService {
         var selected=district(options,input.regionCode(),input.districtCode());
         var key=key(selected);
         records.lockDistrict(key);
+        requireCurrentReport(key,day);
         if (!records.isConfirmed(key,day) || grant.superAdmin()) {
-            requireEditable(grant,key,day);
+            requireOpenSameDay(grant,key,day);
             writeConfirmation(grant,options,selected,day,editedForms);
         }
         return context(grant,options,selected,day);
@@ -139,7 +178,7 @@ public class DailyEvangelismService {
             var detailIds=new java.util.HashSet<>(editedForms);
             if(previous!=null) previous.changes().stream().filter(change->"DETAIL".equals(change.action()))
                     .forEach(change->detailIds.add(change.personId()));
-            var current=liveContext(grant,options,selected,day,previous!=null || records.isFinalized(key.regionCode(),day));
+            var current=liveContext(grant,options,selected,day,previous!=null || records.isFinalized(key.regionCode(),day),null);
             var changes = new ArrayList<>(displayChanges(reportChanges(records.changes(key,day,day)),stages(),type1Options()));
             var lastDrop = new HashMap<String,Change>();
             changes.stream().filter(change -> "DROP".equals(change.action())).forEach(change -> lastDrop.put(change.personId(),change));
@@ -544,14 +583,20 @@ public class DailyEvangelismService {
 
     private Context context(AccessGrant grant, List<DistrictOption> options, DistrictOption selected, LocalDate day) {
         DistrictKey key = key(selected);
-        var stages = reportStages();
+        var latest=latestConfirmedDate(key,false);
+        boolean historical=beforeLatestConfirmation(day,latest);
         var frozen=records.snapshots(key,day,day).get(day);
-        if(frozen!=null)frozen=effectiveSnapshot(key,day,frozen);
-        if (frozen!=null && !grant.superAdmin()) return new Context(day,options,orderedMembers(frozen.members(),key,day),reportTargets(frozen.targets()),stages,List.of(),type1Options(),activityOptions(),true,List.of(),writable(grant,key));
-        return liveContext(grant,options,selected,day,frozen!=null || records.isFinalized(key.regionCode(),day));
+        if (frozen!=null && (historical || !grant.superAdmin())) {
+            frozen=effectiveSnapshot(key,day,frozen);
+            return new Context(day,options,orderedMembers(frozen.members(),key,day),reportTargets(frozen.targets()),
+                    reportStages(),List.of(),type1Options(),activityOptions(),true,List.of(),
+                    !historical && writable(grant,key),List.of(),latest);
+        }
+        return liveContext(grant,options,selected,day,frozen!=null || records.isFinalized(key.regionCode(),day),latest);
     }
 
-    private Context liveContext(AccessGrant grant,List<DistrictOption> options,DistrictOption selected,LocalDate day,boolean confirmed) {
+    private Context liveContext(AccessGrant grant,List<DistrictOption> options,DistrictOption selected,LocalDate day,
+            boolean confirmed,LocalDate latest) {
         var key=key(selected);
         var stages=reportStages();
         Map<Long, Integer> statuses = new HashMap<>();
@@ -559,7 +604,9 @@ public class DailyEvangelismService {
         var members = records.roster(key, day).stream().filter(row->!"지역장".equals(row.titleName())).sorted(ActivityRosterOrder.employees())
                 .map(row -> new Member(Long.toString(row.id()), row.name(), row.className(), statuses.get(row.id()))).toList();
         var targets = reportTargets(records.reportTargets(key,day).stream().map(row->target(row.person(),stages,row.group())).toList());
-        return new Context(day, options, members, targets, stages, pendingIntake(grant, stages), type1Options(), activityOptions(),confirmed,List.of(),writable(grant,key));
+        boolean historical=beforeLatestConfirmation(day,latest);
+        return new Context(day,options,members,targets,stages,historical ? List.of() : pendingIntake(grant,stages),
+                type1Options(),activityOptions(),confirmed,List.of(),!historical && writable(grant,key),List.of(),latest);
     }
 
     private List<Member> orderedMembers(List<Member> members,DistrictKey key,LocalDate day) {

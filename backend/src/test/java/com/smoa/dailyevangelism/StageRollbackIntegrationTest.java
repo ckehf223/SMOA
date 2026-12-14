@@ -195,8 +195,8 @@ class StageRollbackIntegrationTest {
     void aFutureMilestonePreventsBackwardChangesFromTheEarlierReportEvenForAnAdministrator() {
         long id = historicalHb();
         String future = "2026-12-14";
-        change(id, future, "HA");
-        drafts.confirm(district, scope(future));
+        daily.changeTarget(district,KEY,LocalDate.parse(future),id,
+                new UpdateTargetRequest(future,"R1","D1","HA",null,target(id,future).revision()));
         var before = master(id);
         var current = target(id, DAY);
         assertThat(current.stageCode()).isEqualTo("HB");
@@ -343,7 +343,8 @@ class StageRollbackIntegrationTest {
         drafts.confirm(district,scope(HB_DAY));finalizeDay(HB_DAY,true);
         byte[] oldHbWorkbook=daily.export(admin,HB_DAY,HB_DAY,"R1","D1");
         String next="2026-12-14";
-        change(id,next,"HA");drafts.confirm(district,scope(next));
+        daily.changeTarget(district,KEY,LocalDate.parse(next),id,
+                new UpdateTargetRequest(next,"R1","D1","HA",null,target(id,next).revision()));
         var input=draftInput(id,DAY);input.put("place","가상 과거 정보 정정");
         drafts.saveForm(district,id,input);
         assertThat(master(id)).containsEntry("stageCode","HA").containsEntry("habADate",next);
