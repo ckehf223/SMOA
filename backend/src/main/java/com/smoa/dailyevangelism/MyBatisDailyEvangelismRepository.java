@@ -269,6 +269,19 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         mapper.upsertDraft(row);
     }
 
+    @Override public Map<String,DailyEvangelismData.DraftBaseline> baselines(DistrictKey district,LocalDate day) {
+        String value=mapper.selectDraft(storedDayQuery(district,day,day,"DB1_"));
+        if(value==null)return Map.of();
+        try { return SNAPSHOT_JSON.readValue(value,new com.fasterxml.jackson.core.type.TypeReference<>() {}); }
+        catch(com.fasterxml.jackson.core.JsonProcessingException e) { throw new IllegalStateException("일보 변경 비교 기준을 읽을 수 없습니다."); }
+    }
+    @Override public void saveBaselines(DistrictKey district,LocalDate day,Map<String,DailyEvangelismData.DraftBaseline> values,AuditStamp stamp) {
+        var row=storedDayQuery(district,day,day,"DB1_");
+        try { row.put("snapshot",SNAPSHOT_JSON.writeValueAsString(values)); }
+        catch(com.fasterxml.jackson.core.JsonProcessingException e) { throw new IllegalStateException("일보 변경 비교 기준을 저장할 수 없습니다."); }
+        row.put("stamp",stamp);mapper.upsertBaseline(row);
+    }
+
     private Map<String,Object> createRequestQuery(String key) {
         if (key == null || !key.matches("DC1_[a-f0-9]{64}")) throw new IllegalArgumentException("Invalid report request key");
         return new HashMap<>(Map.of("storageKey",compatibilityKey,"fromKey",key));

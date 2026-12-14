@@ -192,6 +192,12 @@
     <delete id="deleteDraft">
         DELETE FROM SYSCFG WHERE LIB_ID=#{storageKey} AND CONFIG_CODE=#{fromKey}
     </delete>
+    <insert id="upsertBaseline">
+        INSERT INTO SYSCFG (LIB_ID,CONFIG_CODE,CONFIG_NAME,CONFIG_VALUE,<include refid="auditColumns"/>)
+        VALUES (#{storageKey},#{fromKey},'전도일보 최초 변경 비교 기준',#{snapshot},<include refid="auditValues"/>)
+        ON DUPLICATE KEY UPDATE CONFIG_VALUE=VALUES(CONFIG_VALUE),SYS_MUSR_ID=#{stamp.userId},
+          SYS_MUSR_IP=#{stamp.ip},SYS_MUSR_DTTM=#{stamp.utcNow}
+    </insert>
     <insert id="insertCreateRequest">
         INSERT INTO SYSCFG (LIB_ID,CONFIG_CODE,CONFIG_NAME,CONFIG_VALUE,<include refid="auditColumns"/>)
         VALUES (#{storageKey},#{fromKey},'일보 신규 등록 중복 방지',#{snapshot},<include refid="auditValues"/>)

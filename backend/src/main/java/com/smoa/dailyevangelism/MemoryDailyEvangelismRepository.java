@@ -203,6 +203,13 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
         confirmed.computeIfAbsent(district,k->new java.util.HashMap<>()).put(day,snapshot);
     }
     private final Map<DistrictKey,Map<LocalDate,List<DailyEvangelismData.DraftEdit>>> drafts = new java.util.HashMap<>();
+    private final Map<DistrictKey,Map<LocalDate,Map<String,DailyEvangelismData.DraftBaseline>>> baselines = new java.util.HashMap<>();
+    @Override public synchronized Map<String,DailyEvangelismData.DraftBaseline> baselines(DistrictKey district,LocalDate day) {
+        return baselines.getOrDefault(district,Map.of()).getOrDefault(day,Map.of());
+    }
+    @Override public synchronized void saveBaselines(DistrictKey district,LocalDate day,Map<String,DailyEvangelismData.DraftBaseline> values,AuditStamp stamp) {
+        baselines.computeIfAbsent(district,k->new java.util.HashMap<>()).put(day,Map.copyOf(values));
+    }
     private final Map<String,String> createRequests = new java.util.HashMap<>();
     @Override public synchronized String createRequest(String key) { return createRequests.get(key); }
     @Override public synchronized void recordCreateRequest(String key,String value,AuditStamp stamp) {

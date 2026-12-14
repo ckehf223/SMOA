@@ -116,7 +116,14 @@ public class TargetEditorService {
     @Transactional(readOnly=true)
     public Map<String,Object> read(AccessGrant grant, String program, String region, String districtCode, long id) {
         require(grant,program);
-        var found = records.readTargetForm(district(grant,region,districtCode),id);
+        return readFields(district(grant,region,districtCode),id,"people".equals(program));
+    }
+    /** Internal comparison only: the caller has already checked report read access and district scope. */
+    Map<String,Object> readForDailyComparison(DistrictKey district,long id) {
+        return readFields(district,id,false);
+    }
+    private Map<String,Object> readFields(DistrictKey district,long id,boolean maskPhone) {
+        var found = records.readTargetForm(district,id);
         if(found==null) throw ApiException.notFound("구역에서 대상자를 찾을 수 없습니다.");
         var row = new HashMap<>(found);
         var encrypted = Objects.toString(row.remove("phoneEnc"),"");
@@ -135,7 +142,7 @@ public class TargetEditorService {
         } catch (ContactCryptoException invalid) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,"CONTACT_UNAVAILABLE","저장된 연락처를 열 수 없습니다.");
         }
-        if("people".equals(program)) {
+        if(maskPhone) {
             String phone=Objects.toString(row.remove("phone"),"").replaceAll("\\D","");
             row.put("phoneLast4",phone.length()<4?"":phone.substring(phone.length()-4));
         }

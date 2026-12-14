@@ -219,7 +219,7 @@ export async function mount(ctx) {
     const progress = h('progress', { max: Math.max(total, 1), 'aria-label': '활동 상태 기록률' });
     const completion = h('strong');
     const fields = [];
-    const save = h('button', { type: 'submit', class: 'btn primary', text: '활동 상태 저장', disabled: !activityDraft.size });
+    const save = h('button', { type: 'submit', class: 'btn primary', text: '활동 상태 저장', disabled: !total });
     const selectedDistrict = context.districts.find(row => row.regionCode === scope.regionCode && row.districtCode === scope.districtCode);
     const saveScope = h('small', { class: 'daily-save-scope', text: [scope.date, selectedDistrict?.name].filter(Boolean).join(' · ') });
     const entries = [];
@@ -267,7 +267,7 @@ export async function mount(ctx) {
     }
 
     function updateDraftStatus() {
-      save.disabled = saving || !activityDraft.size;
+      save.disabled = saving || !total;
       saveStatus.textContent = activityDraft.size ? `${count(activityDraft.size)}명 미저장` : lastSave || '변경 사항 없음';
       const label = tabButtons[0].querySelector(':scope > span');
       if (label) label.textContent = activityDraft.size ? `구성원 활동 (${count(activityDraft.size)})` : VIEWS[0][1];
@@ -314,21 +314,24 @@ export async function mount(ctx) {
       h('p', { class:'muted daily-roster-bulk-help', text:'구성원을 체크하고 선택 적용을 누르세요. 마지막에 활동 상태를 저장하면 반영됩니다.' })) : null;
     const form = h('form', { class: 'daily-activity-form', onsubmit: async (event) => {
       event.preventDefault();
-      if (!canWrite || saving || loading || !activityDraft.size) return;
+      if (!canWrite || saving || loading || !total) return;
       saving = true;
       setScopeControlsDisabled(true);
       confirmation.inert = true;
       save.disabled = true;
       save.textContent = '저장 중…';
       form.setAttribute('aria-busy', 'true');
-      saveStatus.textContent = `${count(activityDraft.size)}명 저장 중…`;
+      saveStatus.textContent = `전체 ${count(total)}명 저장 중…`;
       for (const control of fields) control.disabled = true;
       for (const entry of entries) entry.choices?.setDisabled(true);
       try {
-        const activities = Array.from(activityDraft, ([employeeId, value]) => ({ employeeId, status: value ? Number(value) : null }));
+        const activities = context.members.map(({ employeeId, status }) => ({
+          employeeId, status: Number((activityDraft.has(employeeId) ? activityDraft.get(employeeId) : status) || '4'),
+        }));
         context = await ctx.api.put(API + '/data/activities', { ...scope, activities });
         activityDraft.clear();
-        lastSave = `${count(activities.length)}명 저장됨`;
+        lastSave = `전체 ${count(activities.length)}명 저장됨`;
+        ctx.toast?.(lastSave, 'ok');
         saving = false;
         renderView();
         content.querySelector('.daily-save-message')?.focus({ preventScroll: true });
@@ -490,7 +493,7 @@ export async function mount(ctx) {
     }
     const rows = context.targets.filter((target) => !focusedTarget || target.personId === focusedTarget).map((target) => {
       const dropped = target.status === 'DROPPED';
-      const pending = context.pendingChanges?.includes(target.personId);
+      const changed = context.changedTargets?.includes(target.personId);
       const requestable=canWrite&&target.stageCode==='CB'&&target.reportGroup==='NEW'&&!dropped;
       const holdable=canWrite&&target.stageCode==='CB'&&target.reportGroup==='NEW'&&!dropped;
       const actions = canWrite || requestable ? h('div', { class: 'actions daily-report-target-actions' },
@@ -498,17 +501,11 @@ export async function mount(ctx) {
         canWrite && !dropped && context.stages.some(({ code }) => code !== target.stageCode) ? action('단계 변경', () => editTarget('stage', target), 'small') : null,
         canWrite ? (dropped ? action('복귀', () => editTarget('return',target), 'small') : !holdable ? action('탈락', () => editTarget('drop', target), 'small danger') : null) : null,
         holdable?action('보류',()=>holdTarget(target),'small'):null,
-        requestable ? action('삭제',()=>submitDeletion(ctx,scope,target,()=>load(scope,{keepDraft:true})),'small danger') : null,
-        canWrite && pending && Number(target.personId)>0 ? action('이 일보의 변경 되돌리기', async () => {
-          if (!confirmAction(target.name + '의 이 일보에서 작성한 미확정 변경을 모두 되돌리시겠습니까? 대상자 원본과 확정된 이력은 유지됩니다.')) return;
-          try {
-            await ctx.api.del(API + '/data/targets/' + encodeURIComponent(target.personId) + '/draft?' + scopeQuery(scope));
-            await load(scope,{keepDraft:true});
-          } catch (error) { ctx.toast(errorMessage(error),'error'); }
-        },'small') : null) : null;
+        requestable ? action('삭제',()=>submitDeletion(ctx,scope,target,()=>load(scope,{keepDraft:true})),'small danger') : null) : null;
       const stage = target.stageName ? badge(target.stageName, 'workflow-stage stage-tone-' +
         (Math.max(0, context.stages.findIndex(({ code }) => code === target.stageCode)) % 5)) : null;
       return [target, h('li', {}, h('div', {}, h('strong', { text: target.name }), stage,
+        changed ? badge('변경됨', 'warn') : null,
         target.introducer ? h('span', { class: 'muted', text: `인도자 ${target.introducer}` }) : null,
         target.findDate ? h('span', { class: 'muted', text: target.findDate }) : null,
         dropped && target.dropReason ? h('span', { class: 'muted', text: target.dropReason }) : null), actions)];
@@ -553,7 +550,7 @@ export async function mount(ctx) {
       content.querySelector('.daily-report-target-search input')?.focus();
     }, 'small') : null;
     return h('section', { class: 'panel' }, heading(focusedTarget ? '선택한 대상자' : '대상자', resultCount, allTargets || addTarget),
-      stageNotice, rosterNotice,canWrite?h('p',{class:'muted daily-draft-help',text:targetDraftHelp()+' 되돌리기는 이 일보에서 작성한 대상자의 미확정 변경 전체를 취소합니다.'}):null, focusedTarget ? null
+      stageNotice, rosterNotice,canWrite?h('p',{class:'muted daily-draft-help',text:targetDraftHelp()}):null, focusedTarget ? null
         : h('div', { class: 'daily-report-target-search' }, field('대상자 검색', search)), destination);
   }
 

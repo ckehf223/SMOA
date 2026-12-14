@@ -26,7 +26,13 @@ public final class DailyEvangelismData {
     }
     public record Context(LocalDate date, List<DistrictOption> districts, List<Member> members, List<Target> targets,
             List<Stage> stages, List<Target> pendingIntake, List<Stage> type1Options, List<ActivityOption> activityOptions,
-            boolean confirmed, List<String> pendingChanges, boolean writable) {}
+            boolean confirmed, List<String> pendingChanges, boolean writable, List<String> changedTargets) {
+        public Context(LocalDate date, List<DistrictOption> districts, List<Member> members, List<Target> targets,
+                List<Stage> stages, List<Target> pendingIntake, List<Stage> type1Options, List<ActivityOption> activityOptions,
+                boolean confirmed, List<String> pendingChanges, boolean writable) {
+            this(date,districts,members,targets,stages,pendingIntake,type1Options,activityOptions,confirmed,pendingChanges,writable,List.of());
+        }
+    }
 
     public record ConfirmRequest(String date, String regionCode, String districtCode) {}
     record Snapshot(List<Member> members, List<Target> targets, List<RecordedActivity> activity, List<Change> changes,
@@ -34,6 +40,10 @@ public final class DailyEvangelismData {
     record DatedTarget(Person person, String group, boolean laterStage, boolean laterLifecycle) {}
     enum DraftAction { FORM, STAGE, DROP, RETURN, ASSIGN }
     record DraftEdit(long id, DraftAction action, Map<String,String> values, String baseRevision, Target target) {}
+    /** No original names or contact values are retained in the comparison ledger. */
+    record DraftBaseline(boolean existed, String fingerprint, String confirmedFingerprint) {
+        DraftBaseline(boolean existed,String fingerprint) { this(existed,fingerprint,null); }
+    }
 
     public record ActivityInput(String employeeId, Integer status) {}
     public record ActivityRequest(String date, String regionCode, String districtCode, List<ActivityInput> activities) {}
