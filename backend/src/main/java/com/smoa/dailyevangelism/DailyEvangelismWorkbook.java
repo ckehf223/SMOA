@@ -872,14 +872,18 @@ final class DailyEvangelismWorkbook {
         }
 
         void put(Row row, String label, Object value) {
-            if (value == null || blankCell(value.toString())) return;
+            boolean hour = "찾기시간".equals(header(label));
+            if (value == null || (blankCell(value.toString()) && !(hour && value.toString().strip().matches("0{1,2}")))) return;
             value = exportValue(label,value);
             Integer index = columns.get(header(label));
             if (index == null) return;
             Cell cell = row.getCell(index, Row.MissingCellPolicy.CREATE_NULL_AS_BLANK);
             if (cell.getCellType() == CellType.FORMULA) return;
             if (!explicitStyle(cell)) cell.setCellStyle(row.isFormatted()?row.getRowStyle():columnStyle(index,row.getRowNum()-1));
-            if (value instanceof LocalDate date) {
+            if (hour && value instanceof Number number) {
+                // Midnight is a valid hour, while other workbook fields still treat placeholder 0 as blank.
+                cell.setCellValue(number.doubleValue());
+            } else if (value instanceof LocalDate date) {
                 CellStyle source = cell.getCellStyle();
                 if (!dateStyle(source)) {
                     String dateFormat=columnDateFormat(index);
@@ -922,7 +926,9 @@ final class DailyEvangelismWorkbook {
         }
 
         void putIfBlank(Row row, String label, Object value) {
-            if (blankCell(text(row, label))) put(row, label, value);
+            String existing = text(row, label);
+            boolean midnight = "찾기시간".equals(header(label)) && existing.strip().matches("0{1,2}");
+            if (!midnight && blankCell(existing)) put(row, label, value);
         }
     }
 
@@ -942,9 +948,9 @@ final class DailyEvangelismWorkbook {
                 if(digits.matches("0[0-9]{9}"))return digits.substring(0,3)+"-"+digits.substring(3,6)+"-"+digits.substring(6);
             }
             case "찾기시간" -> {
-                if(text.matches("([01][0-9]|2[0-3])[0-5][0-9]"))return Integer.parseInt(text.substring(0,2))+"시";
+                if(text.matches("([01][0-9]|2[0-3])[0-5][0-9]"))return Integer.parseInt(text.substring(0,2));
                 var time=java.util.regex.Pattern.compile("^([01]?[0-9]|2[0-3])(?::[0-5][0-9](?::[0-5][0-9])?|시(?:\\s*[0-5]?[0-9]분)?)?$").matcher(text);
-                if(time.matches())return Integer.parseInt(time.group(1))+"시";
+                if(time.matches())return Integer.parseInt(time.group(1));
             }
         }
         return value;

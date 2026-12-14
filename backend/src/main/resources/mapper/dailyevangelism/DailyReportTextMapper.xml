@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smoa.dailyevangelism.DailyReportTextMapper">
+    <!-- The same canonical date, district attribution and managed-person predicate as district reporting. -->
+    <select id="hapBArrivals" resultType="map">
+        WITH <include refid="com.smoa.districtreport.DistrictDailyReportMapper.uniqueDistrictLabels"/>, candidates AS (
+            SELECT p.PERSON_ID, p.NAME, p.EMPL_ID, p.HB_DATE,
+                   <include refid="com.smoa.districtreport.DistrictDailyReportMapper.scopeSnapshots"/>
+              FROM PERSON_MSTR p
+             WHERE p.HB_DATE=#{day}
+               <include refid="com.smoa.districtreport.DistrictDailyReportMapper.managedPerson"/>
+        ), arrivals AS (
+            SELECT p.PERSON_ID AS personId, p.NAME AS name,
+                   CASE WHEN p.INTRO_ORG_MSTR_CODE &lt;&gt; '' AND p.INTRO_ORG_CODE &lt;&gt; '' THEN p.INTRO_ORG_MSTR_CODE
+                        WHEN e.ORG_MSTR_CODE &lt;&gt; '' AND e.ORG_CODE &lt;&gt; '' THEN e.ORG_MSTR_CODE
+                        ELSE introducer.ORG_MSTR_CODE END AS ORG_MSTR_CODE,
+                   CASE WHEN p.INTRO_ORG_MSTR_CODE &lt;&gt; '' AND p.INTRO_ORG_CODE &lt;&gt; '' THEN p.INTRO_ORG_CODE
+                        WHEN e.ORG_MSTR_CODE &lt;&gt; '' AND e.ORG_CODE &lt;&gt; '' THEN e.ORG_CODE
+                        ELSE introducer.ORG_CODE END AS ORG_CODE
+              FROM candidates p
+              LEFT JOIN PSMSTR e ON e.EMPL_ID=p.EMPL_ID AND e.EFF_DATE_FROM=(
+                  SELECT MAX(valid.EFF_DATE_FROM) FROM PSMSTR valid
+                   WHERE valid.EMPL_ID=p.EMPL_ID AND valid.EFF_DATE_FROM &lt;= p.HB_DATE AND valid.EFF_DATE_TO &gt;= p.HB_DATE)
+              LEFT JOIN uniqueDistrictLabels introducer
+                ON introducer.regionName=TRIM(p.INTRO_ORG_NAME) AND introducer.districtName=TRIM(p.INTRO_DISTRICT_NAME)
+        )
+        SELECT DISTINCT s.personId, s.name, s.ORG_MSTR_CODE AS regionCode, s.ORG_CODE AS districtCode
+          FROM arrivals s
+         WHERE <include refid="com.smoa.districtreport.DistrictDailyReportMapper.scope"/>
+         ORDER BY s.name, s.personId
+    </select>
+</mapper>

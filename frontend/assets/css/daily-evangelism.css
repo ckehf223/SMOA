@@ -22,6 +22,28 @@
 .daily-report-jumps .btn { padding-inline: 9px; font-size: 13px; white-space: nowrap; }
 .daily-report-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-bottom: 12px; }
 .daily-report-heading p { margin: 0; }
+.daily-regional-text-filters { display:grid; grid-template-columns:minmax(9rem, 15rem) minmax(10rem, 15rem) max-content; align-items:end; gap:10px 12px; }
+.daily-regional-text-filters :is(input,select,.btn) { min-height:44px; }
+.daily-regional-text-status:not(:empty) { margin-block:12px; }
+.daily-regional-text-period { margin-block:12px 8px; font-size:13px; overflow-wrap:anywhere; }
+.daily-regional-text-help { font-size:13px; line-height:1.6; margin-block:8px 12px; }
+.daily-regional-text-tabs { display:flex; gap:6px; flex-wrap:wrap; margin-block:12px; }
+.daily-regional-text-tabs .btn { min-height:44px; }
+.daily-regional-text-tabs .btn[aria-selected="true"] { background:var(--design-rate-tint); border-color:var(--primary); color:var(--primary); }
+.daily-regional-text-pane { min-width:0; }
+.daily-regional-text-pane[hidden] { display:none; }
+.daily-regional-text-preview-head { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px 12px; margin-block:8px; }
+.daily-regional-text-preview-head h4 { margin:0; font-size:14px; }
+.daily-regional-text-preview-head .btn { min-height:44px; }
+.daily-regional-text-preview { display:block; box-sizing:border-box; width:100%; min-width:0; max-width:100%; max-height:65dvh; padding:12px; resize:vertical; font:inherit; font-size:14px; line-height:1.7; tab-size:2; }
+.daily-regional-text-copy-status { min-height:1.6em; margin-block:8px 0; font-size:13px; line-height:1.6; overflow-wrap:anywhere; }
+@media(max-width:600px) {
+  .daily-regional-text-filters { grid-template-columns:minmax(0,1fr); }
+  .daily-regional-text-filters .btn { justify-self:stretch; }
+  .daily-regional-text-filters :is(input,select), .daily-regional-text-preview { font-size:16px; }
+  .daily-regional-text-tabs .btn { flex:1 1 0; padding-inline:8px; }
+  .daily-regional-text-preview-head .btn { flex:1 1 100%; }
+}
 .daily-report-list { display: grid; gap: 0; list-style: none; margin: 0; padding: 0; }
 .daily-report-list > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
 .daily-report-list > li > div:first-child { min-width: 0; display: flex; align-items: baseline; flex-wrap: wrap; gap: 3px 8px; }

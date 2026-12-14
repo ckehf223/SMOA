@@ -38,12 +38,14 @@ class DailyWorkbookFormatTest {
             var sheet=book.getSheet("찾기DB");
             assertThat(cell(sheet,1,"연락처").getCellType()).isEqualTo(CellType.STRING);
             assertThat(cell(sheet,1,"연락처").getStringCellValue()).isEqualTo("010-1234-1234");
-            assertThat(cell(sheet,1,"찾기시간").getStringCellValue()).isEqualTo("13시");
+            assertThat(cell(sheet,1,"찾기시간").getCellType()).isEqualTo(CellType.NUMERIC);
+            assertThat(cell(sheet,1,"찾기시간").getNumericCellValue()).isEqualTo(13);
             assertThat(cell(sheet,1,"반").getCellType()).isEqualTo(CellType.NUMERIC);
             assertThat(cell(sheet,1,"반").getNumericCellValue()).isEqualTo(1);
             var teachers=book.getSheet("교사DB");
             assertThat(cell(teachers,1,"연락처").getStringCellValue()).isEqualTo("010-1234-5678");
-            assertThat(cell(teachers,1,"찾기시간").getStringCellValue()).isEqualTo("9시");
+            assertThat(cell(teachers,1,"찾기시간").getCellType()).isEqualTo(CellType.NUMERIC);
+            assertThat(cell(teachers,1,"찾기시간").getNumericCellValue()).isEqualTo(9);
             assertThat(cell(teachers,1,"인도자반").getNumericCellValue()).isEqualTo(2);
             assertThat(cell(teachers,1,"교사반").getNumericCellValue()).isEqualTo(3);
             assertThat(cell(book.getSheet("활동수"),1,"반").getNumericCellValue()).isEqualTo(3);
@@ -76,13 +78,34 @@ class DailyWorkbookFormatTest {
     }
 
     @Test void wholeHourConversionHandlesMidnightAndLeavesMissingTimeBlank()throws Exception {
-        for(String time:List.of("00:01","23:59","13시","")) {
+        for(String time:List.of("00:01","23:59","13시","13:41:08","0905","13","00","0","13시 41분","")) {
             var event=event("1","CB","1");
             var input=new DailyEvangelismWorkbook.Input(DISTRICT,List.of(),List.of(event),Map.of(event,Map.of("찾기시간",time)));
             try(var book=open(DailyEvangelismWorkbook.create(List.of(input)))) {
-                String expected=switch(time){case "00:01"->"0시";case "23:59"->"23시";default->time;};
-                assertThat(new DataFormatter().formatCellValue(cell(book.getSheet("찾기DB"),1,"찾기시간"))).isEqualTo(expected);
+                Cell exported=cell(book.getSheet("찾기DB"),1,"찾기시간");
+                if(time.isEmpty())assertThat(exported.getCellType()).isEqualTo(CellType.BLANK);
+                else {
+                    int expected=switch(time){case "00:01","00","0"->0;case "23:59"->23;case "0905"->9;default->13;};
+                    assertThat(exported.getCellType()).isEqualTo(CellType.NUMERIC);
+                    assertThat(exported.getNumericCellValue()).isEqualTo(expected);
+                    assertThat(new DataFormatter().formatCellValue(exported)).isEqualTo(Integer.toString(expected));
+                }
             }
+        }
+    }
+
+    @Test void numericMidnightSurvivesReapplyAndIsPreservedAsAnExistingTime()throws Exception {
+        var event=event("1","CB","1");
+        var midnight=new DailyEvangelismWorkbook.Input(DISTRICT,List.of(),List.of(event),Map.of(event,Map.of("찾기시간","00:01")));
+        byte[] result=DailyEvangelismWorkbook.create(List.of(midnight));
+        result=DailyEvangelismWorkbook.apply(new ByteArrayInputStream(result),"",List.of(midnight));
+        var later=new DailyEvangelismWorkbook.Input(DISTRICT,List.of(),List.of(event),Map.of(event,Map.of("찾기시간","13:41")));
+        result=DailyEvangelismWorkbook.apply(new ByteArrayInputStream(result),"",List.of(later));
+        try(var book=open(result)) {
+            var sheet=book.getSheet("찾기DB");
+            assertThat(sheet.getLastRowNum()).isOne();
+            assertThat(cell(sheet,1,"찾기시간").getCellType()).isEqualTo(CellType.NUMERIC);
+            assertThat(cell(sheet,1,"찾기시간").getNumericCellValue()).isZero();
         }
     }
 
@@ -92,7 +115,7 @@ class DailyWorkbookFormatTest {
                 Map.of("연락처","01012341234","찾기시간","13:41")));
         try(var book=open(DailyEvangelismWorkbook.create(List.of(input)))) {
             assertThat(cell(book.getSheet("찾기DB"),1,"연락처").getStringCellValue()).isEqualTo("010-1234-1234");
-            assertThat(cell(book.getSheet("찾기DB"),1,"찾기시간").getStringCellValue()).isEqualTo("13시");
+            assertThat(cell(book.getSheet("찾기DB"),1,"찾기시간").getNumericCellValue()).isEqualTo(13);
         }
     }
 

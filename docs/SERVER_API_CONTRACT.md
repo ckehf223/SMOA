@@ -141,6 +141,14 @@ local/prod 는 아래 Mapper 인터페이스의 **모든 메서드**에 대응�
 
 업무 Repository 는 `ScopedRepository<T extends DistrictScoped, ID>` 를 구현하고 구역은 `DistrictKey(regionCode, districtCode)` 로 식별한다. SQL 은 `DataScope` 를 WHERE 에 반영해야 한다: `ALL` 이면 조건 없음, `ORG` 이면 **(지역코드, 구역코드) 쌍** IN 조건이며 **집합이 비면 항상 0건**. `ScopeEnforcer` 가 저장소 결과를 다시 걸러내므로 이중 방어다. 연락처 원문·암호문은 일반 API 응답·로그·변경 이력에 넣지 않는다(끝 네 자리만).
 
+### 지역 전도일보 텍스트
+
+`GET /api/programs/dailyEvangelism/data/text-report?date=YYYY-MM-DD&regionCode=지역코드`
+
+- 전도일보 ACCESS/READ 및 READ 데이터 범위 ALL을 요구한다. 구역 범위의 부분 합계를 지역 전체로 반환하지 않는다. 선택 지역과 활성 구역을 확인한 뒤 읽기 전용으로 집계한다.
+- 응답은 `date`, `regionCode`, `regionName`, `weekFrom`, `weekTo`, `dailyText`, `weeklyText`다. 주간은 선택일이 포함된 토~금 전체 범위이며 전주도 같은 길이로 비교한다.
+- 확정일의 구성원 활동은 저장된 확정본을 우선한다. 기간별로 구성원 ID를 중복 제거하고 가장 낮은 상태 번호를 사용한다. 단계별 실적과 신규 합B 이름은 관리 대상자와 현재 단계별 날짜를 사용한다. 응답에 연락처는 포함하지 않는다.
+
 ## 6. 로깅·실행 환경 변수
 
 | 변수 | 용도 |

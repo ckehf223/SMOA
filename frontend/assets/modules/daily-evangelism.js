@@ -8,6 +8,7 @@ import { deletionList, submitDeletion } from './daily-deletions.js';
 import { styleStatusTabs } from './status-tabs.js';
 import { activityButtons } from './daily-activity-buttons.js';
 import { cumulativeExportScope } from './daily-cumulative-export-scope.js';
+import { regionalReportText } from './daily-report-text.js';
 
 const API = '/api/programs/dailyEvangelism';
 const ACTIVITY = [['1', '적극적 활동자'], ['2', '전도비 후원자'], ['3', '소극적 활동자'], ['4', '비활동자']];
@@ -78,6 +79,7 @@ export async function mount(ctx) {
   const writeGranted = Boolean(ctx.permissions?.write);
   let canWrite = writeGranted;
   const canExport = isAdmin && Boolean(ctx.permissions?.export);
+  const canRegionalText = isAdmin && ctx.me?.dataScope?.type === 'ALL';
   const activityDraft = new Map();
   const historicalCutoff = ({ date = scope.date, latestConfirmedDate } = {}) =>
     latestConfirmedDate && date < latestConfirmedDate ? latestConfirmedDate : null;
@@ -669,6 +671,7 @@ export async function mount(ctx) {
   async function showReport(id) {
     const report = h('div', {}, notice('info', isAdmin?'일보와 주간 보고를 조회하는 중입니다.':'일일 보고를 조회하는 중입니다.'));
     const choices = [['daily-period-day', '일일 보고'], ...(isAdmin?[['daily-period-week', '주간 보고'], ['daily-report-comparison', '전주 비교']]:[])];
+    if (canRegionalText) choices.unshift(['daily-regional-text', '지역 보고 텍스트']);
     if (canExport) choices.push(['daily-export', '누적 엑셀']);
     const buttons = choices.map(([sectionId, label]) => {
       const button = action(label, () => {
@@ -676,10 +679,12 @@ export async function mount(ctx) {
         section?.scrollIntoView({ block: 'start' });
         section?.querySelector('h3').focus({ preventScroll: true });
       }, 'ghost');
-      button.disabled = sectionId !== 'daily-export';
+      button.disabled = !['daily-export', 'daily-regional-text'].includes(sectionId);
       return button;
     });
-    content.append(h('nav', { class: 'daily-report-jumps', 'aria-label': '보고서 이동' }, buttons), report);
+    content.append(h('nav', { class: 'daily-report-jumps', 'aria-label': '보고서 이동' }, buttons));
+    if (canRegionalText) content.append(regionalReportText(ctx, { ...scope, districts: context?.districts }));
+    content.append(report);
     if (canExport) content.append(renderExport());
     try {
       const summary = await ctx.api.get(API + '/data/summary?' + scopeQuery(scope));
@@ -783,7 +788,11 @@ export async function mount(ctx) {
       }
     }
     if (!scope.districtCode) {
-      if(view==='report'&&canExport) {content.append(renderExport());return;}
+      if(view==='report'&&(canExport||canRegionalText)) {
+        if (canRegionalText) content.append(regionalReportText(ctx, { ...scope, districts: context?.districts }));
+        if (canExport) content.append(renderExport());
+        return;
+      }
       content.append(notice('info', context?.districts.length ? '구역과 일자를 선택한 뒤 조회하세요.' : '조회할 수 있는 구역이 없습니다.'));
     } else if (view === 'activities') content.append(renderActivities());
     else void showReport(id);
