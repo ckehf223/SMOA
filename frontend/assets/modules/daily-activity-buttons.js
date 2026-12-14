@@ -9,7 +9,7 @@ const shortLabels = new Map([
 export function activityButtons({ name, options, value = '', onchange }) {
   let current = String(value ?? '');
   let disabled = false;
-  const buttons = [...options, ['', '미기록']].map(([code, label]) => {
+  const buttons = options.map(([code, label]) => {
     const status = String(code);
     return h('button', {
       type: 'button', class: 'daily-activity-choice', 'data-activity-status': status,

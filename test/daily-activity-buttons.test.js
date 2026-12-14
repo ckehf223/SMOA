@@ -22,14 +22,15 @@ const options=[['1','적극적 활동자'],['2','전도비 후원자'],['3','소
 const button=(control,code)=>control.element.children.find(row=>row.getAttribute('data-activity-status')===code);
 const selected=control=>control.element.children.filter(row=>row.getAttribute('aria-pressed')==='true');
 
-test('one tap selects the local activity, including clearing to unrecorded, with full accessible labels',()=>{
+test('one tap selects one of four activities and does not offer an unrecorded choice',()=>{
   const changes=[],control=activityButtons({name:'가상 구성원',options,value:'4',onchange:value=>changes.push(value)});
-  assert.equal(control.element.children.length,5);assert.deepEqual(selected(control),[button(control,'4')]);
+  assert.equal(control.element.children.length,4);assert.equal(button(control,''),undefined);
+  assert.deepEqual(selected(control),[button(control,'4')]);
   assert.equal(button(control,'1').getAttribute('type'),'button');
   assert.equal(button(control,'1').getAttribute('aria-label'),'가상 구성원 · 1 · 적극적 활동자');
   button(control,'1').click();assert.deepEqual(changes,['1']);assert.deepEqual(selected(control),[button(control,'1')]);
   button(control,'1').click();assert.deepEqual(changes,['1']);
-  button(control,'').click();assert.deepEqual(changes,['1','']);assert.deepEqual(selected(control),[button(control,'')]);
+  button(control,'4').click();assert.deepEqual(changes,['1','4']);assert.deepEqual(selected(control),[button(control,'4')]);
 });
 
 test('batch updates synchronize the selection without double applying and pending saves block every choice',()=>{
