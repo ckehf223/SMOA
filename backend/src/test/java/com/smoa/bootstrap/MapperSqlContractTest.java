@@ -214,6 +214,45 @@ class MapperSqlContractTest {
     }
 
     @Test
+    void 구역별_실적은_관리중인_대상자와_현재_유효한_단계일자만_집계한다() {
+        String namespace = DistrictDailyReportMapper.class.getName() + ".";
+        var parameters = map("from", "20261205", "through", "20261211", "targetsThrough", "20261211",
+                "districts", List.of(pair("R1", "D1")), "findA", true, "journal", true,
+                "introducerCodes", true, "introducerNames", true, "teacherCodes", true, "teacherNames", true,
+                "intakeContact", true, "libraryId", "example");
+        String events = sql(namespace + "selectEvents", parameters);
+        assertThat(events).contains("WHEN 1 THEN p.CA_DATE", "suppressOriginalFinding", "'DELETED'",
+                "QC.LIB_ID = ?", "QS.PERSON_ID = p.PERSON_ID", "('PENDING', 'CANCELLED')")
+                .doesNotContain("DAILY_EVANGELISM_TARGET_LOG", "FAIL_DATE");
+        assertThat(sql(namespace + "selectManagedStock", parameters)).contains("FROM PERSON_MSTR p", "0 AS ordinal",
+                "p.FIND_DATE <= ?", "'BA', 'BB', 'BC', 'BD'", "'복A', '복B', '복C', '복D'",
+                "suppressOriginalFinding", "'DELETED'", "('PENDING', 'CANCELLED')", "WHEN ev.ordinal = 3 THEN CASE")
+                .doesNotContain("DISTRICT_DAILY_STOCK", "FAIL_DATE", "p.SC_DATE", "p.SD_DATE", "PHONE", "p.NAME");
+        parameters.put("findA", false);
+        assertThat(sql(namespace + "selectEvents", parameters)).contains("MIN(l.BASE_DATE)", "l.TO_STAGE IN ('CA','찾A')")
+                .doesNotContain("p.CA_DATE");
+        parameters.put("intakeContact", false);
+        assertThat(sql(namespace + "selectEvents", parameters)).doesNotContain("CALLING_SHEET");
+    }
+
+    @Test
+    void 복음방_보유는_교사_구역이_달라도_인도자_구역으로_집계한다() {
+        String namespace = DistrictDailyReportMapper.class.getName() + ".";
+        var parameters = map("from", "20261205", "through", "20261211", "targetsThrough", "20261211",
+                "districts", List.of(pair("INTRO_REGION", "INTRO_DISTRICT"), pair("TEACHER_REGION", "TEACHER_DISTRICT")),
+                "findA", true, "journal", true, "introducerCodes", true, "introducerNames", true,
+                "teacherCodes", true, "teacherNames", true, "intakeContact", false, "libraryId", "example");
+        assertThat(sql(namespace + "selectManagedStock", parameters)).contains(
+                "0 AS ordinal, 'gospelHolding' AS metric",
+                "WHEN ev.ordinal = 3 THEN CASE WHEN ev.TEACHER_ORG_MSTR_CODE",
+                "WHEN ev.INTRO_ORG_MSTR_CODE <> '' AND ev.INTRO_ORG_CODE <> '' THEN ev.INTRO_ORG_MSTR_CODE",
+                "WHEN ev.INTRO_ORG_MSTR_CODE <> '' AND ev.INTRO_ORG_CODE <> '' THEN ev.INTRO_ORG_CODE")
+                .doesNotContain("3 AS ordinal", "THEN ev.TEACHER_ORG_MSTR_CODE ELSE ev.INTRO_ORG_MSTR_CODE");
+        assertThat(sql(namespace + "selectEvents", parameters)).contains(
+                "SELECT 3, 'youngTta'", "SELECT 7, 'youngTtaIntroducer'");
+    }
+
+    @Test
     void 전도일보는_실제_업무_테이블과_업무일_유효_명부를_사용한다() {
         String namespace = DailyEvangelismMapper.class.getName() + ".";
         var parameters = map("regionCode", "R1", "districtCode", "D1", "from", "20261129", "to", "20261129",

@@ -12,6 +12,6 @@ interface DistrictDailyReportRepository {
     record Stock(DistrictKey district, String metric, long amount) {}
     record Data(boolean findingA, boolean teacherScope, List<Event> events, List<Goal> goals, List<Stock> stock) {}
 
-    /** Events and goals cover the full period; stock remains as of the selected report day. */
+    /** Events and goals cover the full period; holdings use current gospel stages found by the selected report day. */
     Data read(List<DistrictKey> districts, LocalDate from, LocalDate through, LocalDate targetsThrough);
 }

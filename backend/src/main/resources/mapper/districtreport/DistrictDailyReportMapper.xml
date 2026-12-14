@@ -8,8 +8,9 @@
             SUM(COLUMN_NAME IN ('INTRO_ORG_NAME', 'INTRO_DISTRICT_NAME')) = 2 AS introducerNames,
             SUM(COLUMN_NAME IN ('TEACHER_ORG_MSTR_CODE', 'TEACHER_ORG_CODE')) = 2 AS teacherCodes,
             SUM(COLUMN_NAME IN ('TEACHER_ORG_NAME', 'TEACHER_DISTRICT_NAME')) = 2 AS teacherNames,
-            EXISTS (SELECT 1 FROM information_schema.TABLES
-                      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'DISTRICT_DAILY_STOCK') AS stock,
+            (SELECT COUNT(*) = 4 FROM information_schema.COLUMNS
+              WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'CALLING_SHEET'
+                AND COLUMN_NAME IN ('PERSON_ID', 'PHONE_LAST4', 'APPLICATION_ID', 'SYS_RUSR_ID')) AS intakeContact,
             EXISTS (SELECT 1 FROM information_schema.TABLES
                       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'DAILY_EVANGELISM_TARGET_LOG') AS journal
           FROM information_schema.COLUMNS
@@ -20,6 +21,19 @@
         <foreach collection="districts" item="district" open="(" separator=" OR " close=")">
             (s.ORG_MSTR_CODE = #{district.regionCode} AND s.ORG_CODE = #{district.districtCode})
         </foreach>
+    </sql>
+
+    <!-- 실적과 보유 모두 대상자 관리에서 실제로 관리하는 건만 집계한다. -->
+    <sql id="managedPerson">
+        <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="p.PERSON_ID"/></include>
+        <if test="intakeContact">
+            AND NOT EXISTS (
+                SELECT 1 FROM CALLING_SHEET QS JOIN SYSCFG QC
+                  ON QC.LIB_ID = #{libraryId} AND QC.CONFIG_CODE = CONCAT('QAPP_', QS.APPLICATION_ID)
+                 WHERE QS.PERSON_ID = p.PERSON_ID
+                   AND JSON_VALUE(QC.CONFIG_VALUE, '$.status') IN ('PENDING', 'CANCELLED')
+            )
+        </if>
     </sql>
 
     <sql id="uniqueDistrictLabels">
@@ -96,10 +110,6 @@
                     WHEN 0 THEN p.FIND_DATE
                     WHEN 1 THEN
                         <choose>
-                            <when test="findA and journal">
-                                COALESCE(NULLIF(p.CA_DATE, ''), (SELECT MIN(l.BASE_DATE) FROM DAILY_EVANGELISM_TARGET_LOG l
-                                     WHERE l.PERSON_ID = p.PERSON_ID AND l.TO_STAGE IN ('CA','찾A')))
-                            </when>
                             <when test="findA">p.CA_DATE</when>
                             <when test="journal">(SELECT MIN(l.BASE_DATE) FROM DAILY_EVANGELISM_TARGET_LOG l
                                                     WHERE l.PERSON_ID = p.PERSON_ID AND l.TO_STAGE IN ('CA','찾A'))</when>
@@ -109,7 +119,7 @@
                     WHEN 5 THEN p.MP_DATE WHEN 6 THEN p.HB_DATE WHEN 7 THEN p.YD_DATE
                 END AS BASE_DATE, <include refid="scopeSnapshots"/>
               FROM PERSON_MSTR p CROSS JOIN eventTypes t
-              WHERE 1=1 <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="p.PERSON_ID"/></include>
+              WHERE 1=1 <include refid="managedPerson"/>
         ), <include refid="attributed"/>
         SELECT s.ORG_MSTR_CODE AS regionCode, s.ORG_CODE AS districtCode, s.BASE_DATE AS baseDate, s.metric, COUNT(*) AS amount
           FROM attributed s
@@ -126,41 +136,20 @@
            AND s.START_DATE BETWEEN #{from} AND #{through} AND s.END_DATE BETWEEN #{through} AND #{targetsThrough}
     </select>
 
-    <select id="selectStock" resultType="map">
-        SELECT s.ORG_MSTR_CODE AS regionCode, s.ORG_CODE AS districtCode, s.STOCK_CODE AS metric, s.STOCK_COUNT AS amount
-          FROM DISTRICT_DAILY_STOCK s
-         WHERE s.BASE_DATE = #{through} AND <include refid="scope"/>
-    </select>
-
-    <select id="selectCurrentStock" resultType="map">
-        WITH <include refid="uniqueDistrictLabels"/>, currentPeople AS (
-            SELECT p.*, CASE UPPER(REPLACE(p.STATUS_CODE, ' ', ''))
-                   WHEN 'CB' THEN 'findB' WHEN '찾B' THEN 'findB'
-                   WHEN 'CA' THEN 'findA' WHEN '찾A' THEN 'findA'
-                   WHEN 'HB' THEN 'hapB' WHEN '합B' THEN 'hapB'
-                   WHEN 'HA' THEN 'hapA' WHEN '합A' THEN 'hapA' WHEN '육따' THEN 'hapA'
-                   WHEN 'YD' THEN 'youngTta' WHEN '영따' THEN 'youngTta'
-                   WHEN 'BB' THEN 'gospelB' WHEN '복B' THEN 'gospelB'
-                   WHEN 'BA' THEN 'gospelA' WHEN '복A' THEN 'gospelA'
-                   WHEN 'BC' THEN 'gospelC' WHEN '복C' THEN 'gospelC'
-                   WHEN 'BD' THEN 'gospelD' WHEN '복D' THEN 'gospelD'
-                   WHEN 'BS' THEN 'gospelOther' WHEN '복음방' THEN 'gospelOther'
-                END AS currentStock
+    <!-- 엑셀과 같이 현재 복음방 단계를 인도자 구역의 보유로 센다. 탈락일로 보유를 지우지 않는다. -->
+    <select id="selectManagedStock" resultType="map">
+        WITH <include refid="uniqueDistrictLabels"/>, rawEvents AS (
+            SELECT p.EMPL_ID, 0 AS ordinal, 'gospelHolding' AS metric,
+                   CAST(#{through} AS CHAR(8)) AS BASE_DATE, <include refid="scopeSnapshots"/>
               FROM PERSON_MSTR p
              WHERE (COALESCE(p.FIND_DATE, '') = '' OR p.FIND_DATE &lt;= #{through})
-               <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="p.PERSON_ID"/></include>
-               AND (COALESCE(p.FAIL_DATE, '') = '' OR p.FAIL_DATE &gt; #{through})
-        ), stockGroups(aggregateGospel) AS (SELECT 0 UNION ALL SELECT 1), rawEvents AS (
-            SELECT p.EMPL_ID, CASE WHEN p.currentStock IN ('findB','findA') THEN 0 ELSE 3 END AS ordinal,
-                   CASE WHEN g.aggregateGospel = 1 THEN 'gospelHolding' ELSE p.currentStock END AS metric,
-                   CAST(#{through} AS CHAR(8)) AS BASE_DATE, <include refid="scopeSnapshots"/>
-              FROM currentPeople p CROSS JOIN stockGroups g
-             WHERE p.currentStock IS NOT NULL AND (g.aggregateGospel = 0
-                OR p.currentStock IN ('gospelA','gospelB','gospelC','gospelD','gospelOther'))
+               AND UPPER(REPLACE(p.STATUS_CODE, ' ', '')) IN
+                   ('BA', 'BB', 'BC', 'BD', 'BS', '복A', '복B', '복C', '복D', '복음방', '복신')
+               <include refid="managedPerson"/>
         ), <include refid="attributed"/>
-        SELECT s.ORG_MSTR_CODE AS regionCode, s.ORG_CODE AS districtCode, s.metric, COUNT(*) AS amount
+        SELECT s.ORG_MSTR_CODE AS regionCode, s.ORG_CODE AS districtCode, COUNT(*) AS amount
           FROM attributed s
          WHERE <include refid="scope"/>
-         GROUP BY s.ORG_MSTR_CODE, s.ORG_CODE, s.metric
+         GROUP BY s.ORG_MSTR_CODE, s.ORG_CODE
     </select>
 </mapper>

@@ -13,7 +13,5 @@ public interface DistrictDailyReportMapper {
 
     List<Map<String, Object>> selectGoals(Map<String, Object> query);
 
-    List<Map<String, Object>> selectStock(Map<String, Object> query);
-
-    List<Map<String, Object>> selectCurrentStock(Map<String, Object> query);
+    List<Map<String, Object>> selectManagedStock(Map<String, Object> query);
 }

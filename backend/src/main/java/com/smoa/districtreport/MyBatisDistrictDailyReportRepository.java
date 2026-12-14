@@ -1,7 +1,6 @@
 package com.smoa.districtreport;
 
 import java.time.LocalDate;
-import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
 import java.util.HashMap;
@@ -13,6 +12,7 @@ import java.util.Objects;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 
+import com.smoa.config.LibraryContext;
 import com.smoa.permission.DistrictKey;
 
 @Repository
@@ -20,9 +20,11 @@ import com.smoa.permission.DistrictKey;
 class MyBatisDistrictDailyReportRepository implements DistrictDailyReportRepository {
     private static final DateTimeFormatter DB_DATE = DateTimeFormatter.BASIC_ISO_DATE;
     private final DistrictDailyReportMapper mapper;
+    private final LibraryContext library;
 
-    MyBatisDistrictDailyReportRepository(DistrictDailyReportMapper mapper) {
+    MyBatisDistrictDailyReportRepository(DistrictDailyReportMapper mapper, LibraryContext library) {
         this.mapper = mapper;
+        this.library = library;
     }
 
     @Override
@@ -33,47 +35,37 @@ class MyBatisDistrictDailyReportRepository implements DistrictDailyReportReposit
         boolean journal = present(schema, "journal");
         boolean teacherCodes = present(schema, "teacherCodes");
         boolean teacherNames = present(schema, "teacherNames");
-        var parameters = Map.of("districts", districts, "from", from.format(DB_DATE), "through", through.format(DB_DATE),
-                "targetsThrough", targetsThrough.format(DB_DATE), "findA", findA, "journal", journal,
-                "teacherCodes", teacherCodes, "teacherNames", teacherNames,
-                "introducerCodes", present(schema, "introducerCodes"), "introducerNames", present(schema, "introducerNames"));
+        var parameters = new HashMap<String, Object>();
+        parameters.put("districts", districts);
+        parameters.put("from", from.format(DB_DATE));
+        parameters.put("through", through.format(DB_DATE));
+        parameters.put("targetsThrough", targetsThrough.format(DB_DATE));
+        parameters.put("findA", findA);
+        parameters.put("journal", journal);
+        parameters.put("teacherCodes", teacherCodes);
+        parameters.put("teacherNames", teacherNames);
+        parameters.put("introducerCodes", present(schema, "introducerCodes"));
+        parameters.put("introducerNames", present(schema, "introducerNames"));
+        parameters.put("intakeContact", present(schema, "intakeContact"));
+        parameters.put("libraryId", library.id());
         var eventParameters = new HashMap<String, Object>(parameters);
         eventParameters.put("through", targetsThrough.format(DB_DATE));
         var events = mapper.selectEvents(eventParameters).stream().map(row -> new Event(key(row), date(row.get("baseDate")),
                 Objects.toString(row.get("metric")), number(row, "amount"))).filter(row -> row.date() != null).toList();
         var goals = mapper.selectGoals(parameters).stream().map(row -> new Goal(key(row), date(row.get("startDate")),
                 date(row.get("endDate")), goals(row))).filter(row -> row.from() != null && row.to() != null).toList();
-        List<Stock> stock = stocks(schema, parameters, districts, through, teacherCodes || teacherNames);
+        List<Stock> stock = stocks(parameters, districts);
         return new Data(findA, teacherCodes || teacherNames, events, goals, stock);
     }
 
-    private List<Stock> stocks(Map<String, Object> schema, Map<String, Object> parameters, List<DistrictKey> districts,
-            LocalDate through, boolean teacherAvailable) {
-        record Key(DistrictKey district, String metric) {}
-        Map<Key, Stock> stock = new LinkedHashMap<>();
-        if (present(schema, "stock")) {
-            mapper.selectStock(parameters).forEach(row -> {
-                Stock item = stock(row);
-                stock.put(new Key(item.district(), item.metric()), item);
-            });
+    private List<Stock> stocks(Map<String, Object> parameters, List<DistrictKey> districts) {
+        Map<DistrictKey, Long> amounts = new LinkedHashMap<>();
+        districts.forEach(district -> amounts.put(district, 0L));
+        for (var row : mapper.selectManagedStock(parameters)) {
+            DistrictKey district = key(row);
+            if (amounts.containsKey(district)) amounts.put(district, number(row, "amount"));
         }
-        if (through.equals(LocalDate.now(ZoneId.of("Asia/Seoul")))) {
-            List<String> currentMetrics = teacherAvailable
-                    ? List.of("findB", "findA", "hapB", "hapA", "youngTta", "gospelB", "gospelA", "gospelD", "gospelHolding")
-                    : List.of("findB", "findA");
-            for (DistrictKey district : districts) {
-                for (String metric : currentMetrics) stock.put(new Key(district, metric), new Stock(district, metric, 0));
-            }
-            mapper.selectCurrentStock(parameters).forEach(row -> {
-                Stock item = stock(row);
-                stock.put(new Key(item.district(), item.metric()), item);
-            });
-        }
-        return List.copyOf(stock.values());
-    }
-
-    private static Stock stock(Map<String, Object> row) {
-        return new Stock(key(row), Objects.toString(row.get("metric")), number(row, "amount"));
+        return amounts.entrySet().stream().map(entry -> new Stock(entry.getKey(), "gospelHolding", entry.getValue())).toList();
     }
 
     private static Map<String, Long> goals(Map<String, Object> row) {
