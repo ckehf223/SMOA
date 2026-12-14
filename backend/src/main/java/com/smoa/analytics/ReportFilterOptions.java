@@ -50,7 +50,7 @@ public class ReportFilterOptions {
         this.classScopes = classScopes;
     }
 
-    @GetMapping("/api/programs/{program:regionData|memberData|classData|stagePerformance|stages}/data/filter-options")
+    @GetMapping("/api/programs/{program:regionData|memberData|classData|findingEfficiency|stagePerformance|stages}/data/filter-options")
     @Transactional(readOnly = true)
     public Choices choices(@PathVariable String program) {
         var grant = CurrentAccount.require();

@@ -1,0 +1,41 @@
+.finding-efficiency { min-inline-size: 0; }
+.finding-efficiency > header > h2 { margin: 0; font-size: 17px; }
+.finding-efficiency > header > p { margin: 5px 0 0; font-size: 13px; }
+.finding-efficiency h3 { margin: 0 0 7px; }
+.finding-efficiency .finding-efficiency-cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.finding-efficiency .finding-efficiency-cards h3 { margin: 0; }
+
+.finding-efficiency-scroll {
+  max-block-size: min(55dvh, 30rem);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  overscroll-behavior-inline: contain;
+}
+
+.finding-efficiency-scroll:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.finding-efficiency-scroll .data { table-layout: fixed; font-variant-numeric: tabular-nums; }
+.finding-efficiency-scroll .data thead { position: sticky; inset-block-start: 0; z-index: 1; box-shadow: 0 1px var(--line); }
+.finding-efficiency-scroll .data :is(th, td) { vertical-align: middle; overflow-wrap: anywhere; }
+.finding-efficiency-scroll .data th:first-child { width: 40%; }
+.finding-efficiency-scroll .data :is(th, td):not(:first-child) { text-align: center; }
+.finding-efficiency-place-hour, .finding-efficiency-attainment { display: grid; gap: 1px; }
+.finding-efficiency-place-hour > small, .finding-efficiency-attainment > small { color: var(--muted); font-size: .85em; }
+.finding-efficiency-sort-separator { display: none; }
+
+@media (max-width: 760px) {
+  .finding-efficiency { padding: 10px; }
+  .finding-efficiency .finding-efficiency-cards { gap: 5px; }
+  .finding-efficiency .report-card { gap: 3px; padding: 7px; }
+  .finding-efficiency .report-card h3 { white-space: normal; word-break: keep-all; }
+  .finding-efficiency .report-card h3 svg { display: none; }
+  .finding-efficiency .report-card > small { font-size: 11px; }
+  .finding-efficiency-scroll .data :is(th, td) { padding-inline: 4px; font-size: 12px; }
+  .finding-efficiency-scroll .data th { padding-block: 0; white-space: normal; word-break: keep-all; }
+  .finding-efficiency-scroll .report-column-sort { min-block-size: 44px; }
+  .finding-efficiency-scroll .data th:first-child { width: 34%; }
+}
+
+.finding-efficiency-related > summary { min-block-size: 32px; align-content: center; font-weight: 650; cursor: pointer; }
+[data-program-id="findingEfficiency"] .finding-efficiency > header > h2 { display: none; }
+.finding-efficiency-ages .performance-bars { max-block-size: 24rem; overflow: auto; }

@@ -18,6 +18,7 @@ export async function mount(ctx) {
   if (ctx.programId === 'dashboard') return (await import('./dashboard.js')).mount(ctx);
   if (ctx.programId === 'regionData') return (await import('./region-data.js')).mount(ctx);
   if (ctx.programId === 'findingStats') return (await import('./finding-stats.js')).mount(ctx);
+  if (ctx.programId === 'findingEfficiency') return (await import('./performance.js')).mountFindingEfficiency(ctx);
   if (ctx.programId === 'diagnostics') return (await import('./diagnostics.js')).mount(ctx);
   if (['memberData', 'classData', 'stagePerformance'].includes(ctx.programId)) return (await import('./performance.js')).mount(ctx);
   if (ctx.programId === 'callingStats') return (await import('./calling.js')).mount(ctx);

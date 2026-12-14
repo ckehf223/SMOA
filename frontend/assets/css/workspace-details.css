@@ -10,7 +10,7 @@ html .shell-body .field-label { display: block; line-height: 1.5; overflow-wrap:
 .operator-actions :is(.btn, .operator-password):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .sidebar-account > summary { display: none; }
 @media (max-width: 760px) {
-  .shell-body .sidebar :is(.sidebar-scope, .program-find) { display: none; }
+  .shell-body .sidebar .program-find { display: none; }
   .shell-body .sidebar { padding-block: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-bottom)); }
   .shell-body .sidebar .brand { padding-block-end: 4px; margin-block-end: 4px; }
   .sidebar .brand-sub { display: none; }

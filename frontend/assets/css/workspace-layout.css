@@ -23,10 +23,6 @@
 .sidebar .brand-name { font-size: 14px; }
 .sidebar .brand-sub { max-width: 12ch; }
 .sidebar-caption { font-size: 9px; font-weight: 650; letter-spacing: 1.4px; color: var(--design-nav-muted); }
-.sidebar-scope { margin: 0 0 18px; }
-.sidebar-scope .sidebar-caption { display: block; margin: 0 10px 6px; }
-.scope-value { display: flex; align-items: center; gap: 8px; padding: 9px 11px; font-size: 12px; border: 1px solid var(--design-nav-line); border-radius: 7px; background: var(--design-nav-control); }
-.scope-value .ico { width: 15px; height: 15px; }
 .menu-heading { display: flex; align-items: center; justify-content: space-between; min-height: 28px; margin: 0 4px 7px 10px; }
 .shell-body dialog:modal { position: fixed; inset: 0; margin: auto; max-block-size: calc(100dvh - 24px); }
 .sidenav a.nav-link { display: flex; align-items: center; gap: 8px; font-weight: 500; border-radius: 5px; }
@@ -418,7 +414,6 @@
 
 @media (max-width: 760px) {
   .sidebar-frame { display: contents; }
-  .sidebar-scope { margin-block-end: 8px; }
   .sidebar #logout { min-block-size: 44px; padding-inline: 8px; }
   /* Keep the page header to one compact row on phones: title left, actions right. */
   .program-page > .page-head { align-items: center; padding: 10px 12px; gap: 8px 12px; }

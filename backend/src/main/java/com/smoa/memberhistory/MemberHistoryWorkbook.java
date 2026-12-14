@@ -55,6 +55,24 @@ final class MemberHistoryWorkbook {
 
     static byte[] writeFinding(MemberHistoryService.FindingDetail data) throws IOException {
         try (var book = new XSSFWorkbook(); var out = new ByteArrayOutputStream()) {
+            var rate = book.createCellStyle();
+            rate.setDataFormat(book.createDataFormat().getFormat("0.0%"));
+            var locationTimes = book.createSheet("찾기장소 시간별");
+            append(locationTimes, List.of("찾기장소", "시간대", "찾B 건수", "찾A 도달", "찾A 도달률", "합B 도달", "합B 도달률"));
+            for (var item : data.efficiency().placeHours()) {
+                appendEfficiency(locationTimes, List.of(item.place(), hourLabel(item.hour())),
+                        item.findings(), item.findA(), item.habB(), rate);
+            }
+            var locations = book.createSheet("찾기장소별");
+            append(locations, List.of("찾기장소", "찾B 건수", "찾A 도달", "찾A 도달률", "합B 도달", "합B 도달률"));
+            for (var item : data.efficiency().places()) {
+                appendEfficiency(locations, List.of(item.label()), item.findings(), item.findA(), item.habB(), rate);
+            }
+            var times = book.createSheet("찾기시간별");
+            append(times, List.of("시간대", "찾B 건수", "찾A 도달", "찾A 도달률", "합B 도달", "합B 도달률"));
+            for (var item : data.efficiency().hours()) {
+                appendEfficiency(times, List.of(hourLabel(item.hour())), item.findings(), item.findA(), item.habB(), rate);
+            }
             var score = book.createSheet("장소·시간대·요일 창출 점수");
             append(score, List.of("찾은 장소", "시간대", "요일", "찾B (1점)", "찾A (2점)", "합B (3점)", "점수"));
             for (var item : data.scores()) {
@@ -83,6 +101,28 @@ final class MemberHistoryWorkbook {
             }
             book.write(out);
             return out.toByteArray();
+        }
+    }
+
+    private static String hourLabel(Integer hour) {
+        return hour == null ? "시간 미입력" : hour + "시";
+    }
+
+    private static void appendEfficiency(Sheet sheet, List<String> leading, long findings, long findA, long habB,
+            CellStyle rate) {
+        int column = leading.size();
+        append(sheet, leading);
+        var row = sheet.getRow(sheet.getLastRowNum());
+        row.createCell(column++).setCellValue(findings);
+        row.createCell(column++).setCellValue(findA);
+        var findARate = row.createCell(column++);
+        row.createCell(column++).setCellValue(habB);
+        var habBRate = row.createCell(column);
+        if (findings > 0) {
+            findARate.setCellValue((double) findA / findings);
+            findARate.setCellStyle(rate);
+            habBRate.setCellValue((double) habB / findings);
+            habBRate.setCellStyle(rate);
         }
     }
 

@@ -1,5 +1,6 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
-import { reportCards, reportExport, reportNumber, reportPeriod, reportTable } from './report-view.js';
+import { reportExport, reportNumber, reportPeriod, reportTable } from './report-view.js';
+import { findingEfficiency } from './finding-efficiency.js';
 
 import { ageFilters, currentWeek, dimensionSelects, introducerSelect, periodLabel, reportQuery, reportSelection, resetConditions } from './performance-filters.js';
 
@@ -145,17 +146,17 @@ export async function mountFindingDetail(ctx, container) {
   let lastQuery = null;
   let pending = false;
   const download = h('button', { type: 'button', class: 'btn', text: '엑셀 내보내기', disabled: true, onclick: async () => {
-    try { await ctx.api.download(base + '/export/finding-detail.xlsx?' + lastQuery, 'SMOA-찾기상세.xlsx'); }
+    try { await ctx.api.download(base + '/export/finding-detail.xlsx?' + lastQuery, 'SMOA-찾기효율분석.xlsx'); }
     catch (error) { ctx.toast(errorMessage(error), 'error'); }
   } });
   const dates = reportPeriod(from, to, { weekStart: choices.weekStart, all: true });
-  const form = h('form', { class: 'panel performance-filters performance-overview-filters finding-detail-filters', 'aria-label': '찾기 상세 조회 조건',
+  const form = h('form', { class: 'panel performance-filters performance-overview-filters finding-detail-filters', 'aria-label': '찾기효율분석 조회 조건',
     onsubmit: (event) => { event.preventDefault(); void load(); } },
   dates, h('div', { class: 'finding-detail-lookup' }, submit), h('div', { class: 'performance-scope-filters' },
     field('구역', district), field('반', className), field('직업구분', employment), field('분류2', classification),
     introducer?.element), ages.element,
   h('div', { class: 'report-filter-actions' }, dates.querySelector('.report-presets'),
-    resetConditions(controls, introducer, load, period), reportExport(ctx, download, '찾기 상세 엑셀')));
+    resetConditions(controls, introducer, load, period), reportExport(ctx, download, '찾기효율 엑셀')));
   for (const control of Object.values(controls)) control.addEventListener?.('change', () => {
     if (form.checkValidity()) void load();
   });
@@ -169,7 +170,7 @@ export async function mountFindingDetail(ctx, container) {
     try { filters = reportQuery(controls); }
     catch (error) { status.textContent = error.message; return; }
     remembered?.capture();
-    if (publish) ctx.shareSelection(reportSelection(controls));
+    if (publish) ctx.shareSelection?.(reportSelection(controls));
     if (submit.disabled) { pending = true; return; }
     if (filters.has('member')) { filters.set('group', filters.get('member')); filters.delete('member'); }
     download.disabled = true;
@@ -177,7 +178,10 @@ export async function mountFindingDetail(ctx, container) {
       if (!form.isConnected) return '';
       lastQuery = filters.toString();
       download.disabled = false;
-      clear(results).append(findingBreakdown(data), breakdownCharts(data));
+      clear(results).append(
+        h('div', { class: 'performance-result-scope' }, h('strong', { text: dateRange(data.period) })),
+        findingEfficiency(data.efficiency, ctx.viewState),
+        findingBreakdown(data), breakdownCharts(data));
       return `찾기 ${reportNumber(data.findings)}건을 조회했습니다.`;
     });
     if (pending) { pending = false; void load(false); }
@@ -200,9 +204,9 @@ function findingScoreTable(data) {
 }
 
 function findingBreakdown(data) {
-  return h('div', {}, h('div', { class: 'performance-result-scope' }, h('strong', { text: dateRange(data.period) })),
-    reportCards([['찾기 합계', `${reportNumber(data.findings)}건`], ['장소 미입력', `${reportNumber(data.missingPlaces)}건`],
-      ['시간 미입력', `${reportNumber(data.missingTimes)}건`]], '찾기 입력 현황'),
+  return h('details', { class: 'panel member-history-panel finding-efficiency-related' },
+    h('summary', { text: '요일별 찾기와 창출 점수' }),
+    h('p', { class: 'muted', text: `장소 미입력 ${reportNumber(data.missingPlaces)}건 · 시간 미입력 ${reportNumber(data.missingTimes)}건` }),
     findingScoreTable(data),
     h('section', { class: 'panel member-history-panel', 'aria-label': '요일별 찾기' },
       h('header', { class: 'performance-insight-head' }, h('div', {}, h('h2', { text: '요일별 찾기' }),
@@ -227,23 +231,16 @@ function breakdownCharts(data) {
         h('li', {}, h('span', { text: label }), h('progress', { class: 'performance-bar-track', value: findings, max, 'aria-hidden': 'true' }),
         h('strong', { class: 'performance-bar-value', text: reportNumber(findings) + '건' })))) : notice('info', '찾기 기록이 없습니다.'));
   };
-  const grid = h('div', { class: 'performance-breakdown-grid' },
-    bars('장소별 찾기', data.places), bars('전체 시간대별 찾기', data.hours.map((row) => ({ ...row, label: hourText(row.hour) }))),
-    bars('대상자 나이별 찾기', data.ages),
-    h('section', { class: 'panel performance-insight member-history-place-panel' }, h('h3', { text: '장소별 찾기 시간대' }),
-      data.places.length ? h('div', { class: 'member-history-places' }, data.places.map((row) => h('details', { class: 'member-history-place' },
-        h('summary', {}, h('strong', { text: row.label }), h('span', { text: reportNumber(row.findings) + '건' })),
-        h('dl', {}, row.hours.map((item) => h('div', {}, h('dt', { text: hourText(item.hour) }),
-          h('dd', { text: reportNumber(item.findings) + '건' })))))))
-        : h('p', { class: 'muted', text: '조회된 장소가 없습니다.' })));
-  if (!data.classTrends.length) return grid;
+  const ages = bars('대상자 나이별 찾기', data.ages);
+  ages.classList.add('finding-efficiency-ages');
+  if (!data.classTrends.length) return ages;
   const counts = data.classTrends.map((row) => {
     const top = Math.max(0, ...row.hours.map((h) => h.findings));
     const timed = row.hours.reduce((sum, h) => sum + h.findings, 0);
     return { label: row.label, peak: row.hours.filter((hour) => hour.findings === top).map((hour) => hourText(hour.hour)).join(' · ') || '—',
       value: top ? reportNumber(top) + '건' : '—', share: timed ? (top * 100 / timed).toFixed(1) + '%' : '—' };
   });
-  return h('div', {}, grid, reportTable('반별 찾기 집중 시간대', [
+  return h('div', {}, ages, reportTable('반별 찾기 집중 시간대', [
     { key: 'label', label: '반' }, { key: 'peak', label: '최다 시간대' }, { key: 'value', label: '시간대당 찾기' },
     { key: 'share', label: '시각 입력 건수 중 비중' },
   ], counts), h('section', { class: 'panel performance-insight' }, h('h3', { text: '반별 일자별 찾기' }),

@@ -8,7 +8,7 @@ const target = ['target', '목표'];
 const actual = ['actual', '결과'];
 const rate = ['rate', '달성률'];
 const progress = [target, actual, rate];
-const stageProgress = [target, ['daily', '일일 결과'], ['cumulative', '주간 누적 결과'], rate];
+const stageProgress = [['daily', '일일'], ['cumulative', '주간 누적 결과'], target, rate];
 const performance = [
   ['findB', '찾B', [actual]],
   ['findA', '찾A', progress],
@@ -43,40 +43,43 @@ function metric(value, key) {
 
 function reportSection(definition, rows, total, period) {
   const { title, key, groups, week } = definition;
-  const hasSubheaders = groups.some(([, , measures]) => measures?.length > 1);
-  const columnCount = 1 + groups.reduce((size, [, , measures]) => size + (measures?.length || 1), 0);
+  const stageReport = groups.some(([, , measures]) => measures?.some(([name]) => name === 'cumulative'));
   const regions = new Set(rows.map((row) => row.regionCode));
   const dayRange = period?.from === period?.to ? period?.from : `${period.from} ~ ${period.to}`;
   const range = [dayRange, week].filter(Boolean).join(' · ');
   const heading = h('div', { class: 'district-report-section-title' }, h('h3', { tabindex: '-1', text: title }), h('p', { text: range }));
-  const primary = h('tr', {}, h('th', { class: 'district-column-name', scope: 'col', rowspan: hasSubheaders ? 2 : 1, text: '구역' }),
-    groups.map(([, label, measures]) => measures?.length > 1
-      ? h('th', { scope: 'colgroup', colspan: measures.length, text: label })
-      : h('th', { scope: 'col', rowspan: hasSubheaders ? 2 : 1,
-        text: measures ? `${label} ${measures[0][1]}` : label })));
-  const secondary = hasSubheaders ? h('tr', {}, groups.flatMap(([, , measures]) => measures?.length > 1
-    ? measures.map(([, label]) => h('th', { scope: 'col', text: label })) : [])) : null;
+  const primary = h('tr', {}, h('th', { class: 'district-column-name', scope: 'col', text: '구역' }),
+    groups.map(([, label]) => h('th', { scope: 'col', text: label })));
+
+  function makeMetricCell(row, [group, , measures]) {
+    const value = row[key]?.[group];
+    const amountKey = stageReport ? 'cumulative' : 'actual';
+    const amount = measures ? metric(value?.[amountKey], amountKey) : metric(value);
+    const supporting = (measures || []).filter(([name]) => name !== amountKey);
+    return h('td', {},
+      h('strong', { class: amount === '—' ? 'district-column-unavailable' : '', text: amount }),
+      supporting.length ? h('span', { class: 'district-report-measures' },
+        supporting.map(([name, label]) => h('span', {},
+          h('span', { class: name === 'rate' ? 'district-report-rate-label' : null, text: `${label} ` }),
+          metric(value?.[name], name)))) : null);
+  }
 
   function makeRow(row, isTotal) {
     const name = h('th', { class: 'district-column-name', scope: 'row' }, row.districtName || (isTotal ? '합계' : row.districtCode),
       !isTotal && regions.size > 1 && row.regionName ? h('small', { text: row.regionName }) : null);
-    const cells = groups.flatMap(([group, , measures]) => (measures || [[null]]).map(([type]) => {
-      const value = metric(type ? row[key]?.[group]?.[type] : row[key]?.[group], type);
-      return h('td', { class: value === '—' ? 'district-column-unavailable' : '', text: value });
-    }));
-    return h('tr', {}, name, cells);
+    return h('tr', {}, name, groups.map((group) => makeMetricCell(row, group)));
   }
 
-  const body = rows.length ? rows.map((row) => makeRow(row, false))
-    : h('tr', {}, h('td', { colspan: columnCount, class: 'muted', text: '선택한 조건에서 조회할 수 있는 구역이 없습니다.' }));
+  const descriptionId = `district-report-${key}-details`;
   const scroller = h('div', { class: 'table-wrap', role: 'region', tabindex: 0, 'aria-label': title },
-    h('table', { class: 'data', 'aria-label': title }, h('colgroup', { span: 1 }),
-      groups.map(([, , measures]) => h('colgroup', { span: measures?.length || 1 })),
-      h('thead', {}, primary, secondary), h('tbody', {}, body),
-      total && rows.length ? h('tfoot', {}, makeRow(total, true)) : null));
+    h('table', { class: 'data', 'aria-label': title, 'aria-describedby': stageReport ? descriptionId : null },
+      h('thead', {}, primary), h('tbody', {}, rows.map((row) => makeRow(row, false))),
+      total ? h('tfoot', {}, makeRow(total, true)) : null));
   return h('section', { id: `district-report-${key}`, class: 'panel district-report-sheet' }, heading,
-    key === 'day' ? h('p', { class: 'district-report-metric-note', text: '영따는 일일 실적을 교사 구역, 주·월간 실적을 인도자 구역으로 집계합니다.' }) : null,
-    scroller);
+    stageReport ? h('p', { id: descriptionId, class: 'district-report-metric-note', text: '큰 숫자는 주간 누적 결과입니다.' }) : null,
+    scroller,
+    key === 'day' ? h('p', { class: 'district-report-metric-note district-report-attribution',
+      text: '영따는 일일 실적을 교사 구역, 주·월간 실적을 인도자 구역으로 집계합니다.' }) : null);
 }
 
 function overview(data, choices) {
@@ -220,9 +223,11 @@ export async function mount(ctx) {
       });
       rememberedScope?.capture();
       clear(ariaStatus);
-      if (data.rows.length) clear(reports).append(overview(data, choices), districtComparison(data, chart, ctx.viewState,
-        (controls, binding) => { chartControls = controls;rememberedChart = binding; }),
-        ...REPORTS.map((definition) => reportSection(definition, data.rows, data.total, data.periods[definition.period])));
+      if (data.rows.length) clear(reports).append(overview(data, choices),
+        h('div', { class: 'district-report-grid' },
+          REPORTS.map((definition) => reportSection(definition, data.rows, data.total, data.periods[definition.period]))),
+        districtComparison(data, chart, ctx.viewState,
+          (controls, binding) => { chartControls = controls;rememberedChart = binding; }));
       else clear(reports).append(h('section', { class: 'panel' }, h('h3', { text: '조회할 구역이 없습니다' }),
         h('p', { class: 'muted', text: '지역과 구역 조건을 확인하고 다시 조회하세요.' })));
     } catch (error) {

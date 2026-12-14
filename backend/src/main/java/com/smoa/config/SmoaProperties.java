@@ -19,7 +19,7 @@ public record SmoaProperties(
 
     /**
      * 기본 프로그램 정의. local-memory 에서는 가상 저장소 시드이고,
-     * local/prod 에서는 부트스트랩이 명시적으로 켜진 최초 1회에만 없는 항목을 채우는 목록이다.
+     * local/prod 에서는 명시적인 부트스트랩의 초기 등록에 사용한다. 찾기효율분석의 기본 메뉴 조회도 이 정의를 사용한다.
      */
     public record SeedProgram(
             String programId,

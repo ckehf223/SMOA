@@ -23,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import com.smoa.access.AccessGrant;
+import com.smoa.analytics.AnalyticsService.DistrictOption;
 import com.smoa.analytics.ClassReportScope;
 import com.smoa.analytics.TargetAgeFilter;
 import com.smoa.callingsheet.PhoneMasker;
@@ -41,6 +42,7 @@ import com.smoa.settings.SystemSettingsService;
 public class MemberHistoryService {
     static final String MEMBER = "memberData";
     static final String CLASS = "classData";
+    static final String FINDING_EFFICIENCY = "findingEfficiency";
     static final ZoneId KOREA = ZoneId.of("Asia/Seoul");
     private static final DateTimeFormatter BASIC = DateTimeFormatter.BASIC_ISO_DATE;
     private static final List<String> WEEKDAYS = List.of("월요일", "화요일", "수요일", "목요일", "금요일", "토요일", "일요일");
@@ -95,9 +97,17 @@ public class MemberHistoryService {
     public record FindingScore(String place, Integer hour, String weekday, long findings, long findA, long habB) {
         public long getScore() { return findings + 2 * findA + 3 * habB; }
     }
+    public record EfficiencyTotal(long findings, long findA, long habB) {}
+    public record EfficiencyPlaceHour(String place, Integer hour, long findings, long findA, long habB) {}
+    public record EfficiencyPlace(String label, long findings, long findA, long habB) {}
+    public record EfficiencyHour(Integer hour, long findings, long findA, long habB) {}
+    public record FindingEfficiency(EfficiencyTotal total, List<EfficiencyPlaceHour> placeHours,
+            List<EfficiencyPlace> places, List<EfficiencyHour> hours) {}
     public record FindingDetail(Period period, List<Choice> choices, String selected, long findings,
             long missingPlaces, long missingTimes, List<Weekday> weekdays, List<Place> places, List<Hour> hours,
-            List<Bucket> ages, List<ClassTrend> classTrends, List<FindingScore> scores) { }
+            List<Bucket> ages, List<ClassTrend> classTrends, List<FindingScore> scores, FindingEfficiency efficiency) { }
+    private record FindingSlot(String place, Integer hour, int weekday) {}
+    private record PlaceHour(String place, Integer hour) {}
 
     @Transactional(readOnly = true)
     public FullTime fullTime(AccessGrant grant, String anchor, String region, String district, String search) {
@@ -176,6 +186,14 @@ public class MemberHistoryService {
     }
 
     @Transactional(readOnly = true)
+    public List<DistrictOption> findingEfficiencyOptions(AccessGrant grant) {
+        requireRead(grant, FINDING_EFFICIENCY);
+        return labels(scope.effectiveScope(grant)).entrySet().stream()
+                .map(entry -> new DistrictOption(entry.getKey().regionCode(), entry.getKey().districtCode(), entry.getValue()))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
     public FindingDetail findingDetail(AccessGrant grant, String program, String rawFrom, String rawTo, String region,
             String district, String className, String classification, String requestedGroup) {
         return findingDetail(grant, program, rawFrom, rawTo, region, district, className, classification, requestedGroup, null, false);
@@ -193,7 +211,9 @@ public class MemberHistoryService {
             String district, String className, String classification, String requestedGroup, String employment, boolean allPeriod,
             Integer ageFrom, Integer ageTo, boolean ageUnknown) {
         var ages = new TargetAgeFilter(ageFrom, ageTo, ageUnknown);
-        if (!Set.of(MEMBER, CLASS).contains(program)) throw ApiException.notFound("찾기 상세 메뉴를 찾을 수 없습니다.");
+        if (!Set.of(MEMBER, CLASS, FINDING_EFFICIENCY).contains(program)) {
+            throw ApiException.notFound("찾기 상세 메뉴를 찾을 수 없습니다.");
+        }
         requireRead(grant, program);
         var access = classScopes.resolve(grant, program);
         var allowed = access.scope();
@@ -220,9 +240,10 @@ public class MemberHistoryService {
         var classOrder = List.copyOf(classes.keySet());
         var comparable = names();
         boolean memberView = MEMBER.equals(program);
-        if (!memberView) facts = facts.stream().filter(row ->
+        boolean classView = CLASS.equals(program);
+        if (classView) facts = facts.stream().filter(row ->
                 com.smoa.analytics.ReportFilterOptions.visibleClass(text(row, "className"), classes)).toList();
-        for (var row : facts) {
+        if (memberView || classView) for (var row : facts) {
             String key = findingKey(row, memberView);
             if (!choices.containsKey(key)) {
                 DistrictKey district = rowDistrict(row);
@@ -234,7 +255,7 @@ public class MemberHistoryService {
                 choices.put(key, new Choice(key, safe(label), memberView && district != null ? labels.get(district) : null));
             }
         }
-        String selected = requestedGroup == null || requestedGroup.isBlank() ? "" : requestedGroup;
+        String selected = (memberView || classView) && requestedGroup != null ? requestedGroup : "";
         var days = WEEKDAYS.stream().map(label -> new DayCount(label, new HashMap<>())).toList();
         long findings = 0;
         var placeTotals = new DayCount("전체", new HashMap<>());
@@ -242,8 +263,7 @@ public class MemberHistoryService {
         var hourCounts = new java.util.TreeMap<Integer, Long>(Comparator.nullsLast(Comparator.naturalOrder()));
         var classDays = new LinkedHashMap<String, java.util.SortedMap<String, Long>>();
         var classHours = new LinkedHashMap<String, java.util.SortedMap<Integer, Long>>();
-        record Slot(String place, Integer hour, int weekday) {}
-        var scored = new HashMap<Slot, long[]>();
+        var scored = new HashMap<FindingSlot, long[]>();
         long missingPlaces = 0;
         long missingTimes = 0;
         for (var row : facts) {
@@ -252,7 +272,7 @@ public class MemberHistoryService {
             long count = ((Number) row.get("amount")).longValue();
             String place = Normalizer.normalize(text(row, "place"), Normalizer.Form.NFC);
             Integer hour = row.get("hourOfDay") instanceof Number n ? n.intValue() : null;
-            var amounts = scored.computeIfAbsent(new Slot(place, hour, dayIndex), ignored -> new long[3]);
+            var amounts = scored.computeIfAbsent(new FindingSlot(place, hour, dayIndex), ignored -> new long[3]);
             amounts[0] += count;
             amounts[1] += ((Number) row.getOrDefault("findA", 0)).longValue();
             amounts[2] += ((Number) row.getOrDefault("habB", 0)).longValue();
@@ -261,7 +281,7 @@ public class MemberHistoryService {
             ageCounts.merge(age, count, Long::sum);
             hourCounts.merge(hour, count, Long::sum);
             placeTotals.places().computeIfAbsent(place, ignored -> new HashMap<>()).merge(hour, count, Long::sum);
-            if (!memberView) {
+            if (classView) {
                 String code = text(row, "className");
                 String label = classes.getOrDefault(code, code.isEmpty() ? "반 미입력" : safe(code));
                 String date = text(row, "day");
@@ -292,7 +312,47 @@ public class MemberHistoryService {
                 }).sorted(Comparator.comparingLong(FindingScore::getScore).reversed()
                         .thenComparing(FindingScore::place, comparable)
                         .thenComparing(FindingScore::hour, Comparator.nullsLast(Comparator.naturalOrder()))
-                        .thenComparingInt(score -> WEEKDAYS.indexOf(score.weekday()))).toList());
+                        .thenComparingInt(score -> WEEKDAYS.indexOf(score.weekday()))).toList(),
+                findingEfficiency(scored, comparable));
+    }
+
+    private static FindingEfficiency findingEfficiency(Map<FindingSlot, long[]> scored, Comparator<String> names) {
+        var total = new long[3];
+        var placeHours = new HashMap<PlaceHour, long[]>();
+        var places = new HashMap<String, long[]>();
+        var hours = new HashMap<Integer, long[]>();
+        scored.forEach((slot, counts) -> {
+            addMilestones(total, counts);
+            addMilestones(placeHours.computeIfAbsent(new PlaceHour(slot.place(), slot.hour()), key -> new long[3]), counts);
+            addMilestones(places.computeIfAbsent(slot.place(), key -> new long[3]), counts);
+            addMilestones(hours.computeIfAbsent(slot.hour(), key -> new long[3]), counts);
+        });
+        var hourOrder = Comparator.nullsLast(Comparator.<Integer>naturalOrder());
+        return new FindingEfficiency(new EfficiencyTotal(total[0], total[1], total[2]),
+                placeHours.entrySet().stream().map(entry -> {
+                    var slot = entry.getKey();
+                    var counts = entry.getValue();
+                    return new EfficiencyPlaceHour(placeLabel(slot.place()), slot.hour(), counts[0], counts[1], counts[2]);
+                }).sorted(Comparator.comparingLong(EfficiencyPlaceHour::findings).reversed()
+                        .thenComparing(EfficiencyPlaceHour::place, names).thenComparing(EfficiencyPlaceHour::hour, hourOrder))
+                        .toList(),
+                places.entrySet().stream().map(entry -> {
+                    var counts = entry.getValue();
+                    return new EfficiencyPlace(placeLabel(entry.getKey()), counts[0], counts[1], counts[2]);
+                }).sorted(Comparator.comparingLong(EfficiencyPlace::findings).reversed()
+                        .thenComparing(EfficiencyPlace::label, names)).toList(),
+                hours.entrySet().stream().sorted(Map.Entry.comparingByKey(hourOrder)).map(entry -> {
+                    var counts = entry.getValue();
+                    return new EfficiencyHour(entry.getKey(), counts[0], counts[1], counts[2]);
+                }).toList());
+    }
+
+    private static void addMilestones(long[] total, long[] count) {
+        for (int i = 0; i < total.length; i++) total[i] += count[i];
+    }
+
+    private static String placeLabel(String place) {
+        return place.isEmpty() ? "장소 미입력" : safe(place);
     }
 
     private static List<Hour> hours(Map<Integer, Long> counts) {
@@ -304,7 +364,7 @@ public class MemberHistoryService {
 
     private static Weekday weekday(DayCount day, Comparator<String> order) {
         var places = day.places().entrySet().stream().map(entry -> new Place(
-                entry.getKey().isEmpty() ? "장소 미입력" : safe(entry.getKey()),
+                placeLabel(entry.getKey()),
                 entry.getValue().values().stream().mapToLong(Long::longValue).sum(),
                 entry.getValue().entrySet().stream().sorted(Map.Entry.comparingByKey(Comparator.nullsLast(Comparator.naturalOrder())))
                         .map(hour -> new Hour(hour.getKey(), hour.getValue())).toList()))
@@ -424,7 +484,7 @@ public class MemberHistoryService {
 
     private static void requireRead(AccessGrant grant, String program) {
         if (!grant.canAll(program, ProgramAction.ACCESS, ProgramAction.READ)) {
-            throw ApiException.forbidden("REPORT_ACCESS_DENIED", "개인·반별 자료 조회 권한을 확인해 주세요.");
+            throw ApiException.forbidden("REPORT_ACCESS_DENIED", "자료 조회 권한을 확인해 주세요.");
         }
     }
 

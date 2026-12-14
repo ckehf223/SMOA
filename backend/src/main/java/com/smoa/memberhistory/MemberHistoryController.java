@@ -2,6 +2,7 @@ package com.smoa.memberhistory;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.ContentDisposition;
@@ -14,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.smoa.analytics.AnalyticsService.DistrictOption;
 import com.smoa.common.ApiException;
 import com.smoa.program.ProgramAction;
 import com.smoa.security.CurrentAccount;
@@ -55,7 +57,12 @@ public class MemberHistoryController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, name.toString()).body(MemberHistoryWorkbook.write(report));
     }
 
-    @GetMapping("/{program:memberData|classData}/data/finding-detail")
+    @GetMapping("/findingEfficiency/options")
+    public List<DistrictOption> findingEfficiencyOptions() {
+        return history.findingEfficiencyOptions(CurrentAccount.require());
+    }
+
+    @GetMapping("/{program:memberData|classData|findingEfficiency}/data/finding-detail")
     public MemberHistoryService.FindingDetail findingDetail(@PathVariable String program,
             @RequestParam(required = false) String from, @RequestParam(required = false) String to,
             @RequestParam(required = false) String regionCode, @RequestParam(required = false) String districtCode,
@@ -67,7 +74,7 @@ public class MemberHistoryController {
         return history.findingDetail(CurrentAccount.require(), program, from, to, regionCode, districtCode, className,
                 classification, group, employment, allPeriod, ageFrom, ageTo, ageUnknown);
     }
-    @GetMapping("/{program:memberData|classData}/export/finding-detail.xlsx")
+    @GetMapping("/{program:memberData|classData|findingEfficiency}/export/finding-detail.xlsx")
     public ResponseEntity<byte[]> exportFinding(@PathVariable String program,
             @RequestParam(required = false) String from, @RequestParam(required = false) String to,
             @RequestParam(required = false) String regionCode, @RequestParam(required = false) String districtCode,

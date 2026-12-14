@@ -220,11 +220,6 @@ document.addEventListener('keydown', (event) => {
 updateMenuLayout();
 
 function renderNav() {
-  const scope = current.dataScope;
-  const scopeBox = document.getElementById('sidebar-scope');
-  scopeBox.hidden = !scope;
-  if (scope) document.getElementById('scope-value').replaceChildren(icon('flow'),
-    scope.type === 'ALL' ? '전체 구역' : `지정 구역 ${scope.districts.length}개`);
   let open;
   if (navEl.childElementCount) {
     open = new Set([...navEl.querySelectorAll('details[open]')].map((section) => section.dataset.menuPath));

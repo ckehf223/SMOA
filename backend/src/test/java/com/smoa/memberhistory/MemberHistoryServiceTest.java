@@ -169,6 +169,67 @@ class MemberHistoryServiceTest {
     }
 
     @Test
+    void efficiencyCombinesWeekdaysAcrossTheThreeViewsAndRetainsMissingFindData() throws Exception {
+        var first = Map.<String, Object>of("weekday", 0, "place", "가상 장소", "hourOfDay", 10,
+                "amount", 2, "findA", 1, "habB", 1, "memberKey", "id:1", "className", "1B");
+        var sameSlot = Map.<String, Object>of("weekday", 5, "place", "가상 장소", "hourOfDay", 10,
+                "amount", 3, "findA", 2, "habB", 1, "memberKey", "id:2", "className", "1B");
+        var otherPlaceUnknownTime = Map.<String, Object>of("weekday", 5, "place", "다른 장소",
+                "amount", 1, "findA", 1, "habB", 0, "memberKey", "id:3", "className", "0");
+        var unknownPlace = Map.<String, Object>of("weekday", 5, "hourOfDay", 10,
+                "amount", 2, "findA", 0, "habB", 0, "memberKey", "id:4", "className", "1B");
+        var rows = List.of(first, sameSlot, otherPlaceUnknownTime, unknownPlace);
+        var all = MemberHistoryService.summarizeFindings("findingEfficiency", WEEK, rows, Map.of(), Map.of(), null);
+        var data = all.efficiency();
+
+        assertThat(all.findings()).isEqualTo(8);
+        assertThat(all.choices()).isEmpty();
+        assertThat(data.total()).isEqualTo(new MemberHistoryService.EfficiencyTotal(8, 4, 2));
+        assertThat(data.placeHours()).containsExactly(new MemberHistoryService.EfficiencyPlaceHour("가상 장소", 10, 5, 3, 2),
+                new MemberHistoryService.EfficiencyPlaceHour("장소 미입력", 10, 2, 0, 0),
+                new MemberHistoryService.EfficiencyPlaceHour("다른 장소", null, 1, 1, 0));
+        assertThat(data.places()).containsExactly(new MemberHistoryService.EfficiencyPlace("가상 장소", 5, 3, 2),
+                new MemberHistoryService.EfficiencyPlace("장소 미입력", 2, 0, 0),
+                new MemberHistoryService.EfficiencyPlace("다른 장소", 1, 1, 0));
+        assertThat(data.hours()).containsExactly(new MemberHistoryService.EfficiencyHour(10, 7, 3, 2),
+                new MemberHistoryService.EfficiencyHour(null, 1, 1, 0));
+
+        var byClass = MemberHistoryService.summarizeFindings("classData", WEEK, rows, Map.of(), Map.of(), null);
+        assertThat(byClass.efficiency().total()).isEqualTo(new MemberHistoryService.EfficiencyTotal(7, 3, 2));
+        var byMember = MemberHistoryService.summarizeFindings("memberData", WEEK, List.of(first), Map.of(), Map.of(), null);
+        var selected = MemberHistoryService.summarizeFindings("memberData", WEEK, rows, Map.of(), Map.of(),
+                byMember.choices().getFirst().key());
+        assertThat(selected.efficiency().total()).isEqualTo(new MemberHistoryService.EfficiencyTotal(2, 1, 1));
+
+        try (var book = new XSSFWorkbook(new ByteArrayInputStream(MemberHistoryWorkbook.writeFinding(all)))) {
+            var firstPlaceAndTime = book.getSheet("찾기장소 시간별").getRow(1);
+            assertThat(firstPlaceAndTime.getCell(2).getNumericCellValue()).isEqualTo(5);
+            assertThat(firstPlaceAndTime.getCell(4).getNumericCellValue()).isEqualTo(0.6);
+            assertThat(firstPlaceAndTime.getCell(6).getNumericCellValue()).isEqualTo(0.4);
+            assertThat(book.getSheet("찾기장소별").getPhysicalNumberOfRows()).isEqualTo(4);
+            assertThat(book.getSheet("찾기시간별").getPhysicalNumberOfRows()).isEqualTo(3);
+        }
+    }
+
+    @Test
+    void standaloneFindingEfficiencyRequiresItsOwnPermissionAndUsesTheGrantedDistricts() {
+        when(reference.activeDistricts()).thenReturn(Set.of(FIRST, OTHER));
+        assertThatThrownBy(() -> service.findingDetail(grant(DataScope.org(Set.of(FIRST)), true), "findingEfficiency",
+                "2026-11-23", "2026-11-29", null, null, null, null, null))
+                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.code()).isEqualTo("REPORT_ACCESS_DENIED"));
+        verifyNoInteractions(mapper);
+        var grant = new AccessGrant(null, "test", "test", true, false,
+                Map.of("findingEfficiency", new ActionPermission(true, true, false, false)), Map.of(), DataScope.org(Set.of(FIRST)));
+        when(mapper.findingGroups(any(), any(), eq(List.of(FIRST)), eq(false))).thenReturn(List.of(classFact("R1", "D1", "0", 2)));
+        var result = service.findingDetail(grant, "findingEfficiency", "2026-11-23", "2026-11-29",
+                null, null, null, null, null);
+        assertThat(result.efficiency().total().findings()).isEqualTo(2);
+        assertThatThrownBy(() -> service.findingDetail(grant, "findingEfficiency", "2026-11-23", "2026-11-29",
+                "R2", "D1", null, null, null)).isInstanceOfSatisfying(ApiException.class,
+                        error -> assertThat(error.code()).isEqualTo("OUT_OF_SCOPE"));
+    }
+
+    @Test
     void permissionAndRequestedDistrictAreCheckedBeforeRosterOrFacts() {
         when(reference.activeDistricts()).thenReturn(Set.of(FIRST, OTHER));
         assertThatThrownBy(() -> service.fullTimeAt(grant(DataScope.org(Set.of(FIRST)), false), null,

@@ -30,9 +30,9 @@ public class ModulesConfig {
     @Bean
     ProgramModule analyticsModule() {
         return new BasicProgramModule("analytics", "현황·통계",
-                Set.of("dashboard", "regionData", "memberData", "classData", "findingStats", "diagnostics",
+                Set.of("dashboard", "regionData", "memberData", "classData", "findingStats", "findingEfficiency", "diagnostics",
                         "stagePerformance", "socialingStats", "callingStats"),
-                databaseBacked ? Set.of("dashboard", "regionData", "memberData", "classData", "findingStats", "diagnostics",
+                databaseBacked ? Set.of("dashboard", "regionData", "memberData", "classData", "findingStats", "findingEfficiency", "diagnostics",
                         "stagePerformance", "socialingStats", "callingStats")
                         : Set.of("dashboard", "findingStats", "diagnostics", "callingStats"),
                 "com.smoa.module.mapper.AnalyticsMapper");

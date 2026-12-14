@@ -32,6 +32,7 @@ const paths = {
 const programIcons = {
   dashboard: 'grid',
   findingStats: 'clock',
+  findingEfficiency: 'target',
   regionData: 'grid',
   memberData: 'people',
   classData: 'people',

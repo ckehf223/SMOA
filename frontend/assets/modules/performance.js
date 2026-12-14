@@ -194,19 +194,28 @@ function renderOverview(results, data, group, districtName, classification, clas
   ], stageCompare(data), undefined, '같은 조회 기간의 두 단계 건수를 비교합니다.')));
 }
 
-export async function mount(ctx) {
+async function preparePerformance(ctx) {
   useReportLayout(ctx.container);
   if (!document.querySelector('link[href="/assets/css/performance-analysis.css"]')) {
     document.head.append(h('link', { rel: 'stylesheet', href: '/assets/css/performance-analysis.css' }));
   }
   ctx.container.classList.add('performance-analysis');
-  const member = ctx.programId === 'memberData';
   const base = '/api/programs/' + ctx.programId;
   const [districts, choices] = await Promise.all([ctx.api.get(base + '/options'), ctx.api.get(base + '/data/filter-options')]);
-  ctx = { ...ctx, performanceOptions: { districts, choices }, performanceSelection: initialScope(ctx.initialQuery, districts, choices) };
+  return { ...ctx, performanceOptions: { districts, choices }, performanceSelection: initialScope(ctx.initialQuery, districts, choices) };
+}
+
+export async function mountFindingEfficiency(ctx) {
+  const prepared = await preparePerformance(ctx);
+  await mountFindingDetail(prepared, prepared.container);
+}
+
+export async function mount(ctx) {
+  ctx = await preparePerformance(ctx);
+  const member = ctx.programId === 'memberData';
   const classView = ctx.programId === 'classData';
   const tabs = [{ id: 'summary', label: member ? '개인별 분석' : classView ? '반별 분석' : '단계별 실적', open: mountOverview }];
-  if (member || classView) tabs.push({ id: 'findings', label: '찾기 상세', open: (tab) => mountFindingDetail(tab, tab.container) });
+  if (member || classView) tabs.push({ id: 'findings', label: '찾기효율분석', open: (tab) => mountFindingDetail(tab, tab.container) });
   if (member) tabs.push({ id: 'full-time', label: '전일자 전도현황', open: (tab) => mountFullTime(tab, tab.container) });
   if (!member && !classView) tabs.unshift({ id: 'strength', label: '단계 강약 분석', open: async (tab) => {
     const { mountStageStrength } = await import('./stage-strength.js');

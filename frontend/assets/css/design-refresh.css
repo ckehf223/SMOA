@@ -144,7 +144,7 @@ table.data tbody tr { transition: background-color var(--motion-fast) ease; }
   box-shadow: inset 3px 0 var(--design-nav-marker), 0 1px 2px rgb(0 0 0 / 12%);
 }
 .sidebar .brand-mark { box-shadow: 0 4px 14px color-mix(in srgb, var(--design-nav-marker) 28%, transparent); }
-.sidebar .scope-value, .sidebar .program-find { border-radius: var(--radius-control); }
+.sidebar .program-find { border-radius: var(--radius-control); }
 /* 라이트 모드: 밝은 메뉴와 본문 사이 경계선, 선택 메뉴는 강조색 글자 */
 :root:not([data-theme="dark"]) .shell-body .sidebar { box-shadow: 1px 0 0 var(--design-nav-line); }
 :root:is([data-design="navy"], [data-design="sage"], [data-design="sand"]):not([data-theme="dark"]) .sidenav a[aria-current="page"] { color: var(--design-nav-marker); font-weight: 700; }
@@ -229,10 +229,9 @@ html[data-density] .shell-body .calling-module { --calling-inset: var(--card-ins
 /* 표 세로 스크롤 자리를 미리 비워 두면 스크롤이 없을 때 오른쪽에만 빈 띠가 생겨 좌우가 어긋난다. */
 .shell-body :is(.table-scroll-viewport, .record-timeline-scroll) { scrollbar-gutter: auto; }
 
-/* 왼쪽 메뉴: 로고·조회 범위·검색·메뉴·계정이 같은 안쪽 선(10px)에 맞춰 선다. */
+/* 왼쪽 메뉴의 로고, 검색, 메뉴, 계정을 같은 선에 맞춘다. */
 .shell-body .sidebar .operator-text { padding-inline: 10px; }
 .shell-body .sidebar .brand { padding-inline: 10px 2px; }
-.shell-body .sidebar .scope-value { padding-inline: 9px; }
 .shell-body .sidenav .nav-chevron { inline-size: 16px; justify-content: center; }
 .shell-body .sidebar .sidebar-bottom > .mobile-display { padding-inline: 2px; }
 

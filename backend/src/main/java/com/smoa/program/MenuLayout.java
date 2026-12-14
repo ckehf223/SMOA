@@ -19,7 +19,7 @@ public record MenuLayout(List<Group> groups, List<Placement> placements) {
     private static final Comparator<Group> GROUP_ORDER = Comparator.comparingInt(Group::sortOrder).thenComparing(Group::path);
     private static final Comparator<Placement> PROGRAM_ORDER = Comparator.comparingInt(Placement::sortOrder)
             .thenComparing(Placement::programId);
-    private static final Set<String> DATA_VIEWS = Set.of("regionData", "memberData", "classData", "findingStats",
+    private static final Set<String> DATA_VIEWS = Set.of("regionData", "memberData", "classData", "findingStats", "findingEfficiency",
             "diagnostics", "stagePerformance", "callingStats", "socialingStats", "stages");
     private static final Set<String> BUILT_IN_PATHS = Set.of(
             "업무현황 / 대시보드", "업무현황 / 목표", "데이터현황 / 실적", "데이터현황 / 통계·진단",
@@ -27,7 +27,7 @@ public record MenuLayout(List<Group> groups, List<Placement> placements) {
             "기록관리 / 대상자", "기록관리 / 활동", "기록관리 / 사후", "기록관리 / 이력",
             "자료작업 / 엑셀", "자료작업 / 일보", "관리 / 기준정보", "관리 / 계정·권한", "관리 / 시스템");
     private static final Set<String> BUILT_IN_PROGRAMS = Set.of("dashboard", "goals", "regionData", "memberData",
-            "classData", "findingStats", "diagnostics", "stagePerformance", "socialingManage", "socialingStats",
+            "classData", "findingStats", "findingEfficiency", "diagnostics", "stagePerformance", "socialingManage", "socialingStats",
             "callingManage", "callingStats", "callingSheet", "people", "activities", "regionalActivity", "afterAll",
             "afterOrganizer", "afterParticipant", "stages", "history", "reports", "daily", "organization", "codes",
             "users", "permissions", "programs", "settings");
