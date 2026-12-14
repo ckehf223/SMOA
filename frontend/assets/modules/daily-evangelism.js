@@ -72,7 +72,6 @@ export async function mount(ctx) {
   let restoreScopeRecovery=!ctx.initialQuery?.size&&Boolean(previous.date||previous.districtCode);
   let saving = false;
   let lastSave = '';
-  let rosterSearch = '';
   let targetSearch = '';
   let focusedTarget = initialView === 'targets' && initial.districtCode && /^[1-9][0-9]{0,18}$/.test(initialTarget) ? initialTarget : '';
   let reportRequest = 0;
@@ -198,7 +197,6 @@ export async function mount(ctx) {
           }
         }
         lastSave = '';
-        rosterSearch = '';
         targetSearch = '';
       }
       clear(status);
@@ -220,9 +218,7 @@ export async function mount(ctx) {
       text: activityDraft.size ? `${count(activityDraft.size)}명 변경` : lastSave || '변경 사항 없음' });
     const progress = h('progress', { max: Math.max(total, 1), 'aria-label': '활동 상태 기록률' });
     const completion = h('strong');
-    const search = input('q', rosterSearch, { type: 'search', placeholder: '이름 또는 반', maxlength: 100 });
-    const noMembers = h('p', { class: 'daily-empty', hidden: true });
-    const fields = [search];
+    const fields = [];
     const save = h('button', { type: 'submit', class: 'btn primary', text: '활동 상태 저장', disabled: !activityDraft.size });
     const selectedDistrict = context.districts.find(row => row.regionCode === scope.regionCode && row.districtCode === scope.districtCode);
     const saveScope = h('small', { class: 'daily-save-scope', text: [scope.date, selectedDistrict?.name].filter(Boolean).join(' · ') });
@@ -311,25 +307,7 @@ export async function mount(ctx) {
       return row;
     });
     updateDraftStatus();
-    function filterRows() {
-      let visible = 0;
-      for (const {row, member, check} of entries) {
-        row.hidden = !anyText(member, rosterSearch.trim(), ['name', 'className']);
-        if (row.hidden && check) check.checked = false;
-        if (!row.hidden) visible++;
-      }
-      noMembers.textContent = '검색 조건에 맞는 구성원이 없습니다.';
-      noMembers.hidden = visible > 0 || total === 0;
-      updateSelection();
-    }
-    search.addEventListener('input', () => {
-      rosterSearch = search.value;
-      filterRows();
-    });
-    ctx.viewState?.bind('daily.roster.filters',{search},{afterRestore(){
-      rosterSearch=search.value;
-    }});
-    filterRows();
+    updateSelection();
     const bulk = canWrite && rows.length ? h('details', { class: 'daily-roster-bulk-tools' },
       h('summary', { text: '여러 명 한꺼번에 변경' }),
       h('div', { class:'daily-roster-bulk' }, field('활동 종류', bulkType), apply),
@@ -371,13 +349,11 @@ export async function mount(ctx) {
       }
     } }, canWrite && rows.length ? h('div', { class: 'daily-save-bar' }, h('div', {}, saveScope, saveStatus), save) : null,
     rows.length ? h('div', { class: 'daily-roster-toolbar' },
-      h('div', { class: 'daily-roster-progress' }, completion, progress),
-      h('div', { class:'daily-roster-search' }, field('구성원 검색', search))) : null,
+      h('div', { class: 'daily-roster-progress' }, completion, progress)) : null,
     canWrite && rows.length ? h('p', { class: 'muted daily-roster-tap-help', text: '활동 종류를 누르고 저장하세요.' }) : null,
     bulk, canWrite && rows.length ? h('div', { class:'daily-roster-selection' },
       h('label', {}, selectAll, h('span', { text:'조회된 구성원 전체 선택' })), selectedCount) : null,
-    rows.length ? h('ul', { class: 'daily-report-list daily-roster'+(canWrite?' daily-roster-selectable':'') }, rows) : h('p', { class: 'daily-empty', text: '선택한 일자의 구역 명부가 없습니다.' }),
-    noMembers);
+    rows.length ? h('ul', { class: 'daily-report-list daily-roster'+(canWrite?' daily-roster-selectable':'') }, rows) : h('p', { class: 'daily-empty', text: '선택한 일자의 구역 명부가 없습니다.' }));
     if (bulk) bulk.addEventListener('toggle', () => {
       form.classList.toggle('daily-roster-bulk-open', bulk.open);
       if (!bulk.open) {
