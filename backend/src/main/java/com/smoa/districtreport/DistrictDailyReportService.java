@@ -1,8 +1,10 @@
 package com.smoa.districtreport;
 
+import java.time.DayOfWeek;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeParseException;
+import java.time.temporal.TemporalAdjusters;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -68,17 +70,12 @@ public class DistrictDailyReportService {
             throw ApiException.forbidden("OUT_OF_SCOPE", "접근할 수 없는 구역입니다.");
         }
 
-        int weekday = day.getDayOfWeek().getValue();
-        LocalDate sunday = day.minusDays(weekday % 7);
-        LocalDate monday = day.minusDays(weekday - 1L);
-        Window week = new Window(sunday, sunday.plusDays(6));
-        Window month = new Window(day.withDayOfMonth(1), day.withDayOfMonth(day.lengthOfMonth()));
-        Window mondayWeek = new Window(monday, monday.plusDays(6));
-        var periods = new Periods(new Window(day, day), week, month, week, mondayWeek);
-        LocalDate from = List.of(sunday, monday, month.from()).stream().min(LocalDate::compareTo).orElse(day);
-        LocalDate targetsThrough = List.of(week.to(), month.to(), mondayWeek.to()).stream().max(LocalDate::compareTo).orElse(day);
+        LocalDate saturday = day.with(TemporalAdjusters.previousOrSame(DayOfWeek.SATURDAY));
+        Window week = new Window(saturday, saturday.plusDays(6));
+        // 개강 현황과 전도 현황도 조회일이 포함된 같은 주간을 사용한다.
+        var periods = new Periods(new Window(day, day), week, week, week, week);
         Data data = selected.isEmpty() ? new Data(false, false, List.of(), List.of(), List.of())
-                : records.read(selected.stream().map(DistrictDailyReportService::key).toList(), from, day, targetsThrough);
+                : records.read(selected.stream().map(DistrictDailyReportService::key).toList(), week.from(), day, week.to());
         var rows = selected.stream().map(row -> row(row, periods, day, data)).toList();
         return new Report(day, periods, options, rows, total(rows));
     }
@@ -95,22 +92,22 @@ public class DistrictDailyReportService {
         DistrictKey key = key(district);
         Map<String, Long> stock = new HashMap<>();
         data.stock().stream().filter(item -> item.district().equals(key)).forEach(item -> stock.put(item.metric(), item.amount()));
-        // 구역별 양식의 영따 실적은 일일 교사 구역, 주·월간 인도자 구역으로 귀속한다.
+        // 구역별 양식의 영따 실적은 일일 교사 구역, 주간 보고는 인도자 구역으로 귀속한다.
         return new Row(district.regionCode(), district.districtCode(), district.regionName(), district.name(),
-                metrics(key, periods.day(), day, data, stock, YOUNG_TTA_TEACHER, DAY_METRICS),
-                metrics(key, periods.week(), day, data, stock, YOUNG_TTA_INTRODUCER, WEEK_MONTH_METRICS),
-                metrics(key, periods.month(), day, data, stock, YOUNG_TTA_INTRODUCER, WEEK_MONTH_METRICS),
+                metrics(key, periods.day(), data, stock, YOUNG_TTA_TEACHER, DAY_METRICS),
+                metrics(key, periods.week(), data, stock, YOUNG_TTA_INTRODUCER, WEEK_MONTH_METRICS),
+                metrics(key, periods.month(), data, stock, YOUNG_TTA_INTRODUCER, WEEK_MONTH_METRICS),
                 ordered(HOLDINGS, stock::get),
                 progress(key, periods.findBWeek(), day, data, FIRST_PAIR),
                 progress(key, periods.findAWeek(), day, data, SECOND_PAIR));
     }
 
-    private static Map<String, Metric> metrics(DistrictKey key, Window period, LocalDate day, Data data,
+    private static Map<String, Metric> metrics(DistrictKey key, Window period, Data data,
             Map<String, Long> stock, String youngTtaAttribution, List<String> codes) {
         return ordered(codes, code -> {
             Long target = target(key, period, data, code);
             String eventMetric = YOUNG_TTA_TEACHER.equals(code) ? youngTtaAttribution : code;
-            Long actual = "gospelHolding".equals(code) ? stock.get(code) : actual(key, period.from(), day, data, eventMetric);
+            Long actual = "gospelHolding".equals(code) ? stock.get(code) : actual(key, period.from(), period.to(), data, eventMetric);
             return new Metric(target, actual, rate(actual, target));
         });
     }
@@ -119,7 +116,7 @@ public class DistrictDailyReportService {
         return ordered(codes, code -> {
             Long target = target(key, period, data, code);
             Long daily = actual(key, day, day, data, code);
-            Long cumulative = actual(key, period.from(), day, data, code);
+            Long cumulative = actual(key, period.from(), period.to(), data, code);
             return new Progress(target, daily, cumulative, rate(cumulative, target));
         });
     }

@@ -39,7 +39,7 @@ function reportTable(data, definition) {
   }
 
   const attribution = key === 'day'
-    ? '영따는 일일 실적을 교사 구역, 주·월간 실적을 인도자 구역으로 집계합니다.'
+    ? '영따는 일일 실적을 교사 구역, 주간 실적을 인도자 구역으로 집계합니다.'
     : null;
   return h('section', { id: `district-table-${key}`, class: 'panel district-table-sheet' },
     h('header', {},

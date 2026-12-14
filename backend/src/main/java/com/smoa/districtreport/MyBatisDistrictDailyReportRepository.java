@@ -4,6 +4,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -36,7 +37,9 @@ class MyBatisDistrictDailyReportRepository implements DistrictDailyReportReposit
                 "targetsThrough", targetsThrough.format(DB_DATE), "findA", findA, "journal", journal,
                 "teacherCodes", teacherCodes, "teacherNames", teacherNames,
                 "introducerCodes", present(schema, "introducerCodes"), "introducerNames", present(schema, "introducerNames"));
-        var events = mapper.selectEvents(parameters).stream().map(row -> new Event(key(row), date(row.get("baseDate")),
+        var eventParameters = new HashMap<String, Object>(parameters);
+        eventParameters.put("through", targetsThrough.format(DB_DATE));
+        var events = mapper.selectEvents(eventParameters).stream().map(row -> new Event(key(row), date(row.get("baseDate")),
                 Objects.toString(row.get("metric")), number(row, "amount"))).filter(row -> row.date() != null).toList();
         var goals = mapper.selectGoals(parameters).stream().map(row -> new Goal(key(row), date(row.get("startDate")),
                 date(row.get("endDate")), goals(row))).filter(row -> row.from() != null && row.to() != null).toList();

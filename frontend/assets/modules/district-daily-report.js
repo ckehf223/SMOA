@@ -21,14 +21,14 @@ const performance = [
 ];
 const REPORTS = [
   { title: '일일 신규 데이터', key: 'day', period: 'day', groups: performance },
-  { title: '개강 현황', key: 'week', period: 'week', week: '일~토', groups: performance },
-  { title: '전도 현황 통계', key: 'month', period: 'month', groups: performance },
-  { title: '찾B·만픽', key: 'findBManpik', period: 'findBWeek', week: '일~토',
+  { title: '개강 현황', key: 'week', period: 'week', week: '토~금', groups: performance },
+  { title: '전도 현황 통계', key: 'month', period: 'month', week: '토~금', groups: performance },
+  { title: '찾B·만픽', key: 'findBManpik', period: 'findBWeek', week: '토~금',
     groups: [['findB', '찾B', stageProgress], ['manpik', '만픽', stageProgress]] },
-  { title: '일일·주간 찾B', key: 'findBSummary', period: 'findBWeek',
-    groups: [['daily', '일일 찾B', [actual]], ['weekly', '주간 찾B', [actual]]] },
-  { title: '찾A·합B', key: 'findAHapB', period: 'findAWeek', week: '월~일',
+  { title: '찾A·합B', key: 'findAHapB', period: 'findAWeek', week: '토~금',
     groups: [['findA', '찾A', stageProgress], ['hapB', '합B', stageProgress]] },
+  { title: '일일·주간 찾B', key: 'findBSummary', period: 'findBWeek', week: '토~금',
+    groups: [['daily', '일일 찾B', [actual]], ['weekly', '주간 찾B', [actual]]] },
 ];
 const seoulDay = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
 const VISUALS = REPORTS;

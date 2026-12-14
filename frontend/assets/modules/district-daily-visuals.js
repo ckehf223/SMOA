@@ -30,7 +30,7 @@ function reportImage(data, definition) {
   const firstWidth = multipleRegions ? 116 : 82;
   const columns = groups.flatMap(([group, label, measures]) =>
     measures.map(([kind, caption]) => ({ group, label, kind, caption })));
-  const cellWidth = mini ? 76 : paired ? 58 : 46;
+  const cellWidth = mini ? 232 : paired ? 58 : 46;
   const width = firstWidth + cellWidth * columns.length;
   const rowHeight = 22;
   const titleHeight = 34, groupHeight = 32, measureHeight = 24;
