@@ -153,12 +153,33 @@ function organizerChecks(rows) {
 }
 
 function checklistDistribution(rows) {
-  return h('div', { class: 'after-report-check-distribution' }, rows.filter(row => row.total).map(row => h('article', {},
-    h('strong', { text: row.label }), h('div', { class: 'after-report-check-stats' },
-      h('span', { text: `아니다 ${number.format(row.score1)}건` }), h('span', { text: `때때로 ${number.format(row.score2)}건` }),
-      h('span', { text: `그렇다 ${number.format(row.score3)}건` })),
-    h('div', { class: 'after-report-score-track', role: 'img', 'aria-label': `응답 ${row.total}건 중 그렇다 ${row.score3}건` },
-      [row.score1, row.score2, row.score3].map((count, index) => h('span', { class: `after-report-score-${index + 1}`, style: `flex-grow:${count};`, title: `${SCORES[index][1]} ${count}건` }))))));
+  const answered = rows.filter(row => row.total > 0);
+  if (!answered.length) return h('p', { class: 'muted', text: '조회 기간에 활동자 응답이 없습니다.' });
+  const labels = ['아니다', '때때로', '그렇다'];
+  const swatch = index => h('span', { class: `after-report-score-swatch after-report-score-${index + 1}`, 'aria-hidden': 'true' });
+  return h('div', { class: 'after-report-response-distribution' },
+    h('div', { class: 'after-report-score-legend', role: 'group', 'aria-label': '활동자 응답 색상 범례' },
+      labels.map((label, index) => h('span', {}, swatch(index), label))),
+    h('div', { class: 'after-report-check-distribution' }, answered.map(row => {
+      const responses = [row.score1, row.score2, row.score3].map((count, index) => ({
+        count, index, label: labels[index], rate: percent.format(count / row.total),
+      }));
+      return h('article', {},
+        h('header', { class: 'after-report-response-heading' }, h('strong', { text: row.label }),
+          h('span', { class: 'muted', text: `응답 ${number.format(row.total)}건` })),
+        h('div', { class: 'after-report-score-track', role: 'img',
+          'aria-label': `${row.label} · 응답 ${number.format(row.total)}건 · ` + responses.map(({ label, count, rate }) => `${label} ${number.format(count)}건 ${rate}`).join(', ') },
+        responses.map(({ count, index, label, rate }) => {
+          const segment = h('span', { class: `after-report-score-${index + 1}`, title: `${label} ${number.format(count)}건 (${rate})`, 'aria-hidden': 'true' });
+          // Individual CSS properties work with the existing CSP; a style attribute is blocked.
+          segment.style.flexGrow = String(count);
+          return segment;
+        })),
+        h('div', { class: 'after-report-response-stats' }, responses.map(({ count, index, label, rate }) =>
+          h('div', {}, h('span', { class: 'after-report-response-label' }, swatch(index), label),
+            h('strong', { text: rate }), h('span', { class: 'muted', text: `${number.format(count)}건` })))));
+    })),
+    h('p', { class: 'muted after-report-response-note', text: '비율은 각 문항의 실제 응답 수를 기준으로 표시합니다.' }));
 }
 
 export async function mount(ctx) {
