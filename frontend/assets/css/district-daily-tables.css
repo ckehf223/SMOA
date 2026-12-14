@@ -1,0 +1,117 @@
+.district-tables-disclosure.panel {
+  min-inline-size: 0;
+  container: district-tables / inline-size;
+}
+
+.district-tables-disclosure > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-block-size: 44px;
+  cursor: pointer;
+  font-weight: 700;
+  list-style: none;
+}
+
+.district-tables-disclosure > summary::-webkit-details-marker { display: none; }
+.district-tables-disclosure > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.district-tables-disclosure[open] > summary .ico { transform: rotate(90deg); }
+
+.district-tables-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  margin-block-start: 10px;
+}
+
+@container district-tables (min-width: 44rem) {
+  .district-tables-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container district-tables (min-width: 66rem) {
+  .district-tables-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+.district-table-sheet.panel {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 10px;
+  container: district-table / inline-size;
+  scroll-margin-block-start: 4.5rem;
+}
+
+.district-table-sheet > header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 10px;
+  margin-block-end: 8px;
+}
+
+.district-table-sheet > header h3 { margin: 0; font-size: 15px; }
+.district-table-sheet > header p { margin: 0; font-size: 13px; }
+.district-table-note { margin: 0 0 8px; color: var(--muted); font-size: 12px; }
+.district-table-attribution { margin: 8px 0 0; }
+
+.district-table-scroll.table-wrap {
+  max-inline-size: 100%;
+  max-block-size: min(68dvh, 36rem);
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.district-table-scroll:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.district-table-sheet table.data :is(th, td) { padding: 4px 5px; vertical-align: middle; font-size: 12px; }
+.district-table-sheet table.data th { text-align: center; white-space: normal; word-break: keep-all; }
+.district-table-sheet table.data thead { position: sticky; inset-block-start: 0; z-index: 3; }
+.district-table-sheet table.data tfoot { position: sticky; inset-block-end: 0; z-index: 2; }
+.district-table-sheet table.data td { min-inline-size: 2.25rem; text-align: center; font-variant-numeric: tabular-nums; }
+.district-table-sheet table.data td strong { display: block; font-size: 13px; line-height: 1.25; white-space: nowrap; }
+
+.district-table-measures {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0 6px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+  line-height: 1.3;
+}
+
+.district-table-measures > span { position: relative; white-space: nowrap; }
+.district-table-sheet table.data .district-table-district {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  min-inline-size: 3.85rem;
+  max-inline-size: 5.5rem;
+  background: var(--panel);
+  box-shadow: 1px 0 var(--line);
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.district-table-sheet table.data tbody .district-table-district { font-weight: 700; }
+.district-table-sheet table.data tbody tr:nth-child(even) .district-table-district { background: var(--design-table-row, var(--panel)); }
+.district-table-sheet table.data .district-table-district small { display: block; color: var(--muted); font-weight: 400; }
+.district-table-sheet table.data tfoot :is(th, td),
+.district-table-sheet table.data thead .district-table-district { background: var(--design-table-head, var(--panel)); }
+.district-table-sheet table.data tfoot :is(th, td) { font-weight: 700; }
+
+@container district-table (max-width: 30rem) {
+  .district-table-sheet table.data :is(th, td) { padding-inline: 3px; }
+  .district-table-sheet table.data td { min-inline-size: 1.8rem; }
+  .district-table-rate-label {
+    position: absolute;
+    inset: 0 auto auto 0;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}

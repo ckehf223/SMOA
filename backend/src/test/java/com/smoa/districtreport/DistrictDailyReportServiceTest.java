@@ -36,8 +36,11 @@ class DistrictDailyReportServiceTest {
             return new Data(true, true, List.of(new Event(HERE, DAY.minusDays(1), "findB", 4),
                     new Event(HERE, DAY, "findB", 1), new Event(HERE, DAY, "manpik", 2),
                     new Event(HERE, DAY.minusDays(1), "findA", 5), new Event(HERE, DAY, "findA", 2),
+                    new Event(HERE, DAY.minusDays(1), "hapB", 7), new Event(HERE, DAY, "hapB", 3),
+                    new Event(HERE, DAY.plusDays(1), "hapB", 100), new Event(SAME_NAME, DAY, "hapB", 100),
                     new Event(HERE, DAY.plusDays(1), "findB", 100), new Event(SAME_NAME, DAY, "findB", 100)),
-                    List.of(new Goal(HERE, DAY.minusDays(1), DAY.plusDays(5), Map.of("findB", 10L, "manpik", 4L))),
+                    List.of(new Goal(HERE, DAY.minusDays(1), DAY.plusDays(5), Map.of("findB", 10L, "manpik", 4L)),
+                            new Goal(HERE, DAY, DAY, Map.of("hapB", 6L))),
                     List.of(new Stock(HERE, "gospelHolding", 0)));
         });
         var result = service.report(grant(), DAY.toString(), null, null);
@@ -49,9 +52,17 @@ class DistrictDailyReportServiceTest {
         assertThat(row.findBManpik().get("findB").rate()).isEqualTo(50.0);
         assertThat(row.findBManpik().get("manpik").rate()).isEqualTo(50.0);
         assertThat(row.findAHapB().get("findA").cumulative()).isEqualTo(2L);
+        assertThat(row.day().get("findA").actual()).isEqualTo(2L);
+        assertThat(row.day().get("hapB").actual()).isEqualTo(3L);
+        assertThat(row.day().get("hapB").target()).isEqualTo(6L);
+        assertThat(row.day().get("hapB").rate()).isEqualTo(50.0);
+        assertThat(row.findAHapB().get("hapB").daily()).isEqualTo(3L);
+        assertThat(row.week()).doesNotContainKey("hapB");
+        assertThat(row.month()).doesNotContainKey("hapB");
         assertThat(row.day().get("gospelHolding").actual()).isZero();
         assertThat(row.holdings().get("gospelD")).isNull();
         assertThat(result.total().day().get("findB").actual()).isEqualTo(1L);
+        assertThat(result.total().day().get("hapB")).isEqualTo(row.day().get("hapB"));
         assertThatThrownBy(() -> service.report(grant(), DAY.toString(), "R2", "D1"))
                 .isInstanceOf(ApiException.class).extracting("code").isEqualTo("OUT_OF_SCOPE");
     }
@@ -65,6 +76,7 @@ class DistrictDailyReportServiceTest {
         assertThat(row.day().get("findA").actual()).isNull();
         assertThat(row.day().get("youngTta").actual()).isNull();
         assertThat(row.day().get("findB").actual()).isZero();
+        assertThat(row.day().get("hapB").actual()).isZero();
         assertThat(row.day().get("yukTta").target()).isNull();
         assertThat(row.day().get("yukTta").rate()).isNull();
     }

@@ -30,7 +30,10 @@ import com.smoa.scope.ScopeEnforcer;
 @Service
 public class DistrictDailyReportService {
     static final String PROGRAM = "districtDailyReport";
-    private static final List<String> MAIN = List.of("findB", "findA", "yukTta", "youngTta", "gospelNew", "gospelHolding");
+    private static final List<String> DAY_METRICS = List.of("findB", "findA", "hapB", "yukTta", "youngTta", "gospelNew",
+            "gospelHolding");
+    private static final List<String> WEEK_MONTH_METRICS = List.of("findB", "findA", "yukTta", "youngTta", "gospelNew",
+            "gospelHolding");
     private static final List<String> HOLDINGS = List.of("findB", "findA", "hapB", "hapA", "youngTta",
             "gospelB", "gospelA", "gospelD");
     private static final List<String> FIRST_PAIR = List.of("findB", "manpik");
@@ -94,16 +97,17 @@ public class DistrictDailyReportService {
         data.stock().stream().filter(item -> item.district().equals(key)).forEach(item -> stock.put(item.metric(), item.amount()));
         // 구역별 양식의 영따 실적은 일일 교사 구역, 주·월간 인도자 구역으로 귀속한다.
         return new Row(district.regionCode(), district.districtCode(), district.regionName(), district.name(),
-                metrics(key, periods.day(), day, data, stock, YOUNG_TTA_TEACHER),
-                metrics(key, periods.week(), day, data, stock, YOUNG_TTA_INTRODUCER),
-                metrics(key, periods.month(), day, data, stock, YOUNG_TTA_INTRODUCER), ordered(HOLDINGS, stock::get),
+                metrics(key, periods.day(), day, data, stock, YOUNG_TTA_TEACHER, DAY_METRICS),
+                metrics(key, periods.week(), day, data, stock, YOUNG_TTA_INTRODUCER, WEEK_MONTH_METRICS),
+                metrics(key, periods.month(), day, data, stock, YOUNG_TTA_INTRODUCER, WEEK_MONTH_METRICS),
+                ordered(HOLDINGS, stock::get),
                 progress(key, periods.findBWeek(), day, data, FIRST_PAIR),
                 progress(key, periods.findAWeek(), day, data, SECOND_PAIR));
     }
 
     private static Map<String, Metric> metrics(DistrictKey key, Window period, LocalDate day, Data data,
-            Map<String, Long> stock, String youngTtaAttribution) {
-        return ordered(MAIN, code -> {
+            Map<String, Long> stock, String youngTtaAttribution, List<String> codes) {
+        return ordered(codes, code -> {
             Long target = target(key, period, data, code);
             String eventMetric = YOUNG_TTA_TEACHER.equals(code) ? youngTtaAttribution : code;
             Long actual = "gospelHolding".equals(code) ? stock.get(code) : actual(key, period.from(), day, data, eventMetric);
@@ -135,13 +139,15 @@ public class DistrictDailyReportService {
     }
 
     private static Row total(List<Row> rows) {
-        return new Row(null, null, null, "합계", totalMetrics(rows, Row::day), totalMetrics(rows, Row::week),
-                totalMetrics(rows, Row::month), ordered(HOLDINGS, code -> sum(rows, row -> row.holdings().get(code))),
+        return new Row(null, null, null, "합계", totalMetrics(rows, Row::day, DAY_METRICS),
+                totalMetrics(rows, Row::week, WEEK_MONTH_METRICS), totalMetrics(rows, Row::month, WEEK_MONTH_METRICS),
+                ordered(HOLDINGS, code -> sum(rows, row -> row.holdings().get(code))),
                 totalProgress(rows, Row::findBManpik, FIRST_PAIR), totalProgress(rows, Row::findAHapB, SECOND_PAIR));
     }
 
-    private static Map<String, Metric> totalMetrics(List<Row> rows, Function<Row, Map<String, Metric>> selector) {
-        return ordered(MAIN, code -> {
+    private static Map<String, Metric> totalMetrics(List<Row> rows, Function<Row, Map<String, Metric>> selector,
+            List<String> codes) {
+        return ordered(codes, code -> {
             Long target = sum(rows, row -> selector.apply(row).get(code).target());
             Long actual = sum(rows, row -> selector.apply(row).get(code).actual());
             return new Metric(target, actual, rate(actual, target));

@@ -2,6 +2,8 @@ import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { action, input } from './business-ui.js';
 import { calendarPeriod, reportNumber, reportScopeFromQuery } from './report-view.js';
 import { icon } from '../js/icons.js';
+import { createDistrictTables } from './district-daily-tables.js';
+import { districtVisualDefinitions, districtVisuals } from './district-daily-visuals.js';
 
 const API = '/api/programs/districtDailyReport/data/report';
 const target = ['target', '목표'];
@@ -17,12 +19,13 @@ const performance = [
   ['gospelNew', '복음방 신규', [target, actual]],
   ['gospelHolding', '복음방 보유', progress],
 ];
+const dailyPerformance = [...performance.slice(0, 2), ['hapB', '합B', progress], ...performance.slice(2)];
 const holdings = [
   ['findB', '찾B'], ['findA', '찾A'], ['hapB', '합B'], ['hapA', '합A'],
   ['youngTta', '영따'], ['gospelB', '복B'], ['gospelA', '복A'], ['gospelD', '복D'],
 ];
 const REPORTS = [
-  { title: '일일 신규 데이터', key: 'day', period: 'day', groups: performance },
+  { title: '일일 신규 데이터', key: 'day', period: 'day', groups: dailyPerformance },
   { title: '주간 현황', key: 'week', period: 'week', week: '일~토', groups: performance },
   { title: '월간 현황', key: 'month', period: 'month', groups: performance },
   { title: '현재 단계별 보유', key: 'holdings', period: 'day', groups: holdings },
@@ -32,86 +35,44 @@ const REPORTS = [
     groups: [['findA', '찾A', stageProgress], ['hapB', '합B', stageProgress]] },
 ];
 const seoulDay = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
-const rates = new Intl.NumberFormat('ko-KR', { maximumFractionDigits: 1 });
 const comparisonPeriods = [['day', '일일'], ['week', '주간'], ['month', '월간']];
-const comparisonMetrics = performance.filter(([key]) => key !== 'gospelHolding').map(([key, title]) => [key, title]);
+const VISUALS = districtVisualDefinitions(REPORTS);
+const metric = value => Number.isFinite(value) ? reportNumber(value) : '—';
+const periodMetrics = period => (period === 'day' ? dailyPerformance : performance)
+  .filter(([key]) => key !== 'gospelHolding').map(([key, title]) => [key, title]);
 
-function metric(value, key) {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
-  return key === 'rate' ? rates.format(value) + '%' : reportNumber(value);
-}
-
-function reportSection(definition, rows, total, period) {
-  const { title, key, groups, week } = definition;
-  const stageReport = groups.some(([, , measures]) => measures?.some(([name]) => name === 'cumulative'));
-  const regions = new Set(rows.map((row) => row.regionCode));
-  const dayRange = period?.from === period?.to ? period?.from : `${period.from} ~ ${period.to}`;
-  const range = [dayRange, week].filter(Boolean).join(' · ');
-  const heading = h('div', { class: 'district-report-section-title' }, h('h3', { tabindex: '-1', text: title }), h('p', { text: range }));
-  const primary = h('tr', {}, h('th', { class: 'district-column-name', scope: 'col', text: '구역' }),
-    groups.map(([, label]) => h('th', { scope: 'col', text: label })));
-
-  function makeMetricCell(row, [group, , measures]) {
-    const value = row[key]?.[group];
-    const amountKey = stageReport ? 'cumulative' : 'actual';
-    const amount = measures ? metric(value?.[amountKey], amountKey) : metric(value);
-    const supporting = (measures || []).filter(([name]) => name !== amountKey);
-    return h('td', {},
-      h('strong', { class: amount === '—' ? 'district-column-unavailable' : '', text: amount }),
-      supporting.length ? h('span', { class: 'district-report-measures' },
-        supporting.map(([name, label]) => h('span', {},
-          h('span', { class: name === 'rate' ? 'district-report-rate-label' : null, text: `${label} ` }),
-          metric(value?.[name], name)))) : null);
-  }
-
-  function makeRow(row, isTotal) {
-    const name = h('th', { class: 'district-column-name', scope: 'row' }, row.districtName || (isTotal ? '합계' : row.districtCode),
-      !isTotal && regions.size > 1 && row.regionName ? h('small', { text: row.regionName }) : null);
-    return h('tr', {}, name, groups.map((group) => makeMetricCell(row, group)));
-  }
-
-  const descriptionId = `district-report-${key}-details`;
-  const scroller = h('div', { class: 'table-wrap', role: 'region', tabindex: 0, 'aria-label': title },
-    h('table', { class: 'data', 'aria-label': title, 'aria-describedby': stageReport ? descriptionId : null },
-      h('thead', {}, primary), h('tbody', {}, rows.map((row) => makeRow(row, false))),
-      total ? h('tfoot', {}, makeRow(total, true)) : null));
-  return h('section', { id: `district-report-${key}`, class: 'panel district-report-sheet' }, heading,
-    stageReport ? h('p', { id: descriptionId, class: 'district-report-metric-note', text: '큰 숫자는 주간 누적 결과입니다.' }) : null,
-    scroller,
-    key === 'day' ? h('p', { class: 'district-report-metric-note district-report-attribution',
-      text: '영따는 일일 실적을 교사 구역, 주·월간 실적을 인도자 구역으로 집계합니다.' }) : null);
-}
-
-function overview(data, choices) {
+function overview(data, choices, reportView) {
   const selected = data.districts.find((row) => row.regionCode === choices.regionCode && row.districtCode === choices.districtCode);
   const region = data.districts.find((row) => row.regionCode === choices.regionCode);
   const label = [data.date, region?.regionName || '권한 내 모든 지역', selected?.name].filter(Boolean).join(' · ');
-  const jump = select([['', '표 바로가기'], ...REPORTS.map(({ key, title }) => [key, title])], '',
-    { name: 'reportJump', class: 'district-report-jump', 'aria-label': '표 바로가기' });
+  const jump = select([['', '보고 바로가기'], ...VISUALS.map(({ key, title }) => [key, title])], '',
+    { name: 'reportJump', class: 'district-report-jump', 'aria-label': '보고 바로가기' });
   jump.addEventListener('change', () => {
-    const section = document.getElementById(`district-report-${jump.value}`);
+    const section = reportView.querySelector(`#district-report-${jump.value}`);
     if (!section) return;
     section.scrollIntoView({ block: 'start' });
     section.querySelector('h3').focus({ preventScroll: true });
     jump.value = '';
   });
-  const values = [
-    ['찾B', data.total?.day?.findB?.actual], ['찾A', data.total?.day?.findA?.actual],
-    ['복음방 신규', data.total?.day?.gospelNew?.actual],
-  ];
+  const values = VISUALS[0].groups;
   return h('section', { class: 'panel district-report-overview' },
     h('div', { class: 'district-report-overview-head' }, h('div', { class: 'district-report-section-title' },
       h('h3', { text: '일일 결과' }), h('p', { text: label })), jump),
-    h('dl', { class: 'district-report-kpis' }, values.map(([name, value]) => h('div', {},
-      h('dt', { text: name }), h('dd', { text: metric(value) })))),
-    h('p', { class: 'district-report-scroll-hint', text: '표를 옆으로 밀면 다른 단계의 수치가 보입니다.' }));
+    h('dl', { class: 'district-report-kpis' }, values.map(([key, name]) => h('div', { 'data-metric': key },
+      h('dt', { text: name }), h('dd', { text: metric(data.total?.day?.[key]?.actual) })))));
 }
 
 function districtComparison(data, settings, viewState, onControls) {
   const period = select(comparisonPeriods, settings.period);
-  const measure = select(comparisonMetrics, settings.metric);
+  const measure = select(periodMetrics(period.value), settings.metric);
   const controls = { period, metric: measure };
-  const remembered = viewState?.bind('district-report.chart', controls);
+  function updateMeasures(value) {
+    const choices = periodMetrics(period.value);
+    measure.replaceChildren(...select(choices, choices.some(([key]) => key === value) ? value : 'findB').children);
+  }
+  const remembered = viewState?.bind('district-report.chart', controls, {
+    afterRestore: saved => updateMeasures(saved.metric),
+  });
   Object.assign(settings, { period: period.value, metric: measure.value });
   onControls?.(controls, remembered);
   const rangeText = h('p');
@@ -151,7 +112,11 @@ function districtComparison(data, settings, viewState, onControls) {
       missing ? `— 미집계 ${missing}개 구역` : null].filter(Boolean).join(' · ');
   }
 
-  period.addEventListener('change', render);
+  period.addEventListener('change', () => {
+    updateMeasures(measure.value);
+    render();
+    remembered?.capture();
+  });
   measure.addEventListener('change', render);
   render();
   return h('section', { class: 'panel district-comparison', 'aria-labelledby': 'district-comparison-title' },
@@ -193,6 +158,8 @@ export async function mount(ctx) {
     ...ctx.viewState?.get('district-report.chart', {}) };
   let districtOptions = [];
   let rememberedScope, rememberedChart, chartControls;
+  let tablesOpen = false;
+  let tableView;
 
   function updateDistricts(value = '') {
     const choices = districtOptions.filter((row) => row.regionCode === region.value);
@@ -223,12 +190,14 @@ export async function mount(ctx) {
       });
       rememberedScope?.capture();
       clear(ariaStatus);
-      if (data.rows.length) clear(reports).append(overview(data, choices),
-        h('div', { class: 'district-report-grid' },
-          REPORTS.map((definition) => reportSection(definition, data.rows, data.total, data.periods[definition.period]))),
-        districtComparison(data, chart, ctx.viewState,
-          (controls, binding) => { chartControls = controls;rememberedChart = binding; }));
-      else clear(reports).append(h('section', { class: 'panel' }, h('h3', { text: '조회할 구역이 없습니다' }),
+      if (data.rows.length) {
+        tablesOpen = tableView?.open ?? tablesOpen;
+        tableView = createDistrictTables(data, REPORTS, { open: tablesOpen });
+        const visuals = districtVisuals(data, VISUALS);
+        clear(reports).append(overview(data, choices, visuals), visuals,
+          districtComparison(data, chart, ctx.viewState,
+            (controls, binding) => { chartControls = controls;rememberedChart = binding; }), tableView);
+      } else clear(reports).append(h('section', { class: 'panel' }, h('h3', { text: '조회할 구역이 없습니다' }),
         h('p', { class: 'muted', text: '지역과 구역 조건을 확인하고 다시 조회하세요.' })));
     } catch (error) {
       ariaStatus.replaceChildren(h('section', { class: 'panel' }, h('h3', { text: '구역별 보고를 불러오지 못했습니다' }),
