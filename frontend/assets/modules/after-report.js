@@ -178,6 +178,12 @@ export async function mount(ctx) {
   const districtLabel = (report) => districtLabels.get(districtKey(report)) ?? report.districtCode ?? '미지정';
   const from = input('from', '', { type: 'date', min: '0001-01-01', max: '9999-12-31' });
   const to = input('to', '', { type: 'date', min: '0001-01-01', max: '9999-12-31' });
+  function updateDateBounds() {
+    from.max = to.value;
+    to.min = from.value;
+  }
+  from.addEventListener('input', updateDateBounds);
+  to.addEventListener('input', updateDateBounds);
   const scope = emptyChoice('권한 내 전체 구역', districtChoices, { name: 'scope' });
   const name = all ? null : input('name', '', { type: 'search', placeholder: '이름 일부 입력', maxlength: 80 });
   const status = h('div');
@@ -250,6 +256,7 @@ export async function mount(ctx) {
   });
 
   function apply() {
+    updateDateBounds();
     to.setCustomValidity(from.value && to.value && from.value > to.value ? '종료일은 시작일과 같거나 이후여야 합니다.' : '');
     if (!filters.reportValidity()) return;
     applied = queryValues(filters);
@@ -277,13 +284,13 @@ export async function mount(ctx) {
   h('div',{class:'actions after-report-query-actions'},
     h('button', { type: 'submit', class: 'btn primary' }, icon('search'), '조회'),
     action('초기화', () => { filters.reset(); seedQueryPeriod(ctx,'after.filters',{from,to},{weekStart}); apply(); }))));
-  const filterBinding = ctx.viewState?.bind('after.filters',{from,to,scope,...(name?{name}:{})},{afterRestore(){from.max=to.value;to.min=from.value;}});
+  const filterBinding = ctx.viewState?.bind('after.filters',{from,to,scope,...(name?{name}:{})},{afterRestore:updateDateBounds});
   if (ctx.initialQuery) {
     for (const [key,control] of [['from',from],['to',to],['name',name]]) if (control && ctx.initialQuery.has(key)) control.value = ctx.initialQuery.get(key);
     const region=ctx.initialQuery.get('regionCode'), district=ctx.initialQuery.get('districtCode');
     if (region && district && districtLabels.has(JSON.stringify([region,district]))) scope.value=JSON.stringify([region,district]);
   }
-  from.max=to.value;to.min=from.value;filterBinding?.capture();
+  updateDateBounds();filterBinding?.capture();
   applied = queryValues(filters);
   if (canWrite) {
     const add = action('보고 등록', (event) => {
