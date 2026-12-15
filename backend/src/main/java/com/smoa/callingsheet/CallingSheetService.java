@@ -915,6 +915,7 @@ public class CallingSheetService {
                 enumParam(params.get("assigned")), enumParam(params.get("manpik")), roundCode,
                 roundCode == null ? null : "none".equals(params.get("roundState")) ? "none" : "has", last4, trash,
                 sort == null ? "foundDate" : sort, desc, paged ? (int) offset : 0, paged ? size : 0)
+                .withNotion("true".equalsIgnoreCase(params.get("notion")))
                 .withColumns(SheetColumnFilter.parse(params.get("columns")))
                 .withAssignment(new SheetAssignmentQuery(callerEmployeeId, mine ? grant.account().id() : null, assignedFrom, assignedTo))
                 .withNames(trimOrNull(params.get("targetName"),100), trimOrNull(params.get("introducerName"),100));

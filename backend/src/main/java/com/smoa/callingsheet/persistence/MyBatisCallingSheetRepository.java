@@ -279,6 +279,7 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
 
     private static Map<String, Object> filters(SheetQuery q) {
         Map<String, Object> filters = new HashMap<>();
+        filters.put("notion", q.notion());
         filters.put("qLike", like(q.q()));
         filters.put("targetNameLike",like(q.targetName()));
         filters.put("introducerNameLike",like(q.introducerName()));

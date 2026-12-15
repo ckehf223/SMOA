@@ -75,4 +75,31 @@ class SheetAssignmentSearchTest {
         assertThatThrownBy(()->service.parseQuery(grant,Map.of("callerEmployeeId","outside"),true)).isInstanceOf(com.smoa.common.ApiException.class);
         assertThatThrownBy(()->service.parseQuery(grant,Map.of("assignedFrom","2026-12-09","assignedTo","2026-12-08"),true)).isInstanceOf(com.smoa.common.ApiException.class);
     }
+
+    @Test void notionUsesOnlyPopulatedRoundsOneThroughFiveWithoutChangingTheOrdinarySheet() {
+        var base = row("대상", "인도", "", List.of(
+                new RoundEntry("2", "2차", null, "담당"),
+                new RoundEntry("5", "5차", null, " "),
+                new RoundEntry("001", "당일", null, "담당"),
+                new RoundEntry("4", "4차", null, "담당")));
+        var projected = base.withNotionStatus();
+        assertThat(projected.callStatus()).isEqualTo("4차");
+        assertThat(base.callStatus()).isEqualTo("NEW");
+        assertThat(row("가상", "", "", List.of()).withNotionStatus().callStatus()).isEqualTo("0차");
+        var filter = query().withNotion(true).withAssignment(SheetAssignmentQuery.NONE)
+                .withNames(null, null).withPage(0, 25)
+                .withColumns(List.of(new SheetColumnFilter("callStatus", null, List.of("4차"), false)));
+        assertThat(filter.notion()).isTrue();
+        assertThat(SheetMatcher.matches(projected, filter, scope)).isTrue();
+        assertThat(SheetMatcher.matches(base, filter, scope)).isFalse();
+    }
+
+    @Test void notionSearchIncludesDatesAndTopicButHonorsScope() {
+        var row = row("가상", "", "", List.of()).with(Map.of(SheetField.CONSULT_TOPIC, "주제"), null, false, null, false, null, 1, null);
+        var q = new SheetQuery("2020-01",null,null,null,null,null,null,null,null,null,null,null,null,null,false,"id",true,0,25)
+                .withNotion(true).withColumns(List.of(new SheetColumnFilter("consultTopic", null, List.of("주제"), false)));
+        assertThat(SheetMatcher.matches(row, q, scope)).isTrue();
+        assertThat(SheetMatcher.matches(row, q.withNotion(false), scope)).isFalse();
+        assertThat(SheetMatcher.matches(row, q, new ScopeSpec(false, Set.of()))).isFalse();
+    }
 }

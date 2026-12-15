@@ -79,7 +79,7 @@ public final class SheetMatcher {
         })) return false;
         if (f.targetName() != null && !contains(r.targetName(),f.targetName())) return false;
         if (f.introducerName() != null && !contains(r.introducerName(),f.introducerName())) return false;
-        if (f.q() != null && !matchesText(r, f.q())) {
+        if (f.q() != null && !matchesText(r, f.q(), f.notion())) {
             return false;
         }
         return f.columns().stream().allMatch(column -> column.matches(r));
@@ -93,12 +93,16 @@ public final class SheetMatcher {
         return requested.equals(actual) || "NEW".equals(requested) && ("0차".equals(actual) || "신규".equals(actual));
     }
 
-    private static boolean matchesText(SheetRow r, String q) {
+    private static boolean matchesText(SheetRow r, String q, boolean notion) {
         String needle = q.toLowerCase(Locale.ROOT);
         if (q.matches("\\d{4}") && q.equals(r.phoneLast4())) {
             return true;
         }
-        for (String s : new String[] {r.targetName(), r.introducerName(), r.residence(), r.preferredPlace(), r.notes(),
+        if (notion && (contains(r.foundDate(), needle) || contains(r.manpikConfirmedAt(), needle)
+                || contains(r.ageText(), needle) || contains(SheetColumnFilter.normalize("sexCode", r.sexCode()), needle))) {
+            return true;
+        }
+        for (String s : new String[] {r.applicationRemarks(), r.targetName(), r.introducerName(), r.residence(), r.preferredPlace(), r.notes(),
                 r.consultTopic(), r.callStatus(), r.callResult(), r.assignedUserName(), r.manpikInfo()}) {
             if (s != null && s.toLowerCase(Locale.ROOT).contains(needle)) {
                 return true;

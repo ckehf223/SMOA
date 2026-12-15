@@ -14,7 +14,7 @@ public record SheetColumnFilter(String key, String roundCode, List<String> value
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Set<String> KEYS = Set.of("targetName", "phone", "callStatus", "callResult", "district",
             "introducerName", "foundDate", "manpikConfirmedAt", "assignedUserName", "sexCode", "ageText",
-            "residence", "preferredPlace");
+            "residence", "preferredPlace", "consultTopic");
 
     public static SheetColumnFilter column(String key) {
         if (key != null && key.startsWith("round-")) {
@@ -68,6 +68,7 @@ public record SheetColumnFilter(String key, String roundCode, List<String> value
             case "introducerName" -> row.introducerName(); case "foundDate" -> row.foundDate();
             case "manpikConfirmedAt" -> row.manpikConfirmedAt() == null ? "" : row.manpikConfirmedAt().substring(0,10);
             case "assignedUserName" -> row.assignedUserName(); case "sexCode" -> row.sexCode();
+            case "consultTopic" -> row.consultTopic();
             case "ageText" -> row.ageText(); case "residence" -> row.residence(); case "preferredPlace" -> row.preferredPlace();
             default -> throw invalid();
         });

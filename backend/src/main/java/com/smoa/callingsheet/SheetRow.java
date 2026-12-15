@@ -47,6 +47,16 @@ public record SheetRow(
                 : rounds.stream().sorted((a, b) -> RoundEntry.compareCodes(a.code(), b.code())).toList();
     }
 
+    /** 노션 수식은 1~5차 중 마지막으로 담당자가 지정된 회차를 표시한다. */
+    public SheetRow withNotionStatus() {
+        String status = rounds.stream()
+                .filter(r -> r.callerName() != null && !r.callerName().isBlank())
+                .map(RoundEntry::code).filter(c -> c.length() == 1 && c.charAt(0) >= '1' && c.charAt(0) <= '5')
+                .max(String::compareTo).map(code -> code + "차").orElse("0차");
+        return status.equals(callStatus) ? this
+                : with(Map.of(SheetField.CALL_STATUS, status), null, false, null, false, null, rowVersion, updatedAt);
+    }
+
     public boolean hasPhone() {
         return phoneLast4 != null;
     }

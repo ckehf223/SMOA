@@ -435,6 +435,18 @@ class YeobeakIntakeServiceTest {
     }
 
     @Test
+    void replayAfterDailyDeletionKeepsOriginalReceiptWithoutRecreatingTheSheet() {
+        when(mapper.findArchivedApplication(ID)).thenReturn(ID);
+        assertThat(service.accept(request(VERSION), "127.0.0.1")).isEqualTo(new YeobeakIntakeService.Accepted(ID, false));
+        verify(mapper, never()).insertSheet(anyMap());
+        verify(mapper, never()).insertPerson(anyMap());
+        verify(mapper, never()).insertFinding(anyMap());
+        verify(mapper, never()).insertConsent(anyMap());
+        verify(mapper, never()).archiveApplication(ID);
+        verifyNoInteractions(daily);
+    }
+
+    @Test
     void fillsOlderArchiveFromTheOriginalReceiptOnReplay() {
         when(mapper.findApplication(ID)).thenReturn(ID);
         when(mapper.archiveApplication(ID)).thenReturn(1);
@@ -455,11 +467,20 @@ class YeobeakIntakeServiceTest {
 
     @Test
     void competingInitialSaveReturnsTheExistingCommittedApplication() {
-        when(mapper.findApplication(ID)).thenReturn(null, ID);
-        when(mapper.findArchivedApplication(ID)).thenReturn(ID);
+        when(mapper.findArchivedApplication(ID)).thenReturn(null, ID);
         when(mapper.findConsentDocument(VERSION)).thenReturn(4L);
         when(mapper.insertSheet(anyMap())).thenThrow(new DuplicateKeyException("test duplicate"));
         assertThat(service.accept(request(VERSION), "127.0.0.1").created()).isFalse();
+        verify(mapper).insertSheet(anyMap());
+        verify(mapper, never()).insertPerson(anyMap());
+    }
+
+    @Test
+    void unrelatedUniqueConstraintViolationIsNotReportedAsADuplicateSubmission() {
+        when(mapper.findConsentDocument(VERSION)).thenReturn(4L);
+        var failure = new DuplicateKeyException("test duplicate");
+        when(mapper.insertSheet(anyMap())).thenThrow(failure);
+        assertThatThrownBy(() -> service.accept(request(VERSION), "127.0.0.1")).isSameAs(failure);
         verify(mapper, never()).insertPerson(anyMap());
     }
 

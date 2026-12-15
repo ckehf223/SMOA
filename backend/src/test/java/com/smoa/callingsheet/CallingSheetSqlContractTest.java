@@ -54,6 +54,30 @@ class CallingSheetSqlContractTest {
     }
 
     @Test
+    void applicationSheetsFollowReviewHoldAndDeletionStateEvenWhenNoCallerIsAssigned() {
+        var params = new HashMap<String, Object>();
+        params.put("scopeUnassigned", true);
+        params.put("districts", List.of(Map.of("regionCode","R1","districtCode","D1")));
+        params.put("f", Map.of("assigned", "none"));
+        params.put("offset", 0);
+        params.put("limit", 25);
+        params.put("column", Map.of("key", "targetName"));
+        String unassigned = "OR (S.ORG_MSTR_CODE IS NULL AND S.ORG_CODE IS NULL)";
+        for (String statement : List.of("selectSheets", "countSheets", "selectColumnValues", "selectStatsSummary",
+                "selectStatsByDistrict", "selectStatsByStatus", "selectStatsByResult")) {
+            String query = normalized(sql(statement, params));
+            assertThat(query).as(statement).contains(unassigned, "AND S.OWNER_USER_ID IS NULL",
+                    "CONCAT('QAPP_',S.APPLICATION_ID)", "IN ('PENDING','CANCELLED')",
+                    "CONCAT('HLD1_',S.PERSON_ID)", "'$.suppressOriginalFinding'",
+                    "CONCAT('PDEL1_',S.PERSON_ID)", "JSON_VALUE(PD.CONFIG_VALUE,'$.state')='DELETED'",
+                    "NOT IN ('APPROVED','TRASHED')").doesNotContain("AND S.APPLICATION_ID IS NULL");
+        }
+        params.put("scopeUnassigned", false);
+        assertThat(normalized(sql("selectSheets", params))).doesNotContain(unassigned)
+                .contains("OR (S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?)");
+    }
+
+    @Test
     void 목록과_집계는_같은_복합_범위와_필터를_바인딩하고_연락처_암호문을_읽지_않는다() {
         for (Method method : CallingSheetMapper.class.getDeclaredMethods()) {
             assertThat(CONFIG.hasStatement(NAMESPACE + method.getName())).as(method.getName()).isTrue();
@@ -265,5 +289,24 @@ class CallingSheetSqlContractTest {
 
     private static List<String> parameters(BoundSql sql) {
         return sql.getParameterMappings().stream().map(ParameterMapping::getProperty).toList();
+    }
+
+    @Test
+    void notionStatusIsSharedBySearchColumnFiltersSortAndStats() {
+        var params = new HashMap<String,Object>();
+        params.put("scopeUnassigned",true);
+        params.put("districts",List.of());
+        params.put("offset",0);
+        params.put("limit",50);
+        params.put("column", SheetColumnFilter.column("callStatus").sql());
+        params.put("f",Map.of("notion",true, "qLike","%검사%", "sort","callStatus",
+                "columns",List.of(new SheetColumnFilter("callStatus", null, List.of("NEW"), false).sql())));
+        for (String id : List.of("selectSheets","countSheets","selectColumnValues","selectStatsByStatus","selectStatsByResult")) {
+            assertThat(normalized(sql(id, params))).contains("CONCAT(MAX(CALL_SEQ), '차')", "NR.SHEET_ID = S.SHEET_ID", "_notionImport.duplicateOf",
+                    "COALESCE(NR.statusLabel, '0차')", "S.CONSULT_TOPIC LIKE ?", "A.CALL_RESULT_RAW", "S.SHEET_MEMO")
+                    .doesNotContain("검사");
+        }
+        params.put("f",Map.of("sort","callStatus"));
+        assertThat(normalized(sql("selectSheets", params))).doesNotContain("NR.statusLabel", "MAX(CALL_SEQ)");
     }
 }

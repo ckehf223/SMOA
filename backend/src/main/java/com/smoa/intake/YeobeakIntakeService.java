@@ -75,15 +75,15 @@ class YeobeakIntakeService {
             return transaction.execute(() -> save(request, applicationId, remoteAddress));
         } catch (DuplicateKeyException error) {
             // 동시 재전송은 먼저 성공한 트랜잭션의 접수 결과를 다시 사용한다.
-            if (mapper.findApplication(applicationId) != null) {
-                return transaction.execute(() -> existing(applicationId));
-            }
-            throw error;
+            return transaction.execute(() -> {
+                if (!alreadyAccepted(applicationId)) throw error;
+                return new Accepted(applicationId, false);
+            });
         }
     }
 
     private Accepted save(YeobeakIntakeRequest request, String applicationId, String remoteAddress) {
-        if (mapper.findApplication(applicationId) != null) return existing(applicationId);
+        if (alreadyAccepted(applicationId)) return new Accepted(applicationId, false);
 
         Long documentId = mapper.findConsentDocument(request.privacyConsent().version());
         if (documentId == null || documentId < 1) {
@@ -170,11 +170,13 @@ class YeobeakIntakeService {
                 && member.get("districtCode") instanceof String district && !district.isBlank();
     }
 
-    private Accepted existing(String applicationId) {
-        if (mapper.findArchivedApplication(applicationId) == null) {
-            saved(mapper.archiveApplication(applicationId));
-        }
-        return new Accepted(applicationId, false);
+    private boolean alreadyAccepted(String applicationId) {
+        // 일보에서 신규 건을 삭제해도 원신청서는 보존된다. 재전송으로 시트나 대상자를 되살리지 않는다.
+        if (mapper.findArchivedApplication(applicationId) != null) return true;
+        if (mapper.findApplication(applicationId) == null) return false;
+        // 원본 보관 도입 전에 접수된 행만 기존 시트로부터 보강한다.
+        saved(mapper.archiveApplication(applicationId));
+        return true;
     }
 
     private String applicationDetail(YeobeakIntakeRequest.Answers answers,String referral) {

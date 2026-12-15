@@ -118,7 +118,9 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
         if (scope.isEmpty()) {
             return java.util.stream.Stream.empty();
         }
-        return rows.values().stream().map(r -> projected(r, scope)).filter(r -> SheetMatcher.matches(r, q, scope));
+        return rows.values().stream().map(r -> projected(r, scope))
+                .map(r -> q.notion() ? r.withNotionStatus() : r)
+                .filter(r -> SheetMatcher.matches(r, q, scope));
     }
 
     @Override

@@ -24,12 +24,17 @@
     <!-- Preserve legacy cells; use canonical linked CALLING values consistently for all read/filter/export paths. -->
     <sql id="currentResult">(CASE WHEN A.CALL_ID IS NULL THEN COALESCE(S.CALL_RESULT, '')
         ELSE COALESCE(NULLIF(A.CALL_RESULT_RAW, ''), A.CALL_RESULT, '') END)</sql>
-    <sql id="currentStatus">(CASE WHEN A.CALL_ID IS NULL THEN S.CALL_STATUS
+    <sql id="currentStatus">
+        <choose>
+            <when test="_parameter.containsKey(&quot;f&quot;) and f != null and f.notion">COALESCE(NR.statusLabel, '0차')</when>
+            <otherwise>(CASE WHEN A.CALL_ID IS NULL THEN S.CALL_STATUS
         WHEN A.CALL_SEQ IN ('001','6') THEN '당일콜링'
         WHEN A.CALL_SEQ = '0' THEN 'NEW'
         WHEN A.CALL_SEQ IN ('1','2','3','4','5') THEN CONCAT(A.CALL_SEQ, '차')
         WHEN A.CALL_SEQ = 'EXTRA' THEN '추가회차'
-        ELSE COALESCE(NULLIF(A.CALL_SEQ_NAME,''), A.CALL_SEQ) END)</sql>
+        ELSE COALESCE(NULLIF(A.CALL_SEQ_NAME,''), A.CALL_SEQ) END)</otherwise>
+        </choose>
+    </sql>
 
     <sql id="columns">
         S.SHEET_ID AS id, S.PERSON_ID AS targetId, <include refid="currentStatus"/> AS callStatus,
@@ -55,6 +60,14 @@
 
     <sql id="fromSheets">
         FROM CALLING_SHEET S LEFT JOIN USERMSTR U ON U.USER_ID = S.OWNER_USER_ID
+        <if test="_parameter.containsKey(&quot;f&quot;) and f != null and f.notion">
+            LEFT JOIN (
+                SELECT SHEET_ID, CONCAT(MAX(CALL_SEQ), '차') AS statusLabel
+                  FROM CALLING_ASSIGN
+                 WHERE CALL_SEQ IN ('1','2','3','4','5') AND NULLIF(TRIM(CALL_USER_NAME), '') IS NOT NULL
+                 GROUP BY SHEET_ID
+            ) NR ON NR.SHEET_ID = S.SHEET_ID
+        </if>
         LEFT JOIN CALLING A ON A.CALL_ID = (
             SELECT C.CALL_ID FROM CALLING_SHEET_CALL L JOIN CALLING C ON C.CALL_ID = L.CALL_ID
              WHERE L.SHEET_ID = S.SHEET_ID
@@ -116,6 +129,7 @@
             <when test="column.key == 'ageText'"><include refid="ageText"/></when>
             <when test="column.key == 'residence'">S.RESIDENCE</when>
             <when test="column.key == 'preferredPlace'">S.PREFERRED_PLACE</when>
+            <when test="column.key == 'consultTopic'">S.CONSULT_TOPIC</when>
             <when test="column.roundCode != null">(SELECT R.CALL_USER_NAME FROM CALLING_ASSIGN R WHERE R.SHEET_ID=S.SHEET_ID AND R.CALL_SEQ=#{column.roundCode} LIMIT 1)</when>
             <otherwise>NULL</otherwise>
         </choose>, '')
@@ -124,6 +138,10 @@
     <sql id="filters">
         WHERE 1 = 1
         <include refid="scope"/>
+        <!-- An exact duplicate of an imported row stays available to the original sheet. -->
+        <if test="f.notion">
+            AND JSON_VALUE(S.SOURCE_ENC,'$.f._notionImport.duplicateOf') IS NULL
+        </if>
         <if test="f.targetNameLike != null">AND S.PERSON_NAME LIKE #{f.targetNameLike} ESCAPE '!'</if>
         <if test="f.introducerNameLike != null">AND S.EMPL_NAME_HAN LIKE #{f.introducerNameLike} ESCAPE '!'</if>
         <if test="f.regionCode != null">
@@ -185,6 +203,13 @@
                 OR (<include refid="remarks"/>) LIKE #{f.qLike} ESCAPE '!'
                 OR S.CONSULT_TOPIC LIKE #{f.qLike} ESCAPE '!'
                 OR <include refid="currentStatus"/> LIKE #{f.qLike} ESCAPE '!'
+                OR <include refid="currentResult"/> LIKE #{f.qLike} ESCAPE '!'
+                <if test="f.notion">
+                    OR DATE_FORMAT(STR_TO_DATE(S.FIND_DATE,'%Y%m%d'),'%Y-%m-%d') LIKE #{f.qLike} ESCAPE '!'
+                    OR DATE_FORMAT(STR_TO_DATE(S.MANPIK_DATE,'%Y%m%d'),'%Y-%m-%d') LIKE #{f.qLike} ESCAPE '!'
+                    OR (<include refid="ageText"/>) LIKE #{f.qLike} ESCAPE '!'
+                    OR (CASE S.SEX_CODE WHEN 'MM' THEN '남' WHEN 'FM' THEN '여' ELSE S.SEX_CODE END) LIKE #{f.qLike} ESCAPE '!'
+                </if>
                 OR U.USER_NAME_HAN LIKE #{f.qLike} ESCAPE '!'
                 OR S.MANPIK_INFO LIKE #{f.qLike} ESCAPE '!'
                 OR EXISTS (

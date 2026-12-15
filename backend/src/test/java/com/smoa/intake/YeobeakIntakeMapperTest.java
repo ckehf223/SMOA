@@ -37,6 +37,17 @@ class YeobeakIntakeMapperTest {
     }
 
     @Test
+    void assignedAndReviewIntakesBothCreateANewSheetLinkedOnceByApplicationId() {
+        for (boolean assigned : java.util.List.of(true, false)) {
+            var row = Map.<String, Object>of("autoAssigned", assigned);
+            assertThat(sql("insertSheet", row)).contains("INSERT INTO CALLING_SHEET (APPLICATION_ID, APPLIED_DTTM",
+                    "CALL_STATUS", "'NEW'").doesNotContain("OWNER_USER_ID");
+            assertThat(sql("linkPerson", row)).contains("UPDATE CALLING_SHEET SET PERSON_ID = ?",
+                    "WHERE APPLICATION_ID = ? AND PERSON_ID IS NULL");
+        }
+    }
+
+    @Test
     void pendingIntakeKeepsItsOriginalUnassignedState() {
         var row=Map.<String,Object>of("autoAssigned",false);
         assertThat(sql("insertSheet",row)).doesNotContain("EMPL_ID", "ORG_MSTR_CODE", "ORG_CODE", "FIND_DATE");
