@@ -11,7 +11,7 @@ export function useMemberPickerStyles() {
 
 /** Names are searchable; organization details only distinguish people in the result list. */
 export function openMemberPicker({ host = document.body, title = '인도자 선택', selected = '', current,
-  emptyLabel = '전체 인도자', loadOptions, onSelect, trigger, recentIds = [], compact = false }) {
+  emptyLabel = '전체 인도자', loadOptions, onSelect, trigger, recentIds = [], compact = false, showPopup }) {
   useMemberPickerStyles();
   const id = 'member-picker-title-' + ++nextId;
   const search = h('input', { type: 'search', maxlength: 100, autocomplete: 'off', placeholder: '이름을 입력하세요', 'aria-label': '이름 검색' });
@@ -82,6 +82,16 @@ export function openMemberPicker({ host = document.body, title = '인도자 선�
     const index = choices.indexOf(document.activeElement), step = event.key === 'ArrowDown' ? 1 : -1;
     choices[index < 0 ? (step > 0 ? 0 : choices.length - 1) : (index + step + choices.length) % choices.length].focus();
   });
-  host.append(dialog); dialog.showModal(); search.focus(); void load();
+  host.append(dialog);
+  if (showPopup && trigger) {
+    dialog.addEventListener('click', event => {
+      if (event.target !== dialog) return;
+      const box = dialog.getBoundingClientRect();
+      if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close();
+    });
+    showPopup(dialog, trigger, {maxHeight:420});
+  } else dialog.showModal();
+  search.focus({ preventScroll: true });
+  void load();
   return dialog;
 }

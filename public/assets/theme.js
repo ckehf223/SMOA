@@ -61,15 +61,24 @@
     meta.content = bg || (mode === 'dark' ? '#0a1120' : '#f2f5fa');
   }
 
-  let switchTimer = 0;
-  function setTheme(value, save, animate) {
+  let switchFrame = 0, settleFrame = 0;
+  function beginThemeSwitch() {
+    cancelAnimationFrame(switchFrame);
+    cancelAnimationFrame(settleFrame);
+    root.classList.add('theme-switching');
+    // 새 팔레트가 한 번 그려질 때까지 기존 hover 등의 개별 전환을 막는다.
+    // 모드 자체는 즉시 바꾸며, 큰 표를 복제하거나 강제로 재배치하지 않는다.
+    switchFrame = requestAnimationFrame(() => {
+      switchFrame = 0;
+      settleFrame = requestAnimationFrame(() => {
+        settleFrame = 0;
+        root.classList.remove('theme-switching');
+      });
+    });
+  }
+  function setTheme(value, save, liveUpdate) {
     const mode = value === 'dark' ? 'dark' : 'light';
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    if (animate && !reduce && root.dataset.theme && root.dataset.theme !== mode) {
-      root.classList.add('theme-switching');
-      clearTimeout(switchTimer);
-      switchTimer = setTimeout(() => root.classList.remove('theme-switching'), 320);
-    }
+    if (liveUpdate && root.dataset.theme && root.dataset.theme !== mode) beginThemeSwitch();
     root.dataset.theme = mode;
     for (const b of document.querySelectorAll('[data-action="theme-toggle"]')) {
       const label = document.createElement('span');

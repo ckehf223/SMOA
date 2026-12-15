@@ -9,6 +9,7 @@ import { createCallingMobile } from './calling-sheet-mobile.js';
 import { createNotionState, loadNotionViewLibrary, notionColor, notionColumnsFor, notionViews } from './calling-notion-views.js';
 import { createNotionToolbar } from './calling-notion-toolbar.js';
 import { createResultOptions, createResultSelect } from './calling-result-select.js';
+import { showCallingPopover } from './calling-popover.js';
 
 const BASE = '/api/programs/callingSheet';
 const REMARKS_LABEL = '비고';
@@ -96,6 +97,7 @@ function sheetTable(columns, rows, emptyText, sortKeys, applied, sort, headerFil
 
 export async function mount(ctx, { notion = false } = {}) {
   const root = ctx.container;
+  const showSheetPopup = notion ? showCallingPopover : undefined;
   root.classList.add('calling-sheet-module');
   root.classList.toggle('calling-sheet-notion', notion);
   const pinStorageKey = notion ? 'smoa.calling-sheet-notion.pin-through.v1' : PIN_STORAGE_KEY;
@@ -376,7 +378,7 @@ export async function mount(ctx, { notion = false } = {}) {
   }
   useMemberPickerStyles();
   const assigneeCaption = h('span');
-  const chooseMember = trigger => openMemberPicker({ host: root, compact: true, title: '콜링자 선택', trigger,
+  const chooseMember = trigger => openMemberPicker({ host: root, compact: true, title: '콜링자 선택', trigger, showPopup: showSheetPopup,
     selected: notion || activeView.key === 'mine' ? selectedMember?.id || '' : '', emptyLabel: '전체 콜링자', loadOptions: memberChoices,
     onSelect: row => { selectedMember = row.id ? row : null; if (!notion) activeView = row.id ? mineView : mainViews[0]; apply(); }
   });
@@ -428,6 +430,7 @@ export async function mount(ctx, { notion = false } = {}) {
   let worksheetFresh = true;
   let mobileWorkspace;
   const attempts = opts.roundResultsEnabled ? createRoundAttempts({ ctx, opts, root,
+    showPopup: showSheetPopup,
     createResultControl: notion ? (value,label) => createResultSelect({root,store:resultOptions,value,label,required:true}) : null,
     saveImmediately: () => notion || narrowScreen.matches,
     inlineHistory: () => narrowScreen.matches,
@@ -445,13 +448,18 @@ export async function mount(ctx, { notion = false } = {}) {
   const mobileSaveChanges = button('변경 저장', () => persist(), 'btn primary');
   const mobileSaveStatus = h('small', { role: 'status' });
   const mobileSaveBar = h('div', { class: 'calling-sheet-mobile-savebar', hidden: true }, mobileSaveStatus, mobileSaveChanges);
-  const discardChanges = button('변경 취소', () => {
+  function discardDrafts() {
     if (drafts.size && !saving && confirmAction('저장하지 않은 변경을 취소하시겠습니까?')) {
       drafts.clear();
       updateActions();
       void preserveScrollPosition(listHost,()=>load('save',gridPosition()));
     }
-  });
+  }
+  const discardChanges = button('변경 취소', discardDrafts);
+  if (notion) {
+    discardChanges.classList.add('notion-discard');
+    mobileSaveBar.insertBefore(button('변경 취소', discardDrafts), mobileSaveChanges);
+  }
   function updateActions() {
     saveChanges.disabled = !drafts.size || saving;
     saveChanges.textContent = saving ? '저장 중…' : drafts.size ? '저장 (' + drafts.size + '건)' : '저장';
@@ -610,10 +618,14 @@ export async function mount(ctx, { notion = false } = {}) {
   }
 
   const primary = [
-    { key: 'targetName', label: '대상자', width: 'name', render: (r) => button(r.targetName, (event) => {
-      editorTrigger = event.currentTarget;
-      void showDetail(r);
-    }, 'calling-sheet-target-button') },
+    { key: 'targetName', label: '대상자', width: 'name', render: (r) => {
+      const target = button(r.targetName, (event) => {
+        editorTrigger = event.currentTarget;
+        void showDetail(r);
+      }, 'calling-sheet-target-button');
+      if (notion) target.prepend(icon('file'));
+      return target;
+    } },
     { key: 'phone', label: '연락처', width: 'phone', render: phoneCell },
     attempts ? { key: 'callStatus', label: '콜링 상태', width: 'status', render: r => statusLabel(r.callStatus) } : editable('callStatus', '콜링 상태', 'status', 20),
     attempts ? { key: 'callResult', label: '최신 콜링 결과', width: 'text', render: attempts.resultCell } : editable('callResult', '콜링 결과', 'text', 100),
@@ -643,7 +655,7 @@ export async function mount(ctx, { notion = false } = {}) {
       return h('time', { datetime: row.foundDate, title: row.foundDate, text });
     } },
     { ...manualResult, render: row => opts.canWrite && !row.deleted
-      ? manualResult.render(row) : notionTag(row.callResult) },
+      ? manualResult.render(row, true) : notionTag(row.callResult) },
     ...(attempts ? [{ key: 'history', label: '이력', width: 'history', action: true, render: attempts.historyButton }] : []),
     baseColumns.get('targetName'), baseColumns.get('phone'), baseColumns.get('introducerName'),
     { ...baseColumns.get('district'), render: row => row.districtCode ? districtName(row) : '' },
@@ -732,7 +744,7 @@ export async function mount(ctx, { notion = false } = {}) {
     const status = key === 'callStatus';
     const list = key === 'callResult' ? 'calling-sheet-results' : null;
     const display = value => date ? (value || '').slice(0, 10) : (status ? statusLabel(value) : value) || '';
-    return { key, label, width, render: row => {
+    return { key, label, width, render: (row, gridCell = false) => {
       if (!opts.canWrite || row.deleted) return display(row[key]);
       const controlValue = value => status ? statusValue(value) || 'NEW' : display(value);
       const original = controlValue(row[key]);
@@ -741,7 +753,7 @@ export async function mount(ctx, { notion = false } = {}) {
         if (!fields || !Object.hasOwn(fields, key)) return original;
         return controlValue(fields[key]);
       };
-      const picker = notion && key === 'callResult' ? createResultSelect({root,store:resultOptions,
+      const picker = notion && key === 'callResult' ? createResultSelect({root,store:resultOptions,gridCell,
         value:currentValue(),label:row.targetName+' '+label}) : null;
       const control = picker ? picker.control : status ? statusSelect(row[key])
         : date ? input('date') : key === 'notes' ? notesInput() : notion && key === 'manpikInfo'
@@ -793,7 +805,8 @@ export async function mount(ctx, { notion = false } = {}) {
       if (saving) return;
       const current = draftRound();
       const selected = current?.callerEmployeeId || (displayName(current) ? 'existing' : '');
-      openMemberPicker({ host: root, compact: true, title: row.targetName + ' · ' + pickerLabel + ' 선택', selected, trigger: edit,
+      openMemberPicker({ host: root, compact: true, showPopup: showSheetPopup,
+        title: row.targetName + ' · ' + pickerLabel + ' 선택', selected, trigger: edit,
         recentIds: recentCallers,
         emptyLabel: '미배정', current: selected ? { id: selected, name: displayName(current), group: districtName(row), detail: '현재 담당자' } : null,
         loadOptions: memberChoices, onSelect: picked => {
@@ -846,6 +859,7 @@ export async function mount(ctx, { notion = false } = {}) {
     lastSummaryLayout = summary;
     lastNarrowScreen = narrowScreen.matches;
     if (!mobileWorkspace) mobileWorkspace = createCallingMobile({ root, opts, rounds: roundOptions, districtName,
+      showPopup: showSheetPopup, narrowScreen,
       getDraft: row => drafts.get(row.id), draftCount: () => drafts.size, isSaving: () => saving, getQuery: () => applied,
       isFresh: () => worksheetFresh, refresh: () => load('save', gridPosition()),
       renderField: (key, row) => primary.find(column => column.key === key).render(row), renderAssignment: roundAssignmentCell,
@@ -1025,7 +1039,11 @@ export async function mount(ctx, { notion = false } = {}) {
     dialog.setAttribute('aria-label', title);
     const heading = h('h3', { text: title, tabindex: '-1' });
     dialog.replaceChildren(heading, ...body.filter(part => part != null));
-    if (!dialog.open) dialog.showModal();
+    if (showSheetPopup) dialog.setAttribute('closedby', dialog.querySelector('form') ? 'closerequest' : 'any');
+    if (!dialog.open) {
+      if (showSheetPopup && editorTrigger) showSheetPopup(dialog, editorTrigger, { preferSide: true });
+      else dialog.showModal();
+    }
     heading.focus({ preventScroll: true });
   }
 
@@ -1189,7 +1207,7 @@ export async function mount(ctx, { notion = false } = {}) {
     results.hidden = true;
     let matched;
     const caption = h('span', { text: currentName || '미배정' });
-    const trigger = button('', () => openMemberPicker({ host: root, compact: true, title, selected: results.value, trigger,
+    const trigger = button('', () => openMemberPicker({ host: root, compact: true, title, selected: results.value, trigger, showPopup: showSheetPopup,
       recentIds: recentCallers,
       emptyLabel: '미배정', current: results.value ? { id: results.value, name: caption.textContent, detail: '현재 담당자' } : null,
       loadOptions: memberChoices, onSelect: row => {

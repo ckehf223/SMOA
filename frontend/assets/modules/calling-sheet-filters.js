@@ -1,5 +1,6 @@
 import { clear, errorMessage, h, select } from '../js/ui.js';
 import { icon } from '../js/icons.js';
+import { showCallingPopover } from './calling-popover.js';
 
 const KEYS = new Set(['targetName','phone','callStatus','callResult','district','introducerName','foundDate',
   'manpikConfirmedAt','assignedUserName','sexCode','ageText','residence','preferredPlace']);
@@ -102,7 +103,7 @@ export function createColumnFilters({ctx,root,getQuery,onChange,labelValue,initi
           for (const value of selected) if (!items.some(item=>item.value===value)) items.unshift({value,count:0});
         }
         if (byLabel) { cached = items; drawLabels(); } else draw(items);
-        requestAnimationFrame(position);
+        if(!notion)requestAnimationFrame(position);
         if (!byLabel) status.textContent=result.truncated ? '일부 값만 표시됩니다. 검색어로 원하는 값을 찾아주세요.' : result.items.length ? '값 옆의 숫자는 다른 조회 조건에 맞는 건수입니다.' : '조건에 맞는 값이 없습니다.';
         apply.disabled=false;
       } catch(error) {
@@ -134,8 +135,9 @@ export function createColumnFilters({ctx,root,getQuery,onChange,labelValue,initi
       dialog.style.top=Math.max(8,Math.min(anchor.bottom+4,innerHeight-box.height-8))+'px';
     }
     dialog.addEventListener('close',()=>{disposed=true;++sequence;clearTimeout(timer);window.removeEventListener('resize',position);dialog.remove();if(trigger.isConnected)trigger.focus({preventScroll:true});},{once:true});
-    root.append(dialog);describe();if(mode)syncMode();apply.disabled=true;dialog.showModal();position();requestAnimationFrame(position);
-    window.addEventListener('resize',position);
+    root.append(dialog);describe();if(mode)syncMode();apply.disabled=true;
+    if(notion)showCallingPopover(dialog,trigger);
+    else {dialog.showModal();position();requestAnimationFrame(position);window.addEventListener('resize',position);}
     (search.hidden ? mode : search).focus();void fetchValues();
   }
 

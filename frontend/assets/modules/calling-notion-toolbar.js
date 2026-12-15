@@ -2,6 +2,7 @@ import { clear, field, h, select } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { calendarPeriod } from './report-view.js';
 import { notionRuleFields, notionRuleOperators, notionDateField, readNotionRules, readNotionSorts } from './calling-notion-preferences.js';
+import { showCallingPopover } from './calling-popover.js';
 
 function action(label, click, glyph, compact = false) {
   return h('button', { type: 'button', class: 'notion-action', 'aria-label': label, title: label, onclick: click },
@@ -22,24 +23,12 @@ function popup(root, trigger, title, content) {
     if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) close();
   });
   dialog.addEventListener('cancel',event=>{if(dialog.querySelector('[aria-busy="true"]'))event.preventDefault();});
-  const position = () => {
-    const anchor = trigger.getBoundingClientRect();
-    const box = dialog.getBoundingClientRect();
-    dialog.style.left = Math.max(8, Math.min(anchor.left, innerWidth - box.width - 8)) + 'px';
-    dialog.style.top = Math.max(8, Math.min(anchor.bottom + 4, innerHeight - box.height - 8)) + 'px';
-  };
-  const observer = new ResizeObserver(position);
   dialog.addEventListener('close', () => {
-    window.removeEventListener('resize', position);
-    observer.disconnect();
     dialog.remove();
     if (trigger?.isConnected) trigger.focus({preventScroll:true});
   }, { once: true });
   root.append(dialog);
-  dialog.showModal();
-  position();
-  observer.observe(dialog);
-  window.addEventListener('resize', position);
+  showCallingPopover(dialog,trigger);
   body.querySelector('input[type="search"], input[type="text"], select')?.focus({ preventScroll: true });
 }
 

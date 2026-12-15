@@ -99,8 +99,41 @@ test('picker preserves an unknown stored label and exposes native required valid
   assert.equal(picker.control.getAttribute('required'),'');
   assert.equal(picker.control.value,'과거 특수 결과');
   assert.ok(picker.control.children.some(node=>node.value==='과거 특수 결과'));
+  assert.deepEqual(picker.control.children.map(node=>node.value),['','과거 특수 결과']);
   assert.match(picker.button.textContent,/과거 특수 결과/);
   picker.value='부재';assert.equal(picker.control.value,'부재');
   picker.setDisabled(true);assert.equal(picker.button.disabled,true);assert.equal(picker.control.disabled,true);
   picker.focus();assert.equal(picker.button.focused,true);
+});
+
+test('an empty grid result has no visible placeholder or icon and a selected result shows only its tag',()=>{
+  globalThis.Node=NodeDouble;globalThis.document={createElement:tag=>new ElementDouble(tag),
+    createElementNS:(_,tag)=>new ElementDouble(tag),createTextNode:text=>new TextDouble(text)};
+  const picker=createResultSelect({root:new ElementDouble('main'),store:{list:()=>['부재','만픽'],writable:true},
+    label:'가상 대상자 콜링 결과',gridCell:true});
+  assert.match(picker.button.className,/calling-result-grid-select/);
+  assert.match(picker.element.className,/calling-result-grid-control/);
+  assert.equal(picker.button.textContent,'');
+  assert.equal(picker.button.children.length,0);
+  assert.equal(picker.button.getAttribute('role'),'combobox');
+  assert.match(picker.button.getAttribute('aria-label'),/가상 대상자 콜링 결과/);
+  assert.equal(typeof picker.open,'function');
+  picker.value='부재';
+  assert.equal(picker.button.children.length,1);
+  assert.equal(picker.button.children[0].tagName,'span');
+  assert.equal(picker.button.textContent,'부재');
+  assert.equal(picker.control.value,'부재');
+  picker.value='';
+  assert.equal(picker.button.children.length,0);
+  assert.deepEqual(picker.control.children.map(node=>node.value),['']);
+});
+
+test('empty form and mobile result fields show just the dropdown icon',()=>{
+  globalThis.Node=NodeDouble;globalThis.document={createElement:tag=>new ElementDouble(tag),
+    createElementNS:(_,tag)=>new ElementDouble(tag),createTextNode:text=>new TextDouble(text)};
+  const picker=createResultSelect({root:new ElementDouble('main'),store:{list:()=>['부재'],writable:true},label:'콜링 결과'});
+  assert.equal(picker.button.textContent,'');
+  assert.equal(picker.button.children.length,1);
+  assert.equal(picker.button.children[0].tagName,'svg');
+  assert.doesNotMatch(picker.button.className,/calling-result-grid-select/);
 });

@@ -5,7 +5,7 @@ import { callingRowState, preferredCallingRound } from './calling-sheet-state.js
 const button = (text, onclick, className = 'btn') => h('button', { type: 'button', class: className, text, onclick });
 
 /** A short work list and one person workspace share the worksheet's draft map. */
-export function createCallingMobile({ root, opts, rounds, districtName, getDraft, draftCount, isSaving,
+export function createCallingMobile({ root, opts, rounds, districtName, getDraft, draftCount, isSaving, showPopup, narrowScreen,
   getQuery, isFresh, refresh, renderField, renderAssignment, renderManualResult, attempts, saveRow, removeRow }) {
   let rows = [], dialog, currentId, selectedRound, body, footer, heading, position, previous, next, close;
   const state = row => callingRowState(row, getDraft(row), rounds);
@@ -95,7 +95,8 @@ export function createCallingMobile({ root, opts, rounds, districtName, getDraft
     dialog.addEventListener('close', () => { dialog.remove(); if (opener?.isConnected) opener.focus({ preventScroll: true }); });
     root.append(dialog);
     render(row);
-    dialog.showModal();
+    if (showPopup && !narrowScreen.matches && opener) showPopup(dialog, opener, { preferSide:true });
+    else dialog.showModal();
     heading.focus({ preventScroll: true });
     update();
   }

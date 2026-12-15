@@ -1,6 +1,7 @@
 import { clear, errorMessage, h } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { notionColor } from './calling-notion-views.js';
+import { showCallingPopover } from './calling-popover.js';
 
 const BASE = '/api/programs/callingSheet/notion/result-options';
 const normalize = value => typeof value === 'string' ? value.trim() : '';
@@ -52,26 +53,29 @@ export async function createResultOptions({ api, initial = [] }) {
 
 /** A visible select button and a native value input share existing form validation/draft handling. */
 export function createResultSelect({ root, store, value = '', label = '콜링 결과', required = false,
-  disabled = false, onChange = () => {} }) {
+  disabled = false, gridCell = false, onChange = () => {} }) {
   let current = normalize(value), dialog;
   const listId = 'calling-result-options-' + ++nextId;
   // A native select keeps required validation and existing form/input hooks intact.
   const native = h('select', { class: 'calling-result-native-value', required, disabled, tabindex: -1,
     'aria-hidden': 'true', 'aria-label': label });
-  const button = h('button', { type: 'button', class: 'calling-result-select', role: 'combobox',
+  const button = h('button', { type: 'button', class: 'calling-result-select' + (gridCell ? ' calling-result-grid-select' : ''), role: 'combobox',
     disabled, 'aria-label': label, 'aria-haspopup': 'listbox', 'aria-expanded': 'false',
     'aria-controls': listId, 'aria-required': required ? 'true' : null });
   function paint() {
+    // The native value control is never opened. It only needs the blank/current
+    // options for form serialization and validation, not one option per result per row.
     native.replaceChildren(h('option', { value: '', text: '' }),
-      ...unique([...store.list(), current]).map(text => h('option', { value: text, text })));
+      ...(current ? [h('option', { value: current, text: current })] : []));
     native.value = current;
-    button.title = current ? '콜링 결과 선택 · ' + current : '콜링 결과 선택';
+    if (!gridCell) button.title = current || label;
     button.setAttribute('aria-invalid', String(required && !current));
     button.setAttribute('aria-label', label + (current ? ' · ' + current : ' · 선택 안 됨'));
-    clear(button).append(h('span', { class: current ? 'calling-notion-tag ' + notionColor(current) : 'calling-result-placeholder',
-      text: current || '결과 선택' }), icon('down'));
+    clear(button);
+    if (current) button.append(h('span', { class: 'calling-notion-tag ' + notionColor(current), text: current }));
+    if (!gridCell) button.append(icon('down'));
   }
-  const element = h('span', { class: 'calling-result-control' }, native, button);
+  const element = h('span', { class: 'calling-result-control' + (gridCell ? ' calling-result-grid-control' : '') }, native, button);
   function choose(next, notify = true) {
     current = normalize(next); paint();
     if (notify) {
@@ -92,11 +96,10 @@ export function createResultSelect({ root, store, value = '', label = '콜링 �
     const add = h('button', { type: 'button', class: 'calling-result-add', hidden: true });
     const close = () => menu.close();
     const remove = h('button', { type: 'button', class: 'calling-result-clear', text: '선택 해제',
-      hidden: required, onclick: () => { choose(''); close(); } });
+      hidden: required || !current, onclick: () => { choose(''); close(); } });
     const dismiss = h('button', { type: 'button', class: 'calling-result-dismiss', 'aria-label': '닫기', onclick: close }, icon('close'));
-    menu = h('dialog', { class: 'calling-result-menu', 'aria-label': label + ' 선택' },
-      h('div', { class: 'calling-result-menu-heading' }, h('strong', { text: label }), dismiss),
-      search, list, feedback, add, remove);
+    menu = h('dialog', { class: 'calling-result-menu calling-result-menu-compact', 'aria-label': label + ' 선택' },
+      h('div', { class: 'calling-result-search-row' }, search, dismiss), list, feedback, add, remove);
     dialog = menu;
     const buttons = () => [...list.querySelectorAll('[role="option"]')];
     function draw() {
@@ -150,24 +153,18 @@ export function createResultSelect({ root, store, value = '', label = '콜링 �
       if (event.key === 'ArrowUp') { event.preventDefault(); buttons().at(-1)?.focus(); }
       if (event.key === 'Enter') { event.preventDefault(); buttons()[0]?.click(); }
     });
-    const position = () => {
-      const anchor = button.getBoundingClientRect(), box = menu.getBoundingClientRect();
-      menu.style.left = Math.max(8, Math.min(anchor.left, innerWidth - box.width - 8)) + 'px';
-      menu.style.top = Math.max(8, Math.min(anchor.bottom + 4, innerHeight - box.height - 8)) + 'px';
-    };
     menu.addEventListener('click', event => {
       if (event.target !== menu) return;
       const box = menu.getBoundingClientRect();
       if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) close();
     });
     menu.addEventListener('close', () => {
-      observer.disconnect(); window.removeEventListener('resize', position); menu.remove();
+      menu.remove();
       button.setAttribute('aria-expanded', 'false'); if (button.isConnected) button.focus({ preventScroll: true });
     }, { once: true });
-    const observer = new ResizeObserver(position);
-    root.append(menu); draw(); button.setAttribute('aria-expanded', 'true'); menu.showModal(); position();
-    observer.observe(menu);
-    window.addEventListener('resize', position); search.focus({ preventScroll: true });
+    root.append(menu); draw(); button.setAttribute('aria-expanded', 'true');
+    showCallingPopover(menu, gridCell ? button.closest('td') || button : button);
+    search.focus({ preventScroll: true });
   }
   button.addEventListener('click', open);
   button.addEventListener('keydown', event => {
@@ -175,7 +172,7 @@ export function createResultSelect({ root, store, value = '', label = '콜링 �
   });
   paint();
   return {
-    element, control: native, button,
+    element, control: native, button, open,
     get value() { return current; }, set value(next) { choose(next, false); },
     focus: () => button.focus(),
     setDisabled(value) { native.disabled = button.disabled = value === true; },

@@ -381,15 +381,6 @@ html[data-density] .shell-body .calling-module { --calling-inset: var(--card-ins
 :root[data-design="slate"][data-theme="dark"] .program-page > .page-head .page-title,
 :root[data-design="slate"][data-theme="dark"] .auth-art h1 { text-shadow: 0 0 28px rgb(196 181 253 / 45%); }
 
-/* ---------- 화면 전환 ---------- */
-/* theme.js가 모드를 바꾸는 순간에만 잠깐 붙인다(큰 표에서 상시 전환 효과로 느려지지 않게). */
-html.theme-switching,
-html.theme-switching *,
-html.theme-switching *::before,
-html.theme-switching *::after {
-  transition: background-color .28s ease, border-color .28s ease, color .28s ease, fill .28s ease, box-shadow .28s ease !important;
-}
-
 @media (max-width: 760px) {
   .workarea .top-status { padding: 3px; }
   .program-page > .page-head { border-radius: var(--radius); }
@@ -403,7 +394,6 @@ html.theme-switching *::after {
   :is(input, select, textarea), .sidenav a, .sidenav .nav-group > summary { transition: none; }
   .btn:active:enabled { transform: none; }
   .shell-body dialog[open], .toast { animation: none; }
-  html.theme-switching, html.theme-switching * { transition: none !important; }
 }
 
 /* 제목 띠는 이전 팔레트의 단순 그라데이션을 사용한다. 전체 테마와 메뉴 표면은 유지한다. */

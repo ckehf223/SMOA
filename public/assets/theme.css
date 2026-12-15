@@ -4,6 +4,19 @@
  * 선택은 theme.js가 <html data-design data-theme data-density>로 표시한다. 속성이 없으면 청량한 블루(라이트)이다.
  */
 
+/* 팔레트는 화면 전체에 한 번에 적용한다. 개별 색 전환은 배경 그라데이션·
+   기본 입력 컨트롤과 시점이 달라 화면이 갈라져 보이므로 여기서는 움직이지 않는다.
+   움직임 줄이기 설정에서도 같은 즉시 전환을 사용한다. */
+html.theme-switching,
+html.theme-switching::before,
+html.theme-switching::after,
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after,
+html.theme-switching *::backdrop {
+  transition: none !important;
+}
+
 /* 밀도: 표 행 여백, 표 글자, 구획 간격 */
 :root {
   --display-row-padding: 12px;

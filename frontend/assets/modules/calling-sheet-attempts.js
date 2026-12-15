@@ -9,7 +9,7 @@ let nextHistoryId = 0;
 
 export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, setDraft,
   saveImmediately = () => false, saveRow = async () => false, afterSaved = () => {}, inlineHistory = () => false,
-  createResultControl = null }) {
+  createResultControl = null, showPopup }) {
   const rounds = opts.defaultRounds.map(({code, label}) => [code, label]);
   const inlinePanels = new WeakMap();
   function openDialog(title, opener) {
@@ -23,7 +23,8 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
       if (opener?.isConnected) opener.focus({ preventScroll: true });
     }, { once: true });
     root.append(dialog);
-    return { dialog, dismiss };
+    const show = () => showPopup && opener ? showPopup(dialog, opener, { preferSide: true }) : dialog.showModal();
+    return { dialog, dismiss, show };
   }
 
   async function input(row, code, opener) {
@@ -40,7 +41,7 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
     const previous = pending ? pending.action === 'reset' ? null : pending : stored;
     const roundLabel = rounds.find(([value]) => value === code)?.[1] || code;
     const title = `${row.targetName} · ${roundLabel} 결과 ${previous ? '수정' : '입력'}`;
-    const { dialog, dismiss } = openDialog(title, opener);
+    const { dialog, dismiss, show } = openDialog(title, opener);
     const messages = h('div', { role: 'status', tabindex: '-1' });
     const round = h('input', { type:'text', value:roundLabel, readonly:true, 'aria-label':'콜링 차수' });
     const parts = new Intl.DateTimeFormat('sv-SE', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Seoul' }).format(new Date()).split(' ');
@@ -116,21 +117,27 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
       dialog.close();
       ctx.toast('입력을 적용했습니다. 상단 저장을 누르면 담당과 결과가 함께 저장됩니다.','info');
     }
+    // In a short anchored editor the selected result must be visible above the sticky actions.
+    const resultField = field('콜링 결과', resultPicker?.element || result);
+    if (showPopup && reset) prior.append(reset);
     const form = h('form', { onsubmit: async event => {
       event.preventDefault();
       if (save.disabled || !form.reportValidity()) return;
       await persist();
     } }, h('header', { class: 'calling-sheet-attempt-heading' }, h('h3', { text: title }),
-      h('p', { class: 'muted', text: immediate
+      h('p', { class: 'muted', text: showPopup
+        ? stored ? '담당 변경을 반영하고 기존 콜링 기록을 수정합니다.' : '담당 변경을 반영하고 콜링 관리에 새 기록을 추가합니다.'
+        : immediate
         ? '결과 저장을 누르면 이 대상자의 변경한 담당과 결과를 함께 저장합니다. 기존 결과는 같은 콜링 기록을 수정합니다.'
         : '입력 적용 후 상단 저장을 누르면 담당과 결과가 함께 저장됩니다. 기존 결과는 같은 콜링 기록을 수정합니다.' })),
-    messages, h('div', { class: 'calling-sheet-attempt-fields' }, field('차수', round), field('콜링자', caller),
-      field('콜링 날짜', date), field('콜링 시간', time)), prior, field('콜링 결과', resultPicker?.element || result),
+    messages, showPopup ? resultField : null,
+    h('div', { class: 'calling-sheet-attempt-fields' }, field('차수', round), field('콜링자', caller),
+      field('콜링 날짜', date), field('콜링 시간', time)), prior, showPopup ? null : resultField,
     field('이번 콜링 특이사항', notes),
-    h('div', { class: 'row calling-sheet-attempt-actions' }, reset,
+    h('div', { class: 'row calling-sheet-attempt-actions' }, showPopup ? null : reset,
       pending ? button('미저장 입력 되돌리기',()=>{if(setDraft(row,code,null))dialog.close();}) : null, save, cancel));
     dialog.append(form);
-    dialog.showModal();
+    show();
     (resultPicker || result).focus();
   }
 
@@ -199,13 +206,15 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
       opener.setAttribute('aria-expanded', String(disclosure.open));
       return;
     }
-    const { dialog, dismiss } = openDialog(`${row.targetName} · 콜링 이력`, opener);
+    const { dialog, dismiss, show } = openDialog(`${row.targetName} · 콜링 이력`, opener);
+    dialog.classList.add('calling-history-dialog');
+    if (showPopup) dialog.setAttribute('closedby', 'any');
     const body = h('div', { class: 'calling-sheet-attempt-history' }, notice('info', '콜링 이력을 불러오는 중입니다.'));
     const round = select([['', '전체 차수'], ...rounds], code, { 'aria-label': '이력 차수' });
     dialog.append(h('h3', { text: `${row.targetName} · 콜링 이력` }),
       h('p', { class: 'muted', text: '최근 날짜·시간 순입니다. 같은 차수의 여러 기록도 함께 보관합니다.' }),
       field('차수별 보기', round), body, button('닫기', dismiss));
-    dialog.showModal();
+    show();
     try {
       const rows = await ctx.api.get(`${BASE}/${row.id}/attempts`);
       if (!dialog.isConnected) return;
