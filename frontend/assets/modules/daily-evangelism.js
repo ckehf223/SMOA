@@ -163,8 +163,9 @@ export async function mount(ctx) {
   }
 
   async function load(next = scope, { chooseSingleDistrict = false, keepDraft = false } = {}) {
-    const changingScope = context && (next.date !== scope.date || next.regionCode !== scope.regionCode || next.districtCode !== scope.districtCode);
-    if (changingScope && activityDraft.size && !keepDraft && !confirmAction('저장하지 않은 구성원 활동이 있습니다. 저장하지 않고 다른 일자·구역으로 이동하시겠습니까?')) {
+    // 구역 이동은 저장 없이 바로 조회한다. 이전 활동 초안은 새 구역 조회가 성공한 뒤 비운다.
+    const changingDateOnly = next.date !== scope.date && districtKey(next) === districtKey(scope);
+    if (changingDateOnly && activityDraft.size && !keepDraft && !confirmAction('저장하지 않은 구성원 활동이 있습니다. 저장하지 않고 다른 일자로 이동하시겠습니까?')) {
       renderControls();
       return;
     }
