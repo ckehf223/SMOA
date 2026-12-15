@@ -31,14 +31,16 @@ public record SheetQuery(
         int offset,
         int size,
         java.util.List<SheetColumnFilter> columns,
-        SheetAssignmentQuery assignment, String targetName, String introducerName, boolean notion) {
+        SheetAssignmentQuery assignment, String targetName, String introducerName, boolean notion,
+        SheetAdvancedFilter rules, java.util.List<SheetSort> sortBy) {
 
     public SheetQuery(String q, String regionCode, String districtCode, String callStatus, String callResult,
             LocalDate foundFrom, LocalDate foundTo, LocalDate createdFrom, String assignedUserId, String assigned,
             String manpik, String roundCode, String roundState, String phoneLast4, boolean trash, String sort,
             boolean desc, int offset, int size, java.util.List<SheetColumnFilter> columns) {
         this(q,regionCode,districtCode,callStatus,callResult,foundFrom,foundTo,createdFrom,assignedUserId,assigned,
-                manpik,roundCode,roundState,phoneLast4,trash,sort,desc,offset,size,columns,SheetAssignmentQuery.NONE,null,null,false);
+                manpik,roundCode,roundState,phoneLast4,trash,sort,desc,offset,size,columns,SheetAssignmentQuery.NONE,null,null,false,
+                SheetAdvancedFilter.NONE,java.util.List.of());
     }
 
     public SheetQuery(String q, String regionCode, String districtCode, String callStatus, String callResult,
@@ -51,22 +53,32 @@ public record SheetQuery(
 
     public SheetQuery withColumns(java.util.List<SheetColumnFilter> value) {
         return new SheetQuery(q,regionCode,districtCode,callStatus,callResult,foundFrom,foundTo,createdFrom,assignedUserId,
-                assigned,manpik,roundCode,roundState,phoneLast4,trash,sort,desc,offset,size,value,assignment,targetName,introducerName,notion);
+                assigned,manpik,roundCode,roundState,phoneLast4,trash,sort,desc,offset,size,value,assignment,targetName,introducerName,notion,rules,sortBy);
     }
 
     public SheetQuery withAssignment(SheetAssignmentQuery value) {
         return new SheetQuery(q,regionCode,districtCode,callStatus,callResult,foundFrom,foundTo,createdFrom,assignedUserId,
-                assigned,manpik,roundCode,roundState,phoneLast4,trash,sort,desc,offset,size,columns,value,targetName,introducerName,notion);
+                assigned,manpik,roundCode,roundState,phoneLast4,trash,sort,desc,offset,size,columns,value,targetName,introducerName,notion,rules,sortBy);
     }
     public SheetQuery withNames(String target, String introducer) {
         return new SheetQuery(q,regionCode,districtCode,callStatus,callResult,foundFrom,foundTo,createdFrom,assignedUserId,
-                assigned,manpik,roundCode,roundState,phoneLast4,trash,sort,desc,offset,size,columns,assignment,target,introducer,notion);
+                assigned,manpik,roundCode,roundState,phoneLast4,trash,sort,desc,offset,size,columns,assignment,target,introducer,notion,rules,sortBy);
     }
 
     public SheetQuery withNotion(boolean enabled) {
         return new SheetQuery(q, regionCode, districtCode, callStatus, callResult, foundFrom, foundTo, createdFrom,
                 assignedUserId, assigned, manpik, roundCode, roundState, phoneLast4, trash, sort, desc, offset, size,
-                columns, assignment, targetName, introducerName, enabled);
+                columns, assignment, targetName, introducerName, enabled,rules,sortBy);
+    }
+
+    public SheetQuery withAdvanced(SheetAdvancedFilter value, java.util.List<SheetSort> sorts) {
+        return new SheetQuery(q, regionCode, districtCode, callStatus, callResult, foundFrom, foundTo, createdFrom,
+                assignedUserId, assigned, manpik, roundCode, roundState, phoneLast4, trash, sort, desc, offset, size,
+                columns, assignment, targetName, introducerName, notion,value,sorts);
+    }
+
+    public java.util.List<SheetSort> effectiveSorts() {
+        return sortBy.isEmpty() ? java.util.List.of(new SheetSort(sort,desc)) : sortBy;
     }
 
     public static final Set<String> SORT_KEYS = Set.of("id", "foundDate", "callStatus", "callResult", "targetName",
@@ -83,6 +95,6 @@ public record SheetQuery(
     public SheetQuery withPage(int newOffset, int newSize) {
         return new SheetQuery(q, regionCode, districtCode, callStatus, callResult, foundFrom, foundTo, createdFrom,
                 assignedUserId, assigned, manpik, roundCode, roundState, phoneLast4, trash, sort, desc, newOffset,
-                newSize, columns, assignment, targetName, introducerName, notion);
+                newSize, columns, assignment, targetName, introducerName, notion,rules,sortBy);
     }
 }

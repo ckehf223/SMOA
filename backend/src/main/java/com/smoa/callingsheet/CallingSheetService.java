@@ -86,6 +86,9 @@ public class CallingSheetService {
     private final ContactVault vault;
     private final UnitOfWork unitOfWork;
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private org.springframework.beans.factory.ObjectProvider<CallingSheetResultProjection> resultProjection;
+
     public CallingSheetService(CallingSheetRepository repository, ReferenceRepository reference,
             AccountRepository accounts, ContactVault vault, UnitOfWork unitOfWork) {
         this.repository = repository;
@@ -392,6 +395,8 @@ public class CallingSheetService {
         if (p.rowVersion == null) {
             throw ApiException.badRequest("ROW_VERSION_REQUIRED", "rowVersion 이 필요합니다.");
         }
+        var calculator = resultProjection == null ? null : resultProjection.getIfAvailable();
+        if (p.fields.containsKey(SheetField.CALL_RESULT) && calculator != null) calculator.lockForManualWrite();
         SheetRow current = repository.find(id, scope, false)
                 .orElseThrow(() -> ApiException.notFound("자료를 찾을 수 없습니다."));
         if (current.rowVersion() != p.rowVersion) {
@@ -404,6 +409,10 @@ public class CallingSheetService {
                 changes.put(e.getKey(), e.getValue());
             }
         }
+        // Explicitly entering the same visible text is still a manual result decision.
+        // A later notes/assignment edit must never renew this decision by accident.
+        boolean manualResult = p.fields.containsKey(SheetField.CALL_RESULT);
+        if (manualResult) changes.put(SheetField.CALL_RESULT, p.fields.get(SheetField.CALL_RESULT));
         if (changes.containsKey(SheetField.TARGET_NAME) && isBlank((String) changes.get(SheetField.TARGET_NAME))) {
             throw ApiException.badRequest("INVALID_FIELD", "대상자 이름은 비울 수 없습니다.");
         }
@@ -431,11 +440,25 @@ public class CallingSheetService {
             return new Prepared(id, current, p.rowVersion, null, true, changed);
         }
         requireKeyIfNeeded(effective);
-        Secrets secrets = sealAll(id, effective, current, touched);
+        Set<SheetField> sealedFields = touched;
+        if (manualResult && Objects.equals(current.callResult(), p.fields.get(SheetField.CALL_RESULT))
+                && p.numbers.getOrDefault(SheetField.CALL_RESULT, List.of()).isEmpty()) {
+            // The client only knows the masked display. Renewing a result decision must not
+            // erase an existing sealed number merely because that display text was re-entered.
+            sealedFields = new LinkedHashSet<>(touched);
+            sealedFields.remove(SheetField.CALL_RESULT);
+        }
+        Secrets secrets = sealAll(id, effective, current, sealedFields);
         boolean phoneChange = p.phonePresent;
-        boolean sourceChange = effective.touchesPersonalText(touched);
+        boolean sourceChange = effective.touchesPersonalText(sealedFields);
+        String source = secrets.sourceEnc();
+        if (manualResult) {
+            source = ManualCallingResult.mark(sourceChange ? source : current.sourceEnc(),
+                    calculator == null ? Map.of() : calculator.snapshot(current, scope));
+            sourceChange = true;
+        }
         Update update = new Update(changes, upserts, removals, phoneChange, secrets.phone(), sourceChange,
-                secrets.sourceEnc());
+                source);
         return new Prepared(id, current, p.rowVersion, update, false, changed);
     }
 
@@ -916,6 +939,7 @@ public class CallingSheetService {
                 roundCode == null ? null : "none".equals(params.get("roundState")) ? "none" : "has", last4, trash,
                 sort == null ? "foundDate" : sort, desc, paged ? (int) offset : 0, paged ? size : 0)
                 .withNotion("true".equalsIgnoreCase(params.get("notion")))
+                .withAdvanced(SheetAdvancedFilter.parse(params.get("rules")), SheetSort.parse(params.get("sortBy")))
                 .withColumns(SheetColumnFilter.parse(params.get("columns")))
                 .withAssignment(new SheetAssignmentQuery(callerEmployeeId, mine ? grant.account().id() : null, assignedFrom, assignedTo))
                 .withNames(trimOrNull(params.get("targetName"),100), trimOrNull(params.get("introducerName"),100));

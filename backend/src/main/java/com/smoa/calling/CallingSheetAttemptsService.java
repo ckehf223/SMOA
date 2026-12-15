@@ -237,7 +237,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
             // bring it back when its canonical records have all been cleared.
             var remaining = sheets.get(grant,id,false);
             String label = RoundEntry.defaultLabel(input.roundCode());
-            boolean sameLegacy = rows(scope,remaining).isEmpty() && (label.equals(remaining.callStatus())
+            boolean sameLegacy = !ManualCallingResult.present(remaining.sourceEnc()) && rows(scope,remaining).isEmpty() && (label.equals(remaining.callStatus())
                     || "0".equals(input.roundCode()) && ("NEW".equals(remaining.callStatus()) || "0차".equals(remaining.callStatus()) || "신규".equals(remaining.callStatus())));
             touch(sheet,scope,sameLegacy ? Map.of(SheetField.CALL_STATUS,"NEW",SheetField.CALL_RESULT,"") : Map.of());
             return Map.of("resetCount",records.size(),"roundCode",input.roundCode());
@@ -271,8 +271,19 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
         var history = rows(dataScope, row);
         if (history.isEmpty()) return row;
         var latest = history.getFirst();
-        return row.with(Map.of(SheetField.CALL_STATUS, status(latest), SheetField.CALL_RESULT, latest.outcome().display()),
+        String result = ManualCallingResult.applies(row.sourceEnc(), latest.id(), latest.rowVersion())
+                ? row.callResult() : latest.outcome().display();
+        return row.with(Map.of(SheetField.CALL_STATUS, status(latest), SheetField.CALL_RESULT, result),
                 null, false, null, false, null, row.rowVersion(), row.updatedAt());
+    }
+
+    @Override public void lockForManualWrite() { calling.lock(); }
+
+    @Override public Map<String, Long> snapshot(SheetRow row, ScopeSpec scope) {
+        var dataScope = scope.unassigned() ? DataScope.allListed(scope.districts()) : DataScope.org(scope.districts());
+        var versions = new LinkedHashMap<String, Long>();
+        rows(dataScope, row).forEach(call -> versions.put(call.id(), call.rowVersion()));
+        return versions;
     }
 
     private List<CallingRecord> rows(DataScope scope, SheetRow sheet) {

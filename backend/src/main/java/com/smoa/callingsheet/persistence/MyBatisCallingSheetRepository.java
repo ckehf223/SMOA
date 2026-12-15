@@ -307,6 +307,8 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
         filters.put("assignedFrom", assignment.fromUtc());
         filters.put("assignedUntil", assignment.untilUtc());
         filters.put("columns", q.columns().stream().map(com.smoa.callingsheet.SheetColumnFilter::sql).toList());
+        filters.put("rules", q.rules().sql());
+        filters.put("sortBy", q.sortBy().stream().map(com.smoa.callingsheet.SheetSort::sql).toList());
         return filters;
     }
 

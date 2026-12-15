@@ -34,7 +34,11 @@ class CallingSheetAttemptsSqlTest {
         String sql=((Map<?,?>)statements.get("selectSheetCalls")).get("sql").toString();
         assertThat(sql).contains("CALLING_SHEET_CALL","S.ORG_MSTR_CODE = ?","c.ORG_MSTR_CODE = ?");
         assertThat(((Map<?,?>)statements.get("selectSheets")).get("sql").toString())
-                .contains("RPAD(NULLIF(C.CALL_TIME, ''), 6, '0') DESC", "C.CALL_ID DESC");
+                .contains("RPAD(NULLIF(C.CALL_TIME, ''), 6, '0') DESC", "C.CALL_ID DESC",
+                        "$.f._manualCallResult.v", "$.f._manualCallResult.calls.\"", "A.ROW_VERSION AS CHAR");
+        for (String name : List.of("selectSheets", "selectStatsByResult", "selectSheetById", "filteredSheets"))
+            assertThat(((Map<?,?>)statements.get(name)).get("sql").toString()).as(name)
+                    .contains("$.f._manualCallResult", "A.ROW_VERSION AS CHAR");
         Path output=Path.of("build","calling-attempt-sql.json");
         Files.createDirectories(output.getParent());
         new ObjectMapper().writerWithDefaultPrettyPrinter().writeValue(output.toFile(),statements);

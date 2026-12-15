@@ -91,6 +91,15 @@ test('latestAttempt fills missing per-round data and receives the configured lab
   assert.equal(state.dirty, false);
 });
 
+test('a direct sheet result stays visible over existing calls until a newer call draft replaces it', () => {
+  const latest = saved('1','부재','2026-12-13','12:00');
+  const row = {callResult:'구역자체콜링',latestAttempt:latest,roundResults:{1:latest}};
+  assert.equal(callingRowState(row,undefined,options).result,'구역자체콜링');
+  assert.equal(callingRowState(row,draft({},[],[['2',{action:'create',...saved('2','과거 입력','2026-12-12')}]]),options).result,'구역자체콜링');
+  assert.equal(callingRowState(row,draft({},[],[['2',{action:'create',...saved('2','만픽','2026-12-14')}]]),options).result,'만픽');
+  assert.equal(callingRowState(row,draft({},[],[['1',{action:'reset',roundCode:'1'}]]),options).result,'구역자체콜링');
+});
+
 test('preferred round respects a valid explicit filter before caller and status', () => {
   const row = { callStatus: '1차', rounds: [{ code: '1', callerName: '가상 담당', callerEmployeeId: 'A' }] };
   assert.equal(preferredCallingRound(row, undefined, options, { roundCode: '2', callerEmployeeId: 'A' }), '2');

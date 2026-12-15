@@ -103,7 +103,7 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
 
     @Override
     public synchronized Page search(SheetQuery q, ScopeSpec scope) {
-        List<SheetRow> all = filtered(q, scope).sorted(SheetMatcher.comparator(q.sort(), q.desc())).toList();
+        List<SheetRow> all = filtered(q, scope).sorted(SheetMatcher.comparator(q)).toList();
         int from = Math.min(Math.max(0, q.offset()), all.size());
         int to = Math.min(all.size(), from + Math.max(0, q.size()));
         return new Page(all.subList(from, to), all.size());
@@ -111,7 +111,7 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
 
     @Override
     public synchronized List<SheetRow> findAll(SheetQuery q, ScopeSpec scope, int max) {
-        return filtered(q, scope).sorted(SheetMatcher.comparator(q.sort(), q.desc())).limit(max).toList();
+        return filtered(q, scope).sorted(SheetMatcher.comparator(q)).limit(max).toList();
     }
 
     private java.util.stream.Stream<SheetRow> filtered(SheetQuery q, ScopeSpec scope) {

@@ -82,7 +82,7 @@ public final class SheetMatcher {
         if (f.q() != null && !matchesText(r, f.q(), f.notion())) {
             return false;
         }
-        return f.columns().stream().allMatch(column -> column.matches(r));
+        return f.columns().stream().allMatch(column -> column.matches(r)) && f.rules().matches(r);
     }
 
     private static boolean contains(String actual,String requested) {
@@ -112,6 +112,16 @@ public final class SheetMatcher {
     }
 
     public static Comparator<SheetRow> comparator(String sort, boolean desc) {
+        return primaryComparator(sort, desc).thenComparing(Comparator.comparingLong(SheetRow::id).reversed());
+    }
+
+    public static Comparator<SheetRow> comparator(SheetQuery query) {
+        Comparator<SheetRow> result = (a,b) -> 0;
+        for (SheetSort sort : query.effectiveSorts()) result = result.thenComparing(primaryComparator(sort.key(),sort.desc()));
+        return result.thenComparing(Comparator.comparingLong(SheetRow::id).reversed());
+    }
+
+    private static Comparator<SheetRow> primaryComparator(String sort, boolean desc) {
         Comparator<SheetRow> primary = switch (sort == null ? "foundDate" : sort) {
             case "id" -> Comparator.comparingLong(SheetRow::id);
             case "callStatus" -> text(SheetRow::callStatus);
@@ -125,7 +135,7 @@ public final class SheetMatcher {
             case "updatedAt" -> text(SheetRow::updatedAt);
             default -> text(SheetRow::foundDate);
         };
-        return (desc ? primary.reversed() : primary).thenComparing(Comparator.comparingLong(SheetRow::id).reversed());
+        return desc ? primary.reversed() : primary;
     }
 
     /** NULL 은 가장 작은 값(MariaDB 와 같음: ASC 에서 앞, DESC 에서 뒤). */

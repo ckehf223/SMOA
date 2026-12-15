@@ -74,6 +74,11 @@ function layout(view) {
 
 export function notionColumnsFor(view, columns) {
   const available = new Map(columns.map(column => [column.key, column]));
+  if (Array.isArray(view.columnLayout) && view.columnLayout.length) {
+    const defaults = layout(view);
+    return [...new Set(view.columnLayout)].filter(key => available.has(key))
+      .map(key => ({ ...available.get(key), pixels: defaults[key] || main[key] || 130 }));
+  }
   return Object.entries(layout(view)).filter(([key]) => available.has(key))
     .map(([key, pixels]) => ({ ...available.get(key), pixels }));
 }
@@ -138,15 +143,17 @@ export function createNotionState(store, controls, headerFilters) {
   const storageKey = 'notion-queries-v1';
   const queries = new Map(Object.entries(store?.get(storageKey, {}) || {}));
   const defaults = { sort: 'foundDate', dir: 'desc', roundState: 'has' };
+  const snapshot = member => ({ query: Object.fromEntries(Object.entries(controls)
+    .map(([key, control]) => [key, control.type === 'checkbox' ? control.checked : control.value])),
+    columns: headerFilters.snapshot(), member });
   return {
+    snapshot,
     capture(view, member) {
-      const query = Object.fromEntries(Object.entries(controls)
-        .map(([key, control]) => [key, control.type === 'checkbox' ? control.checked : control.value]));
-      queries.set(view.key, { query, columns: headerFilters.snapshot(), member });
+      queries.set(view.key, snapshot(member));
       store?.set(storageKey, Object.fromEntries(queries));
     },
     restore(view, reset = false) {
-      const saved = reset ? undefined : queries.get(view.key);
+      const saved = (reset ? undefined : queries.get(view.key)) || view.saved;
       for (const [key, control] of Object.entries(controls)) {
         const value = saved?.query?.[key];
         if (control.type === 'checkbox') {
@@ -162,3 +169,5 @@ export function createNotionState(store, controls, headerFilters) {
     },
   };
 }
+
+export { createNotionViewLibrary } from './calling-notion-preferences.js';

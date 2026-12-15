@@ -21,8 +21,11 @@
                        COALESCE(S.APPLIED_DTTM, UTC_TIMESTAMP()) + INTERVAL 9 HOUR) END END, '')
     </sql>
 
-    <!-- Preserve legacy cells; use canonical linked CALLING values consistently for all read/filter/export paths. -->
-    <sql id="currentResult">(CASE WHEN A.CALL_ID IS NULL THEN COALESCE(S.CALL_RESULT, '')
+    <!-- A manual result supersedes the canonical versions seen at entry. A new/edited latest call wins again. -->
+    <sql id="currentResult">(CASE WHEN A.CALL_ID IS NULL OR (
+        JSON_VALUE(S.SOURCE_ENC, '$.f._manualCallResult.v') = '1'
+        AND JSON_VALUE(S.SOURCE_ENC, CONCAT('$.f._manualCallResult.calls."', A.CALL_ID, '"')) = CAST(A.ROW_VERSION AS CHAR)
+        ) THEN COALESCE(S.CALL_RESULT, '')
         ELSE COALESCE(NULLIF(A.CALL_RESULT_RAW, ''), A.CALL_RESULT, '') END)</sql>
     <sql id="currentStatus">
         <choose>
@@ -130,6 +133,10 @@
             <when test="column.key == 'residence'">S.RESIDENCE</when>
             <when test="column.key == 'preferredPlace'">S.PREFERRED_PLACE</when>
             <when test="column.key == 'consultTopic'">S.CONSULT_TOPIC</when>
+            <when test="column.key == 'notes'">CONCAT_WS(CHAR(10), NULLIF(TRIM(<include refid="remarks"/>), ''),
+                CASE WHEN <include refid="unseparatedNotionRemarks"/> OR COALESCE(TRIM(<include refid="remarks"/>),'') = TRIM(COALESCE(S.CALLING_NOTE,''))
+                    THEN NULL ELSE NULLIF(S.CALLING_NOTE,'') END)</when>
+            <when test="column.key == 'manpikInfo'">S.MANPIK_INFO</when>
             <when test="column.roundCode != null">(SELECT R.CALL_USER_NAME FROM CALLING_ASSIGN R WHERE R.SHEET_ID=S.SHEET_ID AND R.CALL_SEQ=#{column.roundCode} LIMIT 1)</when>
             <otherwise>NULL</otherwise>
         </choose>, '')
@@ -193,6 +200,14 @@
                 <when test="!column.exclude">AND 1 = 0</when>
             </choose>
         </foreach>
+        <if test="f.rules != null and !f.rules.conditions.isEmpty()">
+            AND (
+            <foreach collection="f.rules.conditions" item="column" index="conditionIndex">
+                <if test="conditionIndex != 0"><choose><when test="f.rules.mode == 'or'">OR</when><otherwise>AND</otherwise></choose></if>
+                (<include refid="advancedCondition"/>)
+            </foreach>
+            )
+        </if>
         <if test="f.qLike != null">
             AND (
                 S.PERSON_NAME LIKE #{f.qLike} ESCAPE '!'
@@ -221,6 +236,28 @@
         </if>
     </sql>
 
+    <!-- The rule key/operator are allow-listed in Java. Values and assignment round codes are always bound. -->
+    <sql id="advancedCondition">
+        <choose>
+            <when test="column.operator == 'empty'"><include refid="columnValue"/> = ''</when>
+            <when test="column.operator == 'notEmpty'"><include refid="columnValue"/> != ''</when>
+            <when test="column.operator == 'is'">BINARY <include refid="columnValue"/> = BINARY #{column.value}</when>
+            <when test="column.operator == 'isNot'">BINARY <include refid="columnValue"/> != BINARY #{column.value}</when>
+            <when test="column.operator == 'contains' or column.operator == 'startsWith' or column.operator == 'endsWith'">
+                BINARY LOWER(<include refid="columnValue"/>) LIKE BINARY LOWER(#{column.pattern}) ESCAPE '!'
+            </when>
+            <when test="column.operator == 'notContains'">
+                BINARY LOWER(<include refid="columnValue"/>) NOT LIKE BINARY LOWER(#{column.pattern}) ESCAPE '!'
+            </when>
+            <when test="column.operator == 'before'"><include refid="columnValue"/> != '' AND <include refid="columnValue"/> &lt; #{column.value}</when>
+            <when test="column.operator == 'after'"><include refid="columnValue"/> != '' AND <include refid="columnValue"/> &gt; #{column.value}</when>
+            <when test="column.operator == 'onOrBefore'"><include refid="columnValue"/> != '' AND <include refid="columnValue"/> &lt;= #{column.value}</when>
+            <when test="column.operator == 'onOrAfter'"><include refid="columnValue"/> != '' AND <include refid="columnValue"/> &gt;= #{column.value}</when>
+            <when test="column.operator == 'between'"><include refid="columnValue"/> != '' AND <include refid="columnValue"/> BETWEEN #{column.value} AND #{column.valueTo}</when>
+            <otherwise>1 = 0</otherwise>
+        </choose>
+    </sql>
+
     <sql id="direction"><choose><when test="f.desc">DESC</when><otherwise>ASC</otherwise></choose></sql>
 
     <select id="selectSheets" resultType="map">
@@ -228,6 +265,31 @@
         <include refid="fromSheets"/>
         <include refid="filters"/>
          ORDER BY
+        <choose>
+        <when test="f.sortBy != null and !f.sortBy.isEmpty()">
+            <foreach collection="f.sortBy" item="sortEntry" separator=",">
+                <choose>
+                    <when test="sortEntry.key == 'id'">S.SHEET_ID</when>
+                    <when test="sortEntry.key == 'callStatus'"><include refid="currentStatus"/></when>
+                    <when test="sortEntry.key == 'callResult'"><include refid="currentResult"/></when>
+                    <when test="sortEntry.key == 'targetName'">S.PERSON_NAME</when>
+                    <when test="sortEntry.key == 'introducerName'">S.EMPL_NAME_HAN</when>
+                    <when test="sortEntry.key == 'district'">
+                        S.ORG_MSTR_CODE <include refid="multiDirection"/>,
+                        REGEXP_REPLACE(S.ORG_CODE, '[0-9]+$', '') <include refid="multiDirection"/>,
+                        CAST(NULLIF(REGEXP_SUBSTR(S.ORG_CODE, '[0-9]+$'), '') AS DECIMAL(65, 0)) <include refid="multiDirection"/>,
+                        S.ORG_CODE
+                    </when>
+                    <when test="sortEntry.key == 'manpikConfirmedAt'">S.MANPIK_DATE</when>
+                    <when test="sortEntry.key == 'assignedUserName'">U.USER_NAME_HAN</when>
+                    <when test="sortEntry.key == 'createdAt'">COALESCE(S.APPLIED_DTTM, S.SYS_RUSR_DTTM)</when>
+                    <when test="sortEntry.key == 'updatedAt'">S.SYS_MUSR_DTTM</when>
+                    <otherwise>S.FIND_DATE</otherwise>
+                </choose>
+                <include refid="multiDirection"/>
+            </foreach>
+        </when>
+        <otherwise>
         <choose>
             <when test="f.sort == 'id'">S.SHEET_ID</when>
             <when test="f.sort == 'callStatus'"><include refid="currentStatus"/></when>
@@ -246,9 +308,13 @@
             <when test="f.sort == 'updatedAt'">S.SYS_MUSR_DTTM</when>
             <otherwise>S.FIND_DATE</otherwise>
         </choose>
-        <include refid="direction"/>, S.SHEET_ID DESC
+        <include refid="direction"/>
+        </otherwise>
+        </choose>, S.SHEET_ID DESC
         LIMIT #{limit} OFFSET #{offset}
     </select>
+
+    <sql id="multiDirection"><choose><when test="sortEntry.desc">DESC</when><otherwise>ASC</otherwise></choose></sql>
 
     <select id="countSheets" resultType="long">
         SELECT COUNT(*) <include refid="fromSheets"/> <include refid="filters"/>

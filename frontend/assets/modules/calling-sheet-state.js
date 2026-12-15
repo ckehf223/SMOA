@@ -29,13 +29,18 @@ export function callingRowState(row = {}, draft, roundOptions = []) {
   if (row.latestAttempt && !candidates.some(attempt => attempt.id != null && attempt.id === row.latestAttempt.id))
     candidates.push({ ...row.latestAttempt });
   let reset = false;
+  const pendingCandidates = new Set();
   for (const [key, attempt] of changes(draft?.attempts)) {
     if (!attempt) continue;
     const code = text(key);
     if (attempt.action === 'reset' || attempt.action === 'edit')
       candidates = candidates.filter(saved => roundCode(saved) !== code);
     if (attempt.action === 'reset') reset = true;
-    else candidates.push({ ...attempt, roundCode: code });
+    else {
+      const next = { ...attempt, roundCode: code };
+      candidates.push(next);
+      pendingCandidates.add(next);
+    }
   }
   const latest = candidates.map((attempt, index) => ({ attempt, index }))
     .sort((a, b) => timestamp(b.attempt).localeCompare(timestamp(a.attempt)) || b.index - a.index)[0]?.attempt || null;
@@ -43,9 +48,14 @@ export function callingRowState(row = {}, draft, roundOptions = []) {
     latest.roundCode = roundCode(latest);
     latest.roundLabel = options.get(latest.roundCode)?.label || latest.roundLabel || latest.roundCode;
   }
+  const hasPending = changes(draft?.attempts).length > 0;
+  const manual = owns(row,'callResult') && row.latestAttempt && text(row.callResult) !== text(row.latestAttempt.result);
+  const result = !hasPending && owns(row,'callResult') ? row.callResult
+    : manual && !pendingCandidates.has(latest) ? row.callResult
+      : latest ? latest.result : reset ? '' : row.callResult;
   return {
     status: text(owns(fields, 'callStatus') ? fields.callStatus : row.callStatus),
-    result: text(owns(fields, 'callResult') ? fields.callResult : latest ? latest.result : reset ? '' : row.callResult),
+    result: text(owns(fields, 'callResult') ? fields.callResult : result),
     latest,
     assignments,
     dirty: Object.keys(fields).length > 0 || changes(draft?.rounds).length > 0 || changes(draft?.attempts).length > 0,

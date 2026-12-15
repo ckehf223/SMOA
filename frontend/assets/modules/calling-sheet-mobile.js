@@ -6,7 +6,7 @@ const button = (text, onclick, className = 'btn') => h('button', { type: 'button
 
 /** A short work list and one person workspace share the worksheet's draft map. */
 export function createCallingMobile({ root, opts, rounds, districtName, getDraft, draftCount, isSaving,
-  getQuery, isFresh, refresh, renderField, renderAssignment, attempts, saveRow, removeRow }) {
+  getQuery, isFresh, refresh, renderField, renderAssignment, renderManualResult, attempts, saveRow, removeRow }) {
   let rows = [], dialog, currentId, selectedRound, body, footer, heading, position, previous, next, close;
   const state = row => callingRowState(row, getDraft(row), rounds);
   const current = () => rows.find(row => row.id === currentId);
@@ -149,6 +149,8 @@ export function createCallingMobile({ root, opts, rounds, districtName, getDraft
     } else {
       record.append(field('콜링 상태', renderField('callStatus', row)), field('콜링 결과', renderField('callResult', row)));
     }
+    if (attempts && renderManualResult) record.append(field('콜링 결과 직접 입력',renderManualResult(row),
+      '구역자체콜링 등 일반 결과를 입력합니다.'));
     if (attempts) record.append(attempts.historyToggle(row));
     const extras = h('details', { class: 'calling-work-extra' }, h('summary', { text: '만픽 정보 · 콜링 특이사항' }),
       h('div', { class: 'calling-work-extra-fields' }, ['manpikConfirmedAt', 'manpikInfo', 'notes'].map(key =>

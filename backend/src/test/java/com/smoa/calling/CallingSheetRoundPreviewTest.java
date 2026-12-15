@@ -19,6 +19,112 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
     private static final String BASE = "/api/programs/callingSheet";
     private static final String MANAGE = "/api/programs/callingManage";
 
+    @org.springframework.beans.factory.annotation.Autowired
+    private com.smoa.callingsheet.memory.MemoryCallingSheetRepository sheetRows;
+
+    @Test
+    void coordinatorResultDoesNotCreateCallingAndARealNewerAttemptSupersedesIt() throws Exception {
+        var admin = loggedInAdmin();
+        var sheet = create(admin, "가상 직접 결과", "R1");
+        String id = sheet.path("id").asText();
+        admin.patch(BASE+"/items/"+id,Map.of("rowVersion",sheet.path("rowVersion").asLong(),"callResult","구역자체콜링"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.callResult").value("구역자체콜링"));
+        admin.get(MANAGE+"/page?search=가상 직접 결과").andExpect(jsonPath("$.total").value(0));
+        post(admin,item(admin,id),"1","2026-12-15","11:00","부재");
+        sheet = item(admin,id);
+        assertThat(sheet.path("callResult").asText()).isEqualTo("부재");
+        admin.patch(BASE+"/items/"+id,Map.of("rowVersion",sheet.path("rowVersion").asLong(),"callResult","구역자체콜링"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.callResult").value("구역자체콜링"));
+        sheet = item(admin,id);
+        admin.patch(BASE+"/items/"+id,Map.of("rowVersion",sheet.path("rowVersion").asLong(),"notes","담당자 없이 작성한 메모"))
+                .andExpect(status().isOk());
+        assertManualResultViews(admin,"가상 직접 결과",id,"구역자체콜링");
+        admin.get(MANAGE+"/page?search=가상 직접 결과").andExpect(jsonPath("$.total").value(1));
+        post(admin,item(admin,id),"2","2026-12-15","12:00","만픽");
+        admin.get(BASE+"/items/"+id).andExpect(jsonPath("$.callResult").value("만픽"));
+        admin.get(MANAGE+"/page?search=가상 직접 결과").andExpect(jsonPath("$.total").value(2));
+    }
+
+    @Test
+    void equalManualTextIsAnExplicitDecisionAndManagementEditsSupersedeItsSnapshot() throws Exception {
+        var admin = loggedInAdmin();
+        var sheet = create(admin,"가상 같은 결과","R1");
+        String id=sheet.path("id").asText();
+        post(admin,sheet,"1","2026-12-15","11:00","부재");
+        sheet=item(admin,id);
+        long version=sheet.path("rowVersion").asLong();
+        admin.patch(BASE+"/items/"+id,Map.of("rowVersion",version,"callResult","부재"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.rowVersion").value(version+1));
+        var page=admin.json(admin.get(BASE+"/worksheet?q=가상 같은 결과").andExpect(status().isOk())).path("items").get(0);
+        var call=page.path("roundResults").path("1");
+        admin.put(MANAGE+"/items/"+call.path("id").asText(),Map.of("rowVersion",call.path("rowVersion").asLong(),
+                "date","2026-12-15","time","11:00","caller","가상 콜링자","round","1차","result","재통화"))
+                .andExpect(status().isOk());
+        admin.get(BASE+"/items/"+id).andExpect(jsonPath("$.callResult").value("재통화"));
+        admin.patch(BASE+"/items/"+id,Map.of("rowVersion",version,"callResult","거절"))
+                .andExpect(status().isConflict());
+        admin.patch(BASE+"/items/"+id,Map.of("rowVersion",item(admin,id).path("rowVersion").asLong(),"_manualCallResult",Map.of()))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void resettingOrDeletingHistoricalCallsDoesNotResurrectTheirResultOverAManualDecision() throws Exception {
+        var admin=loggedInAdmin();
+        var sheet=admin.json(admin.post(BASE+"/items",Map.of("targetName","가상 수동 결과 보존","regionCode","R1","districtCode","D1",
+                "callStatus","1차","callResult","옛 원본" )).andExpect(status().isCreated()));
+        String id=sheet.path("id").asText();
+        post(admin,sheet,"1","2026-12-15","11:00","부재");
+        post(admin,item(admin,id),"2","2026-12-15","12:00","재통화");
+        sheet=item(admin,id);
+        admin.patch(BASE+"/items/"+id,Map.of("rowVersion",sheet.path("rowVersion").asLong(),"callResult","구역자체콜링"))
+                .andExpect(status().isOk());
+        for(String round:java.util.List.of("2","1")) {
+            var page=admin.json(admin.get(BASE+"/worksheet?q=가상 수동 결과 보존").andExpect(status().isOk())).path("items").get(0);
+            admin.post(BASE+"/items/"+id+"/attempts/reset",Map.of("rowVersion",page.path("rowVersion").asLong(),"roundCode",round,
+                    "revision",page.path("roundRevisions").path(round).asText())).andExpect(status().isOk());
+            admin.get(BASE+"/items/"+id).andExpect(jsonPath("$.callResult").value("구역자체콜링"));
+        }
+        admin.get(MANAGE+"/page?search=가상 수동 결과 보존").andExpect(jsonPath("$.total").value(0));
+    }
+
+    @Test
+    void sheetCoordinatorCanSetResultWithoutCallingPermissionAndMaskedReentryKeepsSealedSource() throws Exception {
+        var admin=loggedInAdmin();var sheet=create(admin,"가상 시트 담당 결과","R1");
+        String id=sheet.path("id").asText();
+        var coordinator=loggedIn(createAccount(createPackage("결과 조정",perms("callingSheet",full()),org("R1","D1"))));
+        coordinator.patch(BASE+"/items/"+id,Map.of("rowVersion",sheet.path("rowVersion").asLong(),"callResult","확인 010-0000-4321"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.callResult").value("확인 ***-****-4321"));
+        var source=new com.fasterxml.jackson.databind.ObjectMapper().readTree(sheetRows.raw(Long.parseLong(id)).orElseThrow().sourceEnc());
+        var sealed=source.path("f").path("callResult").deepCopy();
+        assertThat(sealed.isArray()).isTrue();assertThat(sealed.size()).isEqualTo(1);
+        sheet=item(admin,id);
+        coordinator.patch(BASE+"/items/"+id,Map.of("rowVersion",sheet.path("rowVersion").asLong(),"callResult",sheet.path("callResult").asText()))
+                .andExpect(status().isOk());
+        source=new com.fasterxml.jackson.databind.ObjectMapper().readTree(sheetRows.raw(Long.parseLong(id)).orElseThrow().sourceEnc());
+        assertThat(source.path("f").path("callResult")).isEqualTo(sealed);
+        admin.get(MANAGE+"/page?search=가상 시트 담당 결과").andExpect(jsonPath("$.total").value(0));
+    }
+
+    private void assertManualResultViews(TestClient admin,String name,String id,String result) throws Exception {
+        for(String suffix:java.util.List.of("", "&notion=true")) {
+            admin.get(BASE+"/items?q="+name+"&callResult="+result+suffix).andExpect(jsonPath("$.total").value(1))
+                    .andExpect(jsonPath("$.items[0].callResult").value(result));
+            admin.get(BASE+"/worksheet?q="+name+suffix).andExpect(jsonPath("$.items[0].callResult").value(result))
+                    .andExpect(jsonPath("$.items[0].latestAttempt.result").value("부재"));
+            admin.get(BASE+"/stats?q="+name+"&callResult="+result+suffix).andExpect(jsonPath("$.total").value(1))
+                    .andExpect(jsonPath("$.byResult[0].key").value(result));
+            admin.get(BASE+"/column-values?q="+name+"&column=callResult"+suffix)
+                    .andExpect(jsonPath("$.items[0].value").value(result));
+            byte[] xlsx=admin.get(BASE+"/export/items.xlsx?q="+name+suffix).andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsByteArray();
+            try(var book=new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
+                assertThat(book.getSheet("콜링시트").getRow(1).getCell(3).getStringCellValue()).isEqualTo(result);
+            }
+        }
+        admin.get(BASE+"/items/"+id).andExpect(jsonPath("$.callResult").value(result))
+                .andExpect(jsonPath("$._manualCallResult").doesNotExist()).andExpect(jsonPath("$.sourceEnc").doesNotExist());
+    }
+
     @Test
     void combinedSaveAssignsAndRecordsMultipleRoundsThenEditsAndResetsWithoutDuplicates() throws Exception {
         var admin=loggedInAdmin();var sheet=create(admin,"가상 통합 저장","R1");String id=sheet.path("id").asText();
