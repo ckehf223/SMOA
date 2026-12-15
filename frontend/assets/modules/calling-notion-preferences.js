@@ -100,3 +100,77 @@ export function createNotionViewLibrary({accountId,libraryId='',storage,columnKe
     remove(key) { persist(views.filter(view => view.key !== key)); },
   };
 }
+
+const sharedEndpoint = '/api/programs/callingSheet/notion/views';
+const object = value => value && typeof value === 'object' && !Array.isArray(value);
+const sharedFailure = message => Object.assign(new Error(message),{code:'INVALID_SHARED_VIEWS'});
+const forbidden = () => Object.assign(new Error('공용 보기를 수정할 권한이 없습니다.'),{status:403,code:'ACCESS_DENIED'});
+
+function sharedState(value, columnKeys) {
+  if (!object(value) || typeof value.revision !== 'string' || !value.revision || value.revision.length > 200
+      || typeof value.writable !== 'boolean' || !Array.isArray(value.views) || value.views.length > 30)
+    throw sharedFailure('공용 보기 응답을 확인할 수 없습니다. 다시 조회해 주세요.');
+  const ids = new Set();
+  const views = value.views.map(view => {
+    if (!object(view) || !/^custom-[a-zA-Z0-9-]{1,80}$/.test(view.key) || ids.has(view.key)
+        || typeof view.label !== 'string' || !view.label.trim() || view.label.trim().length > 50
+        || !object(view.saved) || !object(view.saved.query) || !object(view.saved.columns)
+        || !Array.isArray(view.columnLayout))
+      throw sharedFailure('공용 보기 응답을 확인할 수 없습니다. 다시 조회해 주세요.');
+    ids.add(view.key);
+    return {key:view.key,label:view.label.trim(),custom:true,
+      ...cleanSnapshot({...view.saved,columnLayout:view.columnLayout},columnKeys)};
+  });
+  return {revision:value.revision,writable:value.writable,views};
+}
+
+/** Shared view preferences live on the server. A failed save never changes the cached view list. */
+export async function loadNotionViewLibrary({api,columnKeys=[]}) {
+  let state = sharedState(await api.get(sharedEndpoint),columnKeys), pending = false;
+  const publicView = view => ({...clone(view),shared:true,sharedRevision:state.revision});
+  async function persist(next) {
+    if (!state.writable) throw forbidden();
+    if (pending) throw Error('공용 보기를 저장하고 있습니다. 잠시 후 다시 시도하세요.');
+    const payload = {revision:state.revision,views:clone(next)};
+    if (new TextEncoder().encode(JSON.stringify(payload)).length > 200000)
+      throw Error('저장할 보기 설정이 너무 큽니다. 조건이나 저장된 보기를 줄여 주세요.');
+    pending = true;
+    try {
+      const loaded = await api.put(sharedEndpoint,payload);
+      state = sharedState(loaded,columnKeys);
+    } catch (error) {
+      if (error.status === 409) throw Object.assign(new Error('다른 사용자가 공용 보기를 변경했습니다. 공용 보기 새로고침 후 다시 저장해 주세요.'),
+        {status:409,code:error.code || 'SHARED_VIEW_CONFLICT'});
+      throw error;
+    } finally { pending = false; }
+  }
+  return {
+    get writable() { return state.writable; },
+    list: () => state.views.map(publicView),
+    get: key => { const view=state.views.find(view=>view.key===key);return view?publicView(view):null; },
+    async refresh() {
+      if (pending) throw Error('공용 보기를 저장하고 있습니다. 잠시 후 다시 조회하세요.');
+      const loaded=await api.get(sharedEndpoint);
+      state=sharedState(loaded,columnKeys);
+      return state.views.map(publicView);
+    },
+    async save(name,snapshot,key) {
+      const label=cleanName(name),index=state.views.findIndex(view=>view.key===key);
+      if(key&&index<0)throw Error('저장할 공용 보기를 다시 선택하세요.');
+      if(index<0&&state.views.length>=30)throw Error('공용 보기 30개 중 사용하지 않는 보기를 삭제하세요.');
+      const view={key:index>=0?key:'custom-'+crypto.randomUUID(),label,custom:true,...cleanSnapshot(snapshot,columnKeys)};
+      await persist(index>=0?state.views.map(item=>item.key===key?view:item):[...state.views,view]);
+      return publicView(state.views.find(item=>item.key===view.key));
+    },
+    async rename(key,name) {
+      if(!state.views.some(view=>view.key===key))throw Error('이름을 바꿀 공용 보기를 다시 선택하세요.');
+      const label=cleanName(name);
+      await persist(state.views.map(view=>view.key===key?{...view,label}:view));
+      return publicView(state.views.find(view=>view.key===key));
+    },
+    async remove(key) {
+      if(!state.views.some(view=>view.key===key))throw Error('삭제할 공용 보기를 다시 선택하세요.');
+      await persist(state.views.filter(view=>view.key!==key));
+    },
+  };
+}

@@ -12,7 +12,7 @@ function action(label, click, glyph, compact = false) {
 // and keyboard focus work identically on desktop and on a touch screen.
 function popup(root, trigger, title, content) {
   const dialog = h('dialog', { class: 'notion-popup', 'aria-label': title });
-  const close = () => dialog.close();
+  const close = () => { if (!dialog.querySelector('[aria-busy="true"]')) dialog.close(); };
   const body = content(close);
   if (body.classList.contains('notion-rule-editor')) dialog.classList.add('notion-popup-wide');
   dialog.append(h('div', { class: 'notion-popup-head' }, h('strong', { text: title }), action('닫기', close, 'close', true)), body);
@@ -21,6 +21,7 @@ function popup(root, trigger, title, content) {
     const box = dialog.getBoundingClientRect();
     if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) close();
   });
+  dialog.addEventListener('cancel',event=>{if(dialog.querySelector('[aria-busy="true"]'))event.preventDefault();});
   const position = () => {
     const anchor = trigger.getBoundingClientRect();
     const box = dialog.getBoundingClientRect();
@@ -88,6 +89,8 @@ const selectedText = control => control.selectedOptions?.[0]?.textContent || con
 export function createNotionToolbar({ root, controls, columns, headerFilters, apply, resetFilters, getMember,
     chooseMember, clearMember, views, getView, activate, today, calendar, canDelete, viewLibrary }) {
   const labels = new Map(columns.map(column => [column.key, column.label]));
+  const writableViews = () => viewLibrary && (typeof viewLibrary.writable === 'function'
+    ? viewLibrary.writable() : viewLibrary.writable !== false);
   let timer, settingsBody;
   const { q } = controls;
   const openSearch = value => {
@@ -284,25 +287,47 @@ export function createNotionToolbar({ root, controls, columns, headerFilters, ap
       const current=getView();
       const name=h('input',{type:'text',maxlength:50,required:true,value:asNew?current.label+' 복사':current.custom?current.label:'',autocomplete:'off'});
       const warning=h('small',{class:'notion-warning',role:'alert',hidden:true});
-      return h('form',{class:'notion-filter-form',onsubmit:event=>{
-        event.preventDefault();warning.hidden=true;
-        try{if(title==='보기 이름 변경')viewLibrary.renameCurrent(name.value);else viewLibrary.saveCurrent(name.value,asNew);close();}
-        catch(error){warning.textContent=error.message;warning.hidden=false;}
-      }},field('보기 이름',name),h('small',{class:'muted',text:'현재 필터·정렬·표시열을 이 계정의 현재 브라우저에 저장합니다.'}),warning,
+      const form=h('form',{class:'notion-filter-form',onsubmit:async event=>{
+        event.preventDefault();
+        await saveViewForm(form,warning,()=>title==='보기 이름 변경'
+          ? viewLibrary.renameCurrent(name.value) : viewLibrary.saveCurrent(name.value,asNew),close);
+      }},field('보기 이름',name),h('small',{class:'muted',text:'현재 필터·정렬·표시열을 자료실 공용 보기로 저장합니다. 다른 사용자와 기기에서도 사용할 수 있습니다.'}),warning,
         h('div',{class:'notion-filter-footer'},action('취소',close),h('button',{type:'submit',class:'btn small primary',text:'저장'})));
+      return form;
     });
+  }
+  async function saveViewForm(form,warning,save,close) {
+    if(form.getAttribute('aria-busy')==='true')return;
+    warning.hidden=true;
+    const enabled=[...form.querySelectorAll('button,input,select,textarea')].filter(control=>!control.disabled);
+    enabled.forEach(control=>{control.disabled=true;});form.setAttribute('aria-busy','true');
+    try{await save();form.removeAttribute('aria-busy');close();}
+    catch(error){warning.textContent=error.message;warning.hidden=false;}
+    finally{form.removeAttribute('aria-busy');enabled.forEach(control=>{control.disabled=false;});}
+  }
+  async function reloadSharedViews(trigger) {
+    if(!viewLibrary?.refreshViews)return;
+    trigger.disabled=true;
+    try{await viewLibrary.refreshViews();}
+    catch(error){popup(root,trigger,'공용 보기 조회 실패',close=>h('div',{class:'notion-filter-form'},
+      h('p',{role:'alert',text:error.message}),action('다시 조회',()=>{close();void reloadSharedViews(trigger);}),action('닫기',close)));}
+    finally{trigger.disabled=false;}
   }
   function viewOptions(trigger) {
     const current=getView();
     const options=(viewLibrary?.getViews()||views).map(view=>[view.label,'databaseTable',()=>activate(view),view.key===current.key]);
-    if(viewLibrary){
+    if(viewLibrary?.refreshViews)options.push(['공용 보기 새로고침','refresh',trigger=>{void reloadSharedViews(trigger);}]);
+    if(writableViews()){
       options.push(['새 보기로 저장','plus',trigger=>viewName(trigger,'새 보기로 저장',true)]);
       if(current.custom)options.push(['보기 이름 변경','edit',trigger=>viewName(trigger,'보기 이름 변경')],
         ['현재 보기 삭제','close',trigger=>popup(root,trigger,'보기 삭제',close=>{
           const warning=h('small',{role:'alert',class:'notion-warning',hidden:true});
-          return h('div',{class:'notion-filter-form'},h('p',{text:`${current.label} 보기를 삭제하시겠습니까?`}),
-            h('small',{class:'muted',text:'저장한 보기 설정만 삭제합니다. 콜링 자료는 보존됩니다.'}),warning,
-            action('삭제',()=>{try{viewLibrary.deleteCurrent();close();}catch(error){warning.hidden=false;warning.textContent=error.message;}}),action('취소',close));
+          const form=h('form',{class:'notion-filter-form',onsubmit:async event=>{
+            event.preventDefault();await saveViewForm(form,warning,()=>viewLibrary.deleteCurrent(),close);
+          }},h('p',{text:`${current.label} 공용 보기를 삭제하시겠습니까?`}),
+            h('small',{class:'muted',text:'이 자료실의 모든 사용자에게 적용됩니다. 콜링 자료는 보존됩니다.'}),warning,
+            h('button',{type:'submit',class:'btn small danger',text:'삭제'}),action('취소',close));
+          return form;
         })]);
     }
     picker(root,trigger,'보기',options);
@@ -326,9 +351,11 @@ export function createNotionToolbar({ root, controls, columns, headerFilters, ap
           host.append(h('div',{class:'notion-property-row'},h('label',{},checked,h('span',{text:column.label})),up,down));
         });
       };
-      const form=h('form',{class:'notion-property-editor',onsubmit:event=>{
-        event.preventDefault();shown.add('targetName');viewLibrary.setColumns(order.filter(key=>shown.has(key)));close();
-      }},h('small',{class:'muted',text:'속성을 숨기거나 순서를 바꿉니다. 보기 저장을 누르면 이 구성으로 다시 열 수 있습니다.'}),host,
+      const warning=h('small',{class:'notion-warning',role:'alert',hidden:true});
+      const form=h('form',{class:'notion-property-editor',onsubmit:async event=>{
+        event.preventDefault();shown.add('targetName');
+        await saveViewForm(form,warning,()=>viewLibrary.setColumns(order.filter(key=>shown.has(key))),close);
+      }},h('small',{class:'muted',text:'속성을 숨기거나 순서를 바꿉니다. 공용 보기를 저장하면 다른 사용자도 이 구성을 사용할 수 있습니다.'}),host,warning,
         h('div',{class:'notion-filter-footer'},action('모두 표시',()=>{available.forEach(column=>shown.add(column.key));paint();}),
           h('button',{type:'submit',class:'btn small primary',text:'속성 적용'})));
       paint();return form;
@@ -354,9 +381,11 @@ export function createNotionToolbar({ root, controls, columns, headerFilters, ap
       viewLibrary&&action('표시 속성',event=>{event.currentTarget.closest('dialog').close();editProperties(settings);},'sliders'),settingsBody));
   }, 'sliders', true);
   settings.disabled = true;
+  const saveViewButton=viewLibrary&&action('보기 저장',event=>viewName(event.currentTarget,'보기 저장'),'databaseTable');
+  if(saveViewButton)saveViewButton.hidden=!writableViews();
   const tools = h('div', { class: 'notion-tools', role: 'group', 'aria-label': '데이터베이스 도구' },
     viewMenu, filterButton, sortButton, searchButton, settings,
-    viewLibrary&&action('보기 저장',event=>viewName(event.currentTarget,'보기 저장'),'databaseTable'));
+    saveViewButton);
   const chips = h('div', { class: 'notion-chips', role: 'group', 'aria-label': '조회 조건' });
   const count = h('span', { class: 'notion-count', role: 'status' });
   const bar = h('div', { class: 'notion-filter-bar' }, searchBar, chips, count);
@@ -375,6 +404,7 @@ export function createNotionToolbar({ root, controls, columns, headerFilters, ap
   function refresh() {
     clearTimeout(timer);
     const view = getView();
+    if(saveViewButton)saveViewButton.hidden=!writableViews();
     const columns = headerFilters.snapshot();
     const custom = Object.keys(filterKeys).filter(key => key !== 'sort' && displayFilter(key));
     const rules=readNotionRules(controls.rules?.value), sorts=readNotionSorts(controls.sortBy?.value,[...controls.sort.options].map(option=>option.value));

@@ -1,0 +1,115 @@
+package com.smoa.callingsheet;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.smoa.callingsheet.memory.MemoryNotionPreferenceRepository;
+import com.smoa.support.ApiTestBase;
+import com.smoa.support.TestClient;
+
+class CallingNotionPreferencesApiTest extends ApiTestBase {
+    private static final String BASE="/api/programs/callingSheet/notion";
+    @Autowired private MemoryNotionPreferenceRepository preferences;
+    @BeforeEach void clearPreferences(){preferences.clear();}
+
+    @Test void viewsAndOptionsAreSharedAcrossAccountsWithoutChangingBusinessRows() throws Exception {
+        var writer=loggedIn(createAccount(createPackage("공용 편집",perms("callingSheet",full()),org("R1","D1"))));
+        var reader=loggedIn(createAccount(createPackage("공용 조회",perms("callingSheet",ro()),org("R2","D1"))));
+        var admin=loggedInAdmin();
+        var sheet=admin.json(admin.post("/api/programs/callingSheet/items",Map.of("targetName","가상 공용 설정 보존",
+                "regionCode","R1","districtCode","D1","callResult","부재")).andExpect(status().isCreated()));
+        var saved=writer.json(writer.put(BASE+"/views",Map.of("revision","default","views",List.of(view("custom-shared","가상 공용 보기"))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.writable").value(true)));
+        reader.get(BASE+"/views").andExpect(status().isOk()).andExpect(jsonPath("$.views[0].label").value("가상 공용 보기"))
+                .andExpect(jsonPath("$.revision").value(saved.path("revision").asText())).andExpect(jsonPath("$.writable").value(false));
+        // A shared view is a filter recipe; its stored R1 key never grants R1 records to R2 readers.
+        reader.get("/api/programs/callingSheet/items?regionCode=R1&districtCode=D1").andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+        var defaults=writer.json(writer.get(BASE+"/result-options").andExpect(status().isOk()));
+        var options=new java.util.ArrayList<String>();defaults.path("options").forEach(n->options.add(n.asText()));options.add("가상 새 옵션");
+        writer.put(BASE+"/result-options",Map.of("revision",defaults.path("revision").asText(),"options",options)).andExpect(status().isOk());
+        var fromOther=reader.json(reader.get(BASE+"/result-options").andExpect(status().isOk()));
+        assertThat(fromOther.path("options").toString()).contains("가상 새 옵션");
+        admin.get("/api/programs/callingSheet/items/"+sheet.path("id").asText()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.rowVersion").value(sheet.path("rowVersion").asLong())).andExpect(jsonPath("$.callResult").value("부재"));
+        admin.get("/api/programs/callingManage/page?search=가상 공용 설정 보존").andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+    }
+
+    @Test void readOnlyAndUnrelatedAccountsCannotChangeSharedConfiguration() throws Exception {
+        var reader=loggedIn(createAccount(createPackage("공용 읽기",perms("callingSheet",ro()),org("R1","D1"))));
+        var unrelated=loggedIn(createAccount(createPackage("다른 메뉴",perms("people",ro()),org("R1","D1"))));
+        reader.get(BASE+"/views").andExpect(status().isOk()).andExpect(jsonPath("$.views").isEmpty());
+        for(String route:List.of("views","result-options")) {
+            reader.put(BASE+"/"+route,Map.of("revision","default",route.equals("views")?"views":"options",List.of())).andExpect(status().isForbidden());
+            unrelated.get(BASE+"/"+route).andExpect(status().isForbidden());
+            client().get(BASE+"/"+route).andExpect(status().isUnauthorized());
+        }
+    }
+
+    @Test void revisionsRejectLostUpdatesAndResourcesAreIndependent() throws Exception {
+        var writer=loggedInAdmin();
+        var first=writer.json(writer.put(BASE+"/views",Map.of("revision","default","views",List.of(view("custom-one","가상 첫 보기")))).andExpect(status().isOk()));
+        writer.put(BASE+"/views",Map.of("revision","default","views",List.of())).andExpect(status().isConflict());
+        writer.put(BASE+"/result-options",Map.of("revision","default","options",List.of(" 부재 ","부재","가상 옵션"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.options.length()").value(2));
+        writer.put(BASE+"/views",Map.of("revision",first.path("revision").asText(),"views",List.of())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.views").isEmpty());
+        writer.get(BASE+"/result-options").andExpect(jsonPath("$.options[1]").value("가상 옵션"));
+    }
+
+    @Test void malformedOrPermissionBearingPayloadIsRejectedAtomically() throws Exception {
+        var writer=loggedInAdmin();
+        var invalidView=new LinkedHashMap<String,Object>(view("custom-invalid","가상 잘못된 보기"));invalidView.put("permissions",Map.of("write",true));
+        writer.put(BASE+"/views",Map.of("revision","default","views",List.of(invalidView))).andExpect(status().isBadRequest());
+        var withGrant=new LinkedHashMap<String,Object>(view("custom-invalid","가상 권한 혼입"));
+        withGrant.put("saved",Map.of("query",Map.of("scope","ALL"),"columns",Map.of(),"member",Map.of("id","1","name","가상")));
+        writer.put(BASE+"/views",Map.of("revision","default","views",List.of(withGrant))).andExpect(status().isBadRequest());
+        for(Object options:List.of(List.of(""),List.of("가".repeat(101)),List.of("가상 연락 010-0000-0000"),"not-an-array"))
+            writer.put(BASE+"/result-options",Map.of("revision","default","options",options)).andExpect(status().isBadRequest());
+        writer.put(BASE+"/views",Map.of("revision","default","views",List.of(view("custom-good","가상 정상 보기")),"libraryId","OTHER"))
+                .andExpect(status().isBadRequest());
+        writer.get(BASE+"/views").andExpect(jsonPath("$.revision").value("default")).andExpect(jsonPath("$.views").isEmpty());
+        writer.get(BASE+"/result-options").andExpect(jsonPath("$.revision").value("default"));
+    }
+
+    @Test void advancedRulesAndSortsAreValidatedBeforeSaving() throws Exception {
+        var writer=loggedInAdmin();
+        var saved=new LinkedHashMap<String,Object>(view("custom-rules","가상 복합 조건"));
+        var query=new LinkedHashMap<String,Object>();
+        query.put("rules","{\"mode\":\"or\",\"conditions\":[{\"key\":\"round-1\",\"operator\":\"contains\",\"value\":\"가상\"}]}");
+        query.put("sortBy","[{\"key\":\"foundDate\",\"dir\":\"desc\"}]");
+        saved.put("saved",Map.of("query",query,"columns",Map.of(),"member",Map.of("id","M1","name","가상 담당자")));
+        var accepted=writer.json(writer.put(BASE+"/views",Map.of("revision","default","views",List.of(saved))).andExpect(status().isOk()));
+        query.put("rules","{\"mode\":\"or\",\"conditions\":[{\"key\":\"permissions\",\"operator\":\"is\",\"value\":\"ALL\"}]}");
+        writer.put(BASE+"/views",Map.of("revision",accepted.path("revision").asText(),"views",List.of(saved))).andExpect(status().isBadRequest());
+        writer.get(BASE+"/views").andExpect(jsonPath("$.revision").value(accepted.path("revision").asText()));
+    }
+
+    @Test void sharedFiltersCannotPersistRawPhonesInAnyTextChoiceOrAdvancedCondition() throws Exception {
+        var writer=loggedInAdmin();String phone="010-0000-0000";
+        for(String key:List.of("callResult","residence","round-1","phone")) {
+            var view=new LinkedHashMap<String,Object>(view("custom-phone","가상 공용 번호 보호"));
+            view.put("saved",Map.of("query",Map.of(),"columns",Map.of(key,Map.of("values",List.of(phone),"exclude",false))));
+            var response=writer.put(BASE+"/views",Map.of("revision","default","views",List.of(view))).andExpect(status().isBadRequest());
+            assertThat(response.andReturn().getResponse().getContentAsString()).doesNotContain(phone);
+        }
+        for(String key:List.of("notes","manpikInfo","residence","round-1")) {
+            var view=new LinkedHashMap<String,Object>(view("custom-phone","가상 공용 조건 보호"));
+            String rule=TestClient.mapper().writeValueAsString(Map.of("mode","and","conditions",List.of(Map.of("key",key,"operator","contains","value",phone))));
+            view.put("saved",Map.of("query",Map.of("rules",rule),"columns",Map.of()));
+            writer.put(BASE+"/views",Map.of("revision","default","views",List.of(view))).andExpect(status().isBadRequest());
+        }
+        assertThat(preferences.read(CallingNotionPreferencesService.VIEWS)).isNull();
+    }
+
+    private static Map<String,Object> view(String key,String label) {
+        var saved=new LinkedHashMap<String,Object>();saved.put("query",Map.of("district","R1\u001fD1","sort","foundDate","dir","desc","trash",false));
+        saved.put("columns",Map.of("round-1",Map.of("exclude",true,"values",List.of(""))));saved.put("member",null);
+        return Map.of("key",key,"label",label,"custom",true,"saved",saved,"columnLayout",List.of("targetName","callResult","round-1"));
+    }
+}

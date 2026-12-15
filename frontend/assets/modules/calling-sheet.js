@@ -6,8 +6,9 @@ import { createRoundAttempts } from './calling-sheet-attempts.js';
 import { createColumnFilters } from './calling-sheet-filters.js';
 import { openMemberPicker, useMemberPickerStyles } from './member-picker.js';
 import { createCallingMobile } from './calling-sheet-mobile.js';
-import { createNotionState, createNotionViewLibrary, notionColor, notionColumnsFor, notionViews } from './calling-notion-views.js';
+import { createNotionState, loadNotionViewLibrary, notionColor, notionColumnsFor, notionViews } from './calling-notion-views.js';
 import { createNotionToolbar } from './calling-notion-toolbar.js';
+import { createResultOptions, createResultSelect } from './calling-result-select.js';
 
 const BASE = '/api/programs/callingSheet';
 const REMARKS_LABEL = '비고';
@@ -105,6 +106,10 @@ export async function mount(ctx, { notion = false } = {}) {
   }
   root.append(notice('info', '콜링시트 설정을 불러오는 중입니다.'));
   const [opts,calendar] = await Promise.all([ctx.api.get(`${BASE}/options`),ctx.api.get('/api/auth/calendar').catch(()=>({}))]);
+  const [viewLibrary,resultOptions] = notion ? await Promise.all([
+    loadNotionViewLibrary({api:ctx.api,columnKeys:NOTION_COLUMN_KEYS}),
+    createResultOptions({api:ctx.api,initial:opts.results}),
+  ]) : [null,null];
   opts.sortKeys = opts.sortKeys.filter(key => notion || key !== 'assignedUserName');
   const sameDayFirst = rounds => [...rounds].sort((a,b) => Number(b.code === '001') - Number(a.code === '001'));
   opts.defaultRounds = sameDayFirst(opts.defaultRounds);
@@ -192,10 +197,6 @@ export async function mount(ctx, { notion = false } = {}) {
     { key: 'all', label: '전체 콜링' }, mineView,
   ];
   const builtinViews = [...mainViews];
-  let viewStorage;
-  try { viewStorage = localStorage; } catch {}
-  const viewLibrary = notion ? createNotionViewLibrary({ accountId:ctx.me?.accountId,
-    libraryId:ctx.me?.libraryId || '', storage:viewStorage, columnKeys:NOTION_COLUMN_KEYS }) : null;
   if (viewLibrary) mainViews.push(...viewLibrary.list());
   const columnLayouts = ctx.viewState?.get('notion-column-layouts-v1', {}) || {};
   if (notion) for (const view of builtinViews) {
@@ -423,6 +424,8 @@ export async function mount(ctx, { notion = false } = {}) {
   let worksheetFresh = true;
   let mobileWorkspace;
   const attempts = opts.roundResultsEnabled ? createRoundAttempts({ ctx, opts, root,
+    compactHistory: notion,
+    createResultControl: notion ? (value,label) => createResultSelect({root,store:resultOptions,value,label,required:true}) : null,
     saveImmediately: () => notion || narrowScreen.matches,
     inlineHistory: () => narrowScreen.matches,
     saveRow: row => persist(row.id), afterSaved: row => mobileWorkspace?.afterSaved(row),
@@ -638,10 +641,13 @@ export async function mount(ctx, { notion = false } = {}) {
     { ...baseColumns.get('callResult'), label: '콜링 결과', render: row => {
       if (opts.canWrite && !row.deleted) {
         const editor = editable('callResult','콜링 결과','text',100).render(row);
-        editor.placeholder = '결과 선택 또는 입력';
-        editor.title = '구역자체콜링 등 일반 결과를 직접 입력합니다.';
-        const history = attempts ? button('이력 ' + (row.attemptCount || 0) + '건', event =>
+        const history = attempts ? button('', event =>
           attempts.history(row,event.currentTarget), 'notion-result-history') : null;
+        if (history) {
+          history.append(icon('clock'),h('span',{text:String(row.attemptCount || 0)}));
+          history.setAttribute('aria-label',`${row.targetName} 콜링 이력 ${row.attemptCount || 0}건`);
+          history.title = `전체 콜링 이력 ${row.attemptCount || 0}건`;
+        }
         return h('div',{class:'notion-result-editor'},editor,history);
       }
       if (!attempts) return notionTag(row.callResult);
@@ -680,23 +686,25 @@ export async function mount(ctx, { notion = false } = {}) {
     clear(notionViewsHost).append(viewGroup('빠른 조회', mainViews, false));
     activate(activeView);
   }
-  function saveNotionView(name, asNew) {
+  async function saveNotionView(name, asNew) {
+    if (parameters(readFilters()).toString().length > 6000)
+      throw Error('필터 조건이 너무 깁니다. 조건이나 선택한 값을 줄여 주세요.');
     const columnLayout = notionColumnsFor(activeView,notionColumns).map(column => column.key);
-    const saved = viewLibrary.save(name,{...notionState.snapshot(selectedMember),columnLayout},
+    const saved = await viewLibrary.save(name,{...notionState.snapshot(selectedMember),columnLayout},
       !asNew && activeView.custom ? activeView.key : undefined);
     refreshNotionViews(saved.key,true);
-    ctx.toast('보기를 저장했습니다. 이 브라우저에서 다시 사용할 수 있습니다.','success');
+    ctx.toast('공용 보기를 저장했습니다. 같은 자료실에서 함께 사용할 수 있습니다.','success');
   }
-  function setNotionColumns(keys) {
+  async function setNotionColumns(keys) {
     if (!Array.isArray(keys) || !keys.length || keys.some(key => !NOTION_COLUMN_KEYS.includes(key))) return;
-    activeView.columnLayout = [...new Set(keys)];
-    if (activeView.custom) {
-      Object.assign(activeView,viewLibrary.save(activeView.label,
-        {...notionState.snapshot(selectedMember),columnLayout:activeView.columnLayout},activeView.key));
-    } else {
-      columnLayouts[activeView.key] = activeView.columnLayout;
-      ctx.viewState?.set('notion-column-layouts-v1',columnLayouts);
-    }
+    if (parameters(readFilters()).toString().length > 6000)
+      throw Error('필터 조건이 너무 깁니다. 조건이나 선택한 값을 줄여 주세요.');
+    const columnLayout = [...new Set(keys)];
+    // Preview display changes locally; the explicit shared Save publishes the
+    // chosen columns together with the filter/sort snapshot to every reader.
+    activeView.columnLayout = columnLayout;
+    columnLayouts[activeView.key] = activeView.columnLayout;
+    ctx.viewState?.set('notion-column-layouts-v1',columnLayouts);
     if (visibleResult) renderList(visibleResult,null,gridPosition());
   }
   if (notion) {
@@ -704,8 +712,10 @@ export async function mount(ctx, { notion = false } = {}) {
       chooseMember, clearMember: () => { selectedMember = null; }, getMember: () => selectedMember,
       views: mainViews, getView: () => activeView, activate, today, calendar, canDelete,
       viewLibrary: {getViews:()=>mainViews,saveCurrent:saveNotionView,
-        renameCurrent:name=>{viewLibrary.rename(activeView.key,name);refreshNotionViews();},
-        deleteCurrent:()=>{viewLibrary.remove(activeView.key);refreshNotionViews('all');},
+        get writable(){return viewLibrary.writable;},
+        refreshViews:async()=>{await viewLibrary.refresh();refreshNotionViews();},
+        renameCurrent:async name=>{await viewLibrary.rename(activeView.key,name);refreshNotionViews();},
+        deleteCurrent:async()=>{await viewLibrary.remove(activeView.key);refreshNotionViews('all');},
         getColumns:()=>({columns:notionColumns.map(({key,label})=>({key,label})),
           visible:notionColumnsFor(activeView,notionColumns).map(column=>column.key)}),
         setColumns:setNotionColumns} });
@@ -741,15 +751,21 @@ export async function mount(ctx, { notion = false } = {}) {
         if (!fields || !Object.hasOwn(fields, key)) return original;
         return controlValue(fields[key]);
       };
-      const control = status ? statusSelect(row[key])
-        : date ? input('date') : key === 'notes' ? notesInput() : input('text', { maxlength: max, list, autocomplete: 'off' });
+      const picker = notion && key === 'callResult' ? createResultSelect({root,store:resultOptions,
+        value:currentValue(),label:row.targetName+' '+label}) : null;
+      const control = picker ? picker.control : status ? statusSelect(row[key])
+        : date ? input('date') : key === 'notes' ? notesInput() : notion && key === 'manpikInfo'
+          ? h('textarea',{class:'calling-sheet-notes-input',rows:1,maxlength:max,value:currentValue()})
+          : input('text', { maxlength: max, list, autocomplete: 'off' });
       control.classList.add('calling-sheet-inline-input');
       control.setAttribute('aria-label', row.targetName + ' ' + label);
       control.value = currentValue();
+      if (picker) picker.value = currentValue();
       control.addEventListener(status ? 'change' : 'input', () => {
         const draft = draftFor(row);
         if (!draft) {
-          control.value = currentValue();
+          if (picker) picker.value = currentValue();
+          else control.value = currentValue();
           return;
         }
         const next = control.value;
@@ -757,7 +773,16 @@ export async function mount(ctx, { notion = false } = {}) {
         else draft.fields[key] = date && next ? next + 'T00:00:00' : next || null;
         changed(row, draft);
       });
-      return control;
+      if (notion && ['notes','manpikInfo'].includes(key)) {
+        const grow = () => {
+          if (!control.isConnected) return;
+          control.style.height='auto';
+          control.style.height=control.scrollHeight+'px';
+        };
+        control.addEventListener('input',grow);
+        requestAnimationFrame(grow);
+      }
+      return picker?.element || control;
     }};
   }
 
@@ -812,7 +837,7 @@ export async function mount(ctx, { notion = false } = {}) {
   function renderList(result, focusTarget, scroll) {
     visibleResult = result;
     const columns = notion ? notionColumnsFor(activeView, notionColumns)
-      .map(column => ({...column,pixels:Math.max(column.key.startsWith('round-') ? 220 : column.key === 'callResult' ? 180 : 0,
+      .map(column => ({...column,pixels:Math.max(column.key.startsWith('round-') ? 235 : column.key === 'callResult' ? 200 : 0,
         density === 'compact' ? column.pixels : Math.round(column.pixels * 1.2))}))
       : [...primary, ...extra,...management];
     const pageCount = Math.max(1, Math.ceil(result.total / result.size));
@@ -847,7 +872,7 @@ export async function mount(ctx, { notion = false } = {}) {
       page = 1;
       void load('sort', gridPosition());
     }, headerFilters);
-    if (!summary && notion) grid.dataset.tableKey = 'calling-sheet-notion-grid-v3-' + encodeURIComponent(activeView.key)
+    if (!summary && notion) grid.dataset.tableKey = 'calling-sheet-notion-grid-v4-' + encodeURIComponent(activeView.key)
       + (activeView.columnLayout ? '-layout-' + activeView.columnLayout.join(',') : '');
     // Keep the user's normal column widths/order intact; compact view has its
     // own saved sizing so an old wide column cannot defeat the smaller view.
@@ -1138,12 +1163,13 @@ export async function mount(ctx, { notion = false } = {}) {
   function showAssignments(row) {
     const owner = accountChoices(row.assignedUserId, '미배정');
     const status = statusSelect(row.callStatus);
-    const result = input('text', { maxlength: 100, list: 'calling-sheet-results', value: row.callResult || '' });
+    const resultPicker = notion ? createResultSelect({root,store:resultOptions,value:row.callResult || '',label:'콜링 결과 직접 입력'}) : null;
+    const result = resultPicker?.control || input('text', { maxlength: 100, list: 'calling-sheet-results', value: row.callResult || '' });
     const notes = notesInput(row.notes || '');
     const confirmed = input('date', { value: (row.manpikConfirmedAt || '').slice(0, 10) });
     const info = input('text', { maxlength: 1000, value: row.manpikInfo || '' });
     assignmentForm(`${row.targetName} 상세 수정`, [...(attempts ? [] : [field('콜링 상태', status)]),
-      field('콜링 결과 직접 입력',result,'구역자체콜링 등 일반 결과를 입력합니다.'),
+      field('콜링 결과 직접 입력',resultPicker?.element || result,'구역자체콜링 등 일반 결과를 선택합니다.'),
       field('콜링 담당', owner), readonlyRemarks(row.applicationRemarks), field('콜링 특이사항', notes),
       field('만픽 확정 날짜', confirmed), field('만픽 정보', info)], async () => {
       const patch = { rowVersion: row.rowVersion };

@@ -34,6 +34,7 @@ import com.smoa.afterreport.AfterReportIngressMapper;
 import com.smoa.analysis.AnalysisMapper;
 import com.smoa.analytics.StageFlowMapper;
 import com.smoa.callingsheet.persistence.CallingSheetMapper;
+import com.smoa.callingsheet.persistence.CallingNotionPreferencesMapper;
 import com.smoa.dailyevangelism.DailyEvangelismMapper;
 import com.smoa.districtreport.DistrictDailyReportMapper;
 import com.smoa.intake.persistence.YeobeakApplicationMapper;
@@ -64,6 +65,7 @@ class MapperSqlContractTest {
             "mapper/module/AnalyticsMapper.xml", "mapper/module/CallingMapper.xml", "mapper/module/GoalsMapper.xml",
             "mapper/module/ImportsMapper.xml", "mapper/module/OrganizationMapper.xml", "mapper/module/SocialingMapper.xml",
             "mapper/organization/BusinessMapper.xml", "mapper/callingsheet/CallingSheetMapper.xml",
+            "mapper/callingsheet/CallingNotionPreferencesMapper.xml",
             "mapper/analysis/AnalysisMapper.xml", "mapper/settings/SystemSettingsMapper.xml",
             "mapper/afterreport/AfterReportMapper.xml", "mapper/afterreport/AfterReportIngressMapper.xml",
             "mapper/intake/YeobeakIntakeMapper.xml", "mapper/intake/YeobeakApplicationMapper.xml",
@@ -174,7 +176,7 @@ class MapperSqlContractTest {
         }
         assertThat(MapperContractVerifier.CONTRACTS.keySet()).containsExactlyInAnyOrder(ProgramMapper.class,
                 PackageMapper.class, AccountMapper.class, ReferenceMapper.class, RecordsMapper.class, AnalyticsMapper.class,
-                CallingMapper.class, CallingSheetMapper.class, BusinessMapper.class, AnalysisMapper.class,
+                CallingMapper.class, CallingSheetMapper.class, CallingNotionPreferencesMapper.class, BusinessMapper.class, AnalysisMapper.class,
                 SystemSettingsMapper.class, AfterReportMapper.class, AfterReportIngressMapper.class,
                 YeobeakIntakeMapper.class, YeobeakApplicationMapper.class, DailyEvangelismMapper.class,
                 DistrictDailyReportMapper.class, StageFlowMapper.class, StageStrengthMapper.class,

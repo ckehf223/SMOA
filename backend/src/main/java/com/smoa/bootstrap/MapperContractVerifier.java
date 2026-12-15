@@ -16,6 +16,7 @@ import com.smoa.afterreport.AfterReportMapper;
 import com.smoa.analysis.AnalysisMapper;
 import com.smoa.analytics.StageFlowMapper;
 import com.smoa.callingsheet.persistence.CallingSheetMapper;
+import com.smoa.callingsheet.persistence.CallingNotionPreferencesMapper;
 import com.smoa.dailyevangelism.DailyEvangelismMapper;
 import com.smoa.districtreport.DistrictDailyReportMapper;
 import com.smoa.intake.persistence.YeobeakApplicationMapper;
@@ -66,6 +67,7 @@ public class MapperContractVerifier {
             Map.entry(CallingMapper.class, List.of()),
             Map.entry(BusinessMapper.class, List.of()),
             Map.entry(CallingSheetMapper.class, List.of()),
+            Map.entry(CallingNotionPreferencesMapper.class, List.of()),
             Map.entry(YeobeakApplicationMapper.class, List.of()),
             Map.entry(YeobeakIntakeMapper.class, List.of()),
             Map.entry(SystemSettingsMapper.class, List.of()));

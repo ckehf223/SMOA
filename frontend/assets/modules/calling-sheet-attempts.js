@@ -1,4 +1,5 @@
 import { clear, confirmAction, errorMessage, field, h, notice, select } from '../js/ui.js';
+import { icon } from '../js/icons.js';
 
 const BASE = '/api/programs/callingSheet/items';
 const button = (text, onclick, cls = 'btn') => h('button', { type: 'button', class: cls, text, onclick });
@@ -7,7 +8,8 @@ let nextTimeId = 0;
 let nextHistoryId = 0;
 
 export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, setDraft,
-  saveImmediately = () => false, saveRow = async () => false, afterSaved = () => {}, inlineHistory = () => false }) {
+  saveImmediately = () => false, saveRow = async () => false, afterSaved = () => {}, inlineHistory = () => false,
+  createResultControl = null, compactHistory = false }) {
   const rounds = opts.defaultRounds.map(({code, label}) => [code, label]);
   const inlinePanels = new WeakMap();
   function openDialog(title, opener) {
@@ -51,7 +53,8 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
       h('datalist',{id:hoursId},Array.from({length:24},(_,i)=>h('option',{value:String(i).padStart(2,'0'),label:i+'시'}))));
     const timeValue = () => hour.value.trim() ? hour.value.trim().padStart(2,'0')+':00' : '';
     const caller = h('input', { type: 'text', maxlength: 100, required: true, value: previous?.caller || assigned.callerName });
-    const result = h('input', { type: 'text', maxlength: 100, required: true, autocomplete: 'off', value:previous?.result || '', placeholder: '예: 부재, 재통화, 만픽' });
+    const resultPicker = createResultControl?.(previous?.result || '', '콜링 결과');
+    const result = resultPicker?.control || h('input', { type: 'text', maxlength: 100, required: true, autocomplete: 'off', value:previous?.result || '', placeholder: '예: 부재, 재통화, 만픽' });
     const notes = h('textarea', { rows: 3, maxlength: 2000, value:previous?.notes || '', class: 'calling-sheet-attempt-notes', placeholder: '이번 콜링에서 확인한 내용을 입력하세요.' });
     const prior = h('div', { class: 'calling-sheet-attempt-prior' });
     const priorHistory = button(inlineHistory() ? '전체 이력 보기' : '이 차수 이력 보기', event => history(row, event.currentTarget, code), 'btn small');
@@ -122,13 +125,13 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
         ? '결과 저장을 누르면 이 대상자의 변경한 담당과 결과를 함께 저장합니다. 기존 결과는 같은 콜링 기록을 수정합니다.'
         : '입력 적용 후 상단 저장을 누르면 담당과 결과가 함께 저장됩니다. 기존 결과는 같은 콜링 기록을 수정합니다.' })),
     messages, h('div', { class: 'calling-sheet-attempt-fields' }, field('차수', round), field('콜링자', caller),
-      field('콜링 날짜', date), field('콜링 시간', time)), prior, field('콜링 결과', result),
+      field('콜링 날짜', date), field('콜링 시간', time)), prior, field('콜링 결과', resultPicker?.element || result),
     field('이번 콜링 특이사항', notes),
     h('div', { class: 'row calling-sheet-attempt-actions' }, reset,
       pending ? button('미저장 입력 되돌리기',()=>{if(setDraft(row,code,null))dialog.close();}) : null, save, cancel));
     dialog.append(form);
     dialog.showModal();
-    result.focus();
+    (resultPicker || result).focus();
   }
 
   function historyRows(body, visible, all = visible) {
@@ -220,8 +223,14 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
     const manual = latest && (row.callResult || '') !== (latest.result || '');
     const detail = manual ? '직접 입력 결과' : latest ? `${latest.roundLabel} · ${stamp(latest)}`
       : row.callResult ? '기존 결과 · 차수 이력 없음' : '';
-    const trigger = button(`${inlineHistory() ? '전체 이력' : '이력'} ${row.attemptCount || 0}건`,
+    const trigger = button(compactHistory ? '' : `${inlineHistory() ? '전체 이력' : '이력'} ${row.attemptCount || 0}건`,
       event => history(row, event.currentTarget), 'btn small calling-sheet-history-button');
+    if (compactHistory) {
+      trigger.classList.add('notion-result-history');
+      trigger.append(icon('clock'),h('span',{text:String(row.attemptCount || 0)}));
+      trigger.setAttribute('aria-label',`${row.targetName} 콜링 이력 ${row.attemptCount || 0}건`);
+      trigger.title=`전체 콜링 이력 ${row.attemptCount || 0}건`;
+    }
     if (inlineHistory()) trigger.setAttribute('aria-expanded', 'false');
     return h('div', { class: 'calling-sheet-latest-result', title: [row.callResult || '결과 미입력', detail].filter(Boolean).join(' · ') }, h('strong', { text: row.callResult || '결과 미입력' }),
       detail ? h('small', { class: 'muted', text: detail }) : null,

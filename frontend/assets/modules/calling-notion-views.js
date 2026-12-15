@@ -149,19 +149,30 @@ export function createNotionState(store, controls, headerFilters) {
   return {
     snapshot,
     capture(view, member) {
-      queries.set(view.key, snapshot(member));
+      queries.set(view.key, {...snapshot(member),sharedRevision:view.sharedRevision || null});
       store?.set(storageKey, Object.fromEntries(queries));
     },
     restore(view, reset = false) {
-      const saved = (reset ? undefined : queries.get(view.key)) || view.saved;
+      const remembered = reset ? undefined : queries.get(view.key);
+      // A published shared view replaces an older session snapshot when its server revision changes.
+      const saved = view.shared && remembered?.sharedRevision !== view.sharedRevision ? view.saved : remembered || view.saved;
       for (const [key, control] of Object.entries(controls)) {
+        if (control.options && control.querySelectorAll) {
+          for (const option of control.querySelectorAll('[data-notion-shared-condition]')) option.remove();
+        }
         const value = saved?.query?.[key];
         if (control.type === 'checkbox') {
           control.checked = value === true;
           continue;
         }
-        const valid = typeof value === 'string' && value.length <= (control.maxLength > 0 ? control.maxLength : 4000)
-          && (!control.options || [...control.options].some(option => option.value === value));
+        const textValid = typeof value === 'string' && value.length <= (control.maxLength > 0 ? control.maxLength : 4000);
+        if (view.shared && textValid && value && control.options && ![...control.options].some(option => option.value === value)
+            && control.ownerDocument && control.append) {
+          const option = control.ownerDocument.createElement('option');
+          option.value=value;option.textContent='공용 보기 조건';option.disabled=true;
+          option.setAttribute('data-notion-shared-condition','');control.append(option);
+        }
+        const valid = textValid && (!control.options || [...control.options].some(option => option.value === value));
         control.value = valid ? value : defaults[key] || '';
       }
       headerFilters.restore(saved?.columns ?? view.columns);
@@ -170,4 +181,4 @@ export function createNotionState(store, controls, headerFilters) {
   };
 }
 
-export { createNotionViewLibrary } from './calling-notion-preferences.js';
+export { createNotionViewLibrary, loadNotionViewLibrary } from './calling-notion-preferences.js';
