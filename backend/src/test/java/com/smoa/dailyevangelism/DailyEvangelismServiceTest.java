@@ -302,9 +302,11 @@ class DailyEvangelismServiceTest {
         t=service.update(district,id,new UpdateTargetRequest("2026-11-28","R1","D1",null,"가상 탈락",t.revision()));
         assertThat(onDay(id,"2026-11-28").reportGroup()).isEqualTo("DROP");
         assertThat(service.context(district,"2026-11-29","R1","D1").targets()).noneMatch(row->row.personId().equals(id));
-        service.restore(district,id,new UpdateTargetRequest("2026-11-28","R1","D1",null,null,t.revision()));
-        assertThat(onDay(id,"2026-11-28").reportGroup()).isEqualTo("NEW");
-        assertThat(onDay(id,"2026-11-29").stageCode()).isEqualTo("MP");
+        String droppedRevision=t.revision();
+        assertThatThrownBy(()->service.restore(district,id,new UpdateTargetRequest("2026-11-28","R1","D1",null,null,droppedRevision)))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("DROPPED_TARGET_REQUIRES_NEW");
+        assertThat(onDay(id,"2026-11-28").reportGroup()).isEqualTo("DROP");
+        assertThat(service.context(district,"2026-11-29","R1","D1").targets()).noneMatch(row->row.personId().equals(id));
     }
 
     private DailyEvangelismData.Target onDay(String id,String date) {

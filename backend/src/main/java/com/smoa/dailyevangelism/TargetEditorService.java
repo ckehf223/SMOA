@@ -80,6 +80,7 @@ public class TargetEditorService {
             var next = Objects.toString(input.get(field),"");
             if (!prior.isEmpty() && !prior.equals(day.toString()) || !next.isEmpty() && !next.equals(day.toString()))
                 throw ApiException.badRequest("INVALID_REPORT_DATE","선택한 일보 날짜의 단계 도달일만 수정할 수 있습니다.");
+            if(old!=null && "DROPPED".equals(old.status()) && !next.isEmpty() && !next.equals(prior))throw DailyEvangelismRules.newSubmissionRequired();
             values.put(field,next);
         }
         for (String field : List.of("stageApplyDate","returnDate","failDate")) {
@@ -91,8 +92,9 @@ public class TargetEditorService {
         }
         boolean wasDropped = old != null && "DROPPED".equals(old.status());
         boolean isDropped = values.containsKey("failDate") ? !values.get("failDate").isEmpty() : wasDropped;
+        if(wasDropped && !isDropped)throw DailyEvangelismRules.newSubmissionRequired();
         if (isDropped && values.containsKey("stageCode") && old != null)
-            throw ApiException.badRequest("INVALID_TARGET_CHANGE","탈락한 대상자는 복귀 후 단계를 변경해 주세요.");
+            throw DailyEvangelismRules.newSubmissionRequired();
         if (input.containsKey("dropReason"))
             values.put("dropReason",DailyEvangelismRules.dropReason(input.get("dropReason"),isDropped));
         if (isDropped && !wasDropped && DailyEvangelismRules.blank(values.get("dropReason")))
@@ -188,19 +190,23 @@ public class TargetEditorService {
         if(changeStage)fields.putAll(daily.rollbackFields(key,stageDay,id,java.util.Objects.toString(before.get("stageCode"),""),requestedStage,before,false));
         if(peopleOnlyStage) daily.requireNotFinalized(grant,key,stageDay);
         LocalDate priorDrop = DailyEvangelismRules.storedDate(before.get("failDate"));
+        LocalDate terminal=id==null?null:records.firstDropDate(id);
+        // A legacy return may have cleared the current column; the first dropout still closes the identity.
+        if(priorDrop==null)priorDrop=terminal;
+        if(terminal!=null)for(var milestone:MILESTONES) {
+            if(!fields.containsKey(milestone))continue;
+            var previous=DailyEvangelismRules.storedDate(before.get(milestone));
+            var next=DailyEvangelismRules.storedDate(fields.get(milestone));
+            if(next!=null && !next.equals(previous) && !next.isBefore(terminal))throw DailyEvangelismRules.newSubmissionRequired();
+        }
         LocalDate nextDrop = !input.containsKey("failDate") ? priorDrop : DailyEvangelismRules.blank(input.get("failDate")) ? null :
                 DailyEvangelismRules.date(input.get("failDate"),false);
         LocalDate returnDay = null;
         if (priorDrop != null && nextDrop == null) {
-            returnDay = DailyEvangelismRules.blank(input.get("returnDate")) ? day : DailyEvangelismRules.date(input.get("returnDate"),false);
-            if (returnDay.isBefore(priorDrop) || returnDay.isAfter(day))
-                throw ApiException.badRequest("INVALID_RETURN_DATE","복귀일은 탈락일부터 보고일까지여야 합니다.");
-            if (changeStage && stageDay.isBefore(returnDay))
-                throw ApiException.badRequest("INVALID_TARGET_DATE","단계 상신일은 복귀일부터 보고일까지여야 합니다.");
+            throw DailyEvangelismRules.newSubmissionRequired();
         }
         boolean dateChanged = !Objects.equals(priorDrop,nextDrop);
-        if (id != null && dateChanged && nextDrop != null) daily.requireAfterReturn(id,nextDrop);
-        if (id != null && changeStage && returnDay == null) daily.requireAfterReturn(id,stageDay);
+        if (id != null && changeStage && returnDay == null) daily.requireOpenForStage(id,stageDay);
         String priorReason = Objects.toString(before.get("dropReason"),"");
         String nextReason = !input.containsKey("dropReason") ? priorReason :
                 DailyEvangelismRules.dropReason(input.get("dropReason"),false);
@@ -208,7 +214,7 @@ public class TargetEditorService {
         if (dateChanged && nextDrop != null && (nextDrop.isAfter(day) || found != null && nextDrop.isBefore(found)))
             throw ApiException.badRequest("INVALID_DROPOUT_DATE","탈락일은 찾B 날짜부터 보고일까지여야 합니다.");
         if (changeStage && priorDrop != null && nextDrop != null)
-            throw ApiException.conflict("TARGET_ALREADY_DROPPED","탈락한 대상자는 진행으로 복귀한 뒤 단계를 변경할 수 있습니다.");
+            throw DailyEvangelismRules.newSubmissionRequired();
         var changedDays = new java.util.TreeSet<LocalDate>();
         LocalDate oldFound=DailyEvangelismRules.storedDate(before.get("findDate"));
         boolean peopleOnlyMilestones = peopleEdit && fields.keySet().stream().anyMatch(PEOPLE_MILESTONES::contains);

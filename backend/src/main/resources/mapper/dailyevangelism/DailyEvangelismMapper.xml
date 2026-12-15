@@ -375,6 +375,27 @@
          ORDER BY LOG_ID DESC LIMIT 1
     </select>
 
+    <!-- A dropout terminates this identity even when legacy return or duplicate-drop logs remain. -->
+    <sql id="firstDropDateValue">
+        <choose>
+            <when test="journalAvailable">
+                NULLIF(LEAST(COALESCE(NULLIF(p.FAIL_DATE,''),'99991231'),COALESCE((
+                    SELECT MIN(termination.BASE_DATE) FROM DAILY_EVANGELISM_TARGET_LOG termination
+                     WHERE termination.PERSON_ID=p.PERSON_ID AND termination.EVENT_KIND='DROP'
+                ),'99991231')),'99991231')
+            </when>
+            <otherwise>NULLIF(p.FAIL_DATE,'')</otherwise>
+        </choose>
+    </sql>
+    <select id="firstDropDate" resultType="string">
+        SELECT <include refid="firstDropDateValue"/> FROM PERSON_MSTR p WHERE p.PERSON_ID=#{personId}
+    </select>
+    <select id="firstDropDates" resultType="map">
+        SELECT p.PERSON_ID AS personId,<include refid="firstDropDateValue"/> AS firstDropDate
+          FROM PERSON_MSTR p WHERE p.PERSON_ID IN
+          <foreach collection="personIds" item="id" open="(" close=")" separator=",">#{id}</foreach>
+    </select>
+
     <select id="currentDropLog" resultType="long">
         SELECT LOG_ID FROM DAILY_EVANGELISM_TARGET_LOG
          WHERE PERSON_ID = #{personId} AND EVENT_KIND = 'DROP' AND BASE_DATE = #{priorDropDate}
@@ -384,7 +405,7 @@
     <update id="correctDropLog">
         UPDATE DAILY_EVANGELISM_TARGET_LOG SET BASE_DATE = #{dropDate}, FAIL_RSN = NULLIF(#{dropReason},''),
                SYS_MUSR_ID = #{stamp.userId}, SYS_MUSR_IP = #{stamp.ip}, SYS_MUSR_DTTM = #{stamp.utcNow}
-         WHERE PERSON_ID = #{personId} AND LOG_ID = #{logId} AND EVENT_KIND = 'DROP'
+         WHERE PERSON_ID = #{personId} AND BASE_DATE = #{priorDropDate} AND EVENT_KIND = 'DROP'
     </update>
 
     <update id="saveDropout">
@@ -449,13 +470,20 @@
                     ELSE l.FIND_DATE END AS findDate, l.TYPE1 AS type1, l.TYPE2 AS type2,
                p.MP_DATE AS manpikDate,p.CA_DATE AS findADate,p.HB_DATE AS habBDate,p.HA_DATE AS habADate,
                p.YD_DATE AS youngTtaDate,p.BS_DATE AS bokshinDate,p.SC_DATE AS cardReceivedDate,p.SD_DATE AS centerRegisteredDate,
-               CASE WHEN p.PERSON_ID IS NOT NULL THEN 1 ELSE 0 END AS authoritativeStageDates,p.STATUS_CODE AS canonicalStage
+               CASE WHEN p.PERSON_ID IS NOT NULL THEN 1 ELSE 0 END AS authoritativeStageDates,p.STATUS_CODE AS canonicalStage,
+               <include refid="firstDropDateValue"/> AS firstDropDate
           FROM DAILY_EVANGELISM_TARGET_LOG l
           LEFT JOIN PERSON_MSTR p ON p.PERSON_ID=l.PERSON_ID
          WHERE l.ORG_MSTR_CODE = #{regionCode} AND l.ORG_CODE = #{districtCode}
            <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="l.PERSON_ID"/></include>
            AND <include refid="effectiveChangeDate"/> BETWEEN #{from} AND #{to}
            AND (l.EVENT_KIND &lt;&gt; 'STAGE' OR l.TO_STAGE IS NOT NULL)
+           AND (l.EVENT_KIND='DROP' OR NOT EXISTS (
+               SELECT 1 FROM DAILY_EVANGELISM_TARGET_LOG closed
+                WHERE closed.PERSON_ID=l.PERSON_ID AND closed.EVENT_KIND='DROP'
+                  AND (closed.BASE_DATE &lt; <include refid="effectiveChangeDate"/>
+                       OR closed.BASE_DATE = <include refid="effectiveChangeDate"/> AND closed.LOG_ID &lt; l.LOG_ID)
+           ))
            AND (l.EVENT_KIND &lt;&gt; 'DROP' OR NOT EXISTS (
                SELECT 1 FROM DAILY_EVANGELISM_TARGET_LOG newer
                 WHERE newer.PERSON_ID = l.PERSON_ID AND newer.BASE_DATE = l.BASE_DATE
@@ -471,7 +499,7 @@
             UNION ALL SELECT 6, 'STAGE', 'BS' UNION ALL SELECT 7, 'STAGE', 'SC'
             UNION ALL SELECT 8, 'STAGE', 'SD' UNION ALL SELECT 9, 'DROP', NULL
         ), snapshots AS (
-            SELECT p.PERSON_ID, p.NAME, p.EMPL_ID, p.FIND_DATE, p.TYPE1, p.TYPE2, p.STATUS_CODE, p.FAIL_RSN,
+            SELECT p.PERSON_ID, p.NAME, p.EMPL_ID, p.FIND_DATE, p.TYPE1, p.TYPE2, p.STATUS_CODE, p.FAIL_RSN, p.FAIL_DATE,
                    <if test="introducerCodes">p.INTRO_ORG_MSTR_CODE, p.INTRO_ORG_CODE,</if>
                    <if test="introducerNames">p.INTRO_ORG_NAME, p.INTRO_DISTRICT_NAME,</if>
                    <if test="introducerEmployeeName">p.INTRO_EMPL_NAME,</if>
@@ -486,7 +514,7 @@
                CASE WHEN p.eventKind = 'DROP' THEN p.STATUS_CODE ELSE NULL END AS fromStage,
                p.stage AS toStage, CASE WHEN p.eventKind = 'DROP' THEN p.FAIL_RSN ELSE NULL END AS dropReason,
                <include refid="introducerName"/> AS employeeName, r.BAN_CODE AS className, p.FIND_DATE AS findDate,
-               p.TYPE1 AS type1, p.TYPE2 AS type2
+               p.TYPE1 AS type1, p.TYPE2 AS type2, <include refid="firstDropDateValue"/> AS firstDropDate
           FROM snapshots p
           LEFT JOIN PSMSTR r ON r.EMPL_ID = p.EMPL_ID AND (r.EFF_DATE_FROM = (
                SELECT MAX(e.EFF_DATE_FROM) FROM PSMSTR e

@@ -114,7 +114,8 @@
 | `GET /api/programs/people/options` | 단계 목록, 상태, **내 범위의 구역 선택지** |
 | `GET/POST /api/programs/people/items`, `GET/PUT/DELETE .../items/{id}` | 대상자 조회(필터: regionCode,districtCode,stageId,status,q,includeDeleted)·등록·수정·소프트 삭제 |
 | `POST .../items/{id}/stage` `{stageId,effectiveDate?,reason?}` | 단계 이동(이력 기록) |
-| `POST .../items/{id}/dropout`, `.../return` `{effectiveDate,reason?}` | 탈락·복귀(이력 기록) |
+| `POST .../items/{id}/dropout` `{effectiveDate,reason?}` | 탈락(이력 기록). 탈락한 건은 종료되며 다시 진행하려면 새 건으로 등록 |
+| `POST .../items/{id}/return` | 기존 탈락 건의 복귀는 409 `DROPPED_TARGET_REQUIRES_NEW`로 거부 |
 | `POST .../items/{id}/undelete` | 삭제 취소(이력 기록) |
 | `GET /api/programs/people/export/items.xlsx` | 대상자 엑셀(범위 내, 연락처 열 없음, 수식 문자 무력화) — export 권한 |
 | `GET/POST /api/programs/activities/items`, `GET/PUT/DELETE .../items/{id}` | 활동 기록(대상자의 구역 범위를 따름) |
@@ -140,6 +141,10 @@ local/prod 는 아래 Mapper 인터페이스의 **모든 메서드**에 대응�
 ### 구역 범위 자료(업무 테이블) 계약
 
 업무 Repository 는 `ScopedRepository<T extends DistrictScoped, ID>` 를 구현하고 구역은 `DistrictKey(regionCode, districtCode)` 로 식별한다. SQL 은 `DataScope` 를 WHERE 에 반영해야 한다: `ALL` 이면 조건 없음, `ORG` 이면 **(지역코드, 구역코드) 쌍** IN 조건이며 **집합이 비면 항상 0건**. `ScopeEnforcer` 가 저장소 결과를 다시 걸러내므로 이중 방어다. 연락처 원문·암호문은 일반 API 응답·로그·변경 이력에 넣지 않는다(끝 네 자리만).
+
+### 전도일보 탈락 및 재상신
+
+전도일보의 대상자 건은 최초 유효 탈락일에 종료된다. 탈락 당일에는 탈락으로 표시하고 다음 날의 대상자 목록·변경내역·내보내기에 같은 건을 다시 반영하지 않는다. 기간 집계에는 해당 기간 안의 최초 탈락을 한 번 반영한다. 같은 대상자 ID의 복귀, 탈락일 공란 전환, 탈락 후 단계 상신은 `DROPPED_TARGET_REQUIRES_NEW`로 거부하며, 다시 진행할 때는 새 대상자 ID로 신규 등록·재상신한다. 탈락일·사유 정정은 기존 권한과 확정일 제한 안에서 허용한다. 구역 보류함의 재상신은 별도 새 대상자를 생성하는 흐름을 유지한다. 과거 잘못 저장된 복귀·중복 탈락·임시 변경도 종료된 건을 되살리지 않으며 저장된 확정 문서 원본은 변경하지 않는다.
 
 ### 지역 전도일보 텍스트
 

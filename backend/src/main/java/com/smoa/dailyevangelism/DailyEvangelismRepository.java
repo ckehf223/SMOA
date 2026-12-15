@@ -56,6 +56,13 @@ interface DailyEvangelismRepository {
 
     LocalDate latestReturnDate(long personId);
 
+    LocalDate firstDropDate(long personId);
+    default Map<String,LocalDate> firstDropDates(List<Long> personIds) {
+        var dates=new java.util.HashMap<String,LocalDate>();
+        for(var id:personIds) { var date=firstDropDate(id); if(date!=null)dates.put(Long.toString(id),date); }
+        return Map.copyOf(dates);
+    }
+
     void saveDropout(Map<String, Object> values);
 
     Person updateTarget(TargetChange input, AuditStamp stamp);

@@ -74,6 +74,7 @@ public class DailyReportDraftService {
         var reportScope=new ReportScope(new DistrictKey(region,district),current.date());
         var edits=historicalConfirmation || current.confirmed() && !grant.superAdmin()
                 ? List.<DraftEdit>of() : records.draft(reportScope.district(),current.date());
+        edits=applicableEdits(current.date(),edits);
         var projected=overlay(current,edits);
         var baselines=records.baselines(reportScope.district(),current.date());
         var changed=new ArrayList<String>();
@@ -98,12 +99,15 @@ public class DailyReportDraftService {
         return context.confirmed() && DailyEvangelismService.beforeLatestConfirmation(context.date(),context.latestConfirmedDate());
     }
 
-    private static Context overlay(Context context, List<DraftEdit> edits) {
+    private Context overlay(Context context, List<DraftEdit> edits) {
+        edits=applicableEdits(context.date(),edits);
         if (edits.isEmpty()) return context;
         var targets = new LinkedHashMap<String,Target>();
         for (var target : context.targets()) targets.put(target.personId(),target);
         for (var edit : edits) {
             var target = edit.target();
+            var existing=targets.get(target.personId());
+            if(existing!=null && "DROPPED".equals(existing.status()) && !"DROPPED".equals(target.status()))continue;
             if (target.teacher()==null) {
                 var previous = targets.get(target.personId());
                 target = target.withTeacher(edit.values().getOrDefault("teacher",previous==null ? null : previous.teacher()));
@@ -115,6 +119,21 @@ public class DailyReportDraftService {
                 context.stages(),pending,context.type1Options(),context.activityOptions(),context.confirmed(),
                 edits.stream().map(edit -> edit.target().personId()).distinct().toList(),context.writable(),
                 context.changedTargets(),context.latestConfirmedDate());
+    }
+
+    private List<DraftEdit> applicableEdits(LocalDate day,List<DraftEdit> edits) {
+        var dates=records.firstDropDates(edits.stream().map(DraftEdit::id).filter(id->id>0).distinct().toList());
+        var accepted=new ArrayList<DraftEdit>();
+        var closed=new java.util.HashSet<String>();
+        for(var edit:edits) {
+            if(edit.action()==DraftAction.RETURN)continue;
+            var terminal=dates.get(edit.target().personId());
+            if(terminal!=null && terminal.isBefore(day))continue;
+            if((day.equals(terminal) || closed.contains(edit.target().personId())) && !"DROPPED".equals(edit.target().status()))continue;
+            accepted.add(edit);
+            if("DROPPED".equals(edit.target().status()))closed.add(edit.target().personId());
+        }
+        return List.copyOf(accepted);
     }
 
     @Transactional(isolation=Isolation.READ_COMMITTED)
@@ -229,6 +248,7 @@ public class DailyReportDraftService {
     @Transactional(isolation=Isolation.READ_COMMITTED)
     public Target change(AccessGrant grant,String rawId,UpdateTargetRequest input,boolean restore) {
         var scope = editable(grant,input.date(),input.regionCode(),input.districtCode());
+        if(restore)throw DailyEvangelismRules.newSubmissionRequired();
         var edits = records.draft(scope.district(),scope.day());
         long id;
         try { id = Long.parseLong(rawId); }
@@ -361,6 +381,7 @@ public class DailyReportDraftService {
                     && request.districtCode().equals(scope.district().districtCode()))
                     .map(DailyDeletionData.Request::personId).collect(java.util.stream.Collectors.toSet());
             var edits = allEdits.stream().filter(edit -> !pendingIds.contains(edit.target().personId())).toList();
+            edits=applicableEdits(scope.day(),edits);
             var master = daily.context(grant,input.date(),input.regionCode(),input.districtCode());
             var live = new HashMap<String,String>();
             var projected = new HashMap<Long,Target>();
@@ -462,7 +483,7 @@ public class DailyReportDraftService {
         boolean wasDropped = before!=null && "DROPPED".equals(before.status());
         boolean dropped = "DROPPED".equals(after.status());
         if (wasDropped && !dropped) {
-            daily.restore(grant,personId,change(scope,id,null,null));
+            throw DailyEvangelismRules.newSubmissionRequired();
         }
         if (before!=null && !Objects.equals(before.stageCode(),after.stageCode())) {
             daily.update(grant,personId,change(scope,id,after.stageCode(),null));

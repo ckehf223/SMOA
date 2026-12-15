@@ -141,19 +141,15 @@ export async function openTargetEditor(ctx, initial, id, refresh) {
     const stage = choices('stageCode', options.stages, originalStage, { disabled: Boolean(originalFailDate), required: true });
     const stageDate = input('stageApplyDate', daily ? date : '', { type: 'date', max: date, readOnly: daily });
     const stageDateField = field('단계 상신일', stageDate, '비우면 기준일을 사용합니다.');
-    const lifecycle = select([['active', '아니오 · 진행'], ['dropped', '예 · 탈락']], originalFailDate ? 'dropped' : 'active');
+    const lifecycle = select([['active', '아니오 · 진행'], ['dropped', '예 · 탈락']], originalFailDate ? 'dropped' : 'active',
+      { disabled: Boolean(originalFailDate) });
     const failDate = input('failDate', originalFailDate || (daily ? date : ''), { type: 'date', max: date, readOnly: daily });
     const failDateField = field('탈락일자 *', failDate);
-    const returnDate = input('returnDate', date, { type: 'date', min: originalFailDate || undefined, max: date, readOnly: daily });
-    const returnDateField = field('복귀일 *', returnDate, '이전 탈락 이력은 보존합니다.');
     function syncDates() {
       stageDateField.hidden = stageDate.disabled = stage.value === originalStage;
       const dropped = lifecycle.value === 'dropped';
       failDateField.hidden = failDate.disabled = !dropped;
       failDate.required = dropped;
-      const returning = !dropped && Boolean(originalFailDate);
-      returnDateField.hidden = returnDate.disabled = !returning;
-      returnDate.required = returning;
     }
     stage.addEventListener('change', syncDates);
     lifecycle.addEventListener('change', syncDates);
@@ -172,7 +168,8 @@ export async function openTargetEditor(ctx, initial, id, refresh) {
           type: 'date', ...(daily ? { min: date, max: date, readOnly: Boolean(person[key] && person[key] !== date) } : {}),
         })))),
       text('dropReason', '탈락 사유', { maxlength: 255 }), text('teacher', '교사', { maxlength: 100 }),
-      field('탈락 여부 *', lifecycle), failDateField, returnDateField,
+      field('탈락 여부 *', lifecycle, originalFailDate
+        ? '탈락한 건은 종료됩니다. 다시 진행하려면 대상자 등록에서 새 건으로 상신해 주세요.' : undefined), failDateField,
       h('div', { class: 'target-editor-full' }, field('메모', h('textarea', {
         name: 'notes', maxlength: 250, rows: 2, text: person.notes || '',
       }))),
@@ -187,6 +184,7 @@ export async function openTargetEditor(ctx, initial, id, refresh) {
       if (!body.stageApplyDate) delete body.stageApplyDate;
       if ((body.dropReason || '') === (person.dropReason || '')) delete body.dropReason;
       const editedFailDate = body.failDate || '';
+      if (originalFailDate && !editedFailDate) throw new Error('탈락한 건은 복귀할 수 없습니다. 새 건으로 등록해 주세요.');
       if (editedFailDate !== originalFailDate) body.failDate = editedFailDate;
       else delete body.failDate;
       if (id && (body.phone || '') === (person.phone || '')) delete body.phone;

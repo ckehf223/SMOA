@@ -380,12 +380,6 @@ export async function mount(ctx) {
     if (kind === 'new' || kind === 'create' || kind === 'edit') {
       return openTargetEditor(ctx,scope,target?.personId,() => load(scope, {keepDraft:true}));
     }
-    if (kind === 'return') {
-      editor(ctx,'대상자 복귀',[h('p',{text:`${scope.date} 일보에서 ${target.name} 대상자를 복귀 처리합니다.`})],
-        () => ctx.api.put(API + '/data/targets/' + encodeURIComponent(target.personId) + '/return',
-          { ...scope, revision:target.revision }), () => load(scope,{ keepDraft:true }),{submitText:'일보에 임시 저장'});
-      return;
-    }
     const dropping = kind === 'drop';
     const alternatives = context.stages.filter(stage => stage.code !== target.stageCode).map(stage => [stage.code, stage.name]);
     const stageControl = dropping ? null : select([['', '단계 선택'], ...alternatives], '', { name: 'stageCode', required: true });
@@ -510,7 +504,7 @@ export async function mount(ctx) {
       const actions = canWrite || requestable ? h('div', { class: 'actions daily-report-target-actions' },
         canWrite ? action('정보 수정', () => editTarget('edit',target), 'small') : null,
         canWrite && !dropped && context.stages.some(({ code }) => code !== target.stageCode) ? action('단계 변경', () => editTarget('stage', target), 'small') : null,
-        canWrite ? (dropped ? action('복귀', () => editTarget('return',target), 'small') : !holdable ? action('탈락', () => editTarget('drop', target), 'small danger') : null) : null,
+        canWrite && !dropped && !holdable ? action('탈락', () => editTarget('drop', target), 'small danger') : null,
         holdable?action('보류',()=>holdTarget(target),'small'):null,
         requestable ? action('삭제',()=>submitDeletion(ctx,scope,target,()=>load(scope,{keepDraft:true})),'small danger') : null) : null;
       const stage = target.stageName ? badge(target.stageName, 'workflow-stage stage-tone-' +
@@ -519,7 +513,8 @@ export async function mount(ctx) {
         changed ? badge('변경됨', 'warn') : null,
         target.introducer ? h('span', { class: 'muted', text: `인도자 ${target.introducer}` }) : null,
         target.findDate ? h('span', { class: 'muted', text: target.findDate }) : null,
-        dropped && target.dropReason ? h('span', { class: 'muted', text: target.dropReason }) : null), actions)];
+        dropped && target.dropReason ? h('span', { class: 'muted', text: target.dropReason }) : null,
+        dropped ? h('span', { class: 'muted', text: '다시 진행하려면 대상자 등록에서 새 건으로 상신해 주세요.' }) : null), actions)];
     });
 
     function filterTargets() {

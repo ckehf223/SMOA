@@ -488,18 +488,18 @@ async function mountPeople(ctx) {
       box.append(h('button', { class: 'btn small', type: 'button', text: '삭제 취소', onclick: run(ctx, () => ctx.api.post(`${base(ctx)}/items/${p.id}/undelete?rowVersion=${p.rowVersion}`), '복구했습니다.', load) }));
       return box;
     }
-    box.append(
+    box.append(...[
       h('button', { class: 'btn small', type: 'button', text: '수정', onclick: () => showForm(p) }),
       h('button', { class: 'btn small', type: 'button', text: '연락처', onclick: () => showPhone(p) }),
-      h('button', { class: 'btn small', type: 'button', text: '단계 이동', onclick: () => showStage(p) }),
+      p.status === 'active' ? h('button', { class: 'btn small', type: 'button', text: '단계 이동', onclick: () => showStage(p) }) : null,
       p.status === 'active'
         ? h('button', { class: 'btn small', type: 'button', text: '탈락', onclick: () => showLifecycle(p, 'dropout', '탈락') })
-        : h('button', { class: 'btn small', type: 'button', text: '복귀', onclick: () => showLifecycle(p, 'return', '복귀') }),
+        : h('span', { class: 'muted', text: '다시 진행하려면 새 건으로 등록해 주세요.' }),
       h('button', {
         class: 'btn small danger', type: 'button', text: '삭제',
         onclick: () => confirmAction(`'${p.name}' 대상자를 삭제할까요? (이력에서 복구할 수 있습니다)`)
           && run(ctx, () => ctx.api.del(`${base(ctx)}/items/${p.id}?rowVersion=${p.rowVersion}`), '삭제했습니다.', load)(),
-      }));
+      })].filter(Boolean));
     return box;
   }
 
@@ -591,15 +591,12 @@ async function mountPeople(ctx) {
     if (!root.isConnected) return;
     const phone = h('input', { type: 'tel', autocomplete: 'off', value: originalPhone, maxlength: 30, placeholder: '010-0000-0000' });
     const wasDropped = person?.status === 'dropped';
-    const lifecycle = select([['active', '아니오 · 진행'], ['dropped', '예 · 탈락']], wasDropped ? 'dropped' : 'active');
+    const lifecycle = select([['active', '아니오 · 진행'], ['dropped', '예 · 탈락']], wasDropped ? 'dropped' : 'active', { disabled: wasDropped });
     const dropoutDate = h('input', { type: 'date', max: today(), value: person?.dropoutDate || '' });
-    const returnDate = h('input', { type: 'date', max: today(), value: today() });
     const dropField = field('탈락일자', dropoutDate);
-    const returnField = field('복귀일', returnDate);
     function syncLifecycle() {
       const dropped = lifecycle.value === 'dropped';
       dropField.hidden = !dropped;
-      returnField.hidden = dropped || !wasDropped;
     }
     lifecycle.addEventListener('change', syncLifecycle);
     syncLifecycle();
@@ -607,7 +604,8 @@ async function mountPeople(ctx) {
       h('div', { class: 'grid2' }, field('구역(지역+구역) *', district), field('단계 *', stage, editing ? '단계는 [단계 이동]으로 바꿉니다.' : ''),
         phone ? field('연락처', phone, '저장 후에는 끝 네 자리만 표시됩니다.') : null),
       nodes,
-      h('div', { class: 'grid2' }, field('탈락 여부', lifecycle), dropField, returnField),
+      h('div', { class: 'grid2' }, field('탈락 여부', lifecycle, wasDropped
+        ? '탈락한 건은 종료됩니다. 다시 진행하려면 새 건으로 등록해 주세요.' : undefined), dropField),
       h('div', { class: 'record-dialog-actions actions' }, h('button', {
         class: 'btn primary', type: 'button', text: '저장',
         onclick: run(ctx, async () => {
@@ -616,7 +614,7 @@ async function mountPeople(ctx) {
           if (!values.name) throw new Error('이름: 필수 항목입니다.');
           const nextDropDate = lifecycle.value === 'dropped' ? dropoutDate.value : '';
           if (lifecycle.value === 'dropped' && !nextDropDate && (!wasDropped || person.dropoutDate)) throw new Error('탈락일자를 입력해 주세요.');
-          if (!returnField.hidden && !returnDate.value) throw new Error('복귀일을 입력해 주세요.');
+          if (wasDropped && lifecycle.value !== 'dropped') throw new Error('탈락한 건은 복귀할 수 없습니다. 새 건으로 등록해 주세요.');
           const [regionCode, districtCode] = district.value.split('|');
           if (editing) {
             // 바뀐 필드만 보낸다(안 보낸 필드는 서버에서 그대로 유지된다). rowVersion 으로 동시 수정 충돌을 막는다.
@@ -626,8 +624,7 @@ async function mountPeople(ctx) {
             }
             if (district.value && district.value !== previousDistrict) { patch.regionCode = regionCode; patch.districtCode = districtCode; }
             if (originalPhone !== phone.value.trim()) patch.phone = phone.value.trim();
-            if (nextDropDate !== (person.dropoutDate || '') || !returnField.hidden) patch.dropoutDate = nextDropDate;
-            if (!returnField.hidden) patch.returnDate = returnDate.value;
+            if (nextDropDate !== (person.dropoutDate || '')) patch.dropoutDate = nextDropDate;
             if (Object.keys(patch).length === 1) { ctx.toast('바뀐 내용이 없습니다.', 'info'); return false; }
             await ctx.api.put(`${base(ctx)}/items/${person.id}/editor`, patch);
           } else {

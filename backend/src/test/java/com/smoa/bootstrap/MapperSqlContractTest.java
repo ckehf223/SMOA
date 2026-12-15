@@ -152,7 +152,11 @@ class MapperSqlContractTest {
         assertThat(sql(prefix + "currentDropLog",Map.of()))
                 .contains("PERSON_ID = ? AND EVENT_KIND = 'DROP' AND BASE_DATE = ?", "ORDER BY LOG_ID DESC LIMIT 1 FOR UPDATE");
         assertThat(sql(prefix + "correctDropLog",Map.of()))
-                .contains("BASE_DATE = ?", "WHERE PERSON_ID = ? AND LOG_ID = ? AND EVENT_KIND = 'DROP'");
+                .contains("BASE_DATE = ?", "WHERE PERSON_ID = ? AND BASE_DATE = ? AND EVENT_KIND = 'DROP'");
+        assertThat(sql(prefix+"firstDropDate",Map.of("journalAvailable",true)))
+                .contains("MIN(termination.BASE_DATE)","termination.EVENT_KIND='DROP'","NULLIF(p.FAIL_DATE,'')");
+        assertThat(sql(prefix+"firstDropDates",Map.of("journalAvailable",false,"personIds",List.of(1L,2L))))
+                .contains("p.PERSON_ID IN ( ? , ? )").doesNotContain("DAILY_EVANGELISM_TARGET_LOG");
         assertThat(sql(prefix + "saveDropout",Map.of())).contains("FAIL_DATE = ?", "FAIL_RSN = NULLIF(?,'')", "WHERE PERSON_ID = ?");
         assertThat(sql(prefix + "listChanges",Map.of())).contains("newer.PERSON_ID = l.PERSON_ID AND newer.BASE_DATE = l.BASE_DATE",
                 "newer.EVENT_KIND = 'DROP' AND newer.LOG_ID > l.LOG_ID", "l.EVENT_KIND <> 'STAGE' OR l.TO_STAGE IS NOT NULL");

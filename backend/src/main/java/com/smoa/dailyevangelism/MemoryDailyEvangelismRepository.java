@@ -72,11 +72,22 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
     }
 
     @Override
+    public synchronized LocalDate firstDropDate(long personId) {
+        var dates=new ArrayList<LocalDate>();
+        var stored=people.get(personId);
+        if(stored!=null && stored.row().failDate()!=null)dates.add(stored.row().failDate());
+        changes.stream().map(StoredChange::change).filter(e->e.personId().equals(Long.toString(personId)) && "DROP".equals(e.action()))
+                .map(Change::date).filter(java.util.Objects::nonNull).forEach(dates::add);
+        return dates.stream().min(LocalDate::compareTo).orElse(null);
+    }
+
+    @Override
     public synchronized void saveDropout(Map<String,Object> values) {
         long id = (long) values.get("personId");
         StoredPerson stored = people.get(id);
         Person p = stored.row();
         LocalDate next = DailyEvangelismRules.storedDate(values.get("dropDate"));
+        if(p.failDate()!=null && next==null)throw DailyEvangelismRules.newSubmissionRequired();
         String reason = (String) values.get("dropReason");
         int current = -1;
         for (int i = changes.size() - 1; p.failDate() != null && i >= 0; i--) {
@@ -87,10 +98,12 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
             }
         }
         if (current >= 0 && next != null) {
-            var existing = changes.get(current);
-            var event = existing.change();
-            changes.set(current,new StoredChange(existing.district(),new Change(next,event.personId(),event.name(),"DROP",
-                    event.fromStage(),null,reason,event.employeeName(),event.className(),event.findDate(),event.type1(),event.type2())));
+            for(int i=0;i<changes.size();i++) {
+                var existing=changes.get(i);var event=existing.change();
+                if(event.personId().equals(Long.toString(id)) && "DROP".equals(event.action()) && p.failDate().equals(event.date()))
+                    changes.set(i,new StoredChange(existing.district(),new Change(next,event.personId(),event.name(),"DROP",
+                            event.fromStage(),null,reason,event.employeeName(),event.className(),event.findDate(),event.type1(),event.type2())));
+            }
         } else if (current < 0 && (next != null || p.failDate() != null)) {
             Map<?,?> snapshot = values.get("priorDropSnapshot") instanceof Map<?,?> previous ? previous : values;
             changes.add(new StoredChange(stored.district(),new Change(next != null ? next : p.failDate(),Long.toString(id),
@@ -285,16 +298,18 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
 
     @Override
     public synchronized Person updateTarget(TargetChange input, AuditStamp stamp) {
+        if(input.restore())throw DailyEvangelismRules.newSubmissionRequired();
         Person before = lockTarget(input.district(), input.date(), input.person().id());
         if (before == null || !before.revision().equals(input.person().revision())) throw DailyEvangelismService.stale();
         boolean drop = input.dropReason() != null;
+        boolean preserveLifecycle=!drop && input.preserveLifecycle();
         LocalDate found = before.findDate() == null && "NEW".equals(before.stageCode())
                 && DailyEvangelismRules.findingStage(input.nextStage())
                 ? input.date() : before.findDate();
         var row = new Person(before.id(), before.employeeId(), before.name(), before.employeeName(), before.className(),
                 drop || input.restore() || input.preserveStage() ? before.stageCode() : input.nextStage(), found,
-                input.preserveLifecycle() || !drop && !input.restore() ? before.failDate() : drop ? input.date() : null,
-                input.preserveLifecycle() || !drop && !input.restore() ? before.failReason() : input.dropReason(), before.source(),
+                preserveLifecycle || !drop && !input.restore() ? before.failDate() : drop ? input.date() : null,
+                preserveLifecycle || !drop && !input.restore() ? before.failReason() : input.dropReason(), before.source(),
                 Long.toString(Long.parseLong(before.revision()) + 1), before.type1(), before.type2(),
                 input.teacher()==null ? before.teacher() : DailyEvangelismRules.blank(input.teacher()) ? null : input.teacher());
         if (input.teacher()!=null) profiles.computeIfAbsent(row.id(),ignored->new java.util.HashMap<>()).put("teacher",input.teacher());
@@ -327,6 +342,16 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
                         event.toStage(),event.dropReason(),event.employeeName(),event.className(),person.row().findDate(),event.type1(),event.type2());
             }
             if (isReturn(event) || event.date().isBefore(from) || event.date().isAfter(to)) continue;
+            var terminal=firstDropDate(Long.parseLong(event.personId()));
+            if(terminal!=null && (event.date().isAfter(terminal) || "DROP".equals(event.action()) && !event.date().equals(terminal)))continue;
+            if(!"DROP".equals(event.action()) && terminal!=null && event.date().equals(terminal)) {
+                boolean afterDrop=false;
+                for(int earlier=0;earlier<i;earlier++) {
+                    var previous=changes.get(earlier).change();
+                    if(previous.personId().equals(event.personId()) && "DROP".equals(previous.action()) && terminal.equals(previous.date())) {afterDrop=true;break;}
+                }
+                if(afterDrop)continue;
+            }
             if ("DROP".equals(event.action()) && !seenDrops.add(new DropDay(event.personId(),event.date()))) continue;
             if (stored.district().equals(district)) result.addFirst(event);
         }

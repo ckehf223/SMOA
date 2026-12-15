@@ -9,7 +9,7 @@ import com.smoa.dailyevangelism.DailyEvangelismData.Change;
 import com.smoa.dailyevangelism.DailyEvangelismData.DatedTarget;
 import com.smoa.dailyevangelism.DailyEvangelismData.Person;
 
-/** Reconstructs the stage and the last effective lifecycle event separately. */
+/** Reconstructs a target until its first effective dropout. Later work requires a new person ID. */
 final class DailyTargetHistory {
     static final List<String> DATE_FIELDS = List.of("findDate","manpikDate","findADate","habBDate","habADate","youngTtaDate","bokshinDate","cardReceivedDate","centerRegisteredDate");
     private static final List<String> STAGES = List.of("CB","MP","CA","HB","HA","YD","BS","SC","SD");
@@ -103,10 +103,14 @@ final class DailyTargetHistory {
         }
         if (person.failDate()!=null) events.add(new Event(person.failDate(),"DROP",person.stageCode(),null,person.failReason()));
         events.sort(Comparator.comparing(Event::date)); // Stable. Journal LOG_ID resolves repeated updates on the same day.
+        LocalDate terminal=events.stream().filter(e->"DROP".equals(e.kind())).map(Event::date).min(LocalDate::compareTo).orElse(null);
+        if(terminal!=null && terminal.isBefore(day))return null;
         String stage=null, futureStage=null, reason=null;
         LocalDate reached=null, dropped=null;
         boolean firstFutureNew=false, laterStage=false, laterLifecycle=false;
         for (var e : events) {
+            // Old duplicate drops and legacy returns must never reopen this record or move its termination later.
+            if(terminal!=null && e.date().isAfter(terminal))continue;
             boolean registrationBaseline="NEW".equals(e.kind()) && "CB".equals(e.to())
                     && person.findDate()!=null && person.findDate().isBefore(e.date());
             if (e.date().isAfter(day)) {
@@ -117,11 +121,12 @@ final class DailyTargetHistory {
                 continue;
             }
             if ("DROP".equals(e.kind())) {
+                if(dropped==null && e.from()!=null)stage=e.from();
                 dropped=e.date(); reason=e.reason();
-                if (stage==null) stage=e.from();
             } else if ("STAGE".equals(e.kind()) && e.to()==null) {
-                dropped=null; reason=null;
-                if (e.from()!=null) stage=e.from();
+                continue;
+            } else if(dropped!=null) {
+                continue;
             } else if ("CORRECTION".equals(e.kind())) {
                 stage=e.to();String field=milestoneField(e.to());
                 reached=field==null?null:stageRank(e.to())==0?person.findDate():milestoneDate(fields,field);
@@ -143,7 +148,7 @@ final class DailyTargetHistory {
         // A migrated snapshot can have a known current stage without a dated arrival for that stage.
         // Only use that observation on or after its recorded date, without counting an invented arrival.
         LocalDate observed=DailyEvangelismRules.storedDate(fields.get("observedDate"));
-        if (observed!=null && !laterStage && person.stageCode()!=null && !person.stageCode().equals(stage)
+        if (dropped==null && observed!=null && !laterStage && person.stageCode()!=null && !person.stageCode().equals(stage)
                 && events.stream().noneMatch(e->person.stageCode().equals(e.to()))) {
             if (observed.isAfter(day)) laterStage=true;
             else { stage=person.stageCode(); reached=null; }

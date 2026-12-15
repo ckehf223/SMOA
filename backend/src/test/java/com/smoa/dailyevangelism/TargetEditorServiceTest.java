@@ -55,7 +55,7 @@ class TargetEditorServiceTest {
     }
 
     @Test
-    void 탈락일을_등록하고_정정하며_복귀하더라도_독립된_일보_이력을_보존한다() {
+    void 탈락일_정정은_허용하고_기존_대상자의_복귀와_상신은_거부한다() {
         String day = "2026-11-28";
         var fields = new HashMap<>(Map.of("date",day,"regionCode","R1","districtCode","D1","employeeId","101",
                 "name","가상 대상","stageCode","CB","findDate","2026-11-20","failDate","2026-11-24","dropReason","가상 사유"));
@@ -82,43 +82,36 @@ class TargetEditorServiceTest {
         fields.put("failDate",""); fields.put("returnDate","2026-11-24");
         assertThatThrownBy(() -> editor.save(writer,"people",id,fields)).isInstanceOf(ApiException.class);
         fields.put("stageCode","MP"); fields.put("stageApplyDate","2026-11-27"); fields.put("returnDate","2026-11-26");
-        editor.save(writer,"people",id,fields);
-        assertThat(editor.read(writer,"people","R1","D1",id)).containsEntry("failDate","").containsEntry("stageCode","MP");
-        assertThat(repository.latestReturnDate(id)).isEqualTo(java.time.LocalDate.parse("2026-11-26"));
-        fields.put("revision",editor.read(writer,"people","R1","D1",id).get("revision").toString());
-        fields.put("failDate","2026-11-25");
-        assertThatThrownBy(() -> editor.save(writer,"people",id,fields)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> editor.save(writer,"people",id,fields)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("DROPPED_TARGET_REQUIRES_NEW");
+        assertThat(editor.read(writer,"people","R1","D1",id)).containsEntry("failDate","2026-11-25").containsEntry("stageCode","CB");
+        assertThat(repository.latestReturnDate(id)).isNull();
         assertThat(repository.changes(district,from,to)).filteredOn(e -> "DROP".equals(e.action())).hasSize(1);
         assertThat(repository.changes(district,from,to)).filteredOn(e -> "STAGE".equals(e.action()))
-                .extracting(DailyEvangelismData.Change::date).containsExactly(java.time.LocalDate.parse("2026-11-27"));
+                .isEmpty();
     }
 
     @Test
-    void 탈락_복귀_재탈락의_날짜가_겹쳐도_일보는_하루_한명이고_이후_정정하면_과거_일자를_살린다() {
+    void 탈락일은_앞뒤로_정정해도_일보에_한번만_반영된다() {
         var day = java.time.LocalDate.parse("2026-11-28");
         var fields = new HashMap<>(Map.of("date",day.toString(),"regionCode","R1","districtCode","D1","employeeId","101",
                 "name","가상 대상","stageCode","CB","findDate","2026-11-20","failDate","2026-11-24","dropReason","이전 사유"));
         long id = Long.parseLong(editor.save(writer,"people",null,fields));
-        for (String fail : List.of("", "2026-11-24", "2026-11-25", "2026-11-24")) {
+        for (String fail : List.of("2026-11-24", "2026-11-25", "2026-11-23")) {
             fields.put("revision",editor.read(writer,"people","R1","D1",id).get("revision").toString());
             fields.put("failDate",fail);
-            if (fail.isEmpty()) fields.put("returnDate","2026-11-24");
-            else fields.remove("returnDate");
             fields.put("dropReason","최근 사유");
             editor.save(writer,"people",id,fields);
             var drops = repository.changes(district,day.minusDays(8),day).stream().filter(e -> e.action().equals("DROP")).toList();
             assertThat(drops).extracting(DailyEvangelismData.Change::date).doesNotHaveDuplicates();
-            if (fail.equals("2026-11-25")) {
-                assertThat(drops).extracting(DailyEvangelismData.Change::dropReason).containsExactly("이전 사유","최근 사유");
-            } else {
-                assertThat(drops).hasSize(1);
-                if (!fail.isEmpty()) assertThat(drops.get(0).dropReason()).isEqualTo("최근 사유");
-            }
+            assertThat(drops).hasSize(1);
+            assertThat(drops.getFirst().date()).isEqualTo(java.time.LocalDate.parse(fail));
+            assertThat(drops.getFirst().dropReason()).isEqualTo("최근 사유");
         }
     }
 
     @Test
-    void 이관한_탈락_날짜만_있는_경우_복귀_전_해당_시점의_정보를_일보_이력에_남긴다() {
+    void 이관한_탈락도_저장소에서_날짜를_비워_복귀시킬_수_없다() {
         var mapper = mock(DailyEvangelismMapper.class);
         when(mapper.journalAvailable()).thenReturn(true);
         when(mapper.currentDropLog(anyMap())).thenReturn(null);
@@ -128,15 +121,10 @@ class TargetEditorServiceTest {
                 "priorReason","과거 사유","dropReason","","priorDropSnapshot",Map.of("name","과거 이름","employeeName","과거 인도자")));
         row.put("returnDate","20261116");
         row.put("fromStage","MP");
-        storage.saveDropout(row);
-        var calls = inOrder(mapper);
-        calls.verify(mapper).currentDropLog(row);
-        calls.verify(mapper).insertChange(argThat(snapshot -> snapshot.get("name").equals("과거 이름")
-                && snapshot.get("employeeName").equals("과거 인도자") && snapshot.get("kind").equals("DROP")
-                && snapshot.get("date").equals("20261110") && snapshot.get("dropReason").equals("과거 사유")));
-        calls.verify(mapper).insertChange(argThat(snapshot -> "STAGE".equals(snapshot.get("kind")) && snapshot.get("toStage") == null
-                && "MP".equals(snapshot.get("fromStage")) && "20261116".equals(snapshot.get("date"))));
-        calls.verify(mapper).saveDropout(row);
+        assertThatThrownBy(()->storage.saveDropout(row)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("DROPPED_TARGET_REQUIRES_NEW");
+        verify(mapper,never()).insertChange(anyMap());
+        verify(mapper,never()).saveDropout(anyMap());
     }
 
     @Test
@@ -156,7 +144,7 @@ class TargetEditorServiceTest {
     }
 
     @Test
-    void 대상자_관리도_확정일_정정을_막고_후일_복귀는_기존_일보를_보존한다() {
+    void 대상자_관리도_확정일_정정과_후일_복귀를_막고_기존_일보를_보존한다() {
         var fields=new HashMap<>(Map.of("date","2026-11-27","regionCode","R1","districtCode","D1","employeeId","101",
                 "name","가상 확정","stageCode","CB","findDate","2026-11-25","failDate","2026-11-27"));
         long id=Long.parseLong(editor.save(writer,"people",null,fields));
@@ -168,11 +156,11 @@ class TargetEditorServiceTest {
         assertThatThrownBy(()->editor.save(writer,"people",id,fields)).isInstanceOf(ApiException.class)
                 .extracting("code").isEqualTo("REPORT_BEFORE_LATEST_CONFIRMATION");
         fields.put("failDate",""); fields.put("returnDate","2026-11-28");
-        editor.save(writer,"people",id,fields);
+        assertThatThrownBy(()->editor.save(writer,"people",id,fields)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("DROPPED_TARGET_REQUIRES_NEW");
         assertThat(daily.context(writer,"2026-11-27","R1","D1").targets()).filteredOn(t->t.personId().equals(Long.toString(id)))
                 .extracting(DailyEvangelismData.Target::reportGroup).containsExactly("DROP");
-        assertThat(daily.context(writer,"2026-11-28","R1","D1").targets()).filteredOn(t->t.personId().equals(Long.toString(id)))
-                .extracting(DailyEvangelismData.Target::reportGroup).containsExactly("KEEP");
+        assertThat(daily.context(writer,"2026-11-28","R1","D1").targets()).noneMatch(t->t.personId().equals(Long.toString(id)));
     }
 
     @Test

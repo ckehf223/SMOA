@@ -422,9 +422,26 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
     }
 
     @Override
+    public LocalDate firstDropDate(long personId) {
+        return storedDate(mapper.firstDropDate(Map.of("personId",personId,"journalAvailable",mapper.journalAvailable())));
+    }
+
+    @Override
+    public Map<String,LocalDate> firstDropDates(List<Long> personIds) {
+        if(personIds.isEmpty())return Map.of();
+        var dates=new HashMap<String,LocalDate>();
+        for(var row:mapper.firstDropDates(Map.of("personIds",personIds,"journalAvailable",mapper.journalAvailable()))) {
+            var date=storedDate(row.get("firstDropDate"));
+            if(date!=null)dates.put(Long.toString(number(row,"personId")),date);
+        }
+        return Map.copyOf(dates);
+    }
+
+    @Override
     public void saveDropout(Map<String,Object> row) {
         // targetForm locks PERSON_MSTR and saveTargetForm checks its revision in the same transaction.
         Object previous = row.get("priorDropDate"), next = row.get("dropDate");
+        if(previous!=null && next==null)throw DailyEvangelismRules.newSubmissionRequired();
         if (previous != null || next != null) {
             requireJournal();
             Long currentLog = previous == null ? null : mapper.currentDropLog(row);
@@ -456,6 +473,7 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
 
     @Override
     public Person updateTarget(TargetChange input, AuditStamp stamp) {
+        if(input.restore())throw DailyEvangelismRules.newSubmissionRequired();
         requireJournal();
         var values = query(input.district(), input.date(), input.date());
         Person person = input.person();
@@ -475,7 +493,8 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         values.put("toStage",drop || input.restore() ? null : input.nextStage());
         values.put("restore",input.restore());
         values.put("preserveStage",input.preserveStage());
-        values.put("preserveLifecycle",input.preserveLifecycle());
+        // A new earlier dropout closes this identity now; later duplicate logs remain audit evidence only.
+        values.put("preserveLifecycle",!drop && input.preserveLifecycle());
         values.put("dropReason", input.dropReason());
         values.put("teacher",input.teacher());
         values.put("clearedMilestones",input.clearedMilestones());
@@ -514,6 +533,8 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
             if(event.date()==null)continue;
             var effective=DailyTargetHistory.effectiveChange(event,row);
             if(effective==null)continue;
+            var terminal=storedDate(row.get("firstDropDate"));
+            if(terminal!=null && (effective.date().isAfter(terminal) || "DROP".equals(effective.action()) && !effective.date().equals(terminal)))continue;
             events.add(effective);
         }
         return DailyTargetHistory.uniqueChanges(events).stream().sorted(java.util.Comparator.comparing(Change::date)).toList();

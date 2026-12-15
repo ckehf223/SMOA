@@ -130,4 +130,8 @@ final class DailyEvangelismRules {
     static boolean blank(String value) {
         return value == null || value.isBlank();
     }
+
+    static ApiException newSubmissionRequired() {
+        return ApiException.conflict("DROPPED_TARGET_REQUIRES_NEW","탈락한 대상자는 복귀할 수 없습니다. 새 신청으로 등록해 주세요.");
+    }
 }

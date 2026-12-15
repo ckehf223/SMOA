@@ -52,6 +52,8 @@ public interface DailyEvangelismMapper {
 
     int saveDropout(Map<String,Object> row);
     String latestReturnDate(@org.apache.ibatis.annotations.Param("personId") long personId);
+    String firstDropDate(Map<String,Object> query);
+    List<Map<String,Object>> firstDropDates(Map<String,Object> query);
 
     Long currentDropLog(Map<String,Object> row);
     int correctDropLog(Map<String,Object> row);

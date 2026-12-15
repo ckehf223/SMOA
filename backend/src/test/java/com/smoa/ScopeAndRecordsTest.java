@@ -19,7 +19,7 @@ import com.smoa.support.TestClient;
 
 /**
  * 구역 범위(지역+구역 복합키)와 records 모듈의 실제 업무 동작(local-memory 가상 자료):
- * 서로 다른 지역의 같은 구역 코드 차단, 0건/거부, 단계 이동·탈락·복귀 이력, 활동, 엑셀 내보내기 재독.
+ * 서로 다른 지역의 같은 구역 코드 차단, 0건/거부, 단계 이동·탈락 이력과 기존 건 복귀 차단, 활동, 엑셀 내보내기 재독.
  */
 class ScopeAndRecordsTest extends ApiTestBase {
 
@@ -91,7 +91,7 @@ class ScopeAndRecordsTest extends ApiTestBase {
     }
 
     @Test
-    void 단계_이동_탈락_복귀는_변경_이력에_남고_단계_이동_분석에_집계된다() throws Exception {
+    void 단계_이동과_탈락은_이력에_남고_기존_건은_복귀하거나_단계를_올릴_수_없다() throws Exception {
         enableProgramDuringTest("history");
         PermissionPackage pkg = createPackage("기록", perms("people", full(), "history", ro(), "stages", ro()), org("R1", "D1"));
         TestClient user = loggedIn(createAccount(pkg));
@@ -105,15 +105,18 @@ class ScopeAndRecordsTest extends ApiTestBase {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("dropped"));
         user.post("/api/programs/people/items/" + id + "/dropout", Map.of("effectiveDate", "2026-01-06", "rowVersion", 3)).andExpect(status().isConflict());
         user.post("/api/programs/people/items/" + id + "/return", Map.of("effectiveDate", "2026-02-01", "rowVersion", 3))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.status").value("active"));
-        user.post("/api/programs/people/items/" + id + "/return", Map.of("effectiveDate", "2026-02-02", "rowVersion", 4)).andExpect(status().isConflict());
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DROPPED_TARGET_REQUIRES_NEW"));
+        user.post("/api/programs/people/items/" + id + "/stage", Map.of("stageId", "만픽", "rowVersion", 3))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DROPPED_TARGET_REQUIRES_NEW"));
+        user.get("/api/programs/people/items/" + id).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("dropped")).andExpect(jsonPath("$.stageId").value("콜링"))
+                .andExpect(jsonPath("$.rowVersion").value(3));
 
         JsonNode history = user.json(user.get("/api/programs/history/items?personId=" + id).andExpect(status().isOk()));
-        // 최신 요구: 새 대상자는 단계 이력의 기준(최초) 행(STAGE_BASELINE)을 먼저 갖는다(원본 TGSTGLOG 의미). 그래서 4 → 5건.
-        assertThat(history).hasSize(5);
+        assertThat(history).hasSize(4);
         Map<String, JsonNode> byType = new java.util.HashMap<>();
         history.forEach(entry -> byType.put(entry.get("type").asText(), entry));
-        assertThat(byType.keySet()).containsExactlyInAnyOrder("STAGE_BASELINE", "CREATED", "STAGE_CHANGED", "DROPPED", "RESTORED");
+        assertThat(byType.keySet()).containsExactlyInAnyOrder("STAGE_BASELINE", "CREATED", "STAGE_CHANGED", "DROPPED");
         assertThat(byType.get("STAGE_BASELINE").get("baseline").asBoolean()).isTrue();
         assertThat(byType.get("STAGE_CHANGED").get("fromValue").asText()).isEqualTo("찾B");
         assertThat(byType.get("STAGE_CHANGED").get("toValue").asText()).isEqualTo("콜링");
@@ -126,6 +129,12 @@ class ScopeAndRecordsTest extends ApiTestBase {
         TestClient other = loggedIn(createAccount(createPackage("다른", perms("history", ro(), "stages", ro()), org("R2", "D1"))));
         other.get("/api/programs/history/items").andExpect(jsonPath("$.length()").value(0));
         other.get("/api/programs/stages/summary").andExpect(jsonPath("$.total").value(0));
+
+        String freshId = create(user, "이력대상", "R1", "D1");
+        assertThat(freshId).isNotEqualTo(id);
+        user.get("/api/programs/people/items/" + freshId).andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("active")).andExpect(jsonPath("$.stageId").value("찾B"));
+        user.get("/api/programs/people/items/" + id).andExpect(jsonPath("$.status").value("dropped"));
     }
 
     @Test
@@ -168,6 +177,19 @@ class ScopeAndRecordsTest extends ApiTestBase {
         user.put("/api/programs/people/items/" + id, Map.of("name", "수정")).andExpect(status().isNotFound());
         user.post("/api/programs/people/items/" + id + "/undelete?rowVersion=2", Map.of()).andExpect(status().isOk());
         user.get("/api/programs/people/items").andExpect(jsonPath("$.length()").value(1));
+    }
+
+    @Test
+    void 탈락한_대상자의_삭제_취소는_탈락_상태와_탈락일을_유지한다() throws Exception {
+        TestClient user = userWith("탈락 삭제 취소", perms("people", full()), org("R1", "D1"));
+        String id = create(user, "가상 탈락 삭제", "R1", "D1");
+        String url = "/api/programs/people/items/" + id;
+        user.post(url + "/dropout", Map.of("effectiveDate", "2026-01-05", "rowVersion", 1))
+                .andExpect(status().isOk());
+        user.delete(url + "?rowVersion=2").andExpect(status().isNoContent());
+        user.post(url + "/undelete?rowVersion=3", Map.of()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.deleted").value(false)).andExpect(jsonPath("$.status").value("dropped"))
+                .andExpect(jsonPath("$.dropoutDate").value("2026-01-05")).andExpect(jsonPath("$.rowVersion").value(4));
     }
 
     @Test

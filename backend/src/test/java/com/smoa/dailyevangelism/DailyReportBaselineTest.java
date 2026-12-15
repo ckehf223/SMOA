@@ -137,10 +137,14 @@ class DailyReportBaselineTest {
         assertThat(repo.baselines(new DistrictKey("R1","D2"),LocalDate.parse(DAY))).isEmpty();
         reopen(DAY);assertThat(context(DAY).changedTargets()).containsExactly(""+id);
     }
-    @Test void droppingAndReturningBeforeConfirmationHasNoRemainingNetChange() {
+    @Test void aPendingDropCannotBeReturnedButItsUnsubmittedDraftCanBeDiscarded() {
         long id=existing();var dropped=drafts.change(writer,""+id,new UpdateTargetRequest(DAY,"R1","D1",null,"가상 사유",target(DAY,id).revision()),false);
         assertThat(context(DAY).changedTargets()).containsExactly(""+id);
-        drafts.change(writer,""+id,new UpdateTargetRequest(DAY,"R1","D1",null,null,dropped.revision()),true);
+        assertThatThrownBy(()->drafts.change(writer,""+id,new UpdateTargetRequest(DAY,"R1","D1",null,null,dropped.revision()),true))
+                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("DROPPED_TARGET_REQUIRES_NEW");
+        assertThat(context(DAY).changedTargets()).containsExactly(""+id);
+        assertThat(context(DAY).pendingChanges()).containsExactly(""+id);
+        drafts.discard(writer,""+id,new ConfirmRequest(DAY,"R1","D1"));
         assertThat(context(DAY).changedTargets()).isEmpty();assertThat(context(DAY).pendingChanges()).isEmpty();
         confirm(DAY);assertThat(repo.changes(KEY,LocalDate.parse(DAY),LocalDate.parse(DAY))).isEmpty();
     }

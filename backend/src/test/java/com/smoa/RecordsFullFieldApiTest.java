@@ -101,7 +101,7 @@ class RecordsFullFieldApiTest extends ApiTestBase {
     }
 
     @Test
-    void 폼_탈락일을_고치고_복귀하면_이전_탈락_한_건과_복귀일을_확인할_수_있다() throws Exception {
+    void 폼_탈락일_정정은_허용하지만_탈락일을_지워_기존_건을_복귀할_수_없다() throws Exception {
         var user = admin();
         enableProgramDuringTest("history");
         var fields = allFields();
@@ -116,12 +116,23 @@ class RecordsFullFieldApiTest extends ApiTestBase {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.dropoutDate").value("2026-01-14"));
         user.put(url,Map.of("rowVersion",2,"name","가상 정정")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.dropoutDate").value("2026-01-14"));
-        user.put(url,Map.of("rowVersion",2,"dropoutDate","","returnDate","2026-01-10")).andExpect(status().isBadRequest());
-        user.put(url,Map.of("rowVersion",2,"dropoutDate","","returnDate","2026-01-15")).andExpect(status().isOk())
-                .andExpect(jsonPath("$.dropoutDate").doesNotExist()).andExpect(jsonPath("$.status").value("active"));
+        for (String date : List.of("2026-01-10","2026-01-15"))
+            user.put(url,Map.of("rowVersion",2,"dropoutDate","","returnDate",date,"name","거절되어야 할 수정"))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DROPPED_TARGET_REQUIRES_NEW"));
+        var cleared = new HashMap<String,Object>();
+        cleared.put("rowVersion",2);cleared.put("dropoutDate",null);
+        user.put(url,cleared).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DROPPED_TARGET_REQUIRES_NEW"));
+        for (String field : List.of("dropoutDate","failDate","returnDate","stageCode"))
+            user.patch("/api/programs/people/items/"+id,Map.of("rowVersion",2,field,""))
+                    .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("UNKNOWN_FIELD"));
+        user.get("/api/programs/people/items/"+id).andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("가상 정정"))
+                .andExpect(jsonPath("$.dropoutDate").value("2026-01-14"))
+                .andExpect(jsonPath("$.status").value("dropped")).andExpect(jsonPath("$.rowVersion").value(2));
         var rows = user.json(user.get("/api/programs/history/items?personId=" + id + "&kind=STATUS").andExpect(status().isOk()));
-        assertThat(rows).hasSize(2);
-        assertThat(rows.toString()).contains("2026-01-14","2026-01-15").doesNotContain("2026-01-12");
+        assertThat(rows).hasSize(1);
+        assertThat(rows.toString()).contains("2026-01-14").doesNotContain("2026-01-12","RESTORED");
     }
 
     @Test

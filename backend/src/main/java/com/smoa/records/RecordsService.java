@@ -296,8 +296,8 @@ public class RecordsService {
         }
         if (editDrop) {
             String previous = current.str(PersonField.DROPOUT_DATE);
-            if (dropDate == null && returnDate != null && previous != null && returnDate.compareTo(previous) < 0)
-                throw bad("복귀일은 탈락일보다 앞설 수 없습니다.");
+            if (dropDate == null && (previous != null || Person.DROPPED.equals(current.status())))
+                throw droppedTargetRequiresNew();
             validateDropoutDate(dropDate,changes.getOrDefault(PersonField.FOUND_DATE,current.str(PersonField.FOUND_DATE)));
             changes.put(PersonField.DROPOUT_DATE,dropDate);
             changes.put(PersonField.STATUS,dropDate == null ? Person.ACTIVE : Person.DROPPED);
@@ -395,6 +395,8 @@ public class RecordsService {
         }
         String why = text(reason, "사유", 2000);
         checkVersion(current, version);
+        if (Person.DROPPED.equals(current.status()) || current.str(PersonField.DROPOUT_DATE) != null)
+            throw droppedTargetRequiresNew();
         AuditActor actor = AuditActor.of(grant);
         return unitOfWork.execute(() -> {
             Person saved = write(grant, id, Map.of(PersonField.STAGE, stage), PhoneUpdate.NONE, version);
@@ -427,8 +429,11 @@ public class RecordsService {
         if (Person.ACTIVE.equals(current.status())) {
             throw ApiException.conflict("NOT_DROPPED", "탈락 상태가 아닙니다.");
         }
-        return changeStatus(grant, current, Person.ACTIVE, HistoryEntry.RESTORED, dateRequired(effectiveDate, "복귀일"),
-                text(reason, "사유", 2000), version);
+        throw droppedTargetRequiresNew();
+    }
+
+    private static ApiException droppedTargetRequiresNew() {
+        return ApiException.conflict("DROPPED_TARGET_REQUIRES_NEW", "탈락한 대상자는 복귀할 수 없습니다. 새 신청으로 등록해 주세요.");
     }
 
     private Person changeStatus(AccessGrant grant, Person current, String status, String type, String day, String why,
