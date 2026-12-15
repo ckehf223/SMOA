@@ -10,6 +10,7 @@ import { clear, errorMessage, h, notice, toast } from './ui.js';
 import { icon, programIcon } from './icons.js';
 import { legacyRoute } from './app-route.js';
 import { createViewStateStore } from './view-state.js';
+import { withProgramViews } from './program-views.js';
 
 const navEl = document.getElementById('nav');
 const mainEl = document.getElementById('main');
@@ -285,7 +286,7 @@ function markLocation(item) {
 
 async function refreshMenus() {
   const previous = current;
-  const next = await fetchMe();
+  const next = withProgramViews(await fetchMe());
   if (next.passwordChangeRequired) { window.location.replace('/password.html'); return; }
   const changed = JSON.stringify([previous.permissions, previous.dataScope, previous.actionScopes, previous.menus]) !==
     JSON.stringify([next.permissions, next.dataScope, next.actionScopes, next.menus]);
@@ -350,6 +351,12 @@ async function openProgram(programId, retry = false) {
     const body = mainEl.querySelector('.program-body');
     const scriptPath = MODULES[item.module];
     if (!body) { showRetry(mainEl, '화면 형식이 올바르지 않습니다.', tryAgain); return; }
+    if (item.sourceProgramId) {
+      const page = body.closest('.program-page');
+      if (page) page.dataset.programId = item.programId;
+      const title = page?.querySelector('.page-title');
+      if (title) title.textContent = item.name;
+    }
     if (!scriptPath) {
       body.append(notice('warn', '이 프로그램의 모듈이 아직 등록되지 않았습니다. 관리자에게 문의해 주세요.'));
       return;
@@ -438,7 +445,7 @@ document.addEventListener('click', event => {
 
 async function start() {
   try {
-    current = await fetchMe();
+    current = withProgramViews(await fetchMe());
   } catch (error) {
     window.location.replace('/login.html');
     return;
