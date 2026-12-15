@@ -168,8 +168,7 @@ export async function openTargetEditor(ctx, initial, id, refresh) {
           type: 'date', ...(daily ? { min: date, max: date, readOnly: Boolean(person[key] && person[key] !== date) } : {}),
         })))),
       text('dropReason', '탈락 사유', { maxlength: 255 }), text('teacher', '교사', { maxlength: 100 }),
-      field('탈락 여부 *', lifecycle, originalFailDate
-        ? '탈락한 건은 종료됩니다. 다시 진행하려면 대상자 등록에서 새 건으로 상신해 주세요.' : undefined), failDateField,
+      field('탈락 여부 *', lifecycle), failDateField,
       h('div', { class: 'target-editor-full' }, field('메모', h('textarea', {
         name: 'notes', maxlength: 250, rows: 2, text: person.notes || '',
       }))),

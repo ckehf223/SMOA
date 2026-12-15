@@ -513,8 +513,7 @@ export async function mount(ctx) {
         changed ? badge('변경됨', 'warn') : null,
         target.introducer ? h('span', { class: 'muted', text: `인도자 ${target.introducer}` }) : null,
         target.findDate ? h('span', { class: 'muted', text: target.findDate }) : null,
-        dropped && target.dropReason ? h('span', { class: 'muted', text: target.dropReason }) : null,
-        dropped ? h('span', { class: 'muted', text: '다시 진행하려면 대상자 등록에서 새 건으로 상신해 주세요.' }) : null), actions)];
+        dropped && target.dropReason ? h('span', { class: 'muted', text: target.dropReason }) : null), actions)];
     });
 
     function filterTargets() {

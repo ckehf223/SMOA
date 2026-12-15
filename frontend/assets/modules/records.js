@@ -494,7 +494,7 @@ async function mountPeople(ctx) {
       p.status === 'active' ? h('button', { class: 'btn small', type: 'button', text: '단계 이동', onclick: () => showStage(p) }) : null,
       p.status === 'active'
         ? h('button', { class: 'btn small', type: 'button', text: '탈락', onclick: () => showLifecycle(p, 'dropout', '탈락') })
-        : h('span', { class: 'muted', text: '다시 진행하려면 새 건으로 등록해 주세요.' }),
+        : null,
       h('button', {
         class: 'btn small danger', type: 'button', text: '삭제',
         onclick: () => confirmAction(`'${p.name}' 대상자를 삭제할까요? (이력에서 복구할 수 있습니다)`)
@@ -604,8 +604,7 @@ async function mountPeople(ctx) {
       h('div', { class: 'grid2' }, field('구역(지역+구역) *', district), field('단계 *', stage, editing ? '단계는 [단계 이동]으로 바꿉니다.' : ''),
         phone ? field('연락처', phone, '저장 후에는 끝 네 자리만 표시됩니다.') : null),
       nodes,
-      h('div', { class: 'grid2' }, field('탈락 여부', lifecycle, wasDropped
-        ? '탈락한 건은 종료됩니다. 다시 진행하려면 새 건으로 등록해 주세요.' : undefined), dropField),
+      h('div', { class: 'grid2' }, field('탈락 여부', lifecycle), dropField),
       h('div', { class: 'record-dialog-actions actions' }, h('button', {
         class: 'btn primary', type: 'button', text: '저장',
         onclick: run(ctx, async () => {
