@@ -42,7 +42,7 @@ function harness(overrides={}) {
   const root=new Element('div');root.isRoot=true;
   const drafts=new Map(),toasts=[],saved=[];
   const row={id:'42',targetName:'가상 대상자',rounds:[],roundResults:{},roundRevisions:{'001':'rev'},roundAttemptCounts:{'001':2}};
-  const api=createRoundAttempts({ctx:{toast:(...args)=>toasts.push(args),api:{get:async()=>[]}},opts:{defaultRounds:[{code:'001',label:'당일콜링'}],canRecordAttempts:true},root,
+  const api=createRoundAttempts({ctx:{programId:'callingSheet',toast:(...args)=>toasts.push(args),api:{get:async()=>[]}},opts:{defaultRounds:[{code:'001',label:'당일콜링'}],canRecordAttempts:true},root,
     getAssigned:()=>({callerName:'가상 담당자'}),getDraft:(_,code)=>drafts.get(code),setDraft:(_,code,value)=>{drafts.set(code,value);return true;},
     saveImmediately:()=>true,saveRow:async()=>true,afterSaved:value=>saved.push(value),...overrides});
   const open=async()=>{await api.input(row,'001');const dialog=root.querySelector('dialog'),form=dialog.querySelector('form');return {dialog,form,
@@ -86,4 +86,13 @@ test('immediate reset uses explicit save wording and persists before closing',as
   const {dialog,form}=await h.open();const reset=form.querySelectorAll('button').find(node=>node.textContent==='이 차수 초기화 저장');
   await reset.dispatch('click');assert.equal(h.drafts.get('001').action,'reset');assert.equal(dialog.open,true);assert.doesNotMatch(confirmation,/상단 저장/);
   resolve(true);await new Promise(done=>setImmediate(done));assert.equal(dialog.open,false);assert.equal(h.saved.length,1);
+});
+
+test('history requests use the selected sheet program permission route without falling back',async()=>{
+  for(const programId of ['callingSheet','callingSheetNotion']) {
+    const requests=[],h=harness({ctx:{programId,toast(){},api:{get:async path=>{requests.push(path);return [];}}}});
+    await h.api.history(h.row);
+    assert.deepEqual(requests,[`/api/programs/${programId}/items/42/attempts`]);
+    h.root.querySelector('dialog').close();
+  }
 });

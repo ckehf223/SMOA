@@ -14,13 +14,13 @@ import com.smoa.support.ApiTestBase;
 import com.smoa.support.TestClient;
 
 class CallingNotionPreferencesApiTest extends ApiTestBase {
-    private static final String BASE="/api/programs/callingSheet/notion";
+    private static final String BASE="/api/programs/callingSheetNotion/notion";
     @Autowired private MemoryNotionPreferenceRepository preferences;
     @BeforeEach void clearPreferences(){preferences.clear();}
 
     @Test void viewsAndOptionsAreSharedAcrossAccountsWithoutChangingBusinessRows() throws Exception {
-        var writer=loggedIn(createAccount(createPackage("공용 편집",perms("callingSheet",full()),org("R1","D1"))));
-        var reader=loggedIn(createAccount(createPackage("공용 조회",perms("callingSheet",ro()),org("R2","D1"))));
+        var writer=loggedIn(createAccount(createPackage("공용 편집",perms("callingSheetNotion",full()),org("R1","D1"))));
+        var reader=loggedIn(createAccount(createPackage("공용 조회",perms("callingSheetNotion",ro()),org("R2","D1"))));
         var admin=loggedInAdmin();
         var sheet=admin.json(admin.post("/api/programs/callingSheet/items",Map.of("targetName","가상 공용 설정 보존",
                 "regionCode","R1","districtCode","D1","callResult","부재")).andExpect(status().isCreated()));
@@ -29,7 +29,7 @@ class CallingNotionPreferencesApiTest extends ApiTestBase {
         reader.get(BASE+"/views").andExpect(status().isOk()).andExpect(jsonPath("$.views[0].label").value("가상 공용 보기"))
                 .andExpect(jsonPath("$.revision").value(saved.path("revision").asText())).andExpect(jsonPath("$.writable").value(false));
         // A shared view is a filter recipe; its stored R1 key never grants R1 records to R2 readers.
-        reader.get("/api/programs/callingSheet/items?regionCode=R1&districtCode=D1").andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+        reader.get("/api/programs/callingSheetNotion/items?regionCode=R1&districtCode=D1").andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
         var defaults=writer.json(writer.get(BASE+"/result-options").andExpect(status().isOk()));
         var options=new java.util.ArrayList<String>();defaults.path("options").forEach(n->options.add(n.asText()));options.add("가상 새 옵션");
         writer.put(BASE+"/result-options",Map.of("revision",defaults.path("revision").asText(),"options",options)).andExpect(status().isOk());
@@ -41,11 +41,14 @@ class CallingNotionPreferencesApiTest extends ApiTestBase {
     }
 
     @Test void readOnlyAndUnrelatedAccountsCannotChangeSharedConfiguration() throws Exception {
-        var reader=loggedIn(createAccount(createPackage("공용 읽기",perms("callingSheet",ro()),org("R1","D1"))));
+        var reader=loggedIn(createAccount(createPackage("공용 읽기",perms("callingSheetNotion",ro()),org("R1","D1"))));
+        var sourceOnly=loggedIn(createAccount(createPackage("기존 시트만",perms("callingSheet",full()),org("R1","D1"))));
         var unrelated=loggedIn(createAccount(createPackage("다른 메뉴",perms("people",ro()),org("R1","D1"))));
         reader.get(BASE+"/views").andExpect(status().isOk()).andExpect(jsonPath("$.views").isEmpty());
         for(String route:List.of("views","result-options")) {
             reader.put(BASE+"/"+route,Map.of("revision","default",route.equals("views")?"views":"options",List.of())).andExpect(status().isForbidden());
+            sourceOnly.get(BASE+"/"+route).andExpect(status().isForbidden());
+            sourceOnly.put(BASE+"/"+route,Map.of("revision","default",route.equals("views")?"views":"options",List.of())).andExpect(status().isForbidden());
             unrelated.get(BASE+"/"+route).andExpect(status().isForbidden());
             client().get(BASE+"/"+route).andExpect(status().isUnauthorized());
         }
@@ -92,7 +95,7 @@ class CallingNotionPreferencesApiTest extends ApiTestBase {
 
     @Test void historyDisplayColumnIsSharedAndLegacyLayoutsRemainUnchanged() throws Exception {
         var writer=loggedInAdmin();
-        var reader=loggedIn(createAccount(createPackage("이력 공용 조회",perms("callingSheet",ro()),org("R2","D1"))));
+        var reader=loggedIn(createAccount(createPackage("이력 공용 조회",perms("callingSheetNotion",ro()),org("R2","D1"))));
         var legacy=view("custom-legacy","가상 기존 보기");
         var withHistory=new LinkedHashMap<String,Object>(view("custom-history","가상 이력 보기"));
         withHistory.put("columnLayout",List.of("targetName","callResult","history","round-1"));

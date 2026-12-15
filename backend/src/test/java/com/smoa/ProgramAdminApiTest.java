@@ -35,7 +35,7 @@ class ProgramAdminApiTest extends ApiTestBase {
     }
 
     @Test
-    void 기존_프로그램_ID가_유지되고_콜링시트와_관리_프로그램이_등록되어_있다() throws Exception {
+    void 기존_프로그램_ID가_유지되고_두_콜링시트와_관리_프로그램이_등록되어_있다() throws Exception {
         TestClient admin = loggedInAdmin();
         JsonNode list = admin.json(admin.get("/api/admin/programs").andExpect(status().isOk()));
         List<String> ids = new java.util.ArrayList<>();
@@ -43,17 +43,31 @@ class ProgramAdminApiTest extends ApiTestBase {
         assertThat(ids).contains("dashboard", "regionData", "memberData", "classData", "findingStats", "diagnostics",
                 "stagePerformance", "socialingManage", "socialingStats", "callingManage", "callingStats", "people",
                 "activities", "regionalActivity", "stages", "history", "reports", "daily", "goals", "settings",
-                "organization", "codes", "users", "permissions", "programs", "callingSheet", "dailyEvangelism",
+                "organization", "codes", "users", "permissions", "programs", "callingSheet", "callingSheetNotion", "dailyEvangelism",
                 "districtDailyReport", "yeobeakApplications");
         // 모든 시드 프로그램은 등록된 모듈을 가리킨다
-        list.forEach(p -> assertThat(p.get("moduleId").asText()).isNotBlank());
-        admin.get("/api/admin/modules").andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(13));
+        JsonNode modules = admin.json(admin.get("/api/admin/modules").andExpect(status().isOk()));
+        List<String> moduleIds = new java.util.ArrayList<>();
+        modules.forEach(module -> moduleIds.add(module.get("moduleId").asText()));
+        assertThat(moduleIds).doesNotHaveDuplicates().contains("callingSheet", "callingSheetNotion");
+        list.forEach(p -> assertThat(moduleIds).contains(p.get("moduleId").asText()));
+        Program sourceSheet = programs.findById("callingSheet").orElseThrow();
+        Program notionSheet = programs.findById("callingSheetNotion").orElseThrow();
+        assertThat(notionSheet.name()).isEqualTo("콜링시트(노션)");
+        assertThat(notionSheet.pagePath()).isEqualTo("/pages/callingSheetNotion.html").isNotEqualTo(sourceSheet.pagePath());
+        assertThat(notionSheet.moduleId()).isEqualTo("callingSheetNotion");
+        assertThat(notionSheet.actions()).containsExactlyInAnyOrder(ProgramAction.READ, ProgramAction.WRITE, ProgramAction.EXPORT);
+        assertThat(notionSheet.active()).isTrue();
+        assertThat(notionSheet.superAdminOnly()).isFalse();
+        admin.get("/api/programs/callingSheetNotion/module").andExpect(status().isOk())
+                .andExpect(jsonPath("$.moduleId").value("callingSheetNotion")).andExpect(jsonPath("$.connected").value(true));
         assertThat(programs.findById("yeobeakApplications")).map(Program::actions).contains(Set.of(ProgramAction.READ));
         JsonNode menus = admin.json(admin.get("/api/auth/me").andExpect(status().isOk())).get("menus");
         Map<String, String> groups = new LinkedHashMap<>();
         menus.forEach(menu -> groups.put(menu.get("programId").asText(), menu.get("group").asText()));
         assertThat(groups).containsEntry("dailyEvangelism", "기록관리").containsEntry("districtDailyReport", "데이터현황")
-                .containsEntry("yeobeakApplications", "기록관리");
+                .containsEntry("yeobeakApplications", "기록관리").containsEntry("callingSheet", "콜링")
+                .containsEntry("callingSheetNotion", "콜링");
     }
 
     @Test

@@ -27,16 +27,18 @@ import com.smoa.callingsheet.CallingSheetRepository.Lookup;
 import com.smoa.callingsheet.CallingSheetRepository.Stats;
 import com.smoa.reference.ReferenceRepository;
 import com.smoa.security.CurrentAccount;
+import jakarta.servlet.http.HttpServletRequest;
 
 /**
- * 콜링시트 API({@code /api/programs/callingSheet/**}). 접근 권한(access/read/write/export)은 보안 필터가 URL·메서드로 먼저 검사하고
+ * 공통 콜링시트 API({@code /api/programs/callingSheet/**}, {@code /api/programs/callingSheetNotion/**}).
+ * 접근 권한(access/read/write/export)은 보안 필터가 각 메뉴의 URL·메서드로 먼저 검사하고
  * (GET=read, POST/PUT/PATCH/DELETE=write, /export/**=export), 서비스가 한 번 더 확인한다. 구역 범위는 서비스·SQL 이 서버 계정 기준으로만 적용한다.
  * 본문은 Map 으로 받아 "필드가 없다 / null 이다 / 값이 있다"를 구분한다(부분 수정). 허용 목록 밖 필드는 400 이다.
- * 전용 시트 목록에서 범위 안 행의 연락처를 표시한다. 일반 조회·수정·내보내기는 끝 네 자리만 표시한다. 경로의 programId 는 상수이므로 ModuleController 의
+ * 전용 시트 목록에서 범위 안 행의 연락처를 표시한다. 일반 조회·수정·내보내기는 끝 네 자리만 표시한다. 경로의 programId 는 고정된 두 값이므로 ModuleController 의
  * {@code /{programId}/data/**} 미연결 응답과 충돌하지 않는다.
  */
 @RestController
-@RequestMapping("/api/programs/callingSheet")
+@RequestMapping({"/api/programs/callingSheet", "/api/programs/callingSheetNotion"})
 public class CallingSheetController {
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -56,11 +58,14 @@ public class CallingSheetController {
     private final CallingSheetService service;
     private final CallingSheetXlsx xlsx;
     private final ReferenceRepository reference;
+    private final HttpServletRequest request;
 
-    public CallingSheetController(CallingSheetService service, CallingSheetXlsx xlsx, ReferenceRepository reference) {
+    public CallingSheetController(CallingSheetService service, CallingSheetXlsx xlsx, ReferenceRepository reference,
+            HttpServletRequest request) {
         this.service = service;
         this.xlsx = xlsx;
         this.reference = reference;
+        this.request = request;
     }
 
     @GetMapping("/options")
@@ -205,7 +210,7 @@ public class CallingSheetController {
                 .body(xlsx.write(rows, names));
     }
 
-    private static AccessGrant grant() {
-        return CurrentAccount.require();
+    private AccessGrant grant() {
+        return CallingSheetAccess.forRequest(CurrentAccount.require(), request);
     }
 }

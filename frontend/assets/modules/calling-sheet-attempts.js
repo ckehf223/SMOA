@@ -1,7 +1,7 @@
 import { clear, confirmAction, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { icon } from '../js/icons.js';
+import { callingSheetApiBase } from './calling-sheet-api.js';
 
-const BASE = '/api/programs/callingSheet/items';
 const button = (text, onclick, cls = 'btn') => h('button', { type: 'button', class: cls, text, onclick });
 const stamp = r => [r.date, r.time ? `${Number(r.time.slice(0,2))}시` : ''].filter(Boolean).join(' ');
 let nextTimeId = 0;
@@ -10,6 +10,7 @@ let nextHistoryId = 0;
 export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, setDraft,
   saveImmediately = () => false, saveRow = async () => false, afterSaved = () => {}, inlineHistory = () => false,
   createResultControl = null, showPopup }) {
+  const BASE=callingSheetApiBase(ctx.programId)+'/items';
   const rounds = opts.defaultRounds.map(({code, label}) => [code, label]);
   const inlinePanels = new WeakMap();
   function openDialog(title, opener) {

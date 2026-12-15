@@ -1,6 +1,7 @@
 import { clear, errorMessage, h, select } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { showCallingPopover } from './calling-popover.js';
+import { callingSheetApiBase } from './calling-sheet-api.js';
 
 const KEYS = new Set(['targetName','phone','callStatus','callResult','district','introducerName','foundDate',
   'manpikConfirmedAt','assignedUserName','sexCode','ageText','residence','preferredPlace']);
@@ -96,7 +97,7 @@ export function createColumnFilters({ctx,root,getQuery,onChange,labelValue,initi
       const token=++sequence;
       status.textContent='전체 조회 결과에서 값을 불러오는 중…';list.setAttribute('aria-busy','true');
       try {
-        const result=await ctx.api.get('/api/programs/callingSheet/column-values?'+new URLSearchParams({...getQuery(),column:key,valueSearch:byLabel?'':search.value.trim()}));
+        const result=await ctx.api.get(callingSheetApiBase(ctx.programId)+'/column-values?'+new URLSearchParams({...getQuery(),column:key,valueSearch:byLabel?'':search.value.trim()}));
         if(disposed||token!==sequence)return;
         const items = [...result.items];
         if (notion && (byLabel || !search.value.trim())) {

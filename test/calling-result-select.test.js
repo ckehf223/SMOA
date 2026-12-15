@@ -5,7 +5,7 @@ import { createResultOptions, createResultSelect } from '../frontend/assets/modu
 function server({options=['부재'],writable=true}={}) {
   let state={revision:'r1',options:[...options],writable},writes=[];
   return {
-    api:{get:async()=>structuredClone(state),put:async(path,body)=>{
+    api:{get:async path=>{assert.equal(path,'/api/programs/callingSheetNotion/notion/result-options');return structuredClone(state);},put:async(path,body)=>{
       writes.push({path,body:structuredClone(body)});
       assert.equal(body.revision,state.revision);
       state={...state,revision:'r'+(Number(state.revision.slice(1))+1),options:[...body.options]};
@@ -19,6 +19,7 @@ test('existing row labels stay selectable without publishing them when a new sha
   const store=await createResultOptions({api:fake.api,initial:['기존 원문 결과','부재']});
   assert.deepEqual(store.list(),['부재','기존 원문 결과']);
   assert.equal(await store.add('  새 옵션  '),'새 옵션');
+  assert.equal(fake.writes[0].path,'/api/programs/callingSheetNotion/notion/result-options');
   assert.deepEqual(fake.writes[0].body.options,['부재','새 옵션']);
   assert.deepEqual(store.list(),['부재','새 옵션','기존 원문 결과']);
 });

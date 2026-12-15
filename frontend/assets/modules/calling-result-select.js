@@ -3,7 +3,7 @@ import { icon } from '../js/icons.js';
 import { notionColor } from './calling-notion-views.js';
 import { showCallingPopover } from './calling-popover.js';
 
-const BASE = '/api/programs/callingSheet/notion/result-options';
+const BASE = '/api/programs/callingSheetNotion/notion/result-options';
 const normalize = value => typeof value === 'string' ? value.trim() : '';
 const unique = values => [...new Set((Array.isArray(values) ? values : []).map(normalize).filter(value => value && value.length <= 100))];
 let nextId = 0;

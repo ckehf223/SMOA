@@ -70,7 +70,7 @@ public class CallingNotionPreferencesService {
         }
     }
     private static Map<String,Object> envelope(AccessGrant grant,String key,String raw,ArrayNode data) {
-        return Map.of("revision",revision(raw),key,data,"writable",grant.canAll("callingSheet",ProgramAction.ACCESS,ProgramAction.READ,ProgramAction.WRITE));
+        return Map.of("revision",revision(raw),key,data,"writable",grant.canAll(CallingSheetAccess.NOTION_PROGRAM,ProgramAction.ACCESS,ProgramAction.READ,ProgramAction.WRITE));
     }
     private static String revision(String raw) {
         if(raw==null)return "default";
@@ -78,9 +78,9 @@ public class CallingNotionPreferencesService {
         catch(java.security.NoSuchAlgorithmException impossible){throw new IllegalStateException(impossible);}
     }
     private static void require(AccessGrant grant,boolean write) {
-        if(grant==null||!grant.canAll("callingSheet",ProgramAction.ACCESS,ProgramAction.READ)
-                ||write&&!grant.can("callingSheet",ProgramAction.WRITE))
-            throw ApiException.forbidden("ACCESS_DENIED","콜링시트 조회 또는 편집 권한이 필요합니다.");
+        if(grant==null||!grant.canAll(CallingSheetAccess.NOTION_PROGRAM,ProgramAction.ACCESS,ProgramAction.READ)
+                ||write&&!grant.can(CallingSheetAccess.NOTION_PROGRAM,ProgramAction.WRITE))
+            throw ApiException.forbidden("ACCESS_DENIED","콜링시트(노션) 조회 또는 편집 권한이 필요합니다.");
     }
 
     private static ArrayNode options(JsonNode node) {

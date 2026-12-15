@@ -103,7 +103,7 @@ export function createNotionViewLibrary({accountId,libraryId='',storage,columnKe
   };
 }
 
-const sharedEndpoint = '/api/programs/callingSheet/notion/views';
+const sharedEndpoint = '/api/programs/callingSheetNotion/notion/views';
 const object = value => value && typeof value === 'object' && !Array.isArray(value);
 const sharedFailure = message => Object.assign(new Error(message),{code:'INVALID_SHARED_VIEWS'});
 const forbidden = () => Object.assign(new Error('공용 보기를 수정할 권한이 없습니다.'),{status:403,code:'ACCESS_DENIED'});

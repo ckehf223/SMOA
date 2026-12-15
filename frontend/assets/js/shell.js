@@ -10,7 +10,7 @@ import { clear, errorMessage, h, notice, toast } from './ui.js';
 import { icon, programIcon } from './icons.js';
 import { legacyRoute } from './app-route.js';
 import { createViewStateStore } from './view-state.js';
-import { withProgramViews } from './program-views.js';
+import { programContext } from './program-context.js';
 
 const navEl = document.getElementById('nav');
 const mainEl = document.getElementById('main');
@@ -286,7 +286,7 @@ function markLocation(item) {
 
 async function refreshMenus() {
   const previous = current;
-  const next = withProgramViews(await fetchMe());
+  const next = await fetchMe();
   if (next.passwordChangeRequired) { window.location.replace('/password.html'); return; }
   const changed = JSON.stringify([previous.permissions, previous.dataScope, previous.actionScopes, previous.menus]) !==
     JSON.stringify([next.permissions, next.dataScope, next.actionScopes, next.menus]);
@@ -323,7 +323,8 @@ async function openProgram(programId, retry = false) {
   const isCurrent = () => token === renderToken && !request.signal.aborted;
   const tryAgain = () => openProgram(programId, true);
   const initialQuery = new URLSearchParams(routeState?.query || '');
-  const item = current.menus.find((m) => m.programId === programId);
+  const context = programContext(current,programId);
+  const item = context?.program;
   if (!item) {
     showMessage('error', '이 프로그램을 열 권한이 없거나 사용할 수 없습니다.');
     return;
@@ -351,12 +352,6 @@ async function openProgram(programId, retry = false) {
     const body = mainEl.querySelector('.program-body');
     const scriptPath = MODULES[item.module];
     if (!body) { showRetry(mainEl, '화면 형식이 올바르지 않습니다.', tryAgain); return; }
-    if (item.sourceProgramId) {
-      const page = body.closest('.program-page');
-      if (page) page.dataset.programId = item.programId;
-      const title = page?.querySelector('.page-title');
-      if (title) title.textContent = item.name;
-    }
     if (!scriptPath) {
       body.append(notice('warn', '이 프로그램의 모듈이 아직 등록되지 않았습니다. 관리자에게 문의해 주세요.'));
       return;
@@ -367,9 +362,7 @@ async function openProgram(programId, retry = false) {
       const viewState = viewStateStore.scope(programId, { restore: !initialQuery.toString() });
       activeViewState = viewState;
       await module.mount({
-        programId, program: item, permissions: current.permissions[programId], container: body,
-        me: { ...current, dataScope: current.actionScopes?.[programId]?.read || current.dataScope },
-        actionScopes: current.actionScopes?.[programId],
+        ...context, container: body,
         pageActions: body.closest('.program-page')?.querySelector('[data-page-actions]'),
         initialQuery, viewState, navigate, api, toast, refreshMenus,
       });
@@ -445,7 +438,7 @@ document.addEventListener('click', event => {
 
 async function start() {
   try {
-    current = withProgramViews(await fetchMe());
+    current = await fetchMe();
   } catch (error) {
     window.location.replace('/login.html');
     return;

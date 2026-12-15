@@ -10,7 +10,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.smoa.security.CurrentAccount;
 
 @RestController
-@RequestMapping("/api/programs/callingSheet/notion")
+@RequestMapping("/api/programs/callingSheetNotion/notion")
 public class CallingNotionPreferencesController {
     private final CallingNotionPreferencesService service;
     public CallingNotionPreferencesController(CallingNotionPreferencesService service) { this.service=service; }

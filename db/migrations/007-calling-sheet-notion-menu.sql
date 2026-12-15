@@ -1,0 +1,26 @@
+-- 기존 콜링시트에서 보이던 노션 화면을 독립 프로그램으로 등록한다.
+-- 트랜잭션 안에서 파일 전체를 한 연결로 실행한다. 메뉴가 이미 있으면
+-- 관리자가 변경하거나 회수한 개별 권한을 다시 복원하지 않는다.
+INSERT INTO PGMMSTR
+    (PGM_ID, PGM_NAME_HAN, PGM_URL, GROUP_NAME, MODULE_ID, CATEGORY_CODE, PGM_SORT_NO,
+     SUPER_ADMIN_IND, READ_USE_IND, WRITE_USE_IND, EXPORT_USE_IND, USE_IND,
+     SYS_RUSR_ID, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_DTTM)
+SELECT 'callingSheetNotion', '콜링시트(노션)', '/pages/callingSheetNotion.html', S.GROUP_NAME,
+       'callingSheetNotion', S.CATEGORY_CODE, S.PGM_SORT_NO + 1,
+       S.SUPER_ADMIN_IND, S.READ_USE_IND, S.WRITE_USE_IND, S.EXPORT_USE_IND, S.USE_IND,
+       'SYSTEM', CURRENT_TIMESTAMP, 'SYSTEM', CURRENT_TIMESTAMP
+FROM PGMMSTR S
+WHERE S.PGM_ID = 'callingSheet'
+  AND NOT EXISTS (SELECT 1 FROM PGMMSTR WHERE PGM_ID = 'callingSheetNotion');
+
+SET @notion_menu_created = ROW_COUNT();
+
+INSERT INTO AUTHDTL
+    (AUTH_CODE, PGM_ID, ACCESS_IND, READ_IND, WRITE_IND, EXPORT_IND,
+     SYS_RUSR_ID, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_DTTM)
+SELECT D.AUTH_CODE, 'callingSheetNotion', D.ACCESS_IND, D.READ_IND, D.WRITE_IND, D.EXPORT_IND,
+       'SYSTEM', CURRENT_TIMESTAMP, 'SYSTEM', CURRENT_TIMESTAMP
+FROM AUTHDTL D
+WHERE @notion_menu_created = 1 AND D.PGM_ID = 'callingSheet'
+  AND NOT EXISTS (SELECT 1 FROM AUTHDTL N
+                  WHERE N.AUTH_CODE = D.AUTH_CODE AND N.PGM_ID = 'callingSheetNotion');

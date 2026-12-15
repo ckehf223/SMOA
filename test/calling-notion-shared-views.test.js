@@ -3,7 +3,7 @@ import test from 'node:test';
 import { loadNotionViewLibrary } from '../frontend/assets/modules/calling-notion-preferences.js';
 import { createNotionState } from '../frontend/assets/modules/calling-notion-views.js';
 
-const endpoint='/api/programs/callingSheet/notion/views';
+const endpoint='/api/programs/callingSheetNotion/notion/views';
 const columnKeys=['targetName','callResult','foundDate','round-1'];
 const sample={query:{q:'가상 검색',sort:'foundDate',dir:'desc'},columns:{callResult:{values:['부재'],exclude:true}},
   member:null,columnLayout:['targetName','round-1']};

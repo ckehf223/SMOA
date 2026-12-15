@@ -10,8 +10,8 @@ import { createNotionState, loadNotionViewLibrary, notionColor, notionColumnsFor
 import { createNotionToolbar } from './calling-notion-toolbar.js';
 import { createResultOptions, createResultSelect } from './calling-result-select.js';
 import { showCallingPopover } from './calling-popover.js';
+import { callingSheetApiBase } from './calling-sheet-api.js';
 
-const BASE = '/api/programs/callingSheet';
 const REMARKS_LABEL = '비고';
 const PIN_STORAGE_KEY = 'smoa.calling-sheet.pin-through.v1';
 const LAYOUT_STORAGE_KEY = 'smoa.calling-sheet.layout.v1';
@@ -96,6 +96,7 @@ function sheetTable(columns, rows, emptyText, sortKeys, applied, sort, headerFil
 }
 
 export async function mount(ctx, { notion = false } = {}) {
+  const BASE=callingSheetApiBase(ctx.programId);
   const root = ctx.container;
   const showSheetPopup = notion ? showCallingPopover : undefined;
   root.classList.add('calling-sheet-module');

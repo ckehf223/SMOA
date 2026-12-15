@@ -17,6 +17,7 @@ import com.smoa.support.TestClient;
 @ActiveProfiles({"local-memory", "calling-round-preview"})
 class CallingSheetRoundPreviewTest extends ApiTestBase {
     private static final String BASE = "/api/programs/callingSheet";
+    private static final String NOTION = "/api/programs/callingSheetNotion";
     private static final String MANAGE = "/api/programs/callingManage";
 
     @org.springframework.beans.factory.annotation.Autowired
@@ -414,6 +415,85 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
         accounts.update(account.withPackageIds(java.util.List.of(sheetWrite.packageId(),manageRead.packageId(),manageOther.packageId(),manageSame.packageId())));
         writer.post(path,body(sheet,"1","2026-12-03","10:00","부재")).andExpect(status().isCreated());
         admin.get(MANAGE+"/page?search=가상 교집합 확인").andExpect(jsonPath("$.total").value(1));
+    }
+
+    @Test
+    void notionOnlySheetEntryRecordsRealAttemptsVisibleInManagementWithoutOriginalEntryAccess() throws Exception {
+        var admin=loggedInAdmin();var sheet=create(admin,"가상 노션 독립 결과","R1");
+        String id=sheet.path("id").asText(),path=NOTION+"/items/"+id+"/attempts";
+        var writer=loggedIn(createAccount(createPackage("노션 결과 쓰기",
+                perms("callingSheetNotion",full(),"callingManage",full()),org("R1","D1"))));
+        writer.get(NOTION+"/options").andExpect(status().isOk()).andExpect(jsonPath("$.canRecordAttempts").value(true));
+        var receipt=writer.json(writer.post(path,body(sheet,"1","2026-12-15","10:00","부재")).andExpect(status().isCreated()));
+        writer.get(path).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].id").value(receipt.path("callingId").asText()))
+                .andExpect(jsonPath("$[0].result").value("부재"));
+        writer.get(NOTION+"/items/"+id).andExpect(status().isOk()).andExpect(jsonPath("$.callResult").value("부재"));
+        writer.get(NOTION+"/worksheet?q=가상 노션 독립 결과").andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].attemptCount").value(1)).andExpect(jsonPath("$.items[0].roundResults.1.result").value("부재"));
+        writer.get(MANAGE+"/items/"+receipt.path("callingId").asText()).andExpect(status().isOk())
+                .andExpect(jsonPath("$.result").value("부재"));
+        writer.get(MANAGE+"/page?search=가상 노션 독립 결과").andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
+        writer.get(BASE+"/items/"+id).andExpect(status().isForbidden());
+        writer.get(BASE+"/items/"+id+"/attempts").andExpect(status().isForbidden());
+        writer.post(BASE+"/items/"+id+"/attempts",body(sheet,"2","2026-12-15","11:00","만픽")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void notionAttemptsRequireManagementWriteAndOriginalOnlyAccountsCannotUseNotionEntry() throws Exception {
+        var admin=loggedInAdmin();var sheet=create(admin,"가상 노션 콜링 권한","R1");
+        String id=sheet.path("id").asText(),path=NOTION+"/items/"+id+"/attempts";
+        var noManage=loggedIn(createAccount(createPackage("노션 단독",
+                perms("callingSheetNotion",full()),org("R1","D1"))));
+        var manageReadOnly=loggedIn(createAccount(createPackage("노션 콜링 조회",
+                perms("callingSheetNotion",full(),"callingManage",ro()),org("R1","D1"))));
+        for(var denied:java.util.List.of(noManage,manageReadOnly)) {
+            denied.get(NOTION+"/options").andExpect(status().isOk()).andExpect(jsonPath("$.canRecordAttempts").value(false));
+            // Sheet-linked history retains the existing sheet READ policy.
+            denied.get(path).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+            denied.post(path,body(sheet,"1","2026-12-15","10:00","부재")).andExpect(status().isForbidden());
+            denied.put(path,Map.of()).andExpect(status().isForbidden());
+            denied.post(path+"/reset",Map.of()).andExpect(status().isForbidden());
+            denied.post(NOTION+"/items/with-results",Map.of("items",java.util.List.of(Map.of("id",id,
+                    "rowVersion",sheet.path("rowVersion").asLong())))).andExpect(status().isForbidden());
+        }
+        var originalOnly=loggedIn(createAccount(createPackage("기존 시트 결과 쓰기",
+                perms("callingSheet",full(),"callingManage",full()),org("R1","D1"))));
+        originalOnly.get(BASE+"/items/"+id+"/attempts").andExpect(status().isOk());
+        originalOnly.get(path).andExpect(status().isForbidden());
+        originalOnly.post(path,body(sheet,"1","2026-12-15","10:00","부재")).andExpect(status().isForbidden());
+        admin.get(MANAGE+"/page?search=가상 노션 콜링 권한").andExpect(jsonPath("$.total").value(0));
+        assertThat(item(admin,id).path("rowVersion")).isEqualTo(sheet.path("rowVersion"));
+    }
+
+    @Test
+    void notionAttemptsIntersectWriteScopesWithoutBorrowingBroadReadScopesAcrossPackages() throws Exception {
+        var admin=loggedInAdmin();var one=create(admin,"가상 노션 교집합 일","R1");var two=create(admin,"가상 노션 교집합 이","R2");
+        var notionWrite=createPackage("노션 쓰기 1구역",perms("callingSheetNotion",full()),org("R1","D1"));
+        var notionRead=createPackage("노션 전체 조회",perms("callingSheetNotion",ro()),com.smoa.permission.DataScope.all());
+        var manageRead=createPackage("노션 콜링 전체 조회",perms("callingManage",ro()),com.smoa.permission.DataScope.all());
+        var manageOther=createPackage("노션 콜링 쓰기 2구역",perms("callingManage",full()),org("R2","D1"));
+        var account=createAccount(notionWrite).withPackageIds(java.util.List.of(notionWrite.packageId(),notionRead.packageId(),manageRead.packageId(),manageOther.packageId()));
+        accounts.update(account);var writer=loggedIn(account);
+        for(var sheet:java.util.List.of(one,two)) {
+            String id=sheet.path("id").asText(),path=NOTION+"/items/"+id+"/attempts";
+            writer.get(path).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
+            writer.post(path,body(sheet,"1","2026-12-15","10:00","부재")).andExpect(status().isNotFound());
+            writer.put(path,Map.of("rowVersion",sheet.path("rowVersion").asLong(),"roundCode","1")).andExpect(status().isNotFound());
+            writer.post(path+"/reset",Map.of("rowVersion",sheet.path("rowVersion").asLong(),"roundCode","1")).andExpect(status().isNotFound());
+            writer.post(NOTION+"/items/with-results",Map.of("items",java.util.List.of(Map.of("id",id,
+                    "rowVersion",sheet.path("rowVersion").asLong())))).andExpect(status().isNotFound());
+            assertThat(item(admin,id).path("rowVersion")).isEqualTo(sheet.path("rowVersion"));
+        }
+        admin.get(MANAGE+"/page?search=가상 노션 교집합").andExpect(jsonPath("$.total").value(0));
+        var manageSame=createPackage("노션 콜링 쓰기 1구역",perms("callingManage",full()),org("R1","D1"));
+        accounts.update(account.withPackageIds(java.util.List.of(notionWrite.packageId(),notionRead.packageId(),manageRead.packageId(),
+                manageOther.packageId(),manageSame.packageId())));
+        writer.post(NOTION+"/items/"+one.path("id").asText()+"/attempts",body(one,"1","2026-12-15","10:00","부재"))
+                .andExpect(status().isCreated());
+        writer.get(MANAGE+"/page?search=가상 노션 교집합 일").andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
+        writer.post(NOTION+"/items/"+two.path("id").asText()+"/attempts",body(two,"1","2026-12-15","10:00","부재"))
+                .andExpect(status().isNotFound());
     }
 
     @Test
