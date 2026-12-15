@@ -139,3 +139,30 @@ test('노션 상담 주제 필터를 허용하고 기존 시트의 지원 열과
   assert.deepEqual(JSON.parse(notion.params().columns), initial);
   assert.deepEqual(standard.params(), {});
 });
+
+test('기본 보기의 이력 표시열은 콜링 결과 바로 뒤에 추가하고 기존 열 순서·너비를 유지한다',()=>{
+  const columns=['callStatus','foundDate','callResult','targetName','introducerName','phone','district','sexCode','ageText',
+    'residence','preferredPlace','notes','consultTopic','manpikConfirmedAt','manpikInfo','round-1','round-2','round-3','round-4','round-5','assignedUserName']
+    .map(key=>({key}));
+  for(const view of views){
+    const before=notionColumnsFor(view,columns),after=notionColumnsFor(view,[...columns,{key:'history',label:'이력'}]);
+    assert.deepEqual(after.filter(column=>column.key!=='history'),before,view.label);
+    assert.equal(after.findIndex(column=>column.key==='history'),after.findIndex(column=>column.key==='callResult')+1,view.label);
+    assert.equal(after.find(column=>column.key==='history').pixels,102);
+  }
+});
+
+test('이전 사용자 보기에는 이력을 자동 추가하고 새 명시적 구성에서는 숨김·순서를 그대로 존중한다',()=>{
+  const columns=['targetName','notes','callResult','round-1','history'].map(key=>({key}));
+  const old={key:'custom-old',label:'이전',columnLayout:['notes','callResult','targetName','round-1']};
+  assert.deepEqual(notionColumnsFor(old,columns).map(column=>column.key),['notes','callResult','history','targetName','round-1']);
+  assert.deepEqual(notionColumnsFor({...old,columnLayoutVersion:2},columns).map(column=>column.key),old.columnLayout);
+  assert.deepEqual(notionColumnsFor({...old,columnLayoutVersion:2,columnLayout:['history','targetName','callResult']},columns)
+    .map(column=>column.key),['history','targetName','callResult']);
+  assert.ok(!notionColumnsFor({...old,columnLayout:['notes','targetName']},columns).some(column=>column.key==='history'));
+});
+
+test('이력 표시열은 열 필터의 대상이 아니다',()=>{
+  const filters=createColumnFilters({notion:true,onChange:()=>{}});
+  assert.equal(filters.supports('history'),false);assert.equal(filters.button('history','이력'),null);
+});

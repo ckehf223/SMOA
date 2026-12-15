@@ -65,11 +65,11 @@ export function createResultSelect({ root, store, value = '', label = '콜링 �
     native.replaceChildren(h('option', { value: '', text: '' }),
       ...unique([...store.list(), current]).map(text => h('option', { value: text, text })));
     native.value = current;
-    button.title = current || '콜링 결과 선택';
+    button.title = current ? '콜링 결과 선택 · ' + current : '콜링 결과 선택';
     button.setAttribute('aria-invalid', String(required && !current));
     button.setAttribute('aria-label', label + (current ? ' · ' + current : ' · 선택 안 됨'));
     clear(button).append(h('span', { class: current ? 'calling-notion-tag ' + notionColor(current) : 'calling-result-placeholder',
-      text: current || '선택' }), icon('down'));
+      text: current || '결과 선택' }), icon('down'));
   }
   const element = h('span', { class: 'calling-result-control' }, native, button);
   function choose(next, notify = true) {

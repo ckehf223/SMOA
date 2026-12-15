@@ -61,7 +61,7 @@ function cleanSnapshot(input, columnKeys) {
     ? {id:member.id,name:typeof member.name === 'string' ? member.name.slice(0,100) : ''} : null};
   const columnLayout = Array.isArray(input?.columnLayout)
     ? [...new Set(input.columnLayout.filter(key => columnKeys.includes(key)))].slice(0,40) : [];
-  return {saved,columnLayout};
+  return {saved,columnLayout,...(input?.columnLayoutVersion===2&&{columnLayoutVersion:2})};
 }
 export function createNotionViewLibrary({accountId,libraryId='',storage,columnKeys=[]}) {
   const storageKey = 'smoa.calling-notion.views.v1.' + encodeURIComponent(String(libraryId)) + '.' + encodeURIComponent(String(accountId));
@@ -71,7 +71,8 @@ export function createNotionViewLibrary({accountId,libraryId='',storage,columnKe
     const loaded = raw && raw.length <= 200000 ? JSON.parse(raw) : [];
     if (Array.isArray(loaded)) views = loaded.slice(0,30).filter(view => view && /^custom-[a-zA-Z0-9-]{1,80}$/.test(view.key)
       && typeof view.label === 'string' && view.label.trim() && view.label.length <= 50)
-      .map(view => ({key:view.key,label:view.label.trim(),custom:true,...cleanSnapshot({...view.saved,columnLayout:view.columnLayout},columnKeys)}));
+      .map(view => ({key:view.key,label:view.label.trim(),custom:true,...cleanSnapshot({...view.saved,
+        columnLayout:view.columnLayout,columnLayoutVersion:view.columnLayoutVersion},columnKeys)}));
     views = views.filter((view,index) => views.findIndex(item => item.key === view.key) === index);
   } catch { /* Corrupt or unavailable browser storage cannot block the worksheet. */ }
   function persist(next) {
@@ -88,7 +89,8 @@ export function createNotionViewLibrary({accountId,libraryId='',storage,columnKe
       const label = cleanName(name), index = views.findIndex(view => view.key === key);
       if (key && index < 0) throw Error('저장할 보기를 다시 선택하세요.');
       if (index < 0 && views.length >= 30) throw Error('저장한 보기 30개 중 사용하지 않는 보기를 삭제하세요.');
-      const view = {key:index >= 0 ? key : 'custom-' + crypto.randomUUID(),label,custom:true,...cleanSnapshot(snapshot,columnKeys)};
+      const view = {key:index >= 0 ? key : 'custom-' + crypto.randomUUID(),label,custom:true,
+        ...cleanSnapshot({...snapshot,columnLayoutVersion:2},columnKeys)};
       persist(index >= 0 ? views.map(item => item.key === key ? view : item) : [...views,view]);
       return clone(view);
     },
@@ -115,11 +117,11 @@ function sharedState(value, columnKeys) {
     if (!object(view) || !/^custom-[a-zA-Z0-9-]{1,80}$/.test(view.key) || ids.has(view.key)
         || typeof view.label !== 'string' || !view.label.trim() || view.label.trim().length > 50
         || !object(view.saved) || !object(view.saved.query) || !object(view.saved.columns)
-        || !Array.isArray(view.columnLayout))
+        || !Array.isArray(view.columnLayout) || view.columnLayoutVersion!==undefined&&view.columnLayoutVersion!==2)
       throw sharedFailure('공용 보기 응답을 확인할 수 없습니다. 다시 조회해 주세요.');
     ids.add(view.key);
     return {key:view.key,label:view.label.trim(),custom:true,
-      ...cleanSnapshot({...view.saved,columnLayout:view.columnLayout},columnKeys)};
+      ...cleanSnapshot({...view.saved,columnLayout:view.columnLayout,columnLayoutVersion:view.columnLayoutVersion},columnKeys)};
   });
   return {revision:value.revision,writable:value.writable,views};
 }
@@ -158,7 +160,8 @@ export async function loadNotionViewLibrary({api,columnKeys=[]}) {
       const label=cleanName(name),index=state.views.findIndex(view=>view.key===key);
       if(key&&index<0)throw Error('저장할 공용 보기를 다시 선택하세요.');
       if(index<0&&state.views.length>=30)throw Error('공용 보기 30개 중 사용하지 않는 보기를 삭제하세요.');
-      const view={key:index>=0?key:'custom-'+crypto.randomUUID(),label,custom:true,...cleanSnapshot(snapshot,columnKeys)};
+      const view={key:index>=0?key:'custom-'+crypto.randomUUID(),label,custom:true,
+        ...cleanSnapshot({...snapshot,columnLayoutVersion:2},columnKeys)};
       await persist(index>=0?state.views.map(item=>item.key===key?view:item):[...state.views,view]);
       return publicView(state.views.find(item=>item.key===view.key));
     },

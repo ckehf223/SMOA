@@ -25,7 +25,8 @@ import com.smoa.program.ProgramAction;
 public class CallingNotionPreferencesService {
     static final String VIEWS = "CALLING_NOTION_VIEWS_V1", OPTIONS = "CALLING_NOTION_RESULTS_V1";
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final Set<String> COLUMN_KEYS = Set.of("callStatus","foundDate","callResult","targetName","phone",
+    // Display layout only. Filter and sort keys remain validated by their own allow-lists.
+    private static final Set<String> LAYOUT_KEYS = Set.of("callStatus","foundDate","callResult","history","targetName","phone",
             "introducerName","district","sexCode","ageText","residence","preferredPlace","notes","consultTopic",
             "manpikConfirmedAt","manpikInfo","round-1","round-2","round-3","round-4","round-5","assignedUserName");
     private static final Set<String> QUERY_KEYS = Set.of("q","targetName","introducerName","callerEmployeeId","district",
@@ -92,7 +93,7 @@ public class CallingNotionPreferencesService {
         if(node==null||!node.isArray()||node.size()>30||node.toString().getBytes(StandardCharsets.UTF_8).length>200000)throw invalid();
         var result=JSON.createArrayNode();var ids=new HashSet<String>();
         for(var view:node) {
-            only(view,Set.of("key","label","custom","saved","columnLayout"));
+            only(view,Set.of("key","label","custom","saved","columnLayout","columnLayoutVersion"));
             String key=text(view.get("key"),87,false);
             if(!key.matches("custom-[a-zA-Z0-9-]{1,80}")||!ids.add(key)||!view.path("custom").isBoolean()||!view.path("custom").booleanValue())throw invalid();
             var saved=view.get("saved");only(saved,Set.of("query","columns","member"));
@@ -111,11 +112,14 @@ public class CallingNotionPreferencesService {
                 normalizedMember=JSON.createObjectNode().put("id",id).put("name",label(member.get("name"),100));
             }
             var layout=view.get("columnLayout");
-            if(layout==null||!layout.isArray()||layout.isEmpty()||layout.size()>COLUMN_KEYS.size())throw invalid();
+            if(layout==null||!layout.isArray()||layout.isEmpty()||layout.size()>LAYOUT_KEYS.size())throw invalid();
             var layoutKeys=new HashSet<String>();var normalizedLayout=JSON.createArrayNode();
-            for(var column:layout){String columnKey=text(column,50,false);if(!COLUMN_KEYS.contains(columnKey)||!layoutKeys.add(columnKey))throw invalid();normalizedLayout.add(columnKey);}
+            for(var column:layout){String columnKey=text(column,50,false);if(!LAYOUT_KEYS.contains(columnKey)||!layoutKeys.add(columnKey))throw invalid();normalizedLayout.add(columnKey);}
             if(!layoutKeys.contains("targetName"))throw invalid();
+            var layoutVersion=view.get("columnLayoutVersion");
+            if(layoutVersion!=null&&(!layoutVersion.isIntegralNumber()||!layoutVersion.canConvertToInt()||layoutVersion.intValue()!=2))throw invalid();
             var output=JSON.createObjectNode().put("key",key).put("label",label(view.get("label"),50)).put("custom",true);
+            if(layoutVersion!=null)output.put("columnLayoutVersion",2);
             output.putObject("saved").set("query",query);
             ((ObjectNode)output.get("saved")).set("columns",columns.deepCopy());
             ((ObjectNode)output.get("saved")).set("member",normalizedMember);

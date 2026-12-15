@@ -90,6 +90,63 @@ class CallingNotionPreferencesApiTest extends ApiTestBase {
         writer.get(BASE+"/views").andExpect(jsonPath("$.revision").value(accepted.path("revision").asText()));
     }
 
+    @Test void historyDisplayColumnIsSharedAndLegacyLayoutsRemainUnchanged() throws Exception {
+        var writer=loggedInAdmin();
+        var reader=loggedIn(createAccount(createPackage("이력 공용 조회",perms("callingSheet",ro()),org("R2","D1"))));
+        var legacy=view("custom-legacy","가상 기존 보기");
+        var withHistory=new LinkedHashMap<String,Object>(view("custom-history","가상 이력 보기"));
+        withHistory.put("columnLayout",List.of("targetName","callResult","history","round-1"));
+        withHistory.put("columnLayoutVersion",2);
+        var hiddenHistory=new LinkedHashMap<String,Object>(view("custom-hidden-history","가상 이력 숨김 보기"));
+        hiddenHistory.put("columnLayoutVersion",2);
+        var accepted=writer.json(writer.put(BASE+"/views",Map.of("revision","default","views",List.of(legacy,withHistory,hiddenHistory)))
+                .andExpect(status().isOk()));
+        var shared=reader.json(reader.get(BASE+"/views").andExpect(status().isOk()));
+        assertThat(shared.path("views")).isEqualTo(accepted.path("views"));
+        assertThat(shared.path("views").get(0).path("columnLayout"))
+                .isEqualTo(TestClient.mapper().valueToTree(legacy.get("columnLayout")));
+        assertThat(shared.path("views").get(0).has("columnLayoutVersion")).isFalse();
+        assertThat(shared.path("views").get(1).path("columnLayout"))
+                .isEqualTo(TestClient.mapper().valueToTree(withHistory.get("columnLayout")));
+        assertThat(shared.path("views").get(1).path("columnLayoutVersion").asInt()).isEqualTo(2);
+        assertThat(shared.path("views").get(2).path("columnLayout"))
+                .isEqualTo(TestClient.mapper().valueToTree(hiddenHistory.get("columnLayout")));
+        assertThat(shared.path("views").get(2).path("columnLayoutVersion").asInt()).isEqualTo(2);
+    }
+
+    @Test void layoutVersionOnlyAcceptsTheCurrentIntegerMarker() throws Exception {
+        var writer=loggedInAdmin();
+        for(Object marker:new Object[]{null,1,3,"2",2.0,true,4294967298L}) {
+            var invalidView=new LinkedHashMap<String,Object>(view("custom-version","가상 레이아웃 버전"));
+            invalidView.put("columnLayoutVersion",marker);
+            writer.put(BASE+"/views",Map.of("revision","default","views",List.of(invalidView))).andExpect(status().isBadRequest());
+        }
+        writer.get(BASE+"/views").andExpect(jsonPath("$.revision").value("default")).andExpect(jsonPath("$.views").isEmpty());
+    }
+
+    @Test void historyRemainsInvalidAsAFilterOrSortAndRejectedSavesKeepPublishedViews() throws Exception {
+        var writer=loggedInAdmin();
+        var withHistory=new LinkedHashMap<String,Object>(view("custom-history","가상 표시 전용 이력"));
+        withHistory.put("columnLayout",List.of("targetName","callResult","history"));
+        var accepted=writer.json(writer.put(BASE+"/views",Map.of("revision","default","views",List.of(withHistory)))
+                .andExpect(status().isOk()));
+        String revision=accepted.path("revision").asText();
+        String sortBy=TestClient.mapper().writeValueAsString(List.of(Map.of("key","history","dir","asc")));
+        String rules=TestClient.mapper().writeValueAsString(Map.of("mode","and","conditions",
+                List.of(Map.of("key","history","operator","notEmpty"))));
+        for(var query:List.of(Map.of("history","any"),Map.of("sort","history"),Map.of("sortBy",sortBy),Map.of("rules",rules))) {
+            var invalidView=new LinkedHashMap<String,Object>(withHistory);
+            invalidView.put("saved",Map.of("query",query,"columns",Map.of()));
+            writer.put(BASE+"/views",Map.of("revision",revision,"views",List.of(invalidView))).andExpect(status().isBadRequest());
+        }
+        var invalidView=new LinkedHashMap<String,Object>(withHistory);
+        invalidView.put("saved",Map.of("query",Map.of(),"columns",Map.of("history",Map.of("values",List.of(""),"exclude",false))));
+        writer.put(BASE+"/views",Map.of("revision",revision,"views",List.of(invalidView))).andExpect(status().isBadRequest());
+        var stillPublished=writer.json(writer.get(BASE+"/views").andExpect(status().isOk()));
+        assertThat(stillPublished.path("revision").asText()).isEqualTo(revision);
+        assertThat(stillPublished.path("views")).isEqualTo(accepted.path("views"));
+    }
+
     @Test void sharedFiltersCannotPersistRawPhonesInAnyTextChoiceOrAdvancedCondition() throws Exception {
         var writer=loggedInAdmin();String phone="010-0000-0000";
         for(String key:List.of("callResult","residence","round-1","phone")) {

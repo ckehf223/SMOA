@@ -74,13 +74,21 @@ function layout(view) {
 
 export function notionColumnsFor(view, columns) {
   const available = new Map(columns.map(column => [column.key, column]));
+  const withHistory = keys => {
+    const ordered=[...keys];
+    const result=ordered.indexOf('callResult');
+    if(available.has('history')&&result>=0&&!ordered.includes('history'))ordered.splice(result+1,0,'history');
+    return ordered;
+  };
   if (Array.isArray(view.columnLayout) && view.columnLayout.length) {
     const defaults = layout(view);
-    return [...new Set(view.columnLayout)].filter(key => available.has(key))
-      .map(key => ({ ...available.get(key), pixels: defaults[key] || main[key] || 130 }));
+    const keys=[...new Set(view.columnLayout)].filter(key => available.has(key));
+    return (view.columnLayoutVersion===2?keys:withHistory(keys))
+      .map(key => ({ ...available.get(key), pixels: key==='history'?102:defaults[key] || main[key] || 130 }));
   }
-  return Object.entries(layout(view)).filter(([key]) => available.has(key))
-    .map(([key, pixels]) => ({ ...available.get(key), pixels }));
+  const defaults=layout(view);
+  return withHistory(Object.keys(defaults).filter(key=>available.has(key)))
+    .map(key => ({ ...available.get(key), pixels:key==='history'?102:defaults[key] }));
 }
 
 const colors = {

@@ -106,3 +106,25 @@ test('새로 게시된 서버 보기 revision은 이전 세션의 임시 조건�
   state.restore(view);assert.equal(controls.q.value,'임시 변경');
   state.restore({...view,sharedRevision:'r2',saved:{...view.saved,query:{q:'새 게시 조건'}}});assert.equal(controls.q.value,'새 게시 조건');
 });
+
+test('공용 보기의 이전 레이아웃은 유지하고 새 저장은 이력 숨김을 구별하는 버전을 서버에 보존한다',async()=>{
+  const legacy={key:'custom-legacy',label:'이전 보기',custom:true,saved:{query:{},columns:{},member:null},columnLayout:['targetName','callResult']};
+  let remote={revision:'old',writable:true,views:[legacy]};
+  const writes=[];
+  const api={get:async()=>structuredClone(remote),put:async(_,body)=>{
+    writes.push(structuredClone(body));remote={...body,revision:'next',writable:true};return structuredClone(remote);
+  }};
+  const lib=await loadNotionViewLibrary({api,columnKeys:[...columnKeys,'history']});
+  assert.equal(lib.get(legacy.key).columnLayoutVersion,undefined);
+  const renderer=await import('../frontend/assets/modules/calling-notion-views.js');
+  const available=['targetName','callResult','history'].map(key=>({key}));
+  assert.deepEqual(renderer.notionColumnsFor(lib.get(legacy.key),available).map(column=>column.key),['targetName','callResult','history']);
+  await lib.rename(legacy.key,'이전 이름 변경');assert.equal(writes.at(-1).views[0].columnLayoutVersion,undefined);
+  const hidden=await lib.save('이력 숨김',{query:{},columns:{},member:null,columnLayout:['targetName','callResult']});
+  assert.equal(hidden.columnLayoutVersion,2);assert.equal(writes.at(-1).views[1].columnLayoutVersion,2);
+  const reload=await loadNotionViewLibrary({api,columnKeys:[...columnKeys,'history']});
+  assert.deepEqual(renderer.notionColumnsFor(reload.get(hidden.key),available).map(column=>column.key),['targetName','callResult']);
+  const shown=await reload.save('이력 표시',{query:{},columns:{},member:null,columnLayout:['targetName','history','callResult']},hidden.key);
+  assert.equal(shown.columnLayoutVersion,2);
+  assert.deepEqual(renderer.notionColumnsFor(shown,available).map(column=>column.key),['targetName','history','callResult']);
+});

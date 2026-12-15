@@ -2,6 +2,7 @@
 .calling-sheet-notion .notion-view-host { min-width:0; flex:1; }
 .calling-sheet-module.calling-sheet-notion {
   --notion-line: color-mix(in srgb, var(--text) 12%, transparent);
+  --notion-control-line: color-mix(in srgb, var(--text) 30%, var(--panel));
   --notion-hover: color-mix(in srgb, var(--text) 5%, transparent);
   --notion-blue: color-mix(in srgb, #2383e2 85%, var(--text));
   --notion-selected: color-mix(in srgb, #2383e2 11%, transparent);
@@ -248,9 +249,6 @@ html .shell-body .calling-sheet-notion .notion-popup:modal {
   text-align: left;
 }
 .calling-sheet-module.calling-sheet-notion .calling-sheet-grid tbody .btn:hover { background: var(--notion-hover); }
-.calling-sheet-notion .calling-sheet-latest-result { justify-items: start; text-align: left; gap: 2px; }
-.calling-sheet-module.calling-sheet-notion .calling-sheet-grid .calling-sheet-latest-result > strong { width: fit-content; max-width: 100%; font-weight: 400; }
-.calling-sheet-module.calling-sheet-notion .calling-sheet-grid .calling-sheet-latest-result > .btn { justify-self: start; min-height: 22px; padding: 0; color: var(--muted); font-size: 10px; }
 .calling-sheet-notion .calling-notion-tag {
   display: inline-block;
   width: fit-content;
@@ -275,7 +273,6 @@ html .shell-body .calling-sheet-notion .notion-popup:modal {
 .calling-sheet-notion .calling-notion-tag.gray { --tag-color: #999b9f; }
 .calling-sheet-notion .calling-notion-tag.brown { --tag-color: #ae7d5f; }
 .calling-sheet-notion .calling-notion-tag.pink { --tag-color: #db70a4; }
-.calling-sheet-notion .calling-sheet-latest-result > small { display: none; }
 .calling-sheet-notion .notion-remarks > div {
   font-size: 12px;
   line-height: 1.5;
@@ -308,33 +305,44 @@ html .shell-body .calling-sheet-notion .notion-popup.notion-popup-wide:modal { w
 .calling-sheet-notion .notion-property-row label span { overflow-wrap:anywhere; }
 .calling-sheet-notion .notion-rule-editor .notion-filter-footer { flex-wrap:wrap; }
 .calling-sheet-module.calling-sheet-notion .calling-sheet-round-result {
-  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:center; gap:5px; min-width:0; width:100%;
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); align-items:center; gap:6px; min-width:0; width:100%;
+  overflow-wrap:anywhere;
 }
-.calling-sheet-module.calling-sheet-notion .calling-sheet-grid .calling-sheet-round-result > :is(.calling-sheet-round-owner,.calling-sheet-round-outcome) {
-  display:block; box-sizing:border-box; min-width:0; max-width:none; width:100%; min-height:28px; height:28px;
-  padding:3px 4px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11.5px; font-weight:500;
+.calling-sheet-module.calling-sheet-notion .calling-sheet-round-result > .btn:is(.calling-sheet-round-owner,.calling-sheet-round-outcome),
+.calling-sheet-module.calling-sheet-notion .calling-sheet-grid .btn[data-calling-round] {
+  display:block; box-sizing:border-box; min-width:0; max-width:none; width:100%; min-height:30px; height:30px;
+  padding:3px 7px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11.5px; font-weight:500;
+  border:1px solid var(--notion-control-line); border-radius:6px; background:var(--panel); text-align:center;
 }
-.calling-sheet-module.calling-sheet-notion .calling-sheet-grid > thead > tr > [data-width="round"] { --grid-default-width:235; }
+.calling-sheet-module.calling-sheet-notion .calling-sheet-round-result > .btn.calling-sheet-round-outcome {
+  border-color:color-mix(in srgb, var(--notion-blue) 47%, var(--panel));
+  background:color-mix(in srgb, var(--notion-blue) 6%, var(--panel));
+  color:color-mix(in srgb, var(--notion-blue) 63%, var(--text));
+}
+.calling-sheet-module.calling-sheet-notion .calling-sheet-round-result > .btn.calling-sheet-outcome-pending {
+  border-color:var(--notion-blue); background:var(--notion-selected); font-weight:650;
+}
+.calling-sheet-module.calling-sheet-notion .calling-sheet-grid > thead > tr > [data-width="round"] { --grid-default-width:260; }
 .calling-sheet-module.calling-sheet-notion .calling-sheet-grid .calling-sheet-phone { white-space:normal; overflow-wrap:anywhere; }
-.calling-sheet-module.calling-sheet-notion .notion-result-editor {
-  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:3px; min-width:0; width:100%;
-}
-.calling-sheet-module.calling-sheet-notion .notion-result-editor > .calling-sheet-inline-input { min-width:0; width:100%; }
-.calling-sheet-module.calling-sheet-notion .calling-sheet-latest-result {
-  display:flex; flex-flow:row nowrap; align-items:center; min-width:0; width:100%; gap:4px;
-}
-.calling-sheet-module.calling-sheet-notion .calling-sheet-latest-result > strong {
-  flex:1; min-width:0; white-space:normal; overflow-wrap:anywhere; font-size:11.5px;
-}
+.calling-sheet-module.calling-sheet-notion .calling-sheet-grid [data-width="history"] .calling-sheet-column-head { justify-content:center; }
 .calling-sheet-module.calling-sheet-notion .calling-sheet-grid .notion-result-history {
-  display:inline-flex; flex:none; align-items:center; justify-content:center; gap:3px; box-sizing:border-box;
-  min-width:26px; max-width:48px; width:auto; min-height:26px; height:26px; margin:0; padding:2px 4px;
-  border:0; border-radius:5px; background:transparent; color:var(--muted); font:inherit; font-size:10px; line-height:1;
-  white-space:nowrap; overflow:hidden; cursor:pointer;
+  display:flex; align-items:center; justify-content:center; gap:5px; box-sizing:border-box;
+  min-width:0; width:100%; height:30px; margin:0; padding:3px 5px;
+  border:1px solid var(--notion-control-line); border-radius:6px; background:var(--panel); color:var(--text);
+  font:inherit; font-size:11.5px; font-weight:500; line-height:1; white-space:nowrap; overflow:hidden; cursor:pointer;
 }
-.calling-sheet-module.calling-sheet-notion .calling-sheet-grid .notion-result-history > .ico { width:12px; height:12px; flex:none; }
-.calling-sheet-module.calling-sheet-notion .calling-sheet-grid .notion-result-history:hover { background:var(--notion-hover); color:var(--text); }
-.calling-sheet-module.calling-sheet-notion .calling-sheet-grid .notion-result-history:focus-visible { outline:2px solid var(--notion-blue); outline-offset:-2px; }
+.calling-sheet-notion .notion-result-history .ico { width:14px; height:14px; flex:none; color:var(--muted); }
+.calling-sheet-notion .notion-history-count {
+  min-width:16px; padding:2px 4px; border-radius:5px; background:color-mix(in srgb, var(--text) 8%, var(--panel));
+  font-size:11px; font-variant-numeric:tabular-nums; text-align:center;
+}
+.calling-sheet-module.calling-sheet-notion .calling-sheet-round-result > .btn:hover,
+.calling-sheet-module.calling-sheet-notion .calling-sheet-grid .notion-result-history:is(:hover,[aria-expanded="true"]) {
+  border-color:var(--notion-blue); background:var(--notion-selected); color:var(--text);
+}
+.calling-sheet-module.calling-sheet-notion :is(.calling-sheet-round-result > .btn,.notion-result-history):focus-visible {
+  outline:2px solid var(--notion-blue); outline-offset:-2px;
+}
 
 .calling-sheet-notion .calling-result-control { position:relative; display:block; min-width:0; width:100%; }
 .calling-sheet-notion .calling-result-native-value {
@@ -342,13 +350,13 @@ html .shell-body .calling-sheet-notion .notion-popup.notion-popup-wide:modal { w
   margin:0 !important; padding:0 !important; opacity:0; overflow:hidden; clip-path:inset(50%); pointer-events:none;
 }
 .calling-sheet-notion .calling-result-select {
-  display:flex; align-items:center; gap:4px; box-sizing:border-box; width:100%; min-width:0; min-height:28px;
-  padding:3px 4px; border:1px solid transparent; border-radius:4px; background:transparent; color:var(--text);
+  display:flex; align-items:center; gap:6px; box-sizing:border-box; width:100%; min-width:0; min-height:30px;
+  padding:3px 7px; border:1px solid var(--notion-control-line); border-radius:6px; background:var(--panel); color:var(--text);
   text-align:left; font:inherit; font-size:11.5px; line-height:1.4; cursor:pointer;
 }
 .calling-sheet-notion .calling-result-select > :first-child { min-width:0; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:11.5px; }
-.calling-sheet-notion .calling-result-select > .ico { width:12px; height:12px; flex:none; margin-left:auto; color:var(--muted); }
-.calling-sheet-notion .calling-result-select:is(:hover,[aria-expanded="true"]) { background:var(--notion-hover); }
+.calling-sheet-notion .calling-result-select > .ico { width:16px; height:16px; flex:none; margin-left:auto; color:var(--text); }
+.calling-sheet-notion .calling-result-select:is(:hover,[aria-expanded="true"]) { border-color:var(--notion-blue); background:var(--notion-hover); }
 .calling-sheet-notion .calling-result-select:focus-visible { outline:2px solid var(--notion-blue); outline-offset:-2px; }
 .calling-sheet-notion .calling-result-placeholder { color:var(--muted); }
 .calling-sheet-notion .calling-result-select:disabled { opacity:.55; cursor:default; }
@@ -359,7 +367,7 @@ html .shell-body .calling-sheet-notion .notion-popup.notion-popup-wide:modal { w
 }
 .calling-sheet-notion .calling-result-menu::backdrop { background:transparent; }
 .calling-sheet-notion .calling-result-menu-heading { display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:7px; }
-.calling-sheet-notion .calling-result-menu-heading strong { font-size:13px; }
+.calling-sheet-notion .calling-result-menu-heading strong { min-width:0; overflow-wrap:anywhere; font-size:13px; }
 .calling-sheet-notion .calling-result-menu :is(.calling-result-dismiss,.calling-result-clear,.calling-result-add,.calling-result-option) {
   display:flex; align-items:center; gap:7px; box-sizing:border-box; min-width:0; border:0; border-radius:5px;
   padding:7px; background:transparent; color:var(--text); font:inherit; text-align:left; cursor:pointer;
@@ -409,9 +417,10 @@ html .shell-body .calling-sheet-notion .notion-popup.notion-popup-wide:modal { w
   .calling-sheet-notion .notion-periods { flex-wrap: wrap; }
   .calling-sheet-notion .calling-sheet-scroll { max-block-size: 72dvh; }
   .calling-sheet-module.calling-sheet-notion .calling-sheet-grid tbody .btn { min-height: 32px; }
-  .calling-sheet-module.calling-sheet-notion .calling-sheet-grid .calling-sheet-round-result > :is(.calling-sheet-round-owner,.calling-sheet-round-outcome) { min-height:32px; height:32px; }
-  .calling-sheet-module.calling-sheet-notion .calling-sheet-grid .notion-result-history { min-height:32px; height:32px; min-width:32px; }
-  .calling-sheet-notion .calling-result-select { min-height:32px; }
+  .calling-sheet-module.calling-sheet-notion .calling-sheet-grid .btn[data-calling-round],
+  .calling-sheet-module.calling-sheet-notion .calling-sheet-grid .calling-sheet-round-result > .btn,
+  .calling-sheet-module.calling-sheet-notion .calling-sheet-grid .notion-result-history { min-height:36px; height:36px; }
+  .calling-sheet-notion .calling-result-select { min-height:36px; }
   .calling-sheet-notion .calling-result-menu .calling-result-option,
   .calling-sheet-notion .calling-result-menu .calling-result-add,
   .calling-sheet-notion .calling-result-menu .calling-result-clear { min-height:44px; }
