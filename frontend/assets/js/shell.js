@@ -42,6 +42,16 @@ window.addEventListener('smoa:password-change-required', () => window.location.r
 let renderToken = 0;
 let pageRequest;
 let routeState;
+let leaveGuard;
+let leaveSequence=0;
+
+// Only pages with pending edits register a guard. Ignore an older, slower
+// navigation if a second menu was chosen while the writes were in flight.
+async function canLeavePage() {
+  const sequence=++leaveSequence;
+  const ok=await leaveGuard?.();
+  return sequence===leaveSequence && ok!==false;
+}
 let viewStateStore;
 let activeViewState;
 function releaseViewState() { activeViewState?.dispose(); activeViewState = null; }
@@ -71,6 +81,8 @@ window.addEventListener('smoa:unauthorized', () => {
 });
 
 document.getElementById('logout').addEventListener('click', async () => {
+  if(leaveGuard && !await canLeavePage() && !window.confirm('아직 저장되지 않은 입력을 버리고 로그아웃할까요?'))return;
+  pageRequest?.abort();
   clearViewState();
   await logout().catch(() => {});
   current = null;
@@ -296,6 +308,7 @@ async function refreshMenus() {
   if (!viewStateStore) viewStateStore = makeViewStateStore();
   renderNav();
   if (changed && previous.accountId === next.accountId && current.menus.some(menu => menu.programId === routeState?.programId)) {
+    if(leaveGuard && !await canLeavePage())return;
     await preserveScrollPosition(mainEl, () => openProgram(routeState.programId, true));
     return;
   }
@@ -320,6 +333,7 @@ function showRetry(container, message, retry) {
 
 /** 서버가 허용한 프로그램만 이 함수에 도달한다. 페이지 조각 요청도 서버가 다시 검사한다. */
 async function openProgram(programId, retry = false) {
+  leaveGuard=undefined;
   releaseViewState();
   pageRequest?.abort();
   const request = new AbortController();
@@ -369,7 +383,8 @@ async function openProgram(programId, retry = false) {
       await module.mount({
         ...context, container: body,
         pageActions: body.closest('.program-page')?.querySelector('[data-page-actions]'),
-        initialQuery, viewState, navigate, api, toast, refreshMenus,
+        initialQuery, viewState, navigate, api, toast, refreshMenus, signal:request.signal,
+        setLeaveGuard:guard=>{if(isCurrent())leaveGuard=guard;},
       });
       if (isCurrent()) finder.remember(programId);
     } catch (error) {
@@ -382,8 +397,9 @@ async function openProgram(programId, retry = false) {
   }
 }
 
-function navigate(programId, query = '', replace = false) {
+async function navigate(programId, query = '', replace = false) {
   if (!current) return;
+  if(leaveGuard && !await canLeavePage())return;
   if (!current.menus.some(menu => menu.programId === programId)) {
     route({ programId });
     return;
@@ -400,6 +416,7 @@ function navigate(programId, query = '', replace = false) {
 
 function route(requested) {
   if (!current) return;
+  leaveGuard=undefined;
   releaseViewState();
   window.dispatchEvent(new Event('smoa:navigation'));
   routeState = requested;
@@ -466,8 +483,14 @@ async function start() {
     return;
   }
   renderNav();
-  window.addEventListener('popstate', () => {
-    if (!location.hash) route(historyRoute());
+  window.addEventListener('popstate', async () => {
+    if (location.hash) return;
+    const target=historyRoute();
+    if (leaveGuard && !await canLeavePage()) {
+      if(current && routeState)history.pushState({smoa:{...routeState,accountId:current.accountId}},'','/');
+      return;
+    }
+    route(target);
   });
   window.addEventListener('hashchange', () => {
     if (!location.hash) return;

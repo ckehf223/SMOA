@@ -9,10 +9,25 @@ let nextHistoryId = 0;
 
 export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, setDraft,
   saveImmediately = () => false, saveRow = async () => false, afterSaved = () => {}, inlineHistory = () => false,
-  createResultControl = null, showPopup }) {
+  createResultControl = null, showPopup, beforeResult, isAttemptReplay=()=>false, attemptProblem=()=>null }) {
   const BASE=callingSheetApiBase(ctx.programId)+'/items';
   const rounds = opts.defaultRounds.map(({code, label}) => [code, label]);
   const inlinePanels = new WeakMap();
+  const bindings = new WeakMap();
+  let opening, activeEditor;
+  function bind(row,node,update,code) {
+    if(!bindings.has(row))bindings.set(row,new Set());
+    const controls=bindings.get(row);
+    controls.add({node,update,code});
+    update();
+    if (!controls.pruneQueued) {
+      controls.pruneQueued=true;
+      queueMicrotask(()=>{
+        controls.pruneQueued=false;
+        for(const entry of controls)if(!entry.node.isConnected)controls.delete(entry);
+      });
+    }
+  }
   function openDialog(title, opener) {
     const dialog = h('dialog', { class: 'panel calling-sheet-dialog calling-sheet-attempt-dialog', 'aria-label': title });
     const dismiss = () => { if (!dialog.querySelector('[aria-busy="true"]')) dialog.close(); };
@@ -31,15 +46,24 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
   async function input(row, code, opener) {
     if (!opts.canRecordAttempts || row.deleted) return history(row, opener, code);
     const immediate = saveImmediately() === true;
+    const auto = immediate && ctx.programId === 'callingSheetNotion';
+    if (auto && beforeResult) {
+      if (opening?.row===row) return;
+      const check=opening={row};
+      try {
+        if (!await beforeResult(row) || opening!==check || row.deleted || !root.isConnected || opener && !opener.isConnected) return;
+      } catch (error) { ctx.toast(errorMessage(error),'warn');return; }
+      finally {if(opening===check)opening=null;}
+    }
     const assigned = getAssigned(row,code);
     if (!assigned?.callerName?.trim() || assigned.remove) {
       ctx.toast(immediate ? '이 차수의 담당자를 먼저 선택해 주세요.'
         : '이 차수의 담당자를 먼저 선택하세요. 저장 전에도 결과를 함께 입력할 수 있습니다.', 'warn');
       return;
     }
-    const stored = row.roundResults?.[code];
+    let stored = row.roundResults?.[code];
     const pending = getDraft(row,code);
-    const previous = pending ? pending.action === 'reset' ? null : pending : stored;
+    let previous = pending ? pending.action === 'reset' ? null : pending : stored;
     const roundLabel = rounds.find(([value]) => value === code)?.[1] || code;
     const title = `${row.targetName} · ${roundLabel} 결과 ${previous ? '수정' : '입력'}`;
     const { dialog, dismiss, show } = openDialog(title, opener);
@@ -53,7 +77,12 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
       list:hoursId, value:clock.split(':')[0], placeholder:'00~23', 'aria-label':'콜링 시 (24시간제)'});
     const time = h('div', {class:'calling-sheet-clock', role:'group', 'aria-label':'콜링 시간 (24시간제)'}, hour,h('span',{text:'시'}),
       h('datalist',{id:hoursId},Array.from({length:24},(_,i)=>h('option',{value:String(i).padStart(2,'0'),label:i+'시'}))));
-    const timeValue = () => hour.value.trim() ? hour.value.trim().padStart(2,'0')+':00' : '';
+    const timeValue = () => {
+      const selected=hour.value.trim().padStart(2,'0');
+      if(!hour.value.trim())return '';
+      if(auto && stored?.time?.split(':')[0]===selected)return stored.time;
+      return selected+':00';
+    };
     const caller = h('input', { type: 'text', maxlength: 100, required: true, value: previous?.caller || assigned.callerName });
     const resultPicker = createResultControl?.(previous?.result || '', '콜링 결과');
     const result = resultPicker?.control || h('input', { type: 'text', maxlength: 100, required: true, autocomplete: 'off', value:previous?.result || '', placeholder: '예: 부재, 재통화, 만픽' });
@@ -68,21 +97,25 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
     };
     updatePrior();
     const requestId = pending?.requestId || crypto.randomUUID();
-    const saveLabel = immediate ? '결과 저장' : '입력 적용';
+    const saveLabel = auto ? '다시 시도' : immediate ? '결과 저장' : '입력 적용';
     const save = h('button', { type: 'submit', class: 'btn primary', text: saveLabel });
-    const cancel = button('취소', dismiss);
+    const cancel = button(auto ? '닫기' : '취소', auto ? () => finish() : dismiss);
     const resetLabel = immediate ? '이 차수 초기화 저장' : '이 차수 초기화';
-    const reset = stored ? button(resetLabel, () => {
+    const reset = stored || auto ? button(resetLabel, () => {
       const count = row.roundAttemptCounts?.[code] || 1;
       const effect = immediate ? `연결된 콜링 관리 기록도 ${count}건 삭제하고 저장합니다.`
         : `상단 저장을 누르면 연결된 콜링 관리 기록도 ${count}건 삭제됩니다.`;
-      if (confirmAction(`${roundLabel} 결과 ${count}건을 초기화할까요?\n${effect} 다른 차수의 결과와 담당 배정은 유지됩니다.`)) void persist(true);
+      if (confirmAction(`${roundLabel} 결과 ${count}건을 초기화할까요?\n${effect} 다른 차수의 결과와 담당 배정은 유지됩니다.`)) {
+        clearTimeout(timer);
+        inFlight=persist(true);
+      }
     },'btn danger') : null;
+    const read = () => ({date:date.value,time:timeValue(),caller:caller.value.trim(),result:result.value.trim(),notes:notes.value});
+    const attempt = fields => ({action:stored?'edit':'create',roundCode:code,...fields,
+      ...(stored ? {callingId:stored.id,callingVersion:stored.rowVersion} : {requestId})});
     async function persist(resetAll = false) {
       if (save.disabled) return;
-      const value = resetAll ? {action:'reset',roundCode:code,revision:row.roundRevisions?.[code]} : {
-        action:stored?'edit':'create',roundCode:code,date:date.value,time:timeValue(),caller:caller.value.trim(),result:result.value.trim(),notes:notes.value,
-        ...(stored ? {callingId:stored.id,callingVersion:stored.rowVersion} : {requestId})};
+      const value = resetAll ? {action:'reset',roundCode:code,revision:row.roundRevisions?.[code]} : attempt(read());
       if (!setDraft(row,code,value)) return;
       if (immediate) {
         const controls = [...form.querySelectorAll('input, select, textarea, button')].filter(control => !control.disabled);
@@ -107,6 +140,10 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
           if (reset) reset.textContent = resetLabel;
         }
         if (!saved) {
+          if (auto) {
+            lock('reset');
+            messages.textContent='초기화 여부를 확인하지 못했습니다. 닫은 뒤 시트에서 저장 상태를 확인해 주세요.';
+          }
           messages.focus({ preventScroll: true });
           return;
         }
@@ -124,9 +161,10 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
     const form = h('form', { onsubmit: async event => {
       event.preventDefault();
       if (save.disabled || !form.reportValidity()) return;
+      if (auto) return autosave(true);
       await persist();
     } }, h('header', { class: 'calling-sheet-attempt-heading' }, h('h3', { text: title }),
-      h('p', { class: 'muted', text: showPopup
+      h('p', { class: 'muted', text: auto ? '결과를 선택하면 콜링 관리에 바로 저장됩니다. 이후 수정도 같은 기록에 반영됩니다.' : showPopup
         ? stored ? '담당 변경을 반영하고 기존 콜링 기록을 수정합니다.' : '담당 변경을 반영하고 콜링 관리에 새 기록을 추가합니다.'
         : immediate
         ? '결과 저장을 누르면 이 대상자의 변경한 담당과 결과를 함께 저장합니다. 기존 결과는 같은 콜링 기록을 수정합니다.'
@@ -136,7 +174,153 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
       field('콜링 날짜', date), field('콜링 시간', time)), prior, showPopup ? null : resultField,
     field('이번 콜링 특이사항', notes),
     h('div', { class: 'row calling-sheet-attempt-actions' }, showPopup ? null : reset,
-      pending ? button('미저장 입력 되돌리기',()=>{if(setDraft(row,code,null))dialog.close();}) : null, save, cancel));
+      pending && !auto ? button('미저장 입력 되돌리기',()=>{if(setDraft(row,code,null))dialog.close();}) : null, save, cancel));
+    let timer, inFlight, composing=false, queued=false, closing=false, locked='';
+    const frozen=new Map();
+    let baseline=JSON.stringify(read()), failed=Boolean(pending && pending.action!=='reset');
+    const dirty=()=>JSON.stringify(read())!==baseline;
+    const hasPending=()=>dialog.open && (save.disabled || dirty());
+    async function flushPending() {
+      while (dialog.open && save.disabled && inFlight)await inFlight;
+      if(!hasPending())return true;
+      if(composing || locked || save.disabled)return false;
+      await autosave();
+      return !hasPending() && !failed;
+    }
+    function finish() {
+      if (!dirty() && !save.disabled) return dismiss();
+      if (locked) {
+        if (confirmAction('저장 요청 이후에 바꾼 내용이 남아 있습니다. 저장되지 않은 내용을 닫을까요?')) dismiss();
+        return;
+      }
+      if (!result.value.trim() || !caller.value.trim() || !date.value || !form.reportValidity()) {
+        if (confirmAction('입력이 완료되지 않아 저장할 수 없습니다. 저장하지 않고 닫을까요?')) dismiss();
+        return;
+      }
+      if (failed && !getDraft(row,code)) {
+        if (confirmAction('입력 내용을 저장하지 못했습니다. 저장하지 않고 닫을까요?')) dismiss();
+        return;
+      }
+      closing=true;
+      void autosave();
+    }
+    function lock(reason) {
+      locked=reason;
+      clearTimeout(timer);
+      for (const node of form.querySelectorAll('input,select,textarea,button')) {
+        if (node===cancel || node===save)continue;
+        const state=node===hour || node===notes || node===caller?'readOnly':'disabled';
+        if(!frozen.has(node))frozen.set(node,{state,original:node[state]});
+        node[state]=true;
+      }
+      save.hidden=reason!=='uncertain';
+    }
+    function showFailure(reason) {
+      failed=true;closing=false;save.hidden=false;
+      const problem=attemptProblem(row);
+      if (problem && problem!=='invalid')lock(problem);
+      if (problem==='invalid') {
+        reason='입력 값을 확인하고 수정하면 다시 저장됩니다.';
+        save.hidden=true;
+      }
+      if (problem==='conflict')reason='다른 사용자가 먼저 수정해 저장을 중지했습니다.';
+      if (problem==='uncertain')reason='저장 응답을 확인하지 못했습니다. 같은 요청으로 다시 시도할 수 있습니다.';
+      clear(messages).append(notice('error',reason+' 입력 내용은 유지됩니다. 닫은 뒤 시트에서 저장 상태를 확인할 수 있습니다.'));
+    }
+    function autosave(retry=false) {
+      clearTimeout(timer);
+      const uncertain=retry && locked==='uncertain';
+      if (!dialog.open || locked && !uncertain || composing) return;
+      if (save.disabled) {queued=true;return;}
+      inFlight=send(retry,uncertain);
+      return inFlight;
+    }
+    async function send(retry,uncertain) {
+      const fields=read(), fingerprint=uncertain?baseline:JSON.stringify(fields);
+      if (fingerprint===baseline && !(failed && retry)) {
+        if (closing) dismiss();
+        return;
+      }
+      if (!uncertain && (!fields.result || !fields.caller || !fields.date || !form.reportValidity())) {
+        closing=false;
+        messages.textContent='콜링자와 날짜, 시간 형식을 확인하고 결과를 선택해 주세요.';
+        return;
+      }
+      // Never replace a pending create on retry. Its request ID and original payload
+      // must survive a lost response, even if the user subsequently edits the form.
+      const staged=getDraft(row,code);
+      if (uncertain && !staged) {lock('stale');return;}
+      if (!(retry && failed && fingerprint===baseline && staged) && !setDraft(row,code,attempt(fields))) {
+        showFailure('저장할 수 없습니다.');return;
+      }
+      save.disabled=reset.disabled=true;save.hidden=true;
+      form.setAttribute('aria-busy','true');
+      messages.textContent='저장 중…';
+      let saved=false,reason='저장하지 못했습니다.';
+      try { saved=await saveRow(row)===true; }
+      catch (err) { reason=errorMessage(err); }
+      finally {
+        form.removeAttribute('aria-busy');
+        save.disabled=reset.disabled=false;
+      }
+      baseline=fingerprint;
+      if (!saved) {queued=false;showFailure(reason);return;}
+      failed=false;
+      const latest=row.roundResults?.[code];
+      // Backdating a record can make a different call the latest one for the round.
+      // No subsequent edit in this dialog may silently target that other call.
+      if (isAttemptReplay(row) || !latest?.id || latest.rowVersion==null || stored && stored.id!==latest.id) {
+        lock('stale');
+        messages.textContent='저장 요청을 확인했습니다. 이력을 확인한 뒤 다시 열어 주세요.'
+          +(dirty()?' 요청 후 변경한 내용은 아직 저장되지 않았습니다.':'');
+      } else {
+        if(uncertain) {
+          for(const [node,{state,original}] of frozen)node[state]=original;
+          frozen.clear();locked='';
+          queued=dirty();
+        }
+        previous=stored=latest;
+        inlinePanels.delete(priorHistory);
+        updatePrior();if(showPopup)prior.append(reset);
+        reset.hidden=false;
+        messages.textContent=dirty()?'자동 저장 대기 중…':'저장됨';
+      }
+      if (closing && !dirty()) dismiss();
+      else if (queued || closing) {queued=false;void autosave();}
+      try {await afterSaved(row);}
+      catch (err) {ctx.toast('저장했습니다. 화면을 다시 확인해 주세요. '+errorMessage(err),'warn');}
+    }
+    if (auto) {
+      reset.hidden=!stored;save.hidden=!failed;
+      if (failed) showFailure('저장되지 않은 결과가 있습니다.');
+      result.addEventListener('change',()=>autosave());
+      date.addEventListener('change',()=>autosave());
+      const delay=event=>{
+        clearTimeout(timer);
+        if (!composing && !event.isComposing && !locked && result.value.trim()) {
+          if(!save.disabled&&!failed)messages.textContent=dirty()?'자동 저장 대기 중…':'저장됨';
+          timer=setTimeout(()=>void autosave(),1000);
+        }
+      };
+      for (const control of [caller,hour,notes]) {
+        control.addEventListener('compositionstart',()=>{composing=true;clearTimeout(timer);});
+        control.addEventListener('compositionend',event=>{composing=false;delay(event);});
+        control.addEventListener('input',delay);
+        control.addEventListener('blur',()=>{if(result.value.trim())return autosave();});
+      }
+      activeEditor={hasPending,flushPending};
+      const warn=event=>{if(hasPending()){event.preventDefault();event.returnValue=true;}};
+      const cleanup=()=>{
+        clearTimeout(timer);
+        if(activeEditor?.hasPending===hasPending)activeEditor=null;
+        globalThis.removeEventListener?.('beforeunload',warn);
+        ctx.signal?.removeEventListener('abort',cleanup);
+      };
+      globalThis.addEventListener?.('beforeunload',warn);
+      ctx.signal?.addEventListener('abort',cleanup,{once:true});
+      dialog.addEventListener('cancel',event=>{event.preventDefault();finish();});
+      dialog.addEventListener('close',cleanup,{once:true});
+    }
     dialog.append(form);
     show();
     (resultPicker || result).focus();
@@ -152,17 +336,19 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
 
   function historyToggle(row) {
     const body = h('div', { class: 'calling-sheet-attempt-history', role: 'region', 'aria-label': row.targetName + ' 전체 콜링 이력' });
+    const summary=h('summary');
     const disclosure = h('details', { class: 'calling-sheet-history-inline', id: 'calling-history-' + ++nextHistoryId },
-      h('summary', { text: `전체 콜링 이력 ${row.attemptCount || 0}건` }), body);
-    let loaded = false, loading = false;
+      summary, body);
+    let loaded = false, loading = false, revision;
     async function load() {
       if (loaded || loading) return;
+      const requested=revision;
       loading = true;
       body.setAttribute('aria-busy', 'true');
       clear(body).append(notice('info', '전체 콜링 이력을 불러오는 중입니다.'));
       try {
         const rows = await ctx.api.get(`${BASE}/${row.id}/attempts`);
-        if (!disclosure.isConnected) return;
+        if (!disclosure.isConnected || requested!==revision) return;
         historyRows(body, rows);
         loaded = true;
       } catch (err) {
@@ -170,8 +356,16 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
       } finally {
         loading = false;
         body.removeAttribute('aria-busy');
+        if (requested!==revision && disclosure.isConnected && disclosure.open)void load();
       }
     }
+    bind(row,disclosure,()=>{
+      summary.textContent=`전체 콜링 이력 ${row.attemptCount || 0}건`;
+      const current=JSON.stringify([row.attemptCount,row.roundRevisions]);
+      if(current===revision)return;
+      revision=current;loaded=false;
+      if(disclosure.open)void load();
+    });
     disclosure.addEventListener('toggle', () => { if (disclosure.open) void load(); });
     return disclosure;
   }
@@ -229,11 +423,15 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
   }
 
   function historyButton(row) {
-    const count = row.attemptCount || 0;
     const trigger = button('', event => history(row, event.currentTarget), 'notion-result-history');
-    trigger.append(icon('clock'), h('span', { text: '이력' }), h('span', { class: 'notion-history-count', text: String(count) }));
-    trigger.setAttribute('aria-label', `${row.targetName} 콜링 이력 ${count}건`);
-    trigger.title = `전체 콜링 이력 ${count}건`;
+    const label=h('span', { class: 'notion-history-count' });
+    trigger.append(icon('clock'), h('span', { text: '이력' }), label);
+    bind(row,trigger,()=>{
+      const count=row.attemptCount || 0;
+      label.textContent=String(count);
+      trigger.setAttribute('aria-label', `${row.targetName} 콜링 이력 ${count}건`);
+      trigger.title = `전체 콜링 이력 ${count}건`;
+    });
     if (inlineHistory()) trigger.setAttribute('aria-expanded', 'false');
     else trigger.setAttribute('aria-haspopup', 'dialog');
     return trigger;
@@ -262,7 +460,7 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
     result.title = saved ? `${saved.result} · ${stamp(saved)} · ${saved.caller}` : '이 차수 결과 입력';
     result.dataset.callingOutcome = round.code;
     result.dataset.callingRow = String(row.id);
-    paint(result,row,round.code);
+    bind(row,result,()=>paint(result,row,round.code),round.code);
     if (assignment instanceof HTMLElement) assignment.classList.add('calling-sheet-round-owner');
     return h('div', { class: 'calling-sheet-round-result' },
       assignment || h('span', { class: 'muted', text: '미배정' }),
@@ -270,7 +468,8 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
   }
   function paint(button,row,code) {
     const pending = getDraft(row,code), saved=row.roundResults?.[code];
-    button.textContent = pending ? pending.action==='reset'?'초기화 예정':pending.result+' · 미저장' : saved?.result || '결과 입력';
+    const text = pending ? pending.action==='reset'?'초기화 예정':pending.result+' · 미저장' : saved?.result || '결과 입력';
+    if(button.textContent!==text)button.textContent=text;
     button.classList.toggle('calling-sheet-outcome-pending',Boolean(pending));
     button.title=pending ? saveImmediately() === true ? '미저장 · 결과 입력 창에서 다시 저장해 주세요.' : '미저장 · 상단 저장을 누르면 반영됩니다.'
       : saved?`${saved.result} · ${stamp(saved)} · ${saved.caller}`:'이 차수 결과 입력';
@@ -279,8 +478,13 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
     button.setAttribute('aria-label',`${row.targetName} ${label} ${action}${pending?' · 미저장':saved?': '+saved.result:''}`);
   }
   function refresh(row,code) {
-    for(const button of root.querySelectorAll('[data-calling-outcome]'))
-      if(button.dataset.callingOutcome===code && button.dataset.callingRow===String(row.id)) paint(button,row,code);
+    const controls=bindings.get(row);
+    if(controls)for(const entry of controls) {
+      if(!entry.node.isConnected)controls.delete(entry);
+      else if(!code || code===entry.code)entry.update();
+    }
   }
-  return { resultCell, roundCell, history, historyButton, historyToggle, refresh, input };
+  return { resultCell, roundCell, history, historyButton, historyToggle, refresh, input,
+    hasPending:()=>activeEditor?.hasPending()??false,
+    flushPending:async()=>activeEditor?.flushPending()??true };
 }

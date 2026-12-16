@@ -189,8 +189,13 @@ public class CallingSheetService {
     /** Dedicated worksheet response. Other screens, write responses and exports retain their masked projections. */
     public Map<String, Object> worksheet(AccessGrant grant, Map<String, String> params) {
         var page = list(grant, params);
-        var secrets = repository.worksheetSecrets(page.items().stream().map(SheetRow::id).toList(), ScopeSpec.of(grant, reference));
-        var items = page.items().stream().map(row -> {
+        return Map.of("items", worksheetItems(grant, page.items()), "total", page.total(), "page", page.page(), "size", page.size(), "sort", page.sort(), "dir", page.desc() ? "desc" : "asc");
+    }
+
+    List<Map<String,Object>> worksheetItems(AccessGrant grant, List<SheetRow> rows) {
+        requireAction(grant, ProgramAction.READ);
+        var secrets = repository.worksheetSecrets(rows.stream().map(SheetRow::id).toList(), ScopeSpec.of(grant, reference));
+        return rows.stream().map(row -> {
             var item = view(row);
             var secret = secrets.get(row.id());
             if (secret != null && vault.available()) {
@@ -222,7 +227,6 @@ public class CallingSheetService {
             }
             return item;
         }).toList();
-        return Map.of("items", items, "total", page.total(), "page", page.page(), "size", page.size(), "sort", page.sort(), "dir", page.desc() ? "desc" : "asc");
     }
 
     private static String importedContacts(String original) throws JsonProcessingException {
@@ -335,6 +339,20 @@ public class CallingSheetService {
             Prepared prepared = prepare(grant, scope, id, body);
             return apply(grant, scope, prepared, stamp);
         });
+    }
+
+    /** Save the receipt in the very same version-checked write as the patch, including attempt-only requests. */
+    SheetRow applyAutosave(AccessGrant grant, long id, Map<String,Object> body, java.util.function.UnaryOperator<String> receipt) {
+        requireAction(grant, ProgramAction.WRITE);
+        ScopeSpec scope = ScopeSpec.of(grant, reference);
+        repository.lockForWrite();
+        Prepared patch = prepare(grant, scope, id, body);
+        Update update = patch.noop() ? new Update(Map.of(), List.of(), List.of(), false, null, false, null) : patch.update();
+        String source = update.sourceChange() ? update.sourceEnc() : patch.current().sourceEnc();
+        var recorded = new Update(update.changes(), update.roundUpserts(), update.roundRemovals(), update.phoneChange(),
+                update.phone(), true, receipt.apply(source));
+        return apply(grant, scope, new Prepared(id, patch.current(), patch.expectedVersion(), recorded, false, patch.changed()),
+                AuditStamp.current());
     }
 
     /**
@@ -1082,7 +1100,7 @@ public class CallingSheetService {
         return s == null || s.isBlank();
     }
 
-    private static ApiException versionConflict() {
+    static ApiException versionConflict() {
         return ApiException.conflict("VERSION_CONFLICT", "다른 사용자가 먼저 수정했습니다. 새로 고침한 뒤 다시 시도하세요.");
     }
 

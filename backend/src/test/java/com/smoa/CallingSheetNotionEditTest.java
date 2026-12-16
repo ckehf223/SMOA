@@ -7,6 +7,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.CyclicBarrier;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,6 +31,77 @@ class CallingSheetNotionEditTest extends ApiTestBase {
     @Autowired private MemoryCallingSheetRepository sheets;
 
     @BeforeEach void resetSheets() { sheets.clear(); }
+
+    @Test void autosaveAppendsOnceAndReturnsTheLatestAuthorizedWorksheetOnRetry() throws Exception {
+        var admin = loggedInAdmin();
+        var writer = notionWriter();
+        String id = create(admin, "가상 자동 저장 재전송");
+        String path = NOTION + "/items/" + id;
+        var body = Map.<String,Object>of("operationId", UUID.randomUUID().toString(), "rowVersion", 1,
+                "fields", Map.of("notesAppend", "추가 특이사항", "phone", "010-0000-7777"));
+        var first = writer.json(writer.post(path + "/autosave", body).andExpect(status().isOk())
+                .andExpect(jsonPath("$.replayed").value(false)).andExpect(jsonPath("$.item.rowVersion").value(2))
+                .andExpect(jsonPath("$.item.callStatus").value("1차")).andExpect(jsonPath("$.item.phone").value("010-0000-7777"))
+                .andExpect(jsonPath("$.item.notes").value("기존 특이사항\n추가 특이사항")));
+        assertThat(first.has("sourceEnc")).isFalse();
+        assertThat(first.path("item").has("sourceEnc")).isFalse();
+        assertThat(sheets.raw(Long.parseLong(id)).orElseThrow().sourceEnc()).doesNotContain("010-0000-7777");
+        var read = writer.get(path + "/worksheet").andExpect(status().isOk());
+        assertThat(read.andReturn().getResponse().getHeader("Cache-Control")).contains("no-store");
+        assertThat(writer.json(read)).isEqualTo(first);
+        admin.patch(SOURCE + "/items/" + id, Map.of("rowVersion", 2, "manpikInfo", "다른 사용자 변경"))
+                .andExpect(status().isOk());
+        writer.post(path + "/autosave", body).andExpect(status().isOk()).andExpect(jsonPath("$.replayed").value(true))
+                .andExpect(jsonPath("$.item.rowVersion").value(3)).andExpect(jsonPath("$.item.manpikInfo").value("다른 사용자 변경"))
+                .andExpect(jsonPath("$.item.notes").value("기존 특이사항\n추가 특이사항"));
+        admin.post(path + "/autosave", body).andExpect(status().isConflict());
+        var changed = new LinkedHashMap<>(body);
+        changed.put("rowVersion", 3);
+        changed.put("fields", Map.of("notesAppend", "다른 입력"));
+        writer.post(path + "/autosave", changed).andExpect(status().isConflict());
+        writer.get(path).andExpect(jsonPath("$.rowVersion").value(3)).andExpect(jsonPath("$.phone").doesNotExist());
+    }
+
+    @Test void concurrentAutosavesFromOneVersionHaveExactlyOneWinner() throws Exception {
+        var admin = loggedInAdmin();
+        var writer = notionWriter();
+        String path = NOTION + "/items/" + create(admin, "가상 동시 저장");
+        var start = new CyclicBarrier(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var futures = List.of(admin, writer).stream().map(client -> pool.submit(() -> {
+                var request = Map.of("operationId", UUID.randomUUID().toString(), "rowVersion", 1,
+                        "fields", Map.of("notesAppend", client == admin ? "첫 번째" : "두 번째"));
+                start.await(10, TimeUnit.SECONDS);
+                return client.post(path + "/autosave", request).andReturn().getResponse().getStatus();
+            })).toList();
+            assertThat(List.of(futures.get(0).get(15, TimeUnit.SECONDS), futures.get(1).get(15, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(200, 409);
+        }
+        var item = admin.json(admin.get(path + "/worksheet").andExpect(status().isOk())).path("item");
+        assertThat(item.path("notes").asText()).isIn("기존 특이사항\n첫 번째", "기존 특이사항\n두 번째");
+        assertThat(item.path("rowVersion").asLong()).isEqualTo(2);
+    }
+
+    @Test void autosavePreservesNotionScopePermissionsAndProtectedFields() throws Exception {
+        var admin = loggedInAdmin();
+        String path = NOTION + "/items/" + create(admin, "가상 자동 저장 권한");
+        var reader = loggedIn(createAccount(createPackage("가상 자동 조회", perms("callingSheetNotion", ro()), org("R1", "D1"))));
+        var other = loggedIn(createAccount(createPackage("가상 자동 외부", perms("callingSheetNotion", full()), org("R2", "D1"))));
+        var original = loggedIn(createAccount(createPackage("가상 자동 원본", perms("callingSheet", full()), org("R1", "D1"))));
+        var body = Map.of("operationId", UUID.randomUUID().toString(), "rowVersion", 1, "fields", Map.of("targetName", "수정"));
+        reader.get(path + "/worksheet").andExpect(status().isOk()).andExpect(jsonPath("$.item.phone").value("010-0000-1234"));
+        reader.post(path + "/autosave", body).andExpect(status().isForbidden());
+        original.get(path + "/worksheet").andExpect(status().isForbidden());
+        original.post(path + "/autosave", body).andExpect(status().isForbidden());
+        other.get(path + "/worksheet").andExpect(status().isNotFound());
+        other.post(path + "/autosave", body).andExpect(status().isNotFound());
+        admin.postWithoutCsrf(path + "/autosave", body).andExpect(status().isForbidden());
+        for (String field : List.of("notes", "foundDate", "history", "rounds", "sourceEnc", "rowVersion")) {
+            admin.post(path + "/autosave", Map.of("operationId", UUID.randomUUID().toString(), "rowVersion", 1,
+                    "fields", Map.of(field, "수정"))).andExpect(status().isBadRequest());
+        }
+        admin.get(path).andExpect(jsonPath("$.rowVersion").value(1));
+    }
 
     @Test void newNotionRowsAcceptInitialDateAndNotesButThoseValuesBecomeProtectedAfterCreation() throws Exception {
         var writer = notionWriter();

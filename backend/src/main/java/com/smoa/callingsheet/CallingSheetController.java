@@ -96,9 +96,10 @@ public class CallingSheetController {
 
     @GetMapping("/worksheet")
     public ResponseEntity<Map<String, Object>> worksheet(@RequestParam Map<String, String> params) {
-        var page = service.worksheet(grant(), params);
+        var access = grant();
         var preview = roundPreview.getIfAvailable();
-        if (preview != null) preview.enrich(grant(), page);
+        var page = preview == null ? service.worksheet(access, params)
+                : preview.worksheetRead(() -> preview.enrich(access, service.worksheet(access, params)));
         return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(page);
     }
 

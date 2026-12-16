@@ -33,8 +33,8 @@ export function notionCellPatch(row,key,value) {
 }
 
 export function createNotionEditors({root,opts,districts,resultOptions,getDraft,draftFor,changed,isSaving=()=>false,
-    showDetails,showPopup=showCallingPopover}) {
-  const rendered=new Set();let pruneQueued=false;
+    isPendingField=()=>false,showDetails,showPopup=showCallingPopover}) {
+  const rendered=new WeakMap();
   const canEdit=(row,key)=>opts.canWrite&&!row.deleted&&(key!=='phone'||opts.contactKeyAvailable!==false);
   const value=(row,key)=>{
     const draft=getDraft(row)?.fields||{};
@@ -49,33 +49,39 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
     :key==='manpikConfirmedAt'?text(value(row,key)).slice(0,10)
     :key==='phone'&&!own(getDraft(row)?.fields,'phone')&&!row.phone&&row.phoneLast4?'끝 '+row.phoneLast4+' · 원문 확인 불가':text(value(row,key));
   function watch(row,node,paint){
-    paint();rendered.add({id:row.id,node,paint});
-    if(!pruneQueued){pruneQueued=true;queueMicrotask(()=>{pruneQueued=false;for(const entry of rendered)if(!entry.node.isConnected)rendered.delete(entry);});}
+    if(!rendered.has(row))rendered.set(row,new Set());
+    const controls=rendered.get(row);
+    paint();controls.add({node,paint});
+    if(!controls.pruneQueued){controls.pruneQueued=true;queueMicrotask(()=>{
+      controls.pruneQueued=false;for(const entry of controls)if(!entry.node.isConnected)controls.delete(entry);
+    });}
     return node;
   }
-  function refresh(row){for(const entry of rendered){if(!entry.node.isConnected)rendered.delete(entry);else if(entry.id===row.id)entry.paint();}}
-  function commit(row,key,next){
+  function refresh(row){
+    const controls=rendered.get(row);
+    if(controls)for(const entry of controls){if(!entry.node.isConnected)controls.delete(entry);else entry.paint();}
+  }
+  function commit(row,key,next,mode='now'){
     if(!fields.has(key)||isSaving()||!canEdit(row,key))return false;
     const draft=draftFor(row);if(!draft)return false;
-    const patch=notionCellPatch(row,key,next);
+    const patch=notionCellPatch(row,key,next),keys=Object.keys(patch);
+    // Reverting a field while a previous value is on the wire is itself an edit.
     if(key==='district'){
-      if(text(next)===pair(row)){delete draft.fields.regionCode;delete draft.fields.districtCode;}
+      if(text(next)===pair(row)&&!keys.some(name=>isPendingField(row,name))){delete draft.fields.regionCode;delete draft.fields.districtCode;}
       else Object.assign(draft.fields,patch);
-      changed(row,draft);refresh(row);return true;
-    }
-    for(const [name,item]of Object.entries(patch)){
-      const original=key==='notes'?'':key==='district'?(row[name]||null)
+    }else for(const [name,item]of Object.entries(patch)){
+      const original=key==='notes'?''
         :key==='manpikConfirmedAt'?text(row[name]).slice(0,10):row[name]??'';
       const compared=key==='manpikConfirmedAt'?text(item).slice(0,10):item;
       // Null status/owner explicitly restores automatic status / clears the current owner.
       const explicit=(key==='callStatus'&&next===null)||(key==='assignedUserName'&&!next&&row.assignedUserName)
         ||(key==='phone'&&next===null&&row.phoneLast4);
-      if(!explicit&&(compared===original||(compared==null&&original==='')))delete draft.fields[name];
+      if(!explicit&&!isPendingField(row,name)&&(compared===original||(compared==null&&original==='')))delete draft.fields[name];
       else draft.fields[name]=item;
     }
-    changed(row,draft);refresh(row);return true;
+    changed(row,draft,{mode,keys});refresh(row);return true;
   }
-  function makeControl(row,key,onChange){
+  function makeControl(row,key){
     const {label,max}=fields.get(key),current=value(row,key);
     let control;
     if(key==='callStatus'){
@@ -100,44 +106,119 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
       required:key==='targetName',wrap:key==='manpikInfo'?'soft':null});
     control.setAttribute('aria-label',row.targetName+' '+label);
     control.setAttribute('data-notion-field',key);
-    const event=control.tagName.toLowerCase()==='select'?'change':'input';
-    control.addEventListener(event,()=>{
-      const next=key==='callStatus'&&control.value==='__auto__'?null:control.value;
-      if(control.value!=='__existing__')onChange(next);
-    });
     return control;
   }
+  const discrete=(control,key)=>control.tagName.toLowerCase()==='select'||key==='manpikConfirmedAt';
+  const read=(control,key)=>key==='callStatus'&&control.value==='__auto__'?null:control.value;
+  function bindInline(row,key,control,shouldBlur=()=>true){
+    if(discrete(control,key)){
+      control.addEventListener('change',()=>{
+        if(control.value!=='__existing__'&&control.reportValidity())commit(row,key,read(control,key));
+      });
+      return;
+    }
+    const append=key==='notes',name=append?'notesAppend':key;
+    let composing=false,dirty=false,flushOnEnd=false;
+    const update=event=>{
+      if(control.disabled)return;
+      dirty=true;
+      const hold=append||composing||event.isComposing;
+      commit(row,key,control.value,hold?'hold':'debounce');
+      if(key==='manpikInfo')control.title=control.value;
+      if(append||key==='manpikInfo')grow(control);
+    };
+    const flush=()=>{
+      if(composing){flushOnEnd=true;return;}
+      if(!dirty||control.disabled)return;
+      dirty=false;
+      const draft=getDraft(row);
+      // A completed autosave may have already normalised the value on the server.
+      if(own(draft?.fields,name))changed(row,draft,{mode:'now',keys:[name]});
+      else refresh(row);
+    };
+    control.addEventListener('compositionstart',event=>{composing=true;update(event);});
+    control.addEventListener('compositionend',event=>{
+      composing=false;update(event);
+      if(flushOnEnd){flushOnEnd=false;queueMicrotask(flush);}
+    });
+    control.addEventListener('input',update);
+    control.addEventListener('blur',event=>{if(shouldBlur(event))flush();});
+    control.addEventListener('keydown',event=>{
+      if(event.key==='Enter'&&event.keyCode!==229&&!event.isComposing&&!composing&&(event.ctrlKey||event.metaKey||control.tagName.toLowerCase()==='input')){
+        event.preventDefault();flush();
+      }
+    });
+    return flush;
+  }
   function notes(row){
-    const originals=[row.applicationRemarks,row.notes].filter((item,index,all)=>item&&all.indexOf(item)===index);
-    const original=h('div',{class:'notion-original-notes'},originals.map(item=>h('div',{text:item,title:item})));
-    const wrapper=h('div',{class:'notion-notes-append'},original);
+    const original=h('div',{class:'notion-original-notes'});
+    let previous;
+    const wrapper=h('div',{class:'notion-notes-append'},watch(row,original,()=>{
+      const originals=[row.applicationRemarks,row.notes].filter((item,index,all)=>item&&all.indexOf(item)===index);
+      if(previous&&previous.length===originals.length&&originals.every((item,index)=>previous[index]===item))return;
+      previous=originals;
+      original.replaceChildren(...originals.map(item=>h('div',{text:item,title:item})));
+    }));
     if(canEdit(row,'notes')){
       const append=h('textarea',{class:'notion-cell-textarea notion-note-add',rows:1,maxlength:2000,wrap:'soft',
         placeholder:'메모 추가',value:value(row,'notes'),'aria-label':row.targetName+' 메모 추가','data-notion-field':'notesAppend'});
-      append.addEventListener('input',()=>{commit(row,'notes',append.value);grow(append);});
-      wrapper.append(watch(row,append,()=>{if(append!==document.activeElement)append.value=value(row,'notes');grow(append);}));
+      bindInline(row,'notes',append);
+      wrapper.append(watch(row,append,()=>{
+        const pending=isPendingField(row,'notesAppend'),current=value(row,'notes');
+        append.setAttribute('aria-label',text(value(row,'targetName'))+' 메모 추가');
+        if((append.disabled||append!==document.activeElement)&&append.value!==current){append.value=current;grow(append);}
+        append.disabled=pending;
+      }));
       requestAnimationFrame(()=>grow(append));
     }
     return wrapper;
   }
   function grow(control){if(control.isConnected){control.style.height='auto';control.style.height=control.scrollHeight+'px';}}
   function open(row,key,trigger){
-    let next=value(row,key);
-    if(key==='assignedUserName'){const draft=getDraft(row)?.fields||{};next=own(draft,'assignedUserId')?draft.assignedUserId:row.assignedUserId;
-      if(!next&&display(row,key))next='__existing__';}
-    const control=makeControl(row,key,value=>{next=value;});
+    const control=makeControl(row,key),initial=control.value,immediate=discrete(control,key);
     const dialog=h('dialog',{class:'notion-popup notion-cell-popup','aria-label':fields.get(key).label+' 수정'});
-    const close=()=>dialog.close();
-    const form=h('form',{class:'notion-cell-form',onsubmit:event=>{
-      event.preventDefault();if(!form.reportValidity())return;
-      if(next==='__existing__'){close();return;}
-      if(commit(row,key,next))close();
-    }},field(fields.get(key).label,control,key==='phone'?'수정할 연락처 한 개를 입력하세요.':undefined),h('div',{class:'notion-cell-footer'},
-      showDetails?action('모든 속성',()=>{close();showDetails(row,trigger);}):null,
+    const close=()=>{if(dialog.open)dialog.close();};
+    let flush,cancelable=!immediate&&!own(getDraft(row)?.fields,key)&&!isPendingField(row,key);
+    const dismiss=action(cancelable?'취소':'닫기',()=>{
+      if(immediate)return close();
+      if(!cancelable)return finish();
+      if(control.value!==initial)commit(row,key,initial);
+      close();
+    });
+    function finish(){
+      if(!dialog.open)return false;
+      if(immediate){
+        if(control.value!==initial&&control.value!=='__existing__'&&(!form.reportValidity()||!commit(row,key,read(control,key))))return false;
+      }else flush();
+      close();return true;
+    }
+    const form=h('form',{class:'notion-cell-form',onsubmit:event=>{event.preventDefault();finish();}},
+      field(fields.get(key).label,control,key==='phone'?'수정할 연락처 한 개를 입력하세요.':undefined),h('div',{class:'notion-cell-footer'},
+      showDetails?action('모든 속성',()=>{if(finish())showDetails(row,trigger);}):null,
       key==='phone'?action('연락처 지우기',()=>{if(commit(row,key,null))close();}):null,
-      action('취소',close),h('button',{type:'submit',class:'btn small primary',text:'적용'})));
-    dialog.append(form);dialog.addEventListener('close',()=>{dialog.remove();if(trigger.isConnected)trigger.focus({preventScroll:true});},{once:true});
-    dialog.addEventListener('click',event=>{if(event.target===dialog){const box=dialog.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)close();}});
+      dismiss));
+    if(immediate)control.addEventListener('change',finish);
+    else {
+      // A pointer inside the form can blur a text field before the cancel button gets its click.
+      let inside=false;
+      form.addEventListener('pointerdown',()=>{inside=true;});
+      form.addEventListener('pointerup',()=>{inside=false;});
+      form.addEventListener('pointercancel',()=>{inside=false;});
+      flush=bindInline(row,key,control,event=>!inside&&!form.contains?.(event.relatedTarget));
+      control.addEventListener('keydown',event=>{
+        if(event.key==='Enter'&&event.keyCode!==229&&!event.isComposing)finish();
+      });
+      watch(row,control,()=>{
+        if(cancelable&&(isPendingField(row,key)||text(row[key])!==initial)){
+          cancelable=false;dismiss.textContent='닫기';
+        }
+      });
+    }
+    dialog.append(form);dialog.addEventListener('close',()=>{
+      dialog.remove();if(trigger.isConnected)trigger.focus({preventScroll:true});
+    },{once:true});
+    dialog.addEventListener('cancel',event=>{event.preventDefault();finish();});
+    dialog.addEventListener('click',event=>{if(event.target===dialog){const box=dialog.getBoundingClientRect();if(event.clientX<box.left||event.clientX>box.right||event.clientY<box.top||event.clientY>box.bottom)finish();}});
     root.append(dialog);showPopup(dialog,trigger);control.focus({preventScroll:true});
   }
   function render(row,key,{gridCell=false}={}){
@@ -150,31 +231,44 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
     if(key==='callResult'){
       const picker=createResultSelect({root,store:resultOptions,value:text(value(row,key)),gridCell,
         label:row.targetName+' 콜링 결과',onChange:next=>commit(row,key,next)});
-      return watch(row,picker.element,()=>{const current=text(value(row,key));if(picker.value!==current)picker.value=current;});
+      return watch(row,picker.element,()=>{
+        const current=text(value(row,key)),label=text(value(row,'targetName'))+' 콜링 결과';
+        if(picker.value!==current)picker.value=current;
+        picker.button.setAttribute('aria-label',label+' · '+(current||'선택 안 됨'));
+        picker.control.setAttribute('aria-label',label);
+      });
     }
     if(!gridCell||key==='manpikInfo'){
-      const control=makeControl(row,key,next=>{commit(row,key,next);if(key==='manpikInfo'){control.title=control.value;grow(control);}});
+      const control=makeControl(row,key);
+      bindInline(row,key,control);
       if(key==='manpikInfo'){control.title=control.value;requestAnimationFrame(()=>grow(control));}
       return watch(row,control,()=>{
-        if(control===document.activeElement)return;
+        control.setAttribute('aria-label',text(value(row,'targetName'))+' '+fields.get(key).label);
+        if(!discrete(control,key)&&control===document.activeElement)return;
+        if(key==='manpikConfirmedAt'&&control.closest?.('.smoa-date-control')?.contains(document.activeElement))return;
         let current=value(row,key);
         if(key==='assignedUserName'){
           const draft=getDraft(row)?.fields||{},id=own(draft,'assignedUserId')?draft.assignedUserId:row.assignedUserId;
           current=id||display(row,key)&&'__existing__'||'';
         }else if(key==='callStatus')current=current===null?'__auto__':status(current);
         else if(key==='manpikConfirmedAt')current=text(current).slice(0,10);
+        if(control.value===text(current))return;
         control.value=text(current);
         if(key==='manpikInfo'){control.title=control.value;grow(control);}
       });
     }
     const trigger=h('button',{type:'button',class:'notion-cell-edit','data-notion-edit':key,
       'aria-label':row.targetName+' '+fields.get(key).label+' 수정',onclick:()=>open(row,key,trigger)});
+    let previous;
     return watch(row,trigger,()=>{
-      const current=display(row,key);clear(trigger);
+      trigger.setAttribute('aria-label',text(value(row,'targetName'))+' '+fields.get(key).label+' 수정');
+      const current=display(row,key);
+      if(previous===current)return;
+      previous=current;clear(trigger);
       if(key==='targetName')trigger.append(icon('file'));
       trigger.append(h('span',{class:['callStatus','sexCode','preferredPlace','consultTopic'].includes(key)&&current
         ?'calling-notion-tag '+notionColor(current):'notion-cell-value',text:current||'비어 있음'}));
-      trigger.title=current;trigger.setAttribute('aria-label',text(value(row,'targetName'))+' '+fields.get(key).label+' 수정');
+      trigger.title=current;
     });
   }
   return {render,commit,refresh,value,display,displayRow:row=>({...row,...getDraft(row)?.fields,assignedUserName:value(row,'assignedUserName')})};

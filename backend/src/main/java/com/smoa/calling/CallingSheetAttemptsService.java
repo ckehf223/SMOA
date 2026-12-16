@@ -10,6 +10,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.Supplier;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -75,13 +76,34 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
         return rows(enforcer.effectiveScope(grant), sheet).stream().map(CallingSheetAttemptsService::view).toList();
     }
 
+    /** Keep the displayed row and its round revisions on the same database snapshot. */
+    public <T> T worksheetRead(Supplier<T> read) {
+        return calling.serialized(() -> work.execute(read));
+    }
+
+    /** Lock in the same order as Calling Management, before the first snapshot read. */
+    public <T> T atomicWorksheetWrite(boolean writesAttempts, Supplier<T> write) {
+        return calling.serialized(() -> work.execute(() -> sheetRepository.executeBatch(() -> {
+            calling.lock();
+            return writesAttempts ? calling.atomic(write) : write.get();
+        })));
+    }
+
+    public void checkRevisions(AccessGrant grant, long id, Map<String,String> expected) {
+        var actual = calling.sheetCalls(enforcer.effectiveScope(grant), List.of(id)).stream()
+                .map(CallingRepository.SheetCall::record)
+                .collect(java.util.stream.Collectors.groupingBy(CallingSheetAttemptsService::code,
+                        java.util.stream.Collectors.collectingAndThen(java.util.stream.Collectors.toList(),
+                                CallingSheetAttemptsService::revision)));
+        if (!actual.equals(expected)) throw stale();
+    }
+
     /** Assignments, row edits and round outcomes are committed together, including a multi-row save. */
     public Map<String,Object> bundle(AccessGrant requestGrant, List<BundleRow> items) {
         AccessGrant grant = requestGrant.restrictedTo("callingManage", ProgramAction.WRITE);
         if (!canWrite(grant)) throw ApiException.forbidden("ACCESS_DENIED","콜링시트와 콜링 관리의 쓰기 권한이 필요합니다.");
         if (items==null || items.isEmpty() || items.size()>CallingSheetService.MAX_BATCH) throw CallingRules.invalid("한 번에 1~100개 행을 저장하세요.");
-        return calling.serialized(() -> work.execute(() -> sheetRepository.executeBatch(() -> calling.atomic(() -> {
-            calling.lock();
+        return atomicWorksheetWrite(true, () -> {
             var patches = new java.util.ArrayList<Map<String,Object>>();
             for (var item : items) {
                 if(item==null || item.id()==null || item.id()<1 || item.rowVersion()==null) throw CallingRules.invalid("저장할 행을 다시 조회하세요.");
@@ -117,7 +139,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
                 }
             }
             return Map.of("saved",items.size(),"resultsSaved",count);
-        }))));
+        });
     }
 
     public Map<String, Object> save(AccessGrant requestGrant, long id, Input input) {

@@ -7,7 +7,7 @@ const button = (text, onclick, className = 'btn') => h('button', { type: 'button
 /** A short work list and one person workspace share the worksheet's draft map. */
 export function createCallingMobile({ root, opts, rounds, districtName, getDraft, draftCount, isSaving, showPopup, narrowScreen,
   getQuery, isFresh, refresh, renderField, renderAssignment, renderManualResult, attempts, saveRow, removeRow,
-  notion=false,getDisplayRow=row=>row }) {
+  notion=false,saveStatus,getDisplayRow=row=>row }) {
   let rows = [], dialog, currentId, selectedRound, body, footer, heading, position, previous, next, close;
   const state = row => callingRowState(row, getDraft(row), rounds);
   const current = () => rows.find(row => row.id === currentId);
@@ -21,7 +21,7 @@ export function createCallingMobile({ root, opts, rounds, districtName, getDraft
     node.classList.toggle('is-dirty', value.dirty);
     clear(node).append(h('div', { class: 'calling-work-row-head' },
       h('strong', { text: shown.targetName }),
-      h('span', { class: 'calling-work-status', text: value.dirty ? '미저장' : value.status === 'NEW' ? '신규' : value.status || '신규' })),
+      h('span', { class: 'calling-work-status', text: value.dirty && !notion ? '미저장' : value.status === 'NEW' ? '신규' : value.status || '신규' })),
     h('div', { class: 'calling-work-row-meta', text: [districtName(shown), shown.introducerName || '인도자 미지정',
       ownerName ? '담당 ' + ownerName : '담당 미지정'].join(' · ') }),
     h('div', { class: 'calling-work-row-bottom' },
@@ -59,6 +59,12 @@ export function createCallingMobile({ root, opts, rounds, districtName, getDraft
       previous.disabled = rows.indexOf(row) === 0;
       next.disabled = rows.indexOf(row) === rows.length - 1;
     }
+    if(saveStatus) {
+      const shown=getDisplayRow(row);
+      heading.textContent=shown.targetName;
+      position.textContent=[districtName(shown),(rows.indexOf(row)+1)+' / '+rows.length+'명'].join(' · ');
+      return;
+    }
     const save = footer.querySelector('[data-work-save]');
     if (save) {
       save.disabled = busy || !dirty;
@@ -69,6 +75,7 @@ export function createCallingMobile({ root, opts, rounds, districtName, getDraft
   }
 
   function afterSaved(row) {
+    if(saveStatus){refreshRow(row);return;}
     if (!dialog?.open || currentId !== row.id) return;
     const fresh = current();
     if (!fresh) { dialog.close(); return; }
@@ -134,6 +141,9 @@ export function createCallingMobile({ root, opts, rounds, districtName, getDraft
         h('option', { value: option.code, text: option.label })));
       round.value = selectedRound || rounds[0]?.code || '';
       const selected = h('div', { class: 'calling-work-selected-round' });
+      // Keep the popover's anchor across pending, saved and conflict updates.
+      const recordButton = button('결과 입력', event => attempts.input(row, round.value, event.currentTarget),
+        'btn primary calling-work-record-action');
       function renderRound() {
         selectedRound = round.value;
         const option = rounds.find(option => option.code === round.value);
@@ -142,7 +152,7 @@ export function createCallingMobile({ root, opts, rounds, districtName, getDraft
         const rowState = state(row), assigned = rowState.assignments.find(entry => entry.code === option.code);
         const result = getDraft(row)?.attempts.get(option.code);
         const stored = result ? result.action === 'reset' ? null : result : row.roundResults?.[option.code];
-        const recordButton = button(stored ? '결과 수정' : '결과 입력', event => attempts.input(row, option.code, event.currentTarget), 'btn primary calling-work-record-action');
+        recordButton.textContent=stored?'결과 수정':'결과 입력';
         recordButton.disabled = !opts.canRecordAttempts || row.deleted || !assigned?.callerName;
         const parts = [field('담당자', renderAssignment(row, option)),
           h('div', { class: 'calling-work-last' }, h('small', { class: 'muted', text: '선택한 차수의 결과' }),
@@ -178,9 +188,12 @@ export function createCallingMobile({ root, opts, rounds, districtName, getDraft
         if (!current()) dialog.close(); else render(current());
       }, 'btn danger') : null);
     clear(body).append(contact, record, extras, details);
+    if(saveStatus) {
+      clear(footer).append(saveStatus.create());
+      update();return;
+    }
     clear(footer).append(h('small', { role: 'status' }));
     if (writable) footer.append(button('변경 저장', async event => {
-      if(notion){const invalid=body.querySelector(':invalid');if(invalid){invalid.reportValidity();return;}}
       event.currentTarget.disabled = true;
       if (await saveRow(row)) afterSaved(row);
       update();

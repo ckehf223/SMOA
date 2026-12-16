@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 import java.io.ByteArrayInputStream;
@@ -22,6 +23,108 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
 
     @org.springframework.beans.factory.annotation.Autowired
     private com.smoa.callingsheet.memory.MemoryCallingSheetRepository sheetRows;
+
+    @Test
+    void autosaveGuardsTheRoundSnapshotAndReplaysWithoutReinsertingOrRenewingManualResults() throws Exception {
+        var admin = loggedInAdmin();
+        var coordinator = loggedIn(createAccount(createPackage("가상 자동 저장 담당",
+                perms("callingSheetNotion", full()), org("R1", "D1"))));
+        var sheet = create(admin, "가상 자동 저장 콜링 연동", "R1");
+        String path = NOTION + "/items/" + sheet.path("id").asText();
+        String save = path + "/autosave";
+        var assignment = new LinkedHashMap<String,Object>();
+        assignment.put("rowVersion", sheet.path("rowVersion").asLong());
+        assignment.put("operationId", UUID.randomUUID().toString());
+        assignment.put("rounds", List.of(Map.of("code", "1", "callerEmployeeId", "E-VIRT-1")));
+        coordinator.post(save, assignment).andExpect(status().isBadRequest());
+        assignment.put("roundRevisions", Map.of());
+        var assigned = coordinator.json(coordinator.post(save, assignment).andExpect(status().isOk())
+                .andExpect(jsonPath("$.item.callStatus").value("1차")).andExpect(jsonPath("$.item.attemptCount").value(0))).path("item");
+
+        var pending = new LinkedHashMap<>(body(assigned, "1", "2026-12-15", "10:00", "부재"));
+        pending.remove("rowVersion");
+        pending.put("action", "create");
+        var createRequest = Map.of("operationId", UUID.randomUUID().toString(), "rowVersion", assigned.path("rowVersion").asLong(),
+                "attempts", List.of(pending), "roundRevisions", Map.of());
+        coordinator.post(save, createRequest).andExpect(status().isForbidden());
+        var created = admin.json(admin.post(save, createRequest).andExpect(status().isOk())
+                .andExpect(jsonPath("$.replayed").value(false)).andExpect(jsonPath("$.item.attemptCount").value(1))
+                .andExpect(jsonPath("$.item.callResult").value("부재"))).path("item");
+        var duplicate = admin.json(admin.post(save, createRequest).andExpect(status().isOk())
+                .andExpect(jsonPath("$.replayed").value(true))).path("item");
+        assertThat(duplicate).isEqualTo(created);
+        var revisions = created.path("roundRevisions");
+        assertThat(revisions.path("1").asText()).isNotBlank();
+        var visible = coordinator.json(coordinator.get(path + "/worksheet").andExpect(status().isOk())).path("item");
+        assertThat(visible.path("roundRevisions")).isEqualTo(revisions);
+        var missing = new LinkedHashMap<String,Object>();
+        missing.put("operationId", UUID.randomUUID().toString());
+        missing.put("rowVersion", created.path("rowVersion").asLong());
+        missing.put("fields", Map.of("callResult", "구역자체콜링"));
+        coordinator.post(save, missing).andExpect(status().isBadRequest());
+        missing.put("roundRevisions", Map.of());
+        coordinator.post(save, missing).andExpect(status().isConflict());
+        var manual = Map.of("operationId", UUID.randomUUID().toString(), "rowVersion", created.path("rowVersion").asLong(),
+                "fields", Map.of("callResult", "구역자체콜링"), "roundRevisions", revisions);
+        var direct = coordinator.json(coordinator.post(save, manual).andExpect(status().isOk())
+                .andExpect(jsonPath("$.item.callResult").value("구역자체콜링"))).path("item");
+        var call = created.path("roundResults").path("1");
+        String callPath = MANAGE + "/items/" + call.path("id").asText();
+        admin.put(callPath, Map.of("rowVersion", call.path("rowVersion").asLong(), "date", "2026-12-15",
+                "caller", "가상 콜링자", "round", "1차", "result", "재통화")).andExpect(status().isOk());
+        var latest = coordinator.json(coordinator.get(path + "/worksheet").andExpect(status().isOk())
+                .andExpect(jsonPath("$.item.callResult").value("재통화"))).path("item");
+        assertThat(latest.path("rowVersion")).isEqualTo(direct.path("rowVersion"));
+        assertThat(latest.path("roundRevisions")).isNotEqualTo(revisions);
+        coordinator.post(save, manual).andExpect(status().isOk()).andExpect(jsonPath("$.replayed").value(true))
+                .andExpect(jsonPath("$.item.callResult").value("재통화"));
+        for (var stale : List.of(Map.of("fields", Map.of("callResult", "구역자체콜링")),
+                Map.of("rounds", List.of(Map.of("code", "1", "callerEmployeeId", "E-VIRT-2"))),
+                Map.of("attempts", List.of(Map.of("action", "reset", "roundCode", "1", "revision", revisions.path("1").asText()))))) {
+            var request = new LinkedHashMap<String,Object>(stale);
+            request.put("operationId", UUID.randomUUID().toString());
+            request.put("rowVersion", direct.path("rowVersion").asLong());
+            request.put("roundRevisions", revisions);
+            admin.post(save, request).andExpect(status().isConflict());
+        }
+        admin.get(MANAGE + "/page?search=가상 자동 저장 콜링 연동").andExpect(jsonPath("$.total").value(1));
+        var reset = Map.of("operationId", UUID.randomUUID().toString(), "rowVersion", latest.path("rowVersion").asLong(),
+                "roundRevisions", latest.path("roundRevisions"), "attempts", List.of(Map.of("action", "reset", "roundCode", "1",
+                        "revision", latest.path("roundRevisions").path("1").asText())));
+        admin.post(save, reset).andExpect(status().isOk()).andExpect(jsonPath("$.item.attemptCount").value(0));
+        admin.post(save, createRequest).andExpect(status().isOk()).andExpect(jsonPath("$.replayed").value(true))
+                .andExpect(jsonPath("$.item.attemptCount").value(0));
+        admin.get(MANAGE + "/page?search=가상 자동 저장 콜링 연동").andExpect(jsonPath("$.total").value(0));
+    }
+
+    @Test
+    void rejectedSecondRoundRollsBackTheFirstAttemptAssignmentsNotesAndReceipt() throws Exception {
+        var admin = loggedInAdmin();
+        var row = create(admin, "가상 자동 저장 통합 취소", "R1");
+        String path = NOTION + "/items/" + row.path("id").asText();
+        var first = new LinkedHashMap<>(body(row, "1", "2026-12-15", "10:00", "부재"));
+        first.remove("rowVersion");
+        first.put("action", "create");
+        var second = new LinkedHashMap<>(first);
+        second.put("roundCode", "2");
+        second.put("requestId", UUID.randomUUID().toString());
+        var request = new LinkedHashMap<String,Object>();
+        request.put("operationId", UUID.randomUUID().toString());
+        request.put("rowVersion", row.path("rowVersion").asLong());
+        request.put("fields", Map.of("notesAppend", "한 번만 추가"));
+        request.put("rounds", List.of(Map.of("code", "1", "callerEmployeeId", "E-VIRT-1")));
+        request.put("roundRevisions", Map.of());
+        request.put("attempts", List.of(first, second));
+        admin.post(path + "/autosave", request).andExpect(status().isBadRequest());
+        var unchanged = admin.json(admin.get(path + "/worksheet").andExpect(status().isOk())).path("item");
+        assertThat(unchanged.path("rowVersion")).isEqualTo(row.path("rowVersion"));
+        assertThat(unchanged.path("rounds")).isEmpty();
+        assertThat(unchanged.path("notes").asText()).doesNotContain("한 번만 추가");
+        admin.get(MANAGE + "/page?search=가상 자동 저장 통합 취소").andExpect(jsonPath("$.total").value(0));
+        request.put("attempts", List.of(first));
+        admin.post(path + "/autosave", request).andExpect(status().isOk()).andExpect(jsonPath("$.item.attemptCount").value(1))
+                .andExpect(jsonPath("$.item.notes").value("한 번만 추가"));
+    }
 
     @Test
     void notionCellBundlePreservesExistingCallingHistoryAndManualStatusUntilExplicitlyReturnedToAutomatic() throws Exception {
@@ -547,6 +650,20 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
         accounts.update(account);var writer=loggedIn(account);
         for(var sheet:java.util.List.of(one,two)) {
             String id=sheet.path("id").asText(),path=NOTION+"/items/"+id+"/attempts";
+            String itemPath = NOTION + "/items/" + id;
+            writer.get(itemPath + "/worksheet").andExpect(status().isOk());
+            var pending = new LinkedHashMap<>(body(sheet, "1", "2026-12-15", "10:00", "부재"));
+            pending.remove("rowVersion");
+            pending.put("action", "create");
+            writer.post(itemPath + "/autosave", Map.of("operationId", UUID.randomUUID().toString(),
+                    "rowVersion", sheet.path("rowVersion").asLong(), "roundRevisions", Map.of(),
+                    "rounds", List.of(Map.of("code", "1", "callerEmployeeId", "E-VIRT-1")), "attempts", List.of(pending)))
+                    .andExpect(status().isNotFound());
+            if (sheet == two) {
+                writer.post(itemPath + "/autosave", Map.of("operationId", UUID.randomUUID().toString(),
+                        "rowVersion", sheet.path("rowVersion").asLong(), "roundRevisions", Map.of(),
+                        "fields", Map.of("callResult", "구역자체콜링"))).andExpect(status().isNotFound());
+            }
             writer.get(path).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(0));
             writer.post(path,body(sheet,"1","2026-12-15","10:00","부재")).andExpect(status().isNotFound());
             writer.put(path,Map.of("rowVersion",sheet.path("rowVersion").asLong(),"roundCode","1")).andExpect(status().isNotFound());

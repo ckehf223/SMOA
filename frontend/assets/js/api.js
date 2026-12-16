@@ -37,6 +37,7 @@ function handleUnauthorized(status) {
 export async function request(method, url, body, options = {}) {
   const headers = { Accept: options.accept || 'application/json' };
   const init = { method, credentials: 'same-origin', headers };
+  if (options.signal) init.signal = options.signal;
   if (method !== 'GET' && method !== 'HEAD') {
     if (!csrf) await refreshCsrf();
     headers[csrf.header] = csrf.token;
@@ -63,8 +64,8 @@ export async function request(method, url, body, options = {}) {
 }
 
 export const api = {
-  get: (url) => request('GET', url),
-  post: (url, body) => request('POST', url, body ?? {}),
+  get: (url, options) => request('GET', url, undefined, options),
+  post: (url, body, options) => request('POST', url, body ?? {}, options),
   put: (url, body) => request('PUT', url, body ?? {}),
   patch: (url, body) => request('PATCH', url, body ?? {}),
   files: (url, body) => request('POST', url, body, { formData: true, accept: 'multipart/form-data, application/json;q=0.9' }),

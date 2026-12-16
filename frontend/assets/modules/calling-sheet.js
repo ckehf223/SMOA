@@ -13,6 +13,8 @@ import { createResultOptions, createResultSelect } from './calling-result-select
 import { showCallingPopover } from './calling-popover.js';
 import { callingSheetApiBase } from './calling-sheet-api.js';
 import { createNotionEditors, notionEditableFields } from './calling-notion-editors.js';
+import { createNotionAutosave, replaceWorksheetRow, callsChanged } from './calling-notion-autosave.js';
+import { createSaveStatus } from './calling-autosave-status.js';
 
 const REMARKS_LABEL = '비고';
 const PIN_STORAGE_KEY = 'smoa.calling-sheet.pin-through.v1';
@@ -82,7 +84,7 @@ function sheetTable(columns, rows, emptyText, sortKeys, applied, sort, headerFil
   })));
   const body = h('tbody');
   for (const row of rows) {
-    body.append(h('tr', {}, columns.map(({ key, label, render, width }, index) => {
+    body.append(h('tr', { 'data-sheet-row-id':row.id }, columns.map(({ key, label, render, width }, index) => {
       const value = render ? render(row) : row[key];
       return h(key === 'targetName' ? 'th' : 'td', { scope: key === 'targetName' ? 'row' : null,
         'data-label': label, 'data-width': width, 'data-calling-target': key === 'targetName' ? '' : null }, value == null || value === ''
@@ -408,6 +410,7 @@ export async function mount(ctx, { notion = false } = {}) {
     h('summary', { text: '상세 조회조건' }), h('div', { class: 'calling-sheet-advanced-fields' },
       advancedFields.map(([label, key]) => field(label, controls[key]))));
   const exportResults = opts.canExport ? button('엑셀 내보내기', () => guarded(async () => {
+    if (autosave?.pending && !await finishEdits()) return;
     await ctx.api.download(`${BASE}/export/items.xlsx?${parameters(applied)}`, '콜링시트.xlsx');
   })) : null;
   const filters = h('form', { class: 'panel calling-sheet-filters', novalidate: true,
@@ -432,7 +435,117 @@ export async function mount(ctx, { notion = false } = {}) {
   const drafts = new Map();
   let worksheetFresh = true;
   let mobileWorkspace;
+  const replays = new WeakSet();
+  let reconcileTimer, lastReconcile=0;
+  // A completed edit may remove a row from a filtered view. Keep it in place
+  // through the editing session and coalesce those list refreshes while idle.
+  function scheduleReconcile(body) {
+    if(!visibleResult)return;
+    const keys=new Set([...Object.keys(body.fields),'updatedAt']);
+    if(keys.has('notesAppend'))keys.add('notes');
+    if(keys.has('assignedUserId'))keys.add('assignedUserName').add('assigned');
+    if(keys.has('districtCode'))keys.add('district');
+    if(keys.has('phone'))keys.add('phoneLast4');
+    if(keys.has('manpikConfirmedAt'))keys.add('manpik');
+    if(body.attempts.length)keys.add('callResult').add('history');
+    if(body.rounds.length || body.attempts.length) {
+      keys.add('callerEmployeeId').add('roundCode').add('callStatus').add('assigned');
+      for(const item of [...body.rounds,...body.attempts])keys.add('round-'+(item.code||item.roundCode));
+    }
+    const filters=[applied.sortBy,applied.rules,applied.columns].join(' ');
+    if(!reconcileTimer && !applied.q && !keys.has(applied.sort) &&
+       ![...keys].some(key=>applied[key] || filters.includes('"'+key+'"')))return;
+    clearTimeout(reconcileTimer);
+    const idle=()=>{
+      reconcileTimer=null;
+      if(!root.isConnected || !visibleResult || ctx.signal?.aborted)return;
+      if(document.hidden || autosave.pending || root.querySelector('dialog[open],input:focus,textarea:focus,select:focus')) {
+        reconcileTimer=setTimeout(idle,8000);return;
+      }
+      lastReconcile=Date.now();
+      void load('reconcile',gridPosition());
+    };
+    reconcileTimer=setTimeout(idle,Math.max(8000,lastReconcile+30000-Date.now()));
+  }
+  const autosave = notion && opts.canWrite ? createNotionAutosave({
+    api:ctx.api,base:BASE,drafts,paint:paintChanges,
+    committed(row,body,replayed) {
+      if(body.rounds.length)rememberCallers(body.rounds);
+      if(body.attempts.length) {
+        if(replayed)replays.add(row);else replays.delete(row);
+      }
+      if(body.attempts.length)mobileWorkspace?.assignmentChanged(row);
+      scheduleReconcile(body);
+    },
+  }) : null;
+  const saveStatus = autosave ? createSaveStatus({root,queue:autosave,opts,rounds:roundOptions,districtName,
+    onResolved:row=>mobileWorkspace?.assignmentChanged(row),
+    reload:()=>load('save',gridPosition())}) : null;
+  function paintChanges(row) {
+    saveStatus.update();
+    notionEditors.refresh(row);
+    attempts?.refresh(row);
+    const id=String(row.id);
+    const problem=!!autosave.entry(row.id)?.problem;
+    for(const node of root.querySelectorAll('[data-sheet-row-id="'+id+'"],[data-mobile-target-id="'+id+'"]'))
+      node.classList.toggle('notion-save-error',problem);
+    for(const cell of root.querySelectorAll('[data-calling-round][data-calling-row="'+id+'"]')) {
+      const code=cell.dataset.callingRound;
+      const name=displayName(drafts.get(row.id)?.rounds.get(code)||row.rounds.find(round=>round.code===code));
+      if(cell.textContent!==(name||'담당'))cell.textContent=name||'담당';
+      cell.title=name||'담당자 선택';
+    }
+    mobileWorkspace?.refreshRow(row);
+  }
+  async function finishEdits() {
+    if(!autosave?.pending)return true;
+    if(await autosave.flush() && !autosave.pending)return true;
+    ctx.toast('저장하지 못한 입력이 있습니다. 자동저장 상태를 확인해 주세요.','warn');
+    return false;
+  }
+  async function beforeResult(row) {
+    const current=autosave.entry(row.id);
+    if(current?.problem?.kind==='invalid' && current.draft.attempts.size)return true;
+    if(autosave.entry(row.id) && !await autosave.flush(row.id)) {
+      ctx.toast('이 행의 자동저장 상태를 먼저 확인해 주세요.','warn');return false;
+    }
+    const version=row.rowVersion;
+    try {
+      const {item}=await ctx.api.get(BASE+'/items/'+row.id+'/worksheet',{signal:AbortSignal.timeout?.(15000)});
+      if(!root.isConnected || !visibleResult?.items.includes(row) || autosave.entry(row.id) || row.rowVersion!==version)return false;
+      if(item.id!==row.id || item.rowVersion==null)throw Error('최신 콜링 정보를 확인하지 못했습니다.');
+      if(item.rowVersion!==version || callsChanged(row.roundRevisions,item.roundRevisions)) {
+        replaceWorksheetRow(row,item);paintChanges(row);mobileWorkspace?.assignmentChanged(row);
+        ctx.toast('다른 변경을 반영했습니다. 담당과 결과를 확인하고 다시 열어 주세요.','warn');
+        return false;
+      }
+      return true;
+    } catch(error){ctx.toast(errorMessage(error),'error');return false;}
+  }
+  if(autosave) {
+    ctx.setLeaveGuard?.(async()=>{
+      if(attempts?.hasPending() && !await attempts.flushPending()) {
+        ctx.toast('입력 중인 콜링 결과를 확인해 주세요.','warn');return false;
+      }
+      return finishEdits();
+    });
+    ctx.signal?.addEventListener('abort',()=>{clearTimeout(reconcileTimer);autosave.stop();},{once:true});
+    window.addEventListener('beforeunload',event=>{
+      if(!autosave.pending)return;
+      event.preventDefault();event.returnValue='';
+    }, {signal:ctx.signal});
+    let hiddenAt=0;
+    document.addEventListener('visibilitychange',()=>{
+      if(document.hidden){hiddenAt=Date.now();return;}
+      if(hiddenAt && Date.now()-hiddenAt>=30000 && root.isConnected && !autosave.pending &&
+          !root.querySelector('dialog[open],input:focus,textarea:focus,select:focus') && visibleResult)
+        void load('reconcile',gridPosition());
+      hiddenAt=0;
+    },{signal:ctx.signal});
+  }
   const attempts = opts.roundResultsEnabled ? createRoundAttempts({ ctx, opts, root,
+    beforeResult:autosave?beforeResult:null,
+    isAttemptReplay:row=>replays.has(row),attemptProblem:row=>autosave?.entry(row.id)?.problem?.kind,
     showPopup: showSheetPopup,
     createResultControl: notion ? (value,label) => createResultSelect({root,store:resultOptions,value,label,required:true}) : null,
     saveImmediately: () => notion || narrowScreen.matches,
@@ -459,11 +572,8 @@ export async function mount(ctx, { notion = false } = {}) {
     }
   }
   const discardChanges = button('변경 취소', discardDrafts);
-  if (notion) {
-    discardChanges.classList.add('notion-discard');
-    mobileSaveBar.insertBefore(button('변경 취소', discardDrafts), mobileSaveChanges);
-  }
   function updateActions() {
+    if(autosave){saveStatus.update();return;}
     saveChanges.disabled = !drafts.size || saving;
     saveChanges.textContent = saving ? '저장 중…' : drafts.size ? '저장 (' + drafts.size + '건)' : '저장';
     discardChanges.hidden = !drafts.size;
@@ -475,6 +585,10 @@ export async function mount(ctx, { notion = false } = {}) {
     mobileWorkspace?.update();
   }
   async function persist(rowId = null) {
+    if(autosave) {
+      const entry=autosave.entry(rowId);
+      return entry?.problem?.kind==='uncertain'?autosave.retry(entry):autosave.flush(rowId);
+    }
     if (saving) return false;
     const pending = [...drafts.values()].filter(row => rowId == null || row.id === rowId);
     if (!pending.length) return true;
@@ -518,13 +632,15 @@ export async function mount(ctx, { notion = false } = {}) {
     }
     return drafts.get(row.id);
   }
-  function changed(row, draft) {
+  function changed(row, draft, meta) {
+    if(autosave){autosave.changed(row,draft,meta);return;}
     if (!Object.keys(draft.fields).length && !draft.rounds.size && !draft.attempts.size) drafts.delete(row.id);
     updateActions();
     mobileWorkspace?.refreshRow(row);
   }
-  const register = opts.canWrite ? button('대상자 등록', (event) => {
+  const register = opts.canWrite ? button('대상자 등록', async (event) => {
       editorTrigger = event.currentTarget;
+      if(autosave?.pending && !await finishEdits())return;
       if (notion || assignmentOnly || attempts) showNewSheet(); else showEditor(null);
     }) : null;
   if (register) {
@@ -560,8 +676,12 @@ export async function mount(ctx, { notion = false } = {}) {
 
   async function loadWorksheet(focusTarget, scroll, saved) {
     const token = ++request;
+    if(autosave?.pending && (!await finishEdits() || token!==request))return false;
+    clearTimeout(reconcileTimer);reconcileTimer=null;
+    const startVersion=autosave?.generation;
     const chart = activeView.mode === 'chart';
-    const preserveList = Boolean((focusTarget === 'save' || focusTarget === 'page' || focusTarget === 'sort' || focusTarget?.startsWith('filter:')) && !chart && visibleResult);
+    const background=focusTarget==='reconcile';
+    const preserveList = Boolean((background || focusTarget === 'save' || focusTarget === 'page' || focusTarget === 'sort' || focusTarget?.startsWith('filter:')) && !chart && visibleResult);
     const summary = preserveList ? listHost.querySelector('.calling-sheet-list-summary p[role="status"]') : null;
     const previousSummary = summary?.textContent.replace(/ · (정렬|필터 적용) 중…$/, '');
     listHost.querySelector('[data-calling-refresh-error]')?.remove();
@@ -577,6 +697,13 @@ export async function mount(ctx, { notion = false } = {}) {
     try {
       const result = await ctx.api.get(`${BASE}/${chart ? 'stats' : 'worksheet'}?${query}`);
       if (token !== request || !root.isConnected) return false;
+      if(autosave && (autosave.generation!==startVersion ||
+          background && root.querySelector('dialog[open],input:focus,textarea:focus,select:focus') ||
+          root.querySelector('dialog[open] .notion-autosave,.calling-sheet-attempt-dialog[open],.notion-cell-popup[open]') && visibleResult)) {
+        if(exportResults)exportResults.disabled=false;
+        if(!background)ctx.toast('편집 중인 행을 유지했습니다. 편집을 마친 뒤 다시 조회해 주세요.','info');
+        return false;
+      }
       worksheetFresh = true;
       if (chart) renderStats(result);
       else if (page > 1 && !result.items.length) {
@@ -587,6 +714,10 @@ export async function mount(ctx, { notion = false } = {}) {
       return true;
     } catch (err) {
       if (token === request && root.isConnected) {
+        if(background) {
+          if(exportResults)exportResults.disabled=false;
+          ctx.toast('최신 목록을 불러오지 못해 기존 화면을 유지합니다.','warn');return false;
+        }
         worksheetFresh = false;
         mobileWorkspace?.requireRefresh();
         const failure = h('div', { class: 'calling-sheet-retry', 'data-calling-refresh-error': '' },
@@ -627,6 +758,7 @@ export async function mount(ctx, { notion = false } = {}) {
 
   const notionEditors=notion?createNotionEditors({root,opts,districts,resultOptions,
     getDraft:row=>drafts.get(row.id),draftFor,changed,isSaving:()=>saving,
+    isPendingField:(row,name)=>autosave?.pendingField(row,name),
     showDetails:(row,trigger)=>{editorTrigger=trigger;showNotionDetails(row);}}):null;
   const primary = [
     { key: 'targetName', label: '대상자', width: 'name', render: (r) => {
@@ -725,14 +857,13 @@ export async function mount(ctx, { notion = false } = {}) {
       register.textContent = '새로 만들기';
       register.classList.add('primary');
       register.prepend(icon('plus'));
-      saveChanges.classList.add('notion-save');
-      notionToolbar.tools.append(register, saveChanges, discardChanges);
+      notionToolbar.tools.append(saveStatus.create(),register);
     }
   }
   if (notion) notionViewsHost.append(viewGroup('빠른 조회',mainViews,false));
   clear(root).append(h('nav', { class: 'panel calling-sheet-views', 'aria-label': '콜링시트 보기' },
     notion ? notionViewsHost : viewGroup('빠른 조회', mainViews, false), notionToolbar?.tools),
-    notionToolbar?.bar || filters, editorHost, listHost, mobileSaveBar,
+    notionToolbar?.bar || filters, editorHost, listHost, ...(notion?[]:[mobileSaveBar]),
     listOptions('calling-sheet-results', opts.results));
   if (notion) viewButtons.get(activeView)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (attempts && opts.roundResultsPreview) root.prepend(notice('info', '개발 미리보기 · 가상 데이터 전용입니다. 차수별 결과 입력을 확인할 수 있으며 서버를 종료하면 초기화됩니다.'));
@@ -797,10 +928,10 @@ export async function mount(ctx, { notion = false } = {}) {
     const { code } = round;
     const pickerLabel = `${round.label} 콜링자`;
     const emptyLabel = attempts ? '담당' : '입력';
-    const original = row.rounds.find(entry => entry.code === code);
-    const draftRound = () => drafts.get(row.id)?.rounds.get(code) || original;
+    const currentRound = () => row.rounds.find(entry => entry.code === code);
+    const draftRound = () => drafts.get(row.id)?.rounds.get(code) || currentRound();
     const draftName = () => displayName(draftRound());
-    if (!opts.canWrite || row.deleted) return displayName(original);
+    if (!opts.canWrite || row.deleted) return displayName(currentRound());
     const edit = button(draftName() || emptyLabel, () => {
       if (saving) return;
       const current = draftRound();
@@ -815,7 +946,9 @@ export async function mount(ctx, { notion = false } = {}) {
         const next = value ? picked : null;
         const draft = draftFor(row);
         if (!draft) return;
-        if (value === (original?.callerEmployeeId || (displayName(original) ? 'existing' : ''))) {
+        const original=currentRound();
+        if (!autosave?.pendingField(row,'round:'+code) &&
+            value === (original?.callerEmployeeId || (displayName(original) ? 'existing' : ''))) {
           draft.rounds.delete(code);
         } else if (!value || next) {
           draft.rounds.set(code, next ? { code, callerName: next.name, callerEmployeeId: next.id } : { code, remove: true });
@@ -862,7 +995,7 @@ export async function mount(ctx, { notion = false } = {}) {
       showPopup: showSheetPopup, narrowScreen,
       getDraft: row => drafts.get(row.id), draftCount: () => drafts.size, isSaving: () => saving, getQuery: () => applied,
       isFresh: () => worksheetFresh, refresh: () => load('save', gridPosition()),
-      notion,getDisplayRow:row=>notionEditors?.displayRow(row)||row,
+      notion,saveStatus,getDisplayRow:row=>notionEditors?.displayRow(row)||row,
       renderField: (key, row) => notion?notionEditors.render(row,key):primary.find(column => column.key === key).render(row), renderAssignment: roundAssignmentCell,
       renderManualResult: notion ? manualResult.render : null,
       attempts, saveRow: row => persist(row.id), removeRow: canDelete ? (row, trigger) => changeDeletion(row, trigger) : null });
@@ -932,7 +1065,7 @@ export async function mount(ctx, { notion = false } = {}) {
     if (scroll) requestAnimationFrame(() => {
       if (!summary && grid.isConnected) grid.scrollTo(scroll.left, scroll.top);
     });
-    if (focusTarget && document.activeElement === document.body) {
+    if (focusTarget && focusTarget!=='reconcile' && document.activeElement === document.body) {
       const pageButton = focusTarget === 'page' && !pager.hidden && pager.querySelector('[aria-current="page"]');
       const sortButton = !summary && focusTarget === 'sort' && [...grid.querySelectorAll('[data-sort-key]')].find(el => el.dataset.sortKey === applied.sort);
       const filterButton = focusTarget?.startsWith('filter:') && [...grid.querySelectorAll('[data-column-filter-key]')].find(el=>el.dataset.columnFilterKey===focusTarget.slice(7));
@@ -1084,24 +1217,19 @@ export async function mount(ctx, { notion = false } = {}) {
   }
 
   function showNotionDetails(row) {
-    const messages=h('div',{role:'status',class:'notion-warning'});
-    const submit=h('button',{type:'submit',class:'btn primary',text:'변경 저장'});
-    const form=h('form',{class:'notion-all-fields',onsubmit:async event=>{
-      event.preventDefault();if(submit.disabled||!form.reportValidity())return;
-      const enabled=[...form.querySelectorAll('input,select,textarea,button')].filter(control=>!control.disabled);
-      enabled.forEach(control=>{control.disabled=true;});form.setAttribute('aria-busy','true');
-      try{if(await persist(row.id))closeEditor();else messages.textContent='저장하지 못했습니다. 입력 내용은 유지됩니다.';}
-      finally{form.removeAttribute('aria-busy');enabled.forEach(control=>{control.disabled=false;});}
+    const form=h('form',{class:'notion-all-fields',onsubmit:event=>{
+      event.preventDefault();document.activeElement?.blur();
     }},h('div',{class:'notion-all-fields-grid'},
       field('찾기일',notionEditors.render(row,'foundDate')),
       notionEditableFields.map(([key,label])=>field(label,notionEditors.render(row,key))),
-      roundOptions.map(round=>field(roundHeading(round),roundCell(row,round)))),messages,
-      h('div',{class:'notion-cell-footer'},opts.canWrite&&!row.deleted?submit:null,button('닫기',closeEditor)));
+      roundOptions.map(round=>field(roundHeading(round),roundCell(row,round)))),
+      h('div',{class:'notion-cell-footer'},saveStatus?.create(),button('닫기',closeEditor)));
     openEditor(row.targetName+' · 모든 속성',form);
   }
 
   async function changeDeletion(row,trigger,inDetail=false) {
     if(!canDelete || deletionPending.has(row.id))return;
+    if(autosave?.pending && !await finishEdits())return;
     if(drafts.has(row.id)) {ctx.toast('이 행의 수정 내용을 먼저 저장하거나 되돌린 뒤 삭제해 주세요.','warn');return;}
     const restore=Boolean(row.deleted);
     if(!confirmAction(restore?`${row.targetName} 콜링시트를 복구하시겠습니까?`:
