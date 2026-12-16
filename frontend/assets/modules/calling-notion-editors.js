@@ -3,9 +3,10 @@ import { icon } from '../js/icons.js';
 import { notionColor } from './calling-notion-views.js';
 import { createResultSelect } from './calling-result-select.js';
 import { showCallingPopover } from './calling-popover.js';
+import { notionCallingStatus } from './calling-sheet-state.js';
 
 export const notionEditableFields = [
-  ['callStatus','콜링 상태',60],['targetName','대상자',100],['phone','연락처',40],
+  ['targetName','대상자',100],['phone','연락처',40],
   ['introducerName','인도자',100],['district','구역'],['sexCode','성별',20],['ageText','나이',60],
   ['residence','거주지',200],['preferredPlace','선호 장소',200],['consultTopic','컨설팅 주제',200],
   ['assignedUserName','콜링 담당'],['callResult','콜링 결과',100],['manpikConfirmedAt','만픽 확정 날짜'],
@@ -14,9 +15,20 @@ export const notionEditableFields = [
 const fields=new Map(notionEditableFields.map(([key,label,max])=>[key,{label,max}]));
 const own=(value,key)=>Object.hasOwn(value||{},key);
 const text=value=>value==null?'':String(value);
-const status=value=>['0차','신규','0'].includes(value)?'NEW':value||'NEW';
 const pair=row=>row.districtCode?[row.regionCode,row.districtCode].join('\u001f'):'';
 const action=(label,onclick)=>h('button',{type:'button',class:'btn small',text:label,onclick});
+const optionFields=new Set(['sexCode','preferredPlace','consultTopic']);
+const optionColor=(opts,key,value)=>{
+  const color=opts.propertyOptions?.[key]?.find(option=>option.value===value)?.color;
+  return ['gray','brown','orange','yellow','green','blue','purple','pink','red'].includes(color)?color:notionColor(value);
+};
+
+/** A fixed, server-provided Notion select. The current legacy value remains visible. */
+export function createNotionPropertySelect({root,opts,key,value='',label,gridCell=false,onChange}) {
+  const options=opts.propertyOptions?.[key]||[];
+  return createResultSelect({root,value,label,gridCell,onChange,colorOf:value=>optionColor(opts,key,value),
+    store:{list:()=>options.map(option=>option.value),writable:false}});
+}
 
 /** Patch only the selected sheet property. Relationships and source notes are never rewritten. */
 export function notionCellPatch(row,key,value) {
@@ -27,7 +39,6 @@ export function notionCellPatch(row,key,value) {
     return {regionCode:regionCode||null,districtCode:districtCode||null};
   }
   if(key==='assignedUserName')return {assignedUserId:value||null};
-  if(key==='callStatus')return {callStatus:value===null?null:status(value)};
   if(key==='manpikConfirmedAt')return {manpikConfirmedAt:value?value.slice(0,10)+'T00:00:00':null};
   return {[key]:key==='phone'&&!value?null:text(value)};
 }
@@ -38,14 +49,14 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
   const canEdit=(row,key)=>opts.canWrite&&!row.deleted&&(key!=='phone'||opts.contactKeyAvailable!==false);
   const value=(row,key)=>{
     const draft=getDraft(row)?.fields||{};
+    if(key==='callStatus')return notionCallingStatus(row,getDraft(row));
     if(key==='notes')return text(draft.notesAppend);
     if(key==='district')return pair({...row,...draft});
     if(key==='assignedUserName')return own(draft,'assignedUserId')
       ? (opts.accounts||[]).find(account=>account.id===draft.assignedUserId)?.name||'' : text(row.assignedUserName);
     return own(draft,key)?draft[key]:row[key];
   };
-  const display=(row,key)=>key==='callStatus'?(value(row,key)===null?'자동 계산':status(value(row,key))==='NEW'?'0차':text(value(row,key)))
-    :key==='district'?districts.find(([id])=>id===value(row,key))?.[1]||text(value(row,key)).replace('\u001f',' · ')
+  const display=(row,key)=>key==='district'?districts.find(([id])=>id===value(row,key))?.[1]||text(value(row,key)).replace('\u001f',' · ')
     :key==='manpikConfirmedAt'?text(value(row,key)).slice(0,10)
     :key==='phone'&&!own(getDraft(row)?.fields,'phone')&&!row.phone&&row.phoneLast4?'끝 '+row.phoneLast4+' · 원문 확인 불가':text(value(row,key));
   function watch(row,node,paint){
@@ -73,8 +84,8 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
       const original=key==='notes'?''
         :key==='manpikConfirmedAt'?text(row[name]).slice(0,10):row[name]??'';
       const compared=key==='manpikConfirmedAt'?text(item).slice(0,10):item;
-      // Null status/owner explicitly restores automatic status / clears the current owner.
-      const explicit=(key==='callStatus'&&next===null)||(key==='assignedUserName'&&!next&&row.assignedUserName)
+      // An explicit empty owner clears an unlinked historical name.
+      const explicit=(key==='assignedUserName'&&!next&&row.assignedUserName)
         ||(key==='phone'&&next===null&&row.phoneLast4);
       if(!explicit&&!isPendingField(row,name)&&(compared===original||(compared==null&&original==='')))delete draft.fields[name];
       else draft.fields[name]=item;
@@ -84,11 +95,7 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
   function makeControl(row,key){
     const {label,max}=fields.get(key),current=value(row,key);
     let control;
-    if(key==='callStatus'){
-      const choices=[['__auto__','자동 계산'],['NEW','0차'],...['1차','2차','3차','4차','5차','당일콜링'].map(item=>[item,item])];
-      for(const item of [...(opts.statuses||[]),current])if(item&& !choices.some(([id])=>id===status(item)))choices.push([status(item),text(item)]);
-      control=select(choices,current===null?'__auto__':status(current));
-    }else if(key==='district'){
+    if(key==='district'){
       const choices=[['',opts.unassignedAllowed?'미지정':'구역 선택'],...districts];
       if(current&&!choices.some(([id])=>id===current))choices.push([current,display(row,key)]);
       control=select(choices,current);control.required=!opts.unassignedAllowed;
@@ -109,7 +116,7 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
     return control;
   }
   const discrete=(control,key)=>control.tagName.toLowerCase()==='select'||key==='manpikConfirmedAt';
-  const read=(control,key)=>key==='callStatus'&&control.value==='__auto__'?null:control.value;
+  const read=control=>control.value;
   function bindInline(row,key,control,shouldBlur=()=>true){
     if(discrete(control,key)){
       control.addEventListener('change',()=>{
@@ -223,19 +230,31 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
   }
   function render(row,key,{gridCell=false}={}){
     if(key==='foundDate')return h('time',{datetime:row.foundDate||'',text:row.foundDate||'',title:row.foundDate||''});
+    if(key==='callStatus'){
+      const statusNode=h('span',{title:'담당자가 배정된 가장 높은 차수로 자동 표시됩니다.'});
+      return watch(row,statusNode,()=>{
+        const current=value(row,key);
+        statusNode.textContent=current;
+        statusNode.className='notion-cell-readonly calling-notion-tag '+notionColor(current);
+      });
+    }
     if(!fields.has(key))throw Error('표시할 수 없는 속성입니다.');
     if(key==='notes')return notes(row);
-    if(!canEdit(row,key))return h('span',{class:'notion-cell-readonly'+(['callStatus','callResult','sexCode','preferredPlace','consultTopic'].includes(key)&&display(row,key)
-      ?' calling-notion-tag '+notionColor(display(row,key)):''),text:display(row,key),
+    if(!canEdit(row,key))return h('span',{class:'notion-cell-readonly'+(['callResult','sexCode','preferredPlace','consultTopic'].includes(key)&&display(row,key)
+      ?' calling-notion-tag '+optionColor(opts,key,display(row,key)):''),text:display(row,key),
       title:key==='phone'&&opts.contactKeyAvailable===false?'연락처 암호화 설정을 확인한 뒤 수정할 수 있습니다.':display(row,key)});
-    if(key==='callResult'){
-      const picker=createResultSelect({root,store:resultOptions,value:text(value(row,key)),gridCell,
-        label:row.targetName+' 콜링 결과',onChange:next=>commit(row,key,next)});
+    if(key==='callResult'||optionFields.has(key)){
+      const label=fields.get(key).label;
+      const picker=optionFields.has(key)?createNotionPropertySelect({root,opts,key,value:text(value(row,key)),gridCell,
+        label:row.targetName+' '+label,onChange:next=>commit(row,key,next)}):
+        createResultSelect({root,store:resultOptions,value:text(value(row,key)),gridCell,
+          label:row.targetName+' '+label,onChange:next=>commit(row,key,next)});
+      picker.control.setAttribute('data-notion-field',key);
       return watch(row,picker.element,()=>{
-        const current=text(value(row,key)),label=text(value(row,'targetName'))+' 콜링 결과';
+        const current=text(value(row,key)),currentLabel=text(value(row,'targetName'))+' '+label;
         if(picker.value!==current)picker.value=current;
-        picker.button.setAttribute('aria-label',label+' · '+(current||'선택 안 됨'));
-        picker.control.setAttribute('aria-label',label);
+        picker.button.setAttribute('aria-label',currentLabel+' · '+(current||'선택 안 됨'));
+        picker.control.setAttribute('aria-label',currentLabel);
       });
     }
     if(!gridCell||key==='manpikInfo'){
@@ -250,8 +269,7 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
         if(key==='assignedUserName'){
           const draft=getDraft(row)?.fields||{},id=own(draft,'assignedUserId')?draft.assignedUserId:row.assignedUserId;
           current=id||display(row,key)&&'__existing__'||'';
-        }else if(key==='callStatus')current=current===null?'__auto__':status(current);
-        else if(key==='manpikConfirmedAt')current=text(current).slice(0,10);
+        }else if(key==='manpikConfirmedAt')current=text(current).slice(0,10);
         if(control.value===text(current))return;
         control.value=text(current);
         if(key==='manpikInfo'){control.title=control.value;grow(control);}
@@ -266,10 +284,10 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
       if(previous===current)return;
       previous=current;clear(trigger);
       if(key==='targetName')trigger.append(icon('file'));
-      trigger.append(h('span',{class:['callStatus','sexCode','preferredPlace','consultTopic'].includes(key)&&current
-        ?'calling-notion-tag '+notionColor(current):'notion-cell-value',text:current||'비어 있음'}));
+      trigger.append(h('span',{class:'notion-cell-value',text:current||'비어 있음'}));
       trigger.title=current;
     });
   }
-  return {render,commit,refresh,value,display,displayRow:row=>({...row,...getDraft(row)?.fields,assignedUserName:value(row,'assignedUserName')})};
+  return {render,commit,refresh,value,display,displayRow:row=>({...row,...getDraft(row)?.fields,
+    callStatus:value(row,'callStatus'),assignedUserName:value(row,'assignedUserName')})};
 }

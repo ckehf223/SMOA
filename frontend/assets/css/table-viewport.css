@@ -70,6 +70,40 @@
 
 .table-view-controls[hidden], .table-view-pagination[hidden] { display: none; }
 
+/* Shared by automatically paged tables and headers with server-side paging. */
+html .shell-body .table-view-heading-row,
+html .shell-body .table-view-controls:not(.table-view-heading-row > .table-view-controls) {
+  display: flex; align-items: center; flex-wrap: nowrap; justify-content: space-between;
+  gap: 8px 12px; min-inline-size: 0;
+}
+html .shell-body .table-view-heading-row > :first-child,
+html .shell-body .table-view-controls > .table-section-title {
+  flex: 1 1 0; min-inline-size: 0; overflow-wrap: anywhere;
+}
+html .shell-body .table-view-heading-row > :is(h2,h3,h4) { margin: 0; }
+html .shell-body .table-view-heading-row > .table-view-controls {
+  flex: 0 0 auto; min-block-size: 0; margin: 0; padding: 0;
+}
+html .shell-body .table-view-heading-row.table-view-heading-row > :is(.actions,.calling-sheet-list-actions,.table-page-size),
+html .shell-body .table-view-controls > .table-view-actions {
+  flex: 0 0 auto; inline-size: auto; margin-inline-start: auto;
+}
+html .shell-body .table-view-heading-row .table-page-size,
+html .shell-body .table-view-controls .table-page-size {
+  flex-wrap: nowrap; white-space: nowrap;
+}
+html .shell-body .table-view-heading-row:not(header,.calling-report-head,.calling-sheet-list-summary,summary) {
+  margin-block: 0 8px;
+}
+summary.table-view-heading-row::before { content: '▸'; color: var(--muted); }
+details[open] > summary.table-view-heading-row::before { content: '▾'; }
+@media (max-width: 600px) {
+  html .shell-body :is(.table-view-heading-row,.table-view-controls) { gap: 6px 8px; }
+  html .shell-body :is(.table-view-heading-row,.table-view-controls) .table-page-size { font-size: 12px; }
+  html .shell-body :is(.table-view-heading-row,.table-view-controls) .table-page-size select { padding-inline: 7px; }
+}
+html .shell-body .table-view-controls[hidden] { display: none; }
+
 .shell-body .table-scroll-viewport, .shell-body .record-timeline-scroll {
   min-inline-size: 0;
   max-inline-size: 100%;

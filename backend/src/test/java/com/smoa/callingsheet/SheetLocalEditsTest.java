@@ -54,11 +54,12 @@ class SheetLocalEditsTest {
         assertThat(original.regionCode()).isEqualTo("R1");
     }
 
-    @Test void explicitStatusSurvivesFormulaAndClearingItReturnsToTheAssignedRound() {
+    @Test void oldManualStatusRemainsAvailableToOriginalSheetWhileNotionAlwaysUsesAssignedRound() {
         var original = row(SOURCE);
         String marked = SheetLocalEdits.mark(SOURCE, original, Map.of(SheetField.CALL_STATUS, "가상 직접 상태"), false, false, null, null);
         var manual = original.with(Map.of(), null, false, null, true, marked, 2, "updated");
-        assertThat(SheetLocalEdits.apply(manual).withNotionStatus().callStatus()).isEqualTo("가상 직접 상태");
+        assertThat(SheetLocalEdits.apply(manual).callStatus()).isEqualTo("가상 직접 상태");
+        assertThat(SheetLocalEdits.apply(manual).withNotionStatus().callStatus()).isEqualTo("5차");
         String automatic = SheetLocalEdits.mark(marked, SheetLocalEdits.apply(manual), Map.of(), true, false, null, null);
         var restored = original.with(Map.of(), null, false, null, true, automatic, 3, "updated");
         assertThat(SheetLocalEdits.has(automatic, "callStatus")).isFalse();

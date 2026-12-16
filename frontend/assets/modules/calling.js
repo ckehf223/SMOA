@@ -288,7 +288,7 @@ function reportPanel(ctx, summary, usedQuery) {
         ctx.permissions.export ? button('결과 보고 엑셀', run(ctx, () =>
           ctx.api.download(manage + '/export/report.xlsx?' + usedQuery, 'SMOA-콜링-결과보고.xlsx')), 'small') : null)),
     h('div', { class: 'calling-report-grid' },
-      h('section', {}, h('h3', { text: '차수별 연결 결과' }), callingTable(roundColumns(0), summary.byRound, '차수별 연결 결과')),
+      h('section', { class: 'calling-report-rounds' }, h('h3', { text: '차수별 연결 결과' }), callingTable(roundColumns(0), summary.byRound, '차수별 연결 결과')),
       h('section', {}, h('div', { class: 'calling-report-head' }, h('div',{class:'table-section-title'},h('h3', { text: '만픽 정보' }),range),
         connected.length ? h('div', { class: 'actions' }, pairPageControl) : null), pairBox)));
 }

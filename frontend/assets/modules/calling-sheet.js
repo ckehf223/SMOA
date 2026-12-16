@@ -7,12 +7,12 @@ import { createRoundAttempts } from './calling-sheet-attempts.js';
 import { createColumnFilters } from './calling-sheet-filters.js';
 import { openMemberPicker, useMemberPickerStyles } from './member-picker.js';
 import { createCallingMobile } from './calling-sheet-mobile.js';
-import { createNotionState, loadNotionViewLibrary, notionColumnsFor, notionViews } from './calling-notion-views.js';
+import { createNotionState, loadNotionViewLibrary, notionColumnsFor, notionViews, notionColor } from './calling-notion-views.js';
 import { createNotionToolbar } from './calling-notion-toolbar.js';
 import { createResultOptions, createResultSelect } from './calling-result-select.js';
 import { showCallingPopover } from './calling-popover.js';
 import { callingSheetApiBase } from './calling-sheet-api.js';
-import { createNotionEditors, notionEditableFields } from './calling-notion-editors.js';
+import { createNotionEditors, createNotionPropertySelect, notionEditableFields } from './calling-notion-editors.js';
 import { createNotionAutosave, replaceWorksheetRow, callsChanged } from './calling-notion-autosave.js';
 import { createSaveStatus } from './calling-autosave-status.js';
 
@@ -805,7 +805,7 @@ export async function mount(ctx, { notion = false } = {}) {
     baseColumns.get('manpikConfirmedAt'), baseColumns.get('manpikInfo'),
     ...notionRounds.map(round => ({ key: `round-${round.code}`, label: `${round.label} 콜링자`, width: 'round', render: row => roundCell(row, round) })),
     { key: 'assignedUserName', label: '콜링 담당', width: 'owner', render: row => row.assignedUserName || '' },
-  ].map(column=>notionEditableFields.some(([key])=>key===column.key)
+  ].map(column=>column.key==='callStatus'||notionEditableFields.some(([key])=>key===column.key)
     ? {...column,render:row=>notionEditors.render(row,column.key,{gridCell:true})}:column) : null;
 
   function refreshNotionViews(key = activeView.key, restoreSaved = false) {
@@ -1221,6 +1221,7 @@ export async function mount(ctx, { notion = false } = {}) {
       event.preventDefault();document.activeElement?.blur();
     }},h('div',{class:'notion-all-fields-grid'},
       field('찾기일',notionEditors.render(row,'foundDate')),
+      field('콜링 상태',notionEditors.render(row,'callStatus')),
       notionEditableFields.map(([key,label])=>field(label,notionEditors.render(row,key))),
       roundOptions.map(round=>field(roundHeading(round),roundCell(row,round)))),
       h('div',{class:'notion-cell-footer'},saveStatus?.create(),button('닫기',closeEditor)));
@@ -1285,14 +1286,19 @@ export async function mount(ctx, { notion = false } = {}) {
 
   function showNewSheet() {
     const name = input('text', { maxlength: 100, required: true });
-    const status = notion ? choice([['NEW', '0차'], ...STATUSES.slice(1)], '자동 계산') : statusSelect();
+    const status = notion ? h('span',{class:'notion-cell-readonly calling-notion-tag '+notionColor('0차'),text:'0차',
+      title:'담당자를 배정하면 자동으로 변경됩니다.'}) : statusSelect();
     const result = notion ? createResultSelect({root,store:resultOptions}) : null;
     const phone = input('tel', { maxlength: 40, autocomplete: 'off', disabled: !opts.contactKeyAvailable });
     const district = choice(districts, opts.unassignedAllowed ? '미지정' : '구역 선택');
     district.required = !opts.unassignedAllowed;
     const introducer = input('text', { maxlength: 100 });
     const found = input('date');
-    const topic = input('text', { maxlength: 200 });
+    const propertyPicker=key=>createNotionPropertySelect({root,opts,key,label:{
+      sexCode:'성별',preferredPlace:'선호 장소',consultTopic:'컨설팅 주제'}[key]});
+    const topic = notion ? propertyPicker('consultTopic') : input('text', { maxlength: 200 });
+    const sex = notion ? propertyPicker('sexCode') : null;
+    const place = notion ? propertyPicker('preferredPlace') : null;
     const confirmed = input('date');
     const info = notion ? h('textarea', { rows: 3, maxlength: 1000, wrap: 'soft',
       class: 'notion-cell-textarea', oninput: event => { event.target.title = event.target.value; } })
@@ -1302,14 +1308,17 @@ export async function mount(ctx, { notion = false } = {}) {
       field('대상자명', name), field('구역', district), field('콜링 상태', status),
       ...(result ? [field('콜링 결과', result.element)] : []),
       field('연락처', phone, opts.contactKeyAvailable ? '' : '암호화 키를 사용할 수 없습니다.'),
-      field('인도자', introducer), field('찾기일', found), field('컨설팅 주제', topic),
+      field('인도자', introducer), field('찾기일', found),
+      ...(notion?[field('성별',sex.element),field('선호 장소',place.element)]:[]),
+      field('컨설팅 주제', notion?topic.element:topic),
       field('만픽 확정 날짜', confirmed), field('만픽 정보', info), field('콜링 특이사항', notes),
     ], async () => {
       const [regionCode, districtCode] = district.value.split(DISTRICT_SEPARATOR);
       const body = {
         targetName: name.value.trim(), regionCode: regionCode || null, districtCode: districtCode || null,
-        ...(status.value && { callStatus: status.value }), ...(result?.value && { callResult: result.value }),
+        ...(!notion && status.value && { callStatus: status.value }), ...(result?.value && { callResult: result.value }),
         introducerName: introducer.value.trim(), foundDate: found.value || null, consultTopic: topic.value.trim(),
+        ...(notion && {sexCode:sex.value,preferredPlace:place.value}),
         manpikConfirmedAt: confirmed.value ? confirmed.value + 'T00:00:00' : null,
         manpikInfo: info.value, notes: notes.value,
       };
@@ -1416,6 +1425,7 @@ export async function mount(ctx, { notion = false } = {}) {
   }
 
   function showEditor(record) {
+    if(notion){if(record)showNotionDetails(record);else showNewSheet();return;}
     const editing = record != null;
     const previous = record || {};
     const messages = h('div', { role: 'status' });

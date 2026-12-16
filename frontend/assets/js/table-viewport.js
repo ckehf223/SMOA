@@ -76,7 +76,12 @@ function tableTitle(table, viewport) {
 function tableHeading(table, viewport) {
   const section=viewport.closest('section, article, dialog');
   if(!section||section.querySelectorAll(TABLES).length!==1)return null;
-  return section.querySelector(':scope > :is(h2,h3,h4), :scope > header :is(h2,h3,h4), :scope > .calling-report-head :is(h2,h3,h4)');
+  return section.querySelector(':scope > :is(h2,h3,h4), :scope > :is(header,[data-table-controls-host],.calling-report-head,.table-section-title) :is(h2,h3,h4)');
+}
+
+function existingHeadingRow(viewport) {
+  const section=viewport.closest('section, article, dialog');
+  return section?.querySelector(':scope > :is(header,[data-table-controls-host],.calling-report-head,.calling-sheet-list-summary):has(.table-page-size)');
 }
 
 function preferenceKey(table, viewport, title) {
@@ -123,7 +128,20 @@ function buildControls(table, viewport, title, key) {
   const count = h('span', { class: 'table-view-count table-title-count', 'aria-live': 'polite', 'aria-atomic': 'true' });
   const heading=tableHeading(table,viewport);
   const titleGroup=h('div',{class:'table-section-title'},h('strong',{text:title}),count);
-  if(heading){heading.classList.add('table-section-title');heading.append(count);}
+  const headingHadTitleClass=heading?.classList.contains('table-section-title');
+  let headingRow,createdHeadingRow=false,headingRowHadClass=false;
+  if(heading) {
+    heading.classList.add('table-section-title');heading.append(count);
+    const section=viewport.closest('section, article, dialog');
+    headingRow=heading.closest('header,[data-table-controls-host],.calling-report-head');
+    if(!headingRow || !section.contains(headingRow) || headingRow===section) {
+      headingRow=h('div',{class:'table-view-heading-row'});
+      heading.before(headingRow);headingRow.append(heading);createdHeadingRow=true;
+    } else {
+      headingRowHadClass=headingRow.classList.contains('table-view-heading-row');
+      headingRow.classList.add('table-view-heading-row');
+    }
+  }
   const sets = tablePageSizeSelect(key, size, (next) => {
     size = next;
     page = 0;
@@ -175,17 +193,23 @@ function buildControls(table, viewport, title, key) {
     rows = updated;
     if (reordered) page = 0;
     draw(reordered);
-    // A report can opt into a shared heading row; other toolbars stay beside the scroll element.
+    // Keep the existing heading, count and page size together as rows change.
     if (toolbar.hidden && !toolbar.isConnected) return;
     const controlsHost = viewport.closest('section, article, dialog')?.querySelector(':scope > [data-table-controls-host]');
-    if (controlsHost) {
-      if (toolbar.parentElement !== controlsHost) controlsHost.append(toolbar);
+    const host=controlsHost||headingRow;
+    if (host) {
+      host.classList.add('table-view-heading-row');
+      if (toolbar.parentElement !== host) host.append(toolbar);
     } else if (toolbar.nextElementSibling !== viewport) viewport.before(toolbar);
     if (viewport.nextElementSibling !== pager) viewport.after(pager);
   }
   function remove() {
     toolbar.remove();
     count.remove();
+    if(heading&&!headingHadTitleClass)heading.classList.remove('table-section-title');
+    if(createdHeadingRow && heading.parentElement===headingRow) {
+      headingRow.before(heading);headingRow.remove();
+    } else if(headingRow&&!headingRowHadClass)headingRow.classList.remove('table-view-heading-row');
     pager?.remove();
     for (const row of table.querySelectorAll('tr[' + PAGE_HIDDEN + ']')) row.removeAttribute(PAGE_HIDDEN);
   }
@@ -221,6 +245,7 @@ export function installTableViewports(root = document.body) {
     if (viewport.closest('[data-table-paging="external"]')) {
       tables.get(table)?.remove();
       tables.delete(table);
+      existingHeadingRow(viewport)?.classList.add('table-view-heading-row');
       return;
     }
     if (!tables.has(table)) tables.set(table, buildControls(table, viewport, title, grid.key));

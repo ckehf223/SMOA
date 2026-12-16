@@ -1,0 +1,352 @@
+{
+  "source": "https://confusion-cephalopod-f19.notion.site/1d41cacbd3028306a9a9012f5f5a7214",
+  "verifiedAt": "2026-12-16",
+  "properties": {
+    "sexCode": [
+      {
+        "value": "여",
+        "color": "pink"
+      },
+      {
+        "value": "남",
+        "color": "blue"
+      }
+    ],
+    "preferredPlace": [
+      {
+        "value": "건대",
+        "color": "pink"
+      },
+      {
+        "value": "잠실",
+        "color": "yellow"
+      },
+      {
+        "value": "군자",
+        "color": "brown"
+      },
+      {
+        "value": "천호",
+        "color": "gray"
+      },
+      {
+        "value": "강동",
+        "color": "blue"
+      },
+      {
+        "value": "아이티",
+        "color": "green"
+      },
+      {
+        "value": "고등학생",
+        "color": "purple"
+      },
+      {
+        "value": "직장인",
+        "color": "red"
+      },
+      {
+        "value": "식품산업",
+        "color": "blue"
+      },
+      {
+        "value": "공",
+        "color": "yellow"
+      },
+      {
+        "value": "사무직",
+        "color": "red"
+      },
+      {
+        "value": "피부미용사",
+        "color": "brown"
+      },
+      {
+        "value": "김포공항",
+        "color": "brown"
+      },
+      {
+        "value": "칼하트 매장",
+        "color": "red"
+      },
+      {
+        "value": "운동건강관리 한체대",
+        "color": "green"
+      },
+      {
+        "value": "개발자",
+        "color": "green"
+      },
+      {
+        "value": "서양화",
+        "color": "yellow"
+      },
+      {
+        "value": "서일대 스포츠헬스케어",
+        "color": "red"
+      },
+      {
+        "value": "직장",
+        "color": "pink"
+      },
+      {
+        "value": "대학교 막학년 경영",
+        "color": "green"
+      },
+      {
+        "value": "전기정보공학과(과기대 3학년 군대 후 복학)",
+        "color": "gray"
+      },
+      {
+        "value": "인테리어",
+        "color": "red"
+      },
+      {
+        "value": "간호학과",
+        "color": "red"
+      },
+      {
+        "value": "영어교육",
+        "color": "green"
+      },
+      {
+        "value": "무직",
+        "color": "gray"
+      },
+      {
+        "value": "고3",
+        "color": "yellow"
+      },
+      {
+        "value": "휴직",
+        "color": "gray"
+      },
+      {
+        "value": "배송기사",
+        "color": "purple"
+      },
+      {
+        "value": "로봇엔지니어",
+        "color": "yellow"
+      },
+      {
+        "value": "대학생",
+        "color": "green"
+      },
+      {
+        "value": "건축공학",
+        "color": "green"
+      },
+      {
+        "value": "항공서비스",
+        "color": "yellow"
+      },
+      {
+        "value": "개인 투자업",
+        "color": "gray"
+      },
+      {
+        "value": "컴공",
+        "color": "brown"
+      },
+      {
+        "value": "기계공학",
+        "color": "gray"
+      },
+      {
+        "value": "유도(지도자쪽)",
+        "color": "red"
+      },
+      {
+        "value": "학생/행정학과",
+        "color": "orange"
+      },
+      {
+        "value": "행정학과",
+        "color": "brown"
+      },
+      {
+        "value": "건대  국제 무역학과",
+        "color": "pink"
+      },
+      {
+        "value": "경영",
+        "color": "orange"
+      },
+      {
+        "value": "대학생(학과 미파악)",
+        "color": "red"
+      },
+      {
+        "value": "시스템반도체공학",
+        "color": "gray"
+      },
+      {
+        "value": "대학생 행정학과",
+        "color": "yellow"
+      },
+      {
+        "value": "마케팅",
+        "color": "purple"
+      },
+      {
+        "value": "경영햑과",
+        "color": "gray"
+      },
+      {
+        "value": "대학생 전기전자",
+        "color": "blue"
+      },
+      {
+        "value": "취준",
+        "color": "gray"
+      },
+      {
+        "value": "미국학과",
+        "color": "brown"
+      },
+      {
+        "value": "대학생/화학 공학과",
+        "color": "red"
+      },
+      {
+        "value": "학생 미래자동차",
+        "color": "purple"
+      },
+      {
+        "value": "대학생/현대미술학과",
+        "color": "brown"
+      },
+      {
+        "value": "컴퓨터공학",
+        "color": "gray"
+      },
+      {
+        "value": "체육교육과",
+        "color": "gray"
+      },
+      {
+        "value": "내근직",
+        "color": "purple"
+      },
+      {
+        "value": "아동가족학과",
+        "color": "gray"
+      },
+      {
+        "value": "바리스타",
+        "color": "green"
+      },
+      {
+        "value": "대학생 무용",
+        "color": "orange"
+      },
+      {
+        "value": "의생명시스템학부",
+        "color": "orange"
+      },
+      {
+        "value": "체육",
+        "color": "red"
+      },
+      {
+        "value": "체육심리",
+        "color": "gray"
+      },
+      {
+        "value": "공연예술",
+        "color": "gray"
+      },
+      {
+        "value": "경영학과 희망 수능 준비중",
+        "color": "blue"
+      },
+      {
+        "value": "청소년지도/다이빙쪽 동아리",
+        "color": "gray"
+      },
+      {
+        "value": "만화애니메이션",
+        "color": "gray"
+      },
+      {
+        "value": "서비스직",
+        "color": "orange"
+      },
+      {
+        "value": "약학대",
+        "color": "purple"
+      },
+      {
+        "value": "관광",
+        "color": "red"
+      },
+      {
+        "value": "고등학교",
+        "color": "orange"
+      },
+      {
+        "value": "일본어",
+        "color": "blue"
+      },
+      {
+        "value": "영상하꽈",
+        "color": "gray"
+      },
+      {
+        "value": "물고기",
+        "color": "gray"
+      },
+      {
+        "value": "방송영화제작",
+        "color": "purple"
+      },
+      {
+        "value": "스포츠복지학과",
+        "color": "blue"
+      },
+      {
+        "value": "시각디자인",
+        "color": "brown"
+      },
+      {
+        "value": "역사관련",
+        "color": "pink"
+      },
+      {
+        "value": "무용",
+        "color": "yellow"
+      },
+      {
+        "value": "미대생",
+        "color": "brown"
+      },
+      {
+        "value": "사진과",
+        "color": "pink"
+      },
+      {
+        "value": "경영지원",
+        "color": "red"
+      }
+    ],
+    "consultTopic": [
+      {
+        "value": "아이덴티티",
+        "color": "blue"
+      },
+      {
+        "value": "아우라",
+        "color": "purple"
+      },
+      {
+        "value": "멘탈 관리",
+        "color": "orange"
+      },
+      {
+        "value": "커리어",
+        "color": "gray"
+      }
+    ]
+  }
+}

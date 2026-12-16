@@ -51,13 +51,13 @@ class CallingSheetNotionDbEditServiceTest {
         var edit = new LinkedHashMap<String,Object>();
         edit.put("rowVersion", 1); edit.put("targetName", "가상 표시 이름"); edit.put("introducerName", "가상 표시 인도자");
         edit.put("regionCode", "R2"); edit.put("districtCode", "D1"); edit.put("sexCode", "여"); edit.put("ageText", "2000년생");
-        edit.put("residence", "가상 거주지"); edit.put("preferredPlace", "가상 장소"); edit.put("consultTopic", "");
-        edit.put("callStatus", "직접 확인"); edit.put("manpikInfo", "가상 첫 일정\n가상 둘째 일정");
+        edit.put("residence", "가상 거주지"); edit.put("preferredPlace", "잠실"); edit.put("consultTopic", "");
+        edit.put("manpikInfo", "가상 첫 일정\n가상 둘째 일정");
         edit.put("manpikConfirmedAt", "2026-12-16T17:30"); edit.put("assignedUserId", "owner");
         edit.put("notesAppend", "가상 추가 특이사항");
         var saved = service.update(grant(true), 77, edit);
         assertThat(saved.targetName()).isEqualTo("가상 표시 이름");
-        assertThat(saved.callStatus()).isEqualTo("직접 확인");
+        assertThat(saved.callStatus()).isEqualTo("0차");
         assertThat(saved.manpikInfo()).isEqualTo("가상 첫 일정\n가상 둘째 일정");
         assertThat(saved.notes()).isEqualTo("기존 메모\n가상 추가 특이사항");
         assertThat(saved.targetId()).isEqualTo(99L);
@@ -80,7 +80,7 @@ class CallingSheetNotionDbEditServiceTest {
     @Test void protectedNotionCellsAndExistingOriginalMenuRestrictionsStillFailBeforeAnyDbWrite() {
         when(repository.assignmentOnly()).thenReturn(true);
         when(repository.find(eq(77L), any(), eq(false))).thenReturn(Optional.of(row()));
-        for (var invalid : Map.<String,Object>of("foundDate", "2026-12-16", "notes", "교체 금지",
+        for (var invalid : Map.<String,Object>of("callStatus", "5차", "foundDate", "2026-12-16", "notes", "교체 금지",
                 "applicationRemarks", "비고 금지", "targetId", 2, "introducerId", "E-VIRT-2", "history", List.of()).entrySet())
             assertThatThrownBy(() -> service.update(grant(true), 77, Map.of("rowVersion", 1, invalid.getKey(), invalid.getValue())))
                     .isInstanceOf(ApiException.class);

@@ -169,7 +169,7 @@ class CallingSheetSqlContractTest {
     }
 
     @Test
-    void localCellFiltersAndStatusUseDisplayOverridesWhileScopeStillUsesPhysicalSourceDistricts() {
+    void localCellFiltersUseDisplayOverridesAndNotionStatusUsesAssignmentsWhileScopeUsesPhysicalDistricts() {
         var params = new HashMap<String,Object>();
         params.put("scopeUnassigned", false);
         params.put("districts", List.of(Map.of("regionCode", "R1", "districtCode", "D1")));
@@ -178,9 +178,9 @@ class CallingSheetSqlContractTest {
         params.put("f", Map.of("notion", true, "qLike", "%가상 표시%", "phoneLast4", "9876", "sort", "callStatus"));
         for (String name : List.of("selectSheets", "countSheets", "selectColumnValues", "selectStatsSummary", "selectStatsByStatus")) {
             String query = normalized(sql(name, params));
-            assertThat(query).as(name).contains("_notionEdits.values.callStatus", "_notionEdits.values.targetName", "_notionEdits.values.notes",
+            assertThat(query).as(name).contains("_notionEdits.values.targetName", "_notionEdits.values.notes",
                     "_notionEdits.phone.present", "_notionEdits.phone.last4", "COALESCE(NR.statusLabel, '0차')",
-                    "OR (S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?)").doesNotContain("가상 표시", "9876");
+                    "OR (S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?)").doesNotContain("_notionEdits.values.callStatus", "가상 표시", "9876");
         }
         String select = normalized(sql("selectSheets", params));
         assertThat(select).contains("_notionEdits.values.consultTopic", "_notionEdits.values.manpikInfo",

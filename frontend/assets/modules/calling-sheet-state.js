@@ -9,6 +9,18 @@ const statusKey = value => {
 const timestamp = attempt => text(attempt.date).replace(/\D/g, '').padEnd(8, '0')
   + text(attempt.time).split(':').map(part => part.padStart(2, '0')).join('').padEnd(6, '0');
 
+/** Match the Notion formula while assignment changes are awaiting acknowledgement. */
+export function notionCallingStatus(row = {}, draft) {
+  const rounds = new Map((row.rounds || []).map(round => [text(round.code), round]));
+  for (const [code,change] of changes(draft?.rounds)) {
+    if (change.remove) rounds.delete(text(code));
+    else rounds.set(text(code), change);
+  }
+  const assigned = [...rounds.entries()].filter(([code,round]) =>
+    /^[1-5]$/.test(code) && text(round.callerName).trim());
+  return (assigned.reduce((highest,[code]) => Math.max(highest,Number(code)),0)) + '차';
+}
+
 /** 저장된 행과 미저장 입력을 합친 표시 상태. 원본 행과 초안은 변경하지 않는다. */
 export function callingRowState(row = {}, draft, roundOptions = []) {
   const options = new Map(roundOptions.map(option => [text(option.code), option]));

@@ -70,7 +70,7 @@ public class CallingSheetService {
             "manpikInfo", "manpikConfirmedAt", "callStatus", "callResult");
     private static final Set<String> MANUAL_FIELDS = Set.of("targetName", "phone", "callStatus", "callResult", "foundDate", "introducerName",
             "regionCode", "districtCode", "notes", "consultTopic", "manpikInfo", "manpikConfirmedAt", "assignedUserId", "rounds");
-    private static final Set<String> NOTION_FIELDS = Set.of("rowVersion", "targetName", "phone", "callStatus", "callResult",
+    private static final Set<String> NOTION_FIELDS = Set.of("rowVersion", "targetName", "phone", "callResult",
             "introducerName", "regionCode", "districtCode", "sexCode", "ageText", "residence", "preferredPlace", "consultTopic",
             "manpikInfo", "manpikConfirmedAt", "assignedUserId", "rounds", "notesAppend");
     private static final LocalDate MIN_DATE = LocalDate.of(1900, 1, 1);
@@ -125,9 +125,13 @@ public class CallingSheetService {
         result.put("defaultRounds", RoundEntry.DEFAULT_CODES.stream().filter(codes::containsKey)
                 .map(c -> Map.of("code", c, "label", codes.get(c))).toList());
         Set<String> statuses = new LinkedHashSet<>();
-        statuses.add("NEW");
-        statuses.addAll(repository.distinctValues("callStatus", scope, 200));
+        if (CallingSheetAccess.notion(grant)) statuses.addAll(List.of("0차", "1차", "2차", "3차", "4차", "5차"));
+        else {
+            statuses.add("NEW");
+            statuses.addAll(repository.distinctValues("callStatus", scope, 200));
+        }
         result.put("statuses", statuses);
+        if (CallingSheetAccess.notion(grant)) result.put("propertyOptions", NotionPropertyOptions.options());
         result.put("results", repository.distinctValues("callResult", scope, 200));
         boolean write = grant.can(PROGRAM_ID, ProgramAction.WRITE);
         boolean assignmentOnly = repository.assignmentOnly();
@@ -250,6 +254,7 @@ public class CallingSheetService {
             requireAction(grant, ProgramAction.WRITE);
         }
         return repository.find(id, ScopeSpec.of(grant, reference), includeDeleted)
+                .map(row -> project(grant, row))
                 .orElseThrow(() -> ApiException.notFound("자료를 찾을 수 없습니다."));
     }
 
@@ -288,6 +293,7 @@ public class CallingSheetService {
         ScopeSpec scope = ScopeSpec.of(grant, reference);
         boolean notion = CallingSheetAccess.notion(grant);
         validateEditPolicy(body, notion, true);
+        if (notion) NotionPropertyOptions.validate(body, null);
         Parsed p = parse(body, true);
         if (notion && p.fields.get(SheetField.SEX_CODE) instanceof String sex) p.fields.put(SheetField.SEX_CODE, SheetColumnFilter.normalize("sexCode", sex));
         if (p.notesAppend != null) appendNotes(p, "");
@@ -322,11 +328,11 @@ public class CallingSheetService {
                         var secrets = sealAll(id, p, null, p.fields.keySet());
                         if (!notion) return secrets;
                         return new Secrets(secrets.phone(), SheetLocalEdits.mark(secrets.sourceEnc(), null, p.fields,
-                                body.containsKey("callStatus") && body.get("callStatus") == null, p.phonePresent,
+                                false, p.phonePresent,
                                 secrets.phone() == null ? null : secrets.phone().envelope(), secrets.phone() == null ? null : secrets.phone().last4()));
                     }, stamp);
             if (!repository.assignmentOnly()) repository.appendAudit(audit("callingSheet.create", created.id(), grant, null, createdJson(created)), stamp);
-            return created;
+            return project(grant, created);
         });
     }
 
@@ -417,7 +423,7 @@ public class CallingSheetService {
             // The DB repository keeps the deletion/restore history with the preserved sheet source envelope.
             if (!repository.assignmentOnly()) repository.appendAudit(audit(deleted ? "callingSheet.delete" : "callingSheet.undelete", id, grant,
                     before.toString(), after.toString()), stamp);
-            return r.row();
+            return project(grant, r.row());
         });
     }
 
@@ -433,7 +439,6 @@ public class CallingSheetService {
         Parsed p = parse(body, false);
         if (notion && p.fields.get(SheetField.SEX_CODE) instanceof String sex) p.fields.put(SheetField.SEX_CODE, SheetColumnFilter.normalize("sexCode", sex));
         if (repository.assignmentOnly() && !notion) validateAssignmentPatch(body, p);
-        if (notion && body.get("callStatus") != null) validateSheetStatus(p, false);
         if (p.rowVersion == null) {
             throw ApiException.badRequest("ROW_VERSION_REQUIRED", "rowVersion 이 필요합니다.");
         }
@@ -444,9 +449,8 @@ public class CallingSheetService {
         if (current.rowVersion() != p.rowVersion) {
             throw versionConflict();
         }
+        if (notion) NotionPropertyOptions.validate(body, current);
         if (p.notesAppend != null) appendNotes(p, current.notes());
-        boolean autoStatus = notion && body.containsKey("callStatus") && body.get("callStatus") == null;
-        if (autoStatus) p.fields.remove(SheetField.CALL_STATUS);
         // 현재 값과 같은 값은 변경이 아니다(마스킹된 값을 그대로 다시 보내도 봉인 보존본을 지우지 않는다).
         Map<SheetField, Object> changes = new EnumMap<>(SheetField.class);
         for (Map.Entry<SheetField, Object> e : p.fields.entrySet()) {
@@ -475,7 +479,7 @@ public class CallingSheetService {
         if (notion || SheetLocalEdits.has(current.sourceEnc(), "assignedUserId")) fillOwnerName(changes, p.fields.keySet());
         Set<SheetField> touched = changes.keySet();
         Parsed effective = p.restrictedTo(touched);
-        boolean noop = changes.isEmpty() && upserts.isEmpty() && removals.isEmpty() && !p.phonePresent && !autoStatus;
+        boolean noop = changes.isEmpty() && upserts.isEmpty() && removals.isEmpty() && !p.phonePresent;
         List<String> changed = new ArrayList<>();
         changes.keySet().forEach(f -> changed.add(f.key()));
         if (p.phonePresent) {
@@ -509,8 +513,8 @@ public class CallingSheetService {
                         || field == SheetField.ASSIGNED_USER_NAME && SheetLocalEdits.has(current.sourceEnc(), "assignedUserId")))
                     localValues.put(field,value);
             });
-            if (!localValues.isEmpty() || notion && (autoStatus || p.phonePresent)) {
-                source = SheetLocalEdits.mark(sourceChange ? source : current.sourceEnc(), current, localValues, autoStatus,
+            if (!localValues.isEmpty() || notion && p.phonePresent) {
+                source = SheetLocalEdits.mark(sourceChange ? source : current.sourceEnc(), current, localValues, false,
                         notion && p.phonePresent, secrets.phone() == null ? null : secrets.phone().envelope(), secrets.phone() == null ? null : secrets.phone().last4());
                 sourceChange = true;
             }
@@ -524,7 +528,7 @@ public class CallingSheetService {
 
     private SheetRow apply(AccessGrant grant, ScopeSpec scope, Prepared p, AuditStamp stamp) {
         if (p.noop()) {
-            return p.current();
+            return project(grant, p.current());
         }
         Result r = repository.update(p.id(), p.update(), p.expectedVersion(), scope, stamp);
         if (r.outcome() == Outcome.NOT_FOUND) {
@@ -541,7 +545,11 @@ public class CallingSheetService {
             putDistrict(after, r.row());
             repository.appendAudit(audit("callingSheet.update", p.id(), grant, before.toString(), after.toString()), stamp);
         }
-        return r.row();
+        return project(grant, r.row());
+    }
+
+    private static SheetRow project(AccessGrant grant, SheetRow row) {
+        return CallingSheetAccess.notion(grant) ? row.withNotionStatus() : row;
     }
 
     private void requireFullWrite(AccessGrant grant) {
@@ -1024,7 +1032,7 @@ public class CallingSheetService {
                 enumParam(params.get("assigned")), enumParam(params.get("manpik")), roundCode,
                 roundCode == null ? null : "none".equals(params.get("roundState")) ? "none" : "has", last4, trash,
                 sort == null ? "foundDate" : sort, desc, paged ? (int) offset : 0, paged ? size : 0)
-                .withNotion("true".equalsIgnoreCase(params.get("notion")))
+                .withNotion(CallingSheetAccess.notion(grant) || "true".equalsIgnoreCase(params.get("notion")))
                 .withAdvanced(SheetAdvancedFilter.parse(params.get("rules")), SheetSort.parse(params.get("sortBy")))
                 .withColumns(SheetColumnFilter.parse(params.get("columns")))
                 .withAssignment(new SheetAssignmentQuery(callerEmployeeId, mine ? grant.account().id() : null, assignedFrom, assignedTo))

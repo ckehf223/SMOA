@@ -49,7 +49,6 @@ public record SheetRow(
 
     /** 노션 수식은 1~5차 중 마지막으로 담당자가 지정된 회차를 표시한다. */
     public SheetRow withNotionStatus() {
-        if (SheetLocalEdits.has(sourceEnc, "callStatus")) return this;
         String status = rounds.stream()
                 .filter(r -> r.callerName() != null && !r.callerName().isBlank())
                 .map(RoundEntry::code).filter(c -> c.length() == 1 && c.charAt(0) >= '1' && c.charAt(0) <= '5')

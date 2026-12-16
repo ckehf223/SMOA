@@ -349,7 +349,8 @@ function detailTimeline(ctx, title, kind, personId, empty, render, historyKind) 
       if (id === requestId) loadMore.disabled = false;
     }
   }
-  const disclosure = h('details', { class: 'record-detail-section' }, h('summary', { text: title }), pageSize, entries, status, loadMore);
+  const disclosure = h('details', { class: 'record-detail-section' },
+    h('summary', { class:'table-view-heading-row' }, h('span',{text:title}),pageSize), entries, status, loadMore);
   disclosure.addEventListener('toggle', () => { if (disclosure.open && !offset && !loadMore.disabled) void load(); });
   return disclosure;
 }

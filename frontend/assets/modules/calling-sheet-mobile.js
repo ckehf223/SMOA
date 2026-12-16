@@ -1,6 +1,6 @@
 import { clear, field, h } from '../js/ui.js';
 import { icon } from '../js/icons.js';
-import { callingRowState, preferredCallingRound } from './calling-sheet-state.js';
+import { callingRowState, preferredCallingRound, notionCallingStatus } from './calling-sheet-state.js';
 
 const button = (text, onclick, className = 'btn') => h('button', { type: 'button', class: className, text, onclick });
 
@@ -9,7 +9,10 @@ export function createCallingMobile({ root, opts, rounds, districtName, getDraft
   getQuery, isFresh, refresh, renderField, renderAssignment, renderManualResult, attempts, saveRow, removeRow,
   notion=false,saveStatus,getDisplayRow=row=>row }) {
   let rows = [], dialog, currentId, selectedRound, body, footer, heading, position, previous, next, close;
-  const state = row => callingRowState(row, getDraft(row), rounds);
+  const state = row => {
+    const value=callingRowState(row,getDraft(row),rounds);
+    return notion?{...value,status:notionCallingStatus(row,getDraft(row))}:value;
+  };
   const current = () => rows.find(row => row.id === currentId);
 
   function paintRow(node, row) {

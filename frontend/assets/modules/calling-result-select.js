@@ -53,7 +53,8 @@ export async function createResultOptions({ api, initial = [] }) {
 
 /** A visible select button and a native value input share existing form validation/draft handling. */
 export function createResultSelect({ root, store, value = '', label = '콜링 결과', required = false,
-  disabled = false, gridCell = false, onChange = () => {} }) {
+  disabled = false, gridCell = false, onChange = () => {}, colorOf = notionColor,
+  searchPlaceholder = store.writable ? '옵션 검색 또는 추가' : '옵션 검색' }) {
   let current = normalize(value), dialog;
   const listId = 'calling-result-options-' + ++nextId;
   // A native select keeps required validation and existing form/input hooks intact.
@@ -72,7 +73,7 @@ export function createResultSelect({ root, store, value = '', label = '콜링 �
     button.setAttribute('aria-invalid', String(required && !current));
     button.setAttribute('aria-label', label + (current ? ' · ' + current : ' · 선택 안 됨'));
     clear(button);
-    if (current) button.append(h('span', { class: 'calling-notion-tag ' + notionColor(current), text: current }));
+    if (current) button.append(h('span', { class: 'calling-notion-tag ' + colorOf(current), text: current }));
     if (!gridCell) button.append(icon('down'));
   }
   const element = h('span', { class: 'calling-result-control' + (gridCell ? ' calling-result-grid-control' : '') }, native, button);
@@ -90,7 +91,7 @@ export function createResultSelect({ root, store, value = '', label = '콜링 �
     if (native.disabled || button.disabled || dialog?.open) return;
     let busy = false, menu;
     const search = h('input', { type: 'search', maxlength: 100, autocomplete: 'off',
-      placeholder: '옵션 검색 또는 추가', 'aria-label': label + ' 옵션 검색' });
+      placeholder: searchPlaceholder, 'aria-label': label + ' 옵션 검색' });
     const list = h('div', { id: listId, role: 'listbox', class: 'calling-result-option-list', 'aria-label': label + ' 옵션' });
     const feedback = h('p', { class: 'calling-result-feedback muted', role: 'status' });
     const add = h('button', { type: 'button', class: 'calling-result-add', hidden: true });
@@ -111,7 +112,7 @@ export function createResultSelect({ root, store, value = '', label = '콜링 �
         const option = h('button', { type: 'button', role: 'option', tabindex: -1,
           class: 'calling-result-option', 'aria-selected': String(current === text), disabled: busy,
           onclick: () => { choose(text); close(); } },
-        h('span', { class: 'calling-notion-tag ' + notionColor(text), text }), current === text ? icon('check') : null);
+        h('span', { class: 'calling-notion-tag ' + colorOf(text), text }), current === text ? icon('check') : null);
         option.addEventListener('keydown', event => {
           const entries = buttons(), index = entries.indexOf(option);
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {

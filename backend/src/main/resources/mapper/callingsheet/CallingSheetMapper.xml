@@ -87,16 +87,16 @@
         ) THEN COALESCE(S.CALL_RESULT, '')
         ELSE COALESCE(NULLIF(A.CALL_RESULT_RAW, ''), A.CALL_RESULT, '') END)</sql>
     <sql id="currentStatus">
-        COALESCE(JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.callStatus'),
         <choose>
             <when test="_parameter.containsKey(&quot;f&quot;) and f != null and f.notion">COALESCE(NR.statusLabel, '0차')</when>
-            <otherwise>(CASE WHEN A.CALL_ID IS NULL THEN S.CALL_STATUS
+            <otherwise>COALESCE(JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.callStatus'),
+        (CASE WHEN A.CALL_ID IS NULL THEN S.CALL_STATUS
         WHEN A.CALL_SEQ IN ('001','6') THEN '당일콜링'
         WHEN A.CALL_SEQ = '0' THEN 'NEW'
         WHEN A.CALL_SEQ IN ('1','2','3','4','5') THEN CONCAT(A.CALL_SEQ, '차')
         WHEN A.CALL_SEQ = 'EXTRA' THEN '추가회차'
-        ELSE COALESCE(NULLIF(A.CALL_SEQ_NAME,''), A.CALL_SEQ) END)</otherwise>
-        </choose>)
+        ELSE COALESCE(NULLIF(A.CALL_SEQ_NAME,''), A.CALL_SEQ) END))</otherwise>
+        </choose>
     </sql>
 
     <sql id="columns">

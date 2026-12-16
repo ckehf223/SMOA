@@ -19,6 +19,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.smoa.callingsheet.CallingSheetRepository.Update;
 import com.smoa.callingsheet.ScopeSpec;
+import com.smoa.callingsheet.SheetLocalEdits;
+import com.smoa.callingsheet.SheetField;
 import com.smoa.callingsheet.memory.MemoryCallingSheetRepository;
 import com.smoa.audit.AuditStamp;
 import com.smoa.support.ApiTestBase;
@@ -27,6 +29,103 @@ import com.smoa.support.TestClient;
 class CallingSheetNotionEditTest extends ApiTestBase {
     private static final String SOURCE = "/api/programs/callingSheet";
     private static final String NOTION = "/api/programs/callingSheetNotion";
+
+    @Test void notionPropertyOptionsUseSourceCatalogAndProtectUnlistedLegacyValues() throws Exception {
+        var admin = loggedInAdmin();
+        var writer = notionWriter();
+        writer.get(NOTION + "/options").andExpect(status().isOk())
+                .andExpect(jsonPath("$.propertyOptions.sexCode.length()").value(2))
+                .andExpect(jsonPath("$.propertyOptions.preferredPlace.length()").value(79))
+                .andExpect(jsonPath("$.propertyOptions.consultTopic.length()").value(4))
+                .andExpect(jsonPath("$.propertyOptions.sexCode[0].value").value("여"))
+                .andExpect(jsonPath("$.propertyOptions.sexCode[0].color").value("pink"))
+                .andExpect(jsonPath("$.propertyOptions.preferredPlace[0].value").value("건대"))
+                .andExpect(jsonPath("$.propertyOptions.consultTopic[2].value").value("멘탈 관리"));
+        admin.get(SOURCE + "/options").andExpect(jsonPath("$.propertyOptions").doesNotExist());
+        var legacy = fixture("가상 이전 옵션 보존");
+        legacy.put("sexCode", "이전 분류"); legacy.put("preferredPlace", "이전 장소"); legacy.put("consultTopic", "이전 주제");
+        var row = admin.json(admin.post(SOURCE + "/items", legacy).andExpect(status().isCreated()));
+        String path = NOTION + "/items/" + row.path("id").asText();
+        writer.get(path).andExpect(jsonPath("$.preferredPlace").value("이전 장소"));
+        var same = writer.json(writer.patch(path, Map.of("rowVersion", row.path("rowVersion").asLong(),
+                "sexCode", "이전 분류", "preferredPlace", "이전 장소", "consultTopic", "이전 주제", "targetName", "가상 옵션 보존 확인"))
+                .andExpect(status().isOk()));
+        assertThat(same.path("preferredPlace").asText()).isEqualTo("이전 장소");
+        for (String key : List.of("sexCode", "preferredPlace", "consultTopic")) {
+            writer.patch(path, Map.of("rowVersion", same.path("rowVersion").asLong(), key, "새로 만든 임의 값"))
+                    .andExpect(status().isBadRequest());
+            writer.post(path + "/autosave", Map.of("operationId", UUID.randomUUID().toString(),
+                    "rowVersion", same.path("rowVersion").asLong(), "fields", Map.of(key, "새로 만든 임의 값")))
+                    .andExpect(status().isBadRequest());
+            var invalidCreate = fixture("가상 잘못된 옵션 등록"); invalidCreate.put(key, "새로 만든 임의 값");
+            writer.post(NOTION + "/items", invalidCreate).andExpect(status().isBadRequest());
+        }
+        var selected = writer.json(writer.post(path + "/autosave", Map.of("operationId", UUID.randomUUID().toString(),
+                "rowVersion", same.path("rowVersion").asLong(),
+                "fields", Map.of("sexCode", "MM", "preferredPlace", "천호", "consultTopic", "커리어")))
+                .andExpect(status().isOk())).path("item");
+        assertThat(selected.path("sexCode").asText()).isEqualTo("남");
+        assertThat(selected.path("preferredPlace").asText()).isEqualTo("천호");
+        assertThat(selected.path("consultTopic").asText()).isEqualTo("커리어");
+        var cleared = writer.json(writer.patch(path, Map.of("rowVersion", selected.path("rowVersion").asLong(),
+                "sexCode", "", "preferredPlace", "", "consultTopic", "")).andExpect(status().isOk()));
+        for (String key : List.of("sexCode", "preferredPlace", "consultTopic")) assertThat(cleared.path(key).asText()).isEmpty();
+        var validCreate = fixture("가상 옵션 등록");
+        validCreate.put("sexCode", "여"); validCreate.put("preferredPlace", "잠실"); validCreate.put("consultTopic", "아이덴티티");
+        writer.post(NOTION + "/items", validCreate).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.consultTopic").value("아이덴티티"));
+    }
+
+    @Test void notionRoundAlwaysFollowsAssignmentsDespiteExistingManualMarkerAndCannotBeWritten() throws Exception {
+        var admin = loggedInAdmin();
+        String id = create(admin, "가상 자동 차수");
+        long numericId = Long.parseLong(id);
+        var raw = sheets.raw(numericId).orElseThrow();
+        String source = SheetLocalEdits.mark(raw.sourceEnc(), raw, Map.of(SheetField.CALL_STATUS, "이전 직접 차수"),
+                false, false, null, null);
+        sheets.update(numericId, new Update(Map.of(), List.of(), List.of(), false, null, true, source), 1,
+                new ScopeSpec(true, java.util.Set.of(new com.smoa.permission.DistrictKey("R1", "D1"))), AuditStamp.system());
+        var writer = notionWriter();
+        String path = NOTION + "/items/" + id;
+        admin.get(SOURCE + "/items/" + id).andExpect(jsonPath("$.callStatus").value("이전 직접 차수"));
+        writer.get(path).andExpect(status().isOk()).andExpect(jsonPath("$.callStatus").value("1차"));
+        writer.get(path + "/worksheet").andExpect(jsonPath("$.item.callStatus").value("1차"));
+        var options = writer.json(writer.get(NOTION + "/options").andExpect(status().isOk()));
+        assertThat(options.path("statuses")).isEqualTo(TestClient.mapper().valueToTree(List.of("0차", "1차", "2차", "3차", "4차", "5차")));
+        for (Object value : List.of("5차", "", 0)) {
+            var manual = Map.of("rowVersion", 2, "callStatus", value);
+            writer.patch(path, manual).andExpect(status().isBadRequest());
+            writer.put(path, manual).andExpect(status().isBadRequest());
+            var create = fixture("가상 잘못된 차수"); create.put("callStatus", value);
+            writer.post(NOTION + "/items", create).andExpect(status().isBadRequest());
+        }
+        var nullStatus = new LinkedHashMap<String,Object>(); nullStatus.put("rowVersion", 2); nullStatus.put("callStatus", null);
+        writer.patch(path, nullStatus).andExpect(status().isBadRequest());
+        var fifth = writer.json(writer.patch(path, Map.of("rowVersion", 2, "rounds",
+                List.of(Map.of("code", "5", "callerEmployeeId", "E-VIRT-1")))).andExpect(status().isOk()));
+        assertThat(fifth.path("callStatus").asText()).isEqualTo("5차");
+        for (String endpoint : List.of("/items", "/worksheet", "/stats")) {
+            writer.get(NOTION + endpoint + "?q=가상 자동 차수&notion=false&callStatus=5차")
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
+            writer.get(NOTION + endpoint + "?q=가상 자동 차수&callStatus=이전 직접 차수")
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
+        }
+        writer.get(NOTION + "/column-values?q=가상 자동 차수&column=callStatus")
+                .andExpect(jsonPath("$.items[0].value").value("5차"));
+        byte[] exported = writer.get(NOTION + "/export/items.xlsx?q=가상 자동 차수")
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        try (var workbook = new org.apache.poi.xssf.usermodel.XSSFWorkbook(new java.io.ByteArrayInputStream(exported))) {
+            assertThat(workbook.getSheet("콜링시트").getRow(1).getCell(1).getStringCellValue()).isEqualTo("5차");
+        }
+        var backToOne = writer.json(writer.patch(path, Map.of("rowVersion", fifth.path("rowVersion").asLong(),
+                "rounds", List.of(Map.of("code", "5", "remove", true)))).andExpect(status().isOk()));
+        assertThat(backToOne.path("callStatus").asText()).isEqualTo("1차");
+        writer.post(path + "/autosave", Map.of("operationId", UUID.randomUUID().toString(),
+                "rowVersion", backToOne.path("rowVersion").asLong(), "roundRevisions", Map.of(),
+                "rounds", List.of(Map.of("code", "1", "remove", true))))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.item.callStatus").value("0차"));
+        admin.get(SOURCE + "/items/" + id).andExpect(jsonPath("$.callStatus").value("이전 직접 차수"));
+    }
 
     @Autowired private MemoryCallingSheetRepository sheets;
 
@@ -96,7 +195,7 @@ class CallingSheetNotionEditTest extends ApiTestBase {
         other.get(path + "/worksheet").andExpect(status().isNotFound());
         other.post(path + "/autosave", body).andExpect(status().isNotFound());
         admin.postWithoutCsrf(path + "/autosave", body).andExpect(status().isForbidden());
-        for (String field : List.of("notes", "foundDate", "history", "rounds", "sourceEnc", "rowVersion")) {
+        for (String field : List.of("callStatus", "notes", "foundDate", "history", "rounds", "sourceEnc", "rowVersion")) {
             admin.post(path + "/autosave", Map.of("operationId", UUID.randomUUID().toString(), "rowVersion", 1,
                     "fields", Map.of(field, "수정"))).andExpect(status().isBadRequest());
         }
@@ -134,20 +233,19 @@ class CallingSheetNotionEditTest extends ApiTestBase {
         patch.put("rowVersion", 1);
         patch.put("targetName", "가상 변경 이름");
         patch.put("phone", "010-0000-9876");
-        patch.put("callStatus", "직접 확인");
         patch.put("callResult", "구역자체콜링");
         patch.put("introducerName", "가상 표시 인도자");
         patch.put("sexCode", "여");
         patch.put("ageText", "2000년생");
         patch.put("residence", "가상 변경 거주지");
-        patch.put("preferredPlace", "가상 변경 장소");
-        patch.put("consultTopic", "가상 변경 주제");
+        patch.put("preferredPlace", "잠실");
+        patch.put("consultTopic", "커리어");
         patch.put("manpikConfirmedAt", "2026-12-16T17:30");
         patch.put("manpikInfo", "첫 일정\n둘째 일정");
         patch.put("assignedUserId", owner.id());
         patch.put("rounds", List.of(Map.of("code", "1", "callerEmployeeId", "E-VIRT-2")));
         var saved = writer.json(writer.patch(NOTION + "/items/" + id, patch).andExpect(status().isOk()));
-        for (String key : List.of("targetName", "callStatus", "callResult", "introducerName", "sexCode", "ageText",
+        for (String key : List.of("targetName", "callResult", "introducerName", "sexCode", "ageText",
                 "residence", "preferredPlace", "consultTopic", "manpikInfo", "assignedUserId"))
             assertThat(saved.path(key).asText()).as(key).isEqualTo(patch.get(key));
         assertThat(saved.path("phoneLast4").asText()).isEqualTo("9876");
@@ -159,7 +257,7 @@ class CallingSheetNotionEditTest extends ApiTestBase {
         assertThat(saved.path("manpikConfirmedAt").asText()).startsWith("2026-12-16T17:30");
         writer.get(NOTION + "/worksheet?q=가상 변경 이름&notion=true").andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].phone").value("010-0000-9876"))
-                .andExpect(jsonPath("$.items[0].callStatus").value("직접 확인"));
+                .andExpect(jsonPath("$.items[0].callStatus").value("1차"));
         assertThat(admin.json(admin.get("/api/programs/people/items/" + personId).andExpect(status().isOk())))
                 .isEqualTo(personBefore);
         admin.get("/api/programs/callingManage/page?search=가상 변경 이름").andExpect(status().isOk())
@@ -173,7 +271,7 @@ class CallingSheetNotionEditTest extends ApiTestBase {
         var forbidden = Map.<String,Object>of("foundDate", "2026-12-16", "history", List.of(),
                 "notes", "기존 내용 덮어쓰기", "applicationRemarks", "비고 덮어쓰기", "targetId", 99,
                 "introducerId", "E-VIRT-2", "assignedUserName", "임의 담당", "sourceEnc", "{}",
-                "_manualCallStatus", "임의 상태");
+                "callStatus", "임의 상태");
         for (var field : forbidden.entrySet()) {
             var patch = Map.of("rowVersion", 1, field.getKey(), field.getValue());
             writer.patch(NOTION + "/items/" + first, patch).andExpect(status().isBadRequest());

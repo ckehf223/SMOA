@@ -49,7 +49,10 @@ const fixture=()=>({id:'42',rowVersion:7,targetId:'T1',introducerId:'M1',targetN
   manpikInfo:'첫째 줄\n둘째 줄',manpikConfirmedAt:'2026-12-16T13:00:00',assignedUserName:'기존 담당',assignedUserId:'A1',rounds:[]});
 function harness({row=fixture(),canWrite=true,contactKeyAvailable=true}={}){
   const root=Object.assign(new ElementDouble('div'),{isRoot:true}),drafts=new Map(),anchors=[],changes=[],pending=new Set();
-  const opts={canWrite,contactKeyAvailable,unassignedAllowed:true,accounts:[{id:'A1',name:'기존 담당'},{id:'A2',name:'새 담당'}]};
+  const opts={canWrite,contactKeyAvailable,unassignedAllowed:true,accounts:[{id:'A1',name:'기존 담당'},{id:'A2',name:'새 담당'}],
+    propertyOptions:{sexCode:[{value:'여',color:'pink'},{value:'남',color:'blue'}],
+      preferredPlace:[{value:'건대',color:'pink'},{value:'잠실',color:'yellow'}],
+      consultTopic:[{value:'아이덴티티',color:'blue'},{value:'아우라',color:'purple'}]}};
   const editors=createNotionEditors({root,opts,districts:[['R1\u001fD1','1구역'],['R1\u001fD2','2구역']],
     resultOptions:{list:()=>['부재'],writable:false},getDraft:row=>drafts.get(row.id),
     draftFor:row=>{if(!drafts.has(row.id))drafts.set(row.id,{id:row.id,rowVersion:row.rowVersion,fields:{},rounds:new Map(),attempts:new Map()});return drafts.get(row.id);},
@@ -65,7 +68,7 @@ test('cell patches preserve relationships and only append notes; found date and 
   assert.deepEqual(notionCellPatch(row,'targetName','수정 대상자'),{targetName:'수정 대상자'});
   assert.deepEqual(notionCellPatch(row,'notes','추가 메모'),{notesAppend:'추가 메모'});
   assert.deepEqual(notionCellPatch(row,'district','R1\u001fD2'),{regionCode:'R1',districtCode:'D2'});
-  for(const key of ['foundDate','history','applicationRemarks','targetId','introducerId'])assert.throws(()=>notionCellPatch(row,key,'수정'),/수정할 수 없는/);
+  for(const key of ['callStatus','foundDate','history','applicationRemarks','targetId','introducerId'])assert.throws(()=>notionCellPatch(row,key,'수정'),/수정할 수 없는/);
   assert.deepEqual(row,before);
 });
 
@@ -85,14 +88,43 @@ test('every editable property has a cell editor and short cells keep the origina
   assert.equal(h.render('foundDate').tagName,'TIME');assert.equal(h.editors.commit(h.row,'foundDate','2026-01-01'),false);
 });
 
-test('status supports automatic reset, owner uses account IDs, and district edits preserve linked people',async()=>{
+test('status is read-only and follows assignments while owner and district edits preserve linked people',async()=>{
   const h=harness(),status=h.render('callStatus'),owner=h.render('assignedUserName'),district=h.render('district');
-  status.value='__auto__';await status.dispatch('change');owner.value='A2';await owner.dispatch('change');
+  assert.equal(status.tagName,'SPAN');assert.equal(status.textContent,'0차');
+  assert.equal(h.editors.commit(h.row,'callStatus','5차'),false);
+  assert.equal(notionEditableFields.some(([key])=>key==='callStatus'),false);
+  owner.value='A2';await owner.dispatch('change');
   district.value='R1\u001fD2';await district.dispatch('change');
-  assert.deepEqual(h.drafts.get('42').fields,{callStatus:null,assignedUserId:'A2',regionCode:'R1',districtCode:'D2'});
+  assert.deepEqual(h.drafts.get('42').fields,{assignedUserId:'A2',regionCode:'R1',districtCode:'D2'});
   assert.equal(h.editors.display(h.row,'assignedUserName'),'새 담당');assert.equal(h.row.targetId,'T1');assert.equal(h.row.introducerId,'M1');
   assert.ok(!Object.hasOwn(h.drafts.get('42').fields,'assignedUserName'));
-  assert.deepEqual(h.changes,[{mode:'now',keys:['callStatus']},{mode:'now',keys:['assignedUserId']},{mode:'now',keys:['regionCode','districtCode']}]);
+  assert.deepEqual(h.changes,[{mode:'now',keys:['assignedUserId']},{mode:'now',keys:['regionCode','districtCode']}]);
+  h.drafts.get('42').rounds.set('3',{code:'3',callerName:'3차 가상 담당'});
+  h.editors.refresh(h.row);
+  assert.equal(status.textContent,'3차');
+  assert.equal(h.editors.displayRow(h.row).callStatus,'3차');
+  assert.equal(h.row.callStatus,'2차');
+  h.drafts.get('42').rounds.set('3',{code:'3',remove:true});
+  h.editors.refresh(h.row);assert.equal(status.textContent,'0차');
+});
+
+test('gender, preferred place and topic use fixed option controls and acknowledge immediate edits across views',()=>{
+  const h=harness();
+  for(const [key,next,color] of [['sexCode','남','blue'],['preferredPlace','잠실','yellow'],['consultTopic','아우라','purple']]){
+    const grid=h.render(key,true),details=h.render(key);
+    assert.equal(grid.querySelector('input'),null);
+    assert.equal(details.querySelector('input'),null);
+    assert.equal(grid.querySelector('[role="combobox"]').tagName,'BUTTON');
+    assert.equal(details.querySelector('[role="combobox"]').tagName,'BUTTON');
+    assert.equal(grid.querySelector('select').value,h.row[key]);
+    assert.equal(h.editors.commit(h.row,key,next),true);
+    assert.equal(grid.querySelector('select').value,next);
+    assert.equal(details.querySelector('select').value,next);
+    assert.ok(grid.querySelector('.'+color),key+' source color');
+    assert.deepEqual(h.changes.at(-1),{mode:'now',keys:[key]});
+    h.row[key]=next;delete h.drafts.get('42').fields[key];h.editors.refresh(h.row);
+    assert.equal(grid.querySelector('select').value,next);
+  }
 });
 
 test('anchored owner and date commit on selection and retain a revert while an acknowledgement is outstanding',async()=>{

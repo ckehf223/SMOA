@@ -127,7 +127,7 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
     }
 
     @Test
-    void notionCellBundlePreservesExistingCallingHistoryAndManualStatusUntilExplicitlyReturnedToAutomatic() throws Exception {
+    void notionCellBundlePreservesExistingCallingHistoryAndStatusAlwaysFollowsAssignedRound() throws Exception {
         var admin = loggedInAdmin(); var sheet = create(admin, "가상 노션 셀 편집 이력 보존", "R1");
         String id = sheet.path("id").asText(), path = NOTION + "/items/" + id;
         admin.patch(BASE + "/items/" + id, Map.of("rowVersion", sheet.path("rowVersion").asLong(), "rounds",
@@ -141,7 +141,7 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
         var writer = loggedIn(createAccount(createPackage("노션 통합 셀 편집",
                 perms("callingSheetNotion", full(), "callingManage", full()), org("R1", "D1"))));
         var edits = Map.of("id", id, "rowVersion", page.path("rowVersion").asLong(),
-                "fields", Map.of("callStatus", "담당 확인 완료", "targetName", "가상 노션 셀 편집 후",
+                "fields", Map.of("targetName", "가상 노션 셀 편집 후",
                         "manpikInfo", "첫 약속\n둘째 약속", "notesAppend", "가상 추가 메모"),
                 "rounds", java.util.List.of(Map.of("code", "1", "callerEmployeeId", "E-VIRT-2")));
         writer.post(NOTION + "/items/with-results", Map.of("items", java.util.List.of(edits)))
@@ -150,25 +150,25 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
         var edited = admin.json(admin.get(NOTION + "/worksheet?q=가상 노션 셀 편집 후&notion=true")
                 .andExpect(status().isOk())).path("items").get(0);
         assertThat(edited.path("roundResults").path("1")).isEqualTo(roundResult);
-        assertThat(edited.path("callStatus").asText()).isEqualTo("담당 확인 완료");
+        assertThat(edited.path("callStatus").asText()).isEqualTo("1차");
         assertThat(edited.path("rounds").get(0).path("callerEmployeeId").asText()).isEqualTo("E-VIRT-2");
         writer.patch(path, Map.of("rowVersion", edited.path("rowVersion").asLong(), "rounds",
                 java.util.List.of(Map.of("code", "5", "callerEmployeeId", "E-VIRT-2"))))
                 .andExpect(status().isOk());
         post(admin, item(admin,id), "2", "2026-12-16", "11:00", "재통화");
         for (String endpoint : java.util.List.of("/items", "/worksheet", "/stats"))
-            writer.get(NOTION + endpoint + "?q=가상 노션 셀 편집 후&notion=true&callStatus=담당 확인 완료")
+            writer.get(NOTION + endpoint + "?q=가상 노션 셀 편집 후&callStatus=5차")
                     .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
         writer.get(NOTION + "/column-values?q=가상 노션 셀 편집 후&notion=true&column=callStatus")
-                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].value").value("담당 확인 완료"));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].value").value("5차"));
         byte[] bytes = writer.get(NOTION + "/export/items.xlsx?q=가상 노션 셀 편집 후&notion=true")
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
         try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
-            assertThat(workbook.getSheet("콜링시트").getRow(1).getCell(1).getStringCellValue()).isEqualTo("담당 확인 완료");
+            assertThat(workbook.getSheet("콜링시트").getRow(1).getCell(1).getStringCellValue()).isEqualTo("5차");
         }
         var automatic = new LinkedHashMap<String,Object>();
         automatic.put("rowVersion", item(admin,id).path("rowVersion").asLong()); automatic.put("callStatus", null);
-        writer.patch(path, automatic).andExpect(status().isOk());
+        writer.patch(path, automatic).andExpect(status().isBadRequest());
         writer.get(NOTION + "/worksheet?q=가상 노션 셀 편집 후&notion=true").andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].callStatus").value("5차"));
         admin.get(MANAGE + "/page?search=가상 노션 셀 편집").andExpect(status().isOk())
@@ -182,7 +182,7 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
         var writer = loggedIn(createAccount(createPackage("노션 보호 통합 권한",
                 perms("callingSheetNotion", full(), "callingManage", full()), org("R1", "D1"))));
         for (var invalid : Map.<String,Object>of("foundDate", "2026-12-16", "history", java.util.List.of(),
-                "notes", "기존 내용 교체", "applicationRemarks", "비고 교체").entrySet()) {
+                "notes", "기존 내용 교체", "applicationRemarks", "비고 교체", "callStatus", "임의 차수").entrySet()) {
             var attempt = new LinkedHashMap<String,Object>(body(sheet, "1", "2026-12-16", "12:00", "부재"));
             attempt.remove("rowVersion"); attempt.put("action", "create");
             var row = Map.of("id", id, "rowVersion", sheet.path("rowVersion").asLong(),

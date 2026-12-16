@@ -40,7 +40,8 @@
 .shell-body dialog:modal { position: fixed; inset: 0; margin: auto; max-block-size: calc(100dvh - 24px); }
 .sidenav a.nav-link { display: flex; align-items: center; gap: 8px; font-weight: 700; border-radius: 5px; }
 .sidenav .nav-link-root, .sidenav .nav-group > summary { font-size: 14px; }
-.sidenav .nav-children .nav-link { font-size: 13.5px; }
+.sidenav .nav-children .nav-link { font-size: 13.5px; font-weight: 500; }
+.sidenav .nav-children .nav-link[aria-current="page"] { font-weight: 700; }
 .sidenav .nav-link > span { min-inline-size: 0; overflow-wrap: anywhere; text-wrap: pretty; }
 .sidenav .nav-children .ico { width: 15px; height: 15px; }
 .nav-chevron { display: inline-flex; }
@@ -94,6 +95,7 @@
   gap: 7px;
   color: var(--design-nav-ink);
   font-size: 13.5px;
+  font-weight: 500;
 }
 
 .sidenav .nav-subgroup > summary:hover,

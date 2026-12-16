@@ -138,3 +138,17 @@ test('empty form and mobile result fields show just the dropdown icon',()=>{
   assert.equal(picker.button.children[0].tagName,'svg');
   assert.doesNotMatch(picker.button.className,/calling-result-grid-select/);
 });
+
+test('a fixed property picker uses the imported option color and keeps legacy text without free typing',()=>{
+  globalThis.Node=NodeDouble;globalThis.document={createElement:tag=>new ElementDouble(tag),
+    createElementNS:(_,tag)=>new ElementDouble(tag),createTextNode:text=>new TextDouble(text)};
+  const picker=createResultSelect({root:new ElementDouble('main'),
+    store:{list:()=>['아이덴티티','아우라'],writable:false},value:'아이덴티티',label:'컨설팅 주제',
+    colorOf:value=>value==='아이덴티티'?'blue':'gray'});
+  assert.equal(picker.control.tagName,'select');
+  assert.equal(picker.control.value,'아이덴티티');
+  assert.equal(picker.button.children[0].className,'calling-notion-tag blue');
+  picker.value='기존 주제 원문';
+  assert.equal(picker.control.value,'기존 주제 원문');
+  assert.equal(picker.button.children[0].className,'calling-notion-tag gray');
+});

@@ -70,7 +70,7 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
         long count = mapper.countSheets(filters, scope.unassigned(), districts);
         if (count <= query.offset()) return new Page(List.of(), count);
         var rows = mapper.selectSheets(filters, scope.unassigned(), districts, query.offset(), query.size());
-        return new Page(withRounds(rows, scope), count);
+        return new Page(withRounds(rows, scope).stream().map(row -> query.notion() ? row.withNotionStatus() : row).toList(), count);
     }
 
     @Override
@@ -78,7 +78,7 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
     public List<SheetRow> findAll(SheetQuery query, ScopeSpec scope, int max) {
         if (max <= 0) return List.of();
         var rows = mapper.selectSheets(filters(query), scope.unassigned(), scope.districtPairs(), 0, max);
-        return withRounds(rows, scope);
+        return withRounds(rows, scope).stream().map(row -> query.notion() ? row.withNotionStatus() : row).toList();
     }
 
     @Override

@@ -1,11 +1,27 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { callingRowState, preferredCallingRound } from '../frontend/assets/modules/calling-sheet-state.js';
+import { callingRowState, preferredCallingRound, notionCallingStatus } from '../frontend/assets/modules/calling-sheet-state.js';
 
 const options = [
   { code: '001', label: '당일' }, { code: '0', label: '신규' },
   { code: '1', label: '1차' }, { code: '2', label: '2차' }, { code: '3', label: '3차' },
 ];
+
+test('Notion status always follows the highest assigned normal round, including pending removals', () => {
+  const row={callStatus:'직접 입력한 상태',rounds:[
+    {code:'1',callerName:'1차 담당'}, {code:'3',callerName:'3차 담당'}, {code:'001',callerName:'당일 담당'},
+    {code:'4',callerName:' '}, {code:'7',callerName:'과거 담당'}]};
+  assert.equal(notionCallingStatus(row),'3차');
+  const pending={fields:{callStatus:'5차'},rounds:new Map([['3',{code:'3',remove:true}]])};
+  assert.equal(notionCallingStatus(row,pending),'1차');
+  pending.rounds.set('5',{code:'5',callerName:'5차 담당'});
+  assert.equal(notionCallingStatus(row,pending),'5차');
+  pending.rounds.set('5',{code:'5',remove:true});
+  pending.rounds.set('1',{code:'1',remove:true});
+  assert.equal(notionCallingStatus(row,pending),'0차');
+  assert.equal(notionCallingStatus({callStatus:'5차'}),'0차');
+  assert.equal(row.callStatus,'직접 입력한 상태');
+});
 const saved = (roundCode, result, date = '2026-12-12', time = '10:00') => ({
   id: `saved-${roundCode}`, roundCode, result, date, time, caller: '가상 콜링자',
 });

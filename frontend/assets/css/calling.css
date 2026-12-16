@@ -129,6 +129,10 @@
 .calling-report-grid { padding: 0 var(--calling-inset) var(--calling-inset); }
 .calling-report-grid section { min-width: 0; }
 .calling-report-grid h3 { margin: 0 0 8px; font-size: 14px; }
+.calling-report-grid > section > .table-view-heading-row,
+.calling-report-grid > section > .calling-report-head { min-height: 34px; margin-bottom: 10px; }
+html .shell-body .calling-report-grid > section > .table-view-heading-row { min-block-size: 34px; margin-block: 0 10px; }
+.calling-report-grid > section > .calling-report-head h3 { margin: 0; }
 .calling-report-grid .table-wrap { border: 1px solid var(--line); border-radius: 8px; }
 .calling-report-grid table.data :is(td, th) { white-space: normal; overflow-wrap: anywhere; }
 .calling-history .table-wrap,
