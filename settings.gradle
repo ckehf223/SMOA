@@ -2,9 +2,9 @@
 // frontend/ 는 별도 빌드 없이 :backend 의 processResources 가 static 으로 포장한다.
 pluginManagement {
     repositories {
-        mavenCentral()
-        // Alternate Maven Central endpoint for runners affected by regional resolution failures.
+        // Prefer the official alternate endpoint: an HTTP 429 from the first repository stops Gradle fallback.
         maven { url = uri('https://repo1.maven.org/maven2') }
+        mavenCentral()
         gradlePluginPortal()
     }
 }
