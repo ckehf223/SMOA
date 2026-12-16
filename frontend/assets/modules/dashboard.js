@@ -65,14 +65,17 @@ function svg(tag, attrs, ...children) {
 }
 
 function trendChart(days, previous, compact, drill) {
-  const width = compact ? 320 : 640;
+  const baseWidth = compact ? 320 : 640;
   const left = compact ? 39 : 48;
+  const slots = Math.max(days.length, previous.length);
+  const digits = Math.max(2, ...[...days, ...previous].filter(({ total }) => Number.isFinite(total))
+    .map(({ total }) => number(total).length));
+  const width = Math.max(baseWidth, left + 26 + Math.max(0, slots - 1) * Math.max(26, digits * 7 + 8));
   const right = width - 26;
-  const top = 16;
+  const top = 20;
   const bottom = 145;
   const highest = Math.max(0, ...[...days, ...previous].map(({ total }) => Number.isFinite(total) ? total : 0));
   const scale = Math.max(4, Math.ceil(highest / 4) * 4);
-  const slots = Math.max(days.length, previous.length);
   const xAt = (index) => slots > 1 ? left + (right - left) * index / (slots - 1) : (left + right) / 2;
   const yAt = (count) => bottom - (bottom - top) * count / scale;
   const grid = [];
@@ -84,7 +87,7 @@ function trendChart(days, previous, compact, drill) {
   const labelCount = Math.min(days.length, compact ? 4 : 7);
   const labels = Array.from({ length: labelCount }, (_, tick) => {
     const index = labelCount === 1 ? 0 : Math.round((days.length - 1) * tick / (labelCount - 1));
-    return svg('text', { x: xAt(index), y: bottom + 23, 'text-anchor': 'middle' }, shortDate(days[index].day));
+    return svg('text', { x: xAt(index), y: bottom + 35, 'text-anchor': 'middle' }, shortDate(days[index].day));
   });
   const trajectory = (series, prior = false) => {
     const segments = [[]];
@@ -95,16 +98,22 @@ function trendChart(days, previous, compact, drill) {
     return segments.flatMap((segment) => {
       if (!segment.length) return [];
       const line = segment.map(({ x, y }) => `${x},${y}`).join(' ');
-      const marks = segment.filter(({ index }) => slots < 32 || segment.length === 1
-        || index === 0 || index === days.length - 1).map(({ x, y, point }) => {
+      const marks = segment.map(({ x, y, point, index }) => {
         const dot = svg('circle', { class: prior ? 'dashboard-prior-point' : 'dashboard-trend-point', cx: x, cy: y, r: 3.5 });
+        const other = (prior ? days : previous)[index];
+        const close = Number.isFinite(other?.total) && Math.abs(y - yAt(other.total)) < 26;
+        const below = close && (prior ? point.total <= other.total : point.total < other.total);
+        const halfLabel = number(point.total).length * 3.5 + 4;
+        const value = svg('text', { class: 'dashboard-point-value' + (prior ? ' dashboard-prior-value' : ''),
+          x: Math.min(width - halfLabel, Math.max(halfLabel, x)), y: below ? y + 16 : y - 10,
+          'text-anchor': 'middle' }, number(point.total));
         const href = !prior && drill?.(point.day)?.getAttribute('href');
-        if (!href) return dot;
+        if (!href) return svg('g', {}, dot, value);
         const label = `${point.day} 찾기 ${number(point.total)}건 · 구역별 데이터`;
         const hit = svg('circle', { class: 'dashboard-trend-hit', cx: x, cy: y, r: 12 });
         const title = svg('title', {});
         title.textContent = label;
-        return svg('a', { href, 'aria-label': label, class: 'dashboard-chart-link', 'data-chart-day': point.day }, title, hit, dot);
+        return svg('a', { href, 'aria-label': label, class: 'dashboard-chart-link', 'data-chart-day': point.day }, title, hit, dot, value);
       });
       return [
         !prior && segment.length > 1 ? svg('polygon', { class: 'dashboard-trend-area',
@@ -116,12 +125,22 @@ function trendChart(days, previous, compact, drill) {
   };
   const guide = svg('line', { class: 'dashboard-trend-guide', y1: top, y2: bottom, 'aria-hidden': 'true' });
   const element = svg('svg', {
-    class: `dashboard-trend ${compact ? 'dashboard-trend-compact' : 'dashboard-trend-wide'}`,
-    viewBox: `0 0 ${width} 177`, role: drill ? 'group' : 'img', 'aria-label': previous.length
+    class: 'dashboard-trend',
+    viewBox: `0 0 ${width} 192`, role: drill ? 'group' : 'img', 'aria-label': previous.length
       ? '선택한 기간과 이전 기간의 일별 찾기 건수, 단위 건' : '선택한 기간의 일별 찾기 건수, 단위 건',
-  }, ...grid, ...labels,
-  ...trajectory(days), ...trajectory(previous, true), guide);
-  return { element, inspect(index) { guide.setAttribute('x1', xAt(index)); guide.setAttribute('x2', xAt(index)); } };
+  }, ...grid, ...labels, guide,
+  ...trajectory(days), ...trajectory(previous, true));
+  if (width > baseWidth) element.style.minWidth = width + 'px';
+  const viewport = h('div', { class: `dashboard-trend-viewport ${compact ? 'dashboard-trend-compact' : 'dashboard-trend-wide'}`,
+    ...(width > baseWidth ? {role:'region',tabindex:0,'aria-label':'일별 찾기 그래프'} : {}) }, element);
+  return { element: viewport, inspect(index, reveal = false) {
+    guide.setAttribute('x1', xAt(index)); guide.setAttribute('x2', xAt(index));
+    if (reveal && viewport.clientWidth && element.clientWidth > viewport.clientWidth) {
+      const x = xAt(index) * element.clientWidth / width;
+      if (x < viewport.scrollLeft + 24 || x > viewport.scrollLeft + viewport.clientWidth - 24)
+        viewport.scrollLeft = x - viewport.clientWidth / 2;
+    }
+  } };
 }
 
 function dailyTrend(days, previous, comparison, inspection = {}, drill) {
@@ -138,7 +157,7 @@ function dailyTrend(days, previous, comparison, inspection = {}, drill) {
   const series = [h('span', { class: 'dashboard-series', text: '조회 기간' })];
   if (previous.length) series.push(h('span', { class: 'dashboard-series dashboard-series-prior',
     text: `${comparison.label} ${shortDate(comparison.from)}~${shortDate(comparison.to)}` }));
-  const update = () => {
+  const update = (event) => {
     const index = Number(range.value);
     const current = days[index];
     const prior = previous[index];
@@ -147,28 +166,15 @@ function dailyTrend(days, previous, comparison, inspection = {}, drill) {
     const link = current && drill?.(current.day);
     dayLink.replaceChildren(...(link ? [link] : []));
     range.setAttribute('aria-valuetext', [currentReadout.textContent, previous.length ? priorReadout.textContent : null].filter(Boolean).join(', '));
-    charts.forEach((chart) => chart.inspect(index));
+    charts.forEach((chart) => chart.inspect(index, event?.type === 'input'));
   };
   range.addEventListener('input', update);
   update();
-  const rows = Array.from({ length: Math.max(days.length, previous.length) }, (_, index) => ({
-    current: days[index], prior: previous[index],
-  }));
-  const columns = [
-    { label: '조회 날짜', render: (row) => row.current?.day || '—' },
-    { label: '찾기(건)', render: (row) => number(row.current?.total) },
-  ];
-  if (previous.length) columns.push({ label: `${comparison.label} 날짜`, render: (row) => row.prior?.day || '—' },
-    { label: `${comparison.label} 찾기(건)`, render: (row) => number(row.prior?.total) });
-  const grid = table(columns, rows);
-  grid.tabIndex = 0;
-  grid.setAttribute('aria-label', '일별 찾기 건수');
   return h('div', {},
     h('div', { class: 'dashboard-series-key' }, series),
     charts.map(({ element }) => element),
     h('div', { class: 'dashboard-trend-inspector' }, Math.max(days.length, previous.length) > 1 ? range : null,
-      h('output', { class: 'dashboard-date-readout', 'aria-live': 'off' }, currentReadout, previous.length ? priorReadout : null), dayLink),
-    h('details', { class: 'dashboard-reading-detail', open: inspection.open }, h('summary', { text: '일별 수치 펼치기' }), grid));
+      h('output', { class: 'dashboard-date-readout', 'aria-live': 'off' }, currentReadout, previous.length ? priorReadout : null), dayLink));
 }
 
 function panel(title, description, body, kind = '', control = null) {
@@ -408,10 +414,10 @@ export async function mount(ctx) {
         : h('p', { class: 'muted', text: '구역별 찾기 건수가 직전 기간과 같습니다.' }),
         ranked.length > tiles.length ? h('details', { class: 'dashboard-reading-detail' },
           h('summary', { text: '전체 구역 비교' }), reportGrid('전체 구역 비교', changeColumns, ranked)) : null);
-      const inspection = { index: trend.querySelector('input[type="range"]')?.value, open: trend.querySelector('details')?.open };
+      const inspection = { index: trend.querySelector('input[type="range"]')?.value };
       const focused = trend.contains(document.activeElement) ? document.activeElement : null;
       const focusSelector = focused?.matches('[data-chart-day]') ? `[data-chart-day="${focused.dataset.chartDay}"]`
-        : focused?.matches('input[type="range"], summary, .table-wrap') ? focused.localName === 'div' ? '.table-wrap' : focused.localName : null;
+        : focused?.matches('input[type="range"]') ? focused.localName : null;
       clear(trend).append(dailyTrend(currentDays, previous, comparison, inspection, drill));
       if (focusSelector) [...trend.querySelectorAll(focusSelector)].find((element) => element.getClientRects().length)?.focus({ preventScroll: true });
     };

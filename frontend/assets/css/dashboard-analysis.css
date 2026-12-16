@@ -56,6 +56,12 @@
   stroke-linejoin: round;
 }
 .dashboard-analysis .dashboard-prior-point { fill: var(--d-paper); stroke: var(--dashboard-prior); stroke-width: 1.5; }
+.dashboard-analysis .dashboard-trend-viewport { max-width: 100%; overflow-x: auto; }
+.dashboard-analysis .dashboard-trend .dashboard-point-value {
+  fill: var(--d-accent); font-size: 10px; font-weight: 700;
+  stroke: var(--d-paper); stroke-width: 3px; stroke-linejoin: round; paint-order: stroke fill;
+}
+.dashboard-analysis .dashboard-trend .dashboard-prior-value { fill: var(--dashboard-prior); }
 .dashboard-analysis .dashboard-trend-guide { stroke: var(--d-muted); stroke-width: 1; stroke-dasharray: 2 4; }
 .dashboard-analysis .dashboard-trend-inspector {
   display: grid;
