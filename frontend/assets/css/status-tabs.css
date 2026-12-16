@@ -35,7 +35,7 @@ html .shell-body .program-page .status-tabs > button {
   background: transparent;
   color: var(--muted);
   box-shadow: none;
-  font: 600 13px/1.4 "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  font: 600 13px/1.4 var(--font-sans);
   letter-spacing: normal;
   white-space: normal;
   word-break: keep-all;

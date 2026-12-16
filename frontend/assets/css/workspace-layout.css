@@ -20,15 +20,28 @@
 .sidebar::-webkit-scrollbar, .sidebar .sidenav::-webkit-scrollbar { display: none; width: 0; height: 0; }
 .nav-rail[hidden] { display: none; }
 
-.sidebar .brand-name { font-size: 14px; }
-.sidebar .brand-sub { max-width: 12ch; }
-.sidebar-caption { font-size: 9px; font-weight: 650; letter-spacing: 1.4px; color: var(--design-nav-muted); }
+.sidebar .brand-home {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 44px;
+  border-radius: 7px;
+  text-decoration: none;
+  color: inherit;
+}
+.sidebar .brand-home:hover { background: var(--design-nav-control); }
+.sidebar .brand-home:focus-visible { outline-offset: 3px; }
+.sidebar .brand-name { display: block; font-size: 16px; line-height: 1.2; }
+.sidebar .brand-sub { display: block; max-width: 12ch; font-weight: 500; letter-spacing: 1.2px; }
+.sidebar-caption { font-size: 11px; font-weight: 700; letter-spacing: 1px; color: var(--design-nav-ink); }
 .menu-heading { display: flex; align-items: center; justify-content: space-between; min-height: 28px; margin: 0 4px 7px 10px; }
 .shell-body dialog:modal { position: fixed; inset: 0; margin: auto; max-block-size: calc(100dvh - 24px); }
-.sidenav a.nav-link { display: flex; align-items: center; gap: 8px; font-weight: 500; border-radius: 5px; }
-.sidenav .nav-link[aria-current="page"] { font-weight: 700; }
-.sidenav .nav-link-root, .sidenav .nav-group > summary { font-size: 12px; }
-.sidenav .nav-children .nav-link { font-size: 11.5px; }
+.sidenav a.nav-link { display: flex; align-items: center; gap: 8px; font-weight: 700; border-radius: 5px; }
+.sidenav .nav-link-root, .sidenav .nav-group > summary { font-size: 14px; }
+.sidenav .nav-children .nav-link { font-size: 13.5px; }
+.sidenav .nav-link > span { min-inline-size: 0; overflow-wrap: anywhere; text-wrap: pretty; }
 .sidenav .nav-children .ico { width: 15px; height: 15px; }
 .nav-chevron { display: inline-flex; }
 .sidenav .nav-chevron .ico { width: 14px; height: 14px; }
@@ -79,8 +92,8 @@
   min-block-size: 33px;
   padding: 6px 7px;
   gap: 7px;
-  color: var(--design-nav-muted);
-  font-size: 12px;
+  color: var(--design-nav-ink);
+  font-size: 13.5px;
 }
 
 .sidenav .nav-subgroup > summary:hover,
@@ -98,7 +111,7 @@
   border-radius: 5px;
   gap: 9px;
   padding: 11px 10px;
-  font-weight: 650;
+  font-weight: 700;
 }
 .sidenav .nav-group[data-menu-path="자료작업"] > summary:has(~ .nav-children [aria-current="page"]) {
   background: transparent;
@@ -113,9 +126,7 @@
   border-radius: 5px;
   gap: 7px;
   padding: 10px;
-  font-size: 11px;
 }
-.sidenav .nav-group[data-menu-path="자료작업"] .nav-link:not([aria-current="page"]) { font-weight: 600; }
 @media (max-width: 760px) {
   .sidenav .nav-group[data-menu-path="자료작업"] :is(.nav-link,summary) { min-height: 44px; }
 }
@@ -376,7 +387,6 @@
   .nav-rail .nav-toggle { display: inline-flex; align-items: center; justify-content: center; inline-size: 34px; min-inline-size: 34px; min-block-size: 34px; padding: 6px; }
   .sidebar .nav-collapse { display: inline-flex; align-items: center; justify-content: center; flex: none; inline-size: 28px; min-inline-size: 28px; min-block-size: 28px; padding: 4px; margin-inline-start: auto; border-color: transparent; }
   .sidebar .brand { padding-inline: 0; gap: 8px; }
-  .sidebar .brand > div { flex: 1; min-inline-size: 0; }
   .shell-body .sidebar {
     flex-basis: 226px;
     padding: 30px 18px 20px;
@@ -473,6 +483,8 @@
   .sidenav .nav-link {
     min-block-size: 44px;
   }
+  .sidenav .nav-children .nav-link, .sidenav .nav-subgroup > summary { font-size: 14px; }
+  .sidenav .nav-link-root, .sidenav .nav-tree > li > .nav-group > summary { font-size: 15px; }
 
   .workarea .record-page-head > .actions,
   .workarea .calling-actions {

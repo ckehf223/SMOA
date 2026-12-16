@@ -14,9 +14,7 @@
 }
 body {
   font-family: var(--font-sans);
-  letter-spacing: -.006em;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  letter-spacing: normal;
   text-rendering: optimizeLegibility;
 }
 ::selection { background: color-mix(in srgb, var(--design-action) 26%, var(--panel)); color: var(--text); }
@@ -40,10 +38,9 @@ h1, h2, h3 { letter-spacing: -.02em; }
 }
 .shell-body .panel { border-radius: var(--radius); }
 
-/* 버튼·태그의 크기·평면 표현은 기존 app.css와 각 업무 화면을 따른다.
-   새 팔레트는 유지하고, 새 본문 글꼴의 폭·자간이 조작 요소에 전파되지 않게 한다. */
-.btn, .badge {
-  font-family: "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+/* 입력과 버튼도 본문과 같은 한글 글꼴을 사용한다. */
+button, input, select, textarea, .btn, .badge {
+  font-family: var(--font-sans);
   letter-spacing: normal;
 }
 html .shell-body .btn:focus-visible,
@@ -405,9 +402,9 @@ html[data-density] .shell-body .calling-module { --calling-inset: var(--card-ins
 }
 :root[data-design][data-theme] .program-page > .page-head .page-title { color: inherit; text-shadow: none; }
 
-/* 블루 제목 띠는 색뿐 아니라 이전 글꼴·모서리·여백까지 복원한다. */
+/* 블루 제목 띠의 모서리와 여백을 유지한다. */
 :root[data-design="navy"][data-theme] .shell-body .program-page > .page-head {
-  font-family: "Segoe UI", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  font-family: var(--font-sans);
   letter-spacing: normal;
   border: 0;
   border-radius: 9px;

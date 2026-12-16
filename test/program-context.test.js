@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { programContext } from '../frontend/assets/js/program-context.js';
-import { legacyRoute } from '../frontend/assets/js/app-route.js';
+import { homeProgramId, legacyRoute } from '../frontend/assets/js/app-route.js';
 import { MODULES } from '../frontend/assets/js/modules.js';
 import { menuTree } from '../frontend/assets/js/menu-layout.js';
 import { createViewStateStore } from '../frontend/assets/js/view-state.js';
@@ -11,6 +11,24 @@ const sheet={programId:'callingSheet',name:'콜링시트',group:'콜링',page:'/
 const notion={programId:'callingSheetNotion',name:'콜링시트(노션)',group:'콜링',page:'/pages/callingSheetNotion.html',module:'callingSheetNotion',sortOrder:116};
 const readOnly={access:true,read:true,write:false,export:false};
 const editable={access:true,read:true,write:true,export:true};
+
+test('홈은 허용된 대시보드를 우선하고 없으면 첫 허용 메뉴를 사용한다', () => {
+  const dashboard = { programId: 'dashboard' };
+  assert.equal(homeProgramId([sheet, dashboard, notion]), 'dashboard');
+  assert.equal(homeProgramId([notion, sheet]), 'callingSheetNotion');
+  assert.equal(homeProgramId([]), undefined);
+});
+
+test('홈 링크는 로고와 이름을 감싸고 메뉴 접기와 닫기는 구분한다', async () => {
+  const html = await readFile(new URL('../frontend/index.html', import.meta.url), 'utf8');
+  const home = html.match(/<a [^>]*id="brand-home"[^>]*>[\s\S]*?<\/a>/)?.[0] ?? '';
+  assert.match(home, /href="\/"/);
+  assert.match(home, /aria-label="SMOA 홈"/);
+  assert.match(home, /class="brand-mark"/);
+  assert.match(home, /class="brand-name">SMOA/);
+  assert.match(home, /class="brand-sub"/);
+  assert.doesNotMatch(home, /<button/);
+});
 const scope=code=>({type:'ORG',districts:[{regionCode:'R1',districtCode:code}]});
 const fixture=()=>({accountId:'one',menus:[sheet,notion],permissions:{callingSheet:editable,callingSheetNotion:readOnly},
   actionScopes:{callingSheet:{read:scope('D1'),write:scope('D1')},callingSheetNotion:{read:scope('D2'),write:scope('D3')}},

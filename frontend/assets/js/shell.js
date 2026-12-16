@@ -8,7 +8,7 @@ import { installDatePickers } from './date-picker.js';
 import { installTableViewports } from './table-viewport.js';
 import { clear, errorMessage, h, notice, toast } from './ui.js';
 import { icon, programIcon } from './icons.js';
-import { legacyRoute } from './app-route.js';
+import { homeProgramId, legacyRoute } from './app-route.js';
 import { createViewStateStore } from './view-state.js';
 import { preserveScrollPosition } from './scroll-position.js';
 import { programContext } from './program-context.js';
@@ -410,8 +410,7 @@ function route(requested) {
     return;
   }
   if (!requested?.programId) {
-    const first = current.menus.find(menu => menu.programId === 'dashboard') || current.menus[0];
-    navigate(first.programId, '', true);
+    navigate(homeProgramId(current.menus), '', true);
     return;
   }
   if (!current.menus.some(menu => menu.programId === requested.programId)) {
@@ -432,6 +431,15 @@ function historyRoute() {
   const saved = history.state?.smoa;
   return saved?.accountId === current.accountId ? saved : null;
 }
+
+document.getElementById('brand-home').addEventListener('click', event => {
+  if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  if (!current) return;
+  const home = homeProgramId(current.menus);
+  if (home && !current.noMenu) navigate(home);
+  else closeTransientNavigation();
+});
 
 document.addEventListener('click', event => {
   if (event.defaultPrevented) return;
