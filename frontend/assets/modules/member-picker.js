@@ -89,7 +89,7 @@ export function openMemberPicker({ host = document.body, title = '인도자 선�
       const box = dialog.getBoundingClientRect();
       if (event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom) dialog.close();
     });
-    showPopup(dialog, trigger, {maxHeight:420,placementHeight:360});
+    showPopup(dialog, trigger, {maxHeight:420,placementHeight:420});
   } else dialog.showModal();
   search.focus({ preventScroll: true });
   void load();
