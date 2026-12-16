@@ -2,6 +2,7 @@ import { mountQualificationSettings } from './qualification-settings.js';
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { programLinkAttrs } from '../js/app-route.js';
+import { preserveScrollPosition, preserveScrollDuring } from '../js/scroll-position.js';
 
 const WEEK_START_SETTINGS = '/api/programs/settings/data/week-start';
 const WEEKDAYS = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
@@ -32,7 +33,7 @@ export async function mount(ctx) {
       clear(status);
       try {
         const updated = await ctx.api.put(WEEK_START_SETTINGS, { weekStart: Number(weekdays.value), revision: settings.revision });
-        render(updated);
+        preserveScrollDuring(ctx.container, () => render(updated));
         ctx.toast('주 시작 요일을 저장했습니다.', 'ok');
       } catch (error) {
         status.append(notice('error', errorMessage(error)));
@@ -48,7 +49,11 @@ export async function mount(ctx) {
     clear(panel).append(h('h3', { text: '기간 집계 설정' }), form);
   }
 
-  async function load() {
+  function load() {
+    return preserveScrollPosition(ctx.container, loadData);
+  }
+
+  async function loadData() {
     try {
       render(await ctx.api.get(WEEK_START_SETTINGS));
     } catch (error) {

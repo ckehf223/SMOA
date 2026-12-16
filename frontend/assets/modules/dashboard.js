@@ -1,3 +1,4 @@
+import { preserveScrollPosition, preserveScrollDuring } from '../js/scroll-position.js';
 import { clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { styleStatusTabs } from './status-tabs.js';
@@ -416,7 +417,8 @@ export async function mount(ctx) {
     };
   }
 
-  async function load() {
+  function load(...args) { return preserveScrollPosition(ctx.container, () => loadData(...args)); }
+  async function loadData() {
     rememberedPeriod?.capture();
     if (!filters.checkValidity()) { filters.reportValidity();return; }
     if (from.value > to.value) { clear(error).append(notice('error', '시작일은 종료일 이전으로 선택해 주세요.'));return; }
@@ -455,8 +457,8 @@ export async function mount(ctx) {
         params.set('from', comparison.from);
         params.set('to', comparison.to);
         void ctx.api.get(path + '/data/summary?' + params).then(
-          (prior) => { if (id === requestId) update(prior, false); },
-          () => { if (id === requestId) update(null, true); });
+          (prior) => { if (id === requestId) preserveScrollDuring(ctx.container, () => update(prior, false)); },
+          () => { if (id === requestId) preserveScrollDuring(ctx.container, () => update(null, true)); });
       }
     } catch (failure) {
       if (id === requestId) {

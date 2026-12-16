@@ -1,3 +1,4 @@
+import { preserveScrollPosition } from '../js/scroll-position.js';
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { districtKey } from './business-ui.js';
@@ -170,7 +171,8 @@ export function weeklyTrend(ctx, state) {
     return items;
   }
 
-  async function load() {
+  function load(...args) { return preserveScrollPosition(root, () => loadData(...args)); }
+  async function loadData() {
     if (!filters.checkValidity()) { filters.reportValidity();return; }
     rememberedPeriod?.capture();
     const id = ++loadId;

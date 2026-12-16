@@ -2,6 +2,8 @@ import { h, select } from './ui.js';
 import { attachHeaderGrid } from './header-grid.js';
 import { pinnedGridRow } from './grid-sort.js';
 import { programPreferenceRoute } from './app-route.js';
+import { preserveScrollPosition } from './scroll-position.js';
+export { preserveScrollPosition } from './scroll-position.js';
 
 export const TABLE_PAGE_SIZES = Object.freeze([10, 25, 50, 100]);
 
@@ -22,7 +24,7 @@ export function tablePageSizeSelect(key, size, onChange, allowedSizes = TABLE_PA
     const next = Number(field.value);
     if (!allowedSizes.includes(next)) return;
     try { localStorage.setItem(STORAGE_PREFIX + key, String(next)); } catch {}
-    onChange(next);
+    void preserveScrollPosition(field.parentElement, () => onChange(next), field, { descendants: false });
   });
   return h('label', { class: 'table-page-size' }, h('span', { text: '표시 행 수' }), field);
 }
@@ -34,46 +36,8 @@ async function changeTablePage(nav, onPage, target) {
   const parent = nav.parentElement;
   if (!parent) return;
   nav.setAttribute('aria-busy', 'true');
-  try { await preserveScrollPosition(parent, () => onPage(target), nav); }
+  try { await preserveScrollPosition(parent, () => onPage(target), nav, { descendants: false }); }
   finally { nav.removeAttribute('aria-busy'); }
-}
-
-/** Preserve the surrounding view while a table is saved, refreshed or paged. */
-export async function preserveScrollPosition(parent, operation, interaction = parent) {
-  const position = { x: window.scrollX, y: window.scrollY };
-  const ancestors = [];
-  for (let node = parent; node && node !== document.body; node = node.parentElement) {
-    ancestors.push({ node, top: node.scrollTop, left: node.scrollLeft });
-  }
-  const holds = [...new Set([parent, document.body])].map(node => ({ node,
-    value: node.style.getPropertyValue('min-height'), priority: node.style.getPropertyPriority('min-height') }));
-  for (const {node} of holds) node.style.setProperty('min-height', node.getBoundingClientRect().height + 'px');
-  let interrupted = false;
-  const cancel = () => { interrupted = true; };
-  const pointer = event => { if (!interaction.contains(event.target)) cancel(); };
-  const keys = event => { if (['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(event.key)) cancel(); };
-  window.addEventListener('wheel', cancel, {passive:true});
-  window.addEventListener('touchstart', cancel, {passive:true});
-  window.addEventListener('keydown', keys);
-  window.addEventListener('pointerdown', pointer);
-  try {
-    await operation();
-    // Allow table observers and responsive column sizing to finish first.
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-  } finally {
-    for (const {node,value,priority} of holds) {
-      if (value) node.style.setProperty('min-height', value, priority);
-      else node.style.removeProperty('min-height');
-    }
-    if (!interrupted && (parent.isConnected || ancestors.some(({node}) => node.isConnected))) {
-      for (const {node,top,left} of ancestors.reverse()) if (node.isConnected) node.scrollTo({top,left,behavior:'instant'});
-      window.scrollTo({left:position.x, top:position.y, behavior:'instant'});
-    }
-    window.removeEventListener('wheel', cancel);
-    window.removeEventListener('touchstart', cancel);
-    window.removeEventListener('keydown', keys);
-    window.removeEventListener('pointerdown', pointer);
-  }
 }
 
 /** Page numbers are one-based. Async callbacks return the complete load promise. */

@@ -1,6 +1,7 @@
 import { clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { ApiError, refreshCsrf } from '../js/api.js';
 import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
+import { preserveScrollPosition } from '../js/scroll-position.js';
 import { mobileRecordList } from './mobile-record-list.js';
 import { seedQueryPeriod, calendarPeriod, weekNavigation } from './report-view.js';
 import { icon } from '../js/icons.js';
@@ -389,9 +390,11 @@ function formMaker(ctx, options, host, record, afterSave) {
       enabled.forEach(control => { control.disabled = false; });
       submit.textContent = saveLabel;
     }
-    dialog.close();
-    ctx.toast(record ? '콜링 기록을 수정했습니다.' : '콜링 기록을 추가했습니다.', 'ok');
-    await afterSave();
+    await preserveScrollPosition(ctx.container, async () => {
+      dialog.close();
+      ctx.toast(record ? '콜링 기록을 수정했습니다.' : '콜링 기록을 추가했습니다.', 'ok');
+      await afterSave();
+    });
   } },
     h('div', { class: 'calling-picker' },
       h('div', { class: 'row calling-picker-search' },
@@ -675,7 +678,8 @@ export async function mount(ctx) {
   const pageSizeKey = 'callingManage.records';
   let pageSize = readTablePageSize(pageSizeKey);
   let requestId = 0;
-  const load = async (offset = 0, reuse = false, retryParams, keepSizeFocus = false,
+  const load = (...args) => preserveScrollPosition(ctx.container, () => loadData(...args));
+  const loadData = async (offset = 0, reuse = false, retryParams, keepSizeFocus = false,
     focusPage = results.querySelector('.calling-history nav')?.contains(document.activeElement)) => {
     const currentRequest = ++requestId;
     const params = retryParams || (reuse ? committed : filters.query());

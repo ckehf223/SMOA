@@ -1,6 +1,7 @@
 import { badge, clear, confirmAction, errorMessage, field, h, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { scopePicker } from './package-scope.js';
+import { preserveScrollPosition } from '../js/scroll-position.js';
 
 const PACKAGE_URL = '/api/admin/packages';
 const ACTIONS = { access: '접근', write: '저장', export: '내보내기' };
@@ -148,7 +149,11 @@ export async function mountPackages(ctx) {
     }, '패키지를 삭제했습니다.');
   }
 
-  async function mutate(controls, action, message) {
+  function mutate(...args) {
+    return preserveScrollPosition(ctx.container, () => mutateData(...args));
+  }
+
+  async function mutateData(controls, action, message) {
     busy = true;
     controls.disabled = true;
     addPackage.disabled = true;

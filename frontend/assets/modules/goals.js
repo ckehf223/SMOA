@@ -2,6 +2,7 @@ import { badge, confirmAction, errorMessage, field, h, select } from '../js/ui.j
 import { action, column, districtKey, districtSelect, editorActions, input, mountData, saveRow, section } from './business-ui.js';
 import { icon } from '../js/icons.js';
 import { calendarPeriod, reportPeriod } from './report-view.js';
+import { preserveScrollPosition } from '../js/scroll-position.js';
 
 const PERIODS = { week: '주간', month: '월간', custom: '직접 지정' };
 const PERIOD_ENDPOINT = '/api/programs/goals/data/periods';
@@ -272,8 +273,10 @@ function goalEditor(ctx, data, filters, refresh, original, weekStart, classMode)
           return;
         }
         ctx.toast(updated ? `${number(updated)}개 구역·반의 목표를 복사해 저장했습니다.` : '이 기간의 목표가 이미 지난주 값과 같습니다.', 'ok');
-        dialog.close();
-        try { await refresh(); } catch (error) { ctx.toast(errorMessage(error), 'error'); }
+        await preserveScrollPosition(ctx.container, async () => {
+          dialog.close();
+          try { await refresh(); } catch (error) { ctx.toast(errorMessage(error), 'error'); }
+        });
       } catch (error) {
         copyStatus.textContent = errorMessage(error);
       } finally {
@@ -338,8 +341,10 @@ function goalEditor(ctx, data, filters, refresh, original, weekStart, classMode)
         await saveRow(ctx, PERIOD_ENDPOINT, activeRow || {}, { ...scope, targets });
         ctx.toast('저장되었습니다.', 'ok');
       }
-      dialog.close();
-      await refresh();
+      await preserveScrollPosition(ctx.container, async () => {
+        dialog.close();
+        await refresh();
+      });
     } catch (failure) {
       if (dialog.open) {
         error.textContent = errorMessage(failure);

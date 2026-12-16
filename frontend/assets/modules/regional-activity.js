@@ -3,6 +3,7 @@ import { action, column, districtKey, input, saveRow } from './business-ui.js';
 import { calendarPeriod, weekNavigation } from './report-view.js';
 import { prepareReportGrid } from './report-grid.js';
 import { icon } from '../js/icons.js';
+import { preserveScrollPosition } from '../js/scroll-position.js';
 
 const BASE = '/api/programs/regionalActivity';
 const MODES = [['month', '월별'], ['day', '일자별'], ['range', '기간 조회']];
@@ -528,7 +529,12 @@ export async function mount(ctx) {
     }
   }
 
-  async function visit(next, focus = '', openDate = false, keepLayout = false) {
+  function visit(next, focus = '', openDate = false, keepLayout = false) {
+    const operation = () => loadView(next, focus, openDate, keepLayout);
+    return next.mode === state.mode ? preserveScrollPosition(root, operation) : operation();
+  }
+
+  async function loadView(next, focus, openDate, keepLayout) {
     const request = ++pending;
     busy = true;
     result.setAttribute('aria-busy', 'true');

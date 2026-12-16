@@ -1,6 +1,7 @@
 import { clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { queryPeriodDefaults } from './report-view.js';
+import { preserveScrollPosition } from '../js/scroll-position.js';
 
 export const column = (key, label, render) => ({ key, label, render });
 export const input = (name, value = '', attrs = {}) => h('input', { name, value, ...attrs });
@@ -80,7 +81,11 @@ export async function mountData(ctx, view) {
   let exportButton;
   clear(page).append(controls, ...[view.navigation, status, result].filter(Boolean));
 
-  async function load() {
+  function load() {
+    return preserveScrollPosition(page, loadData);
+  }
+
+  async function loadData() {
     if (busy) return;
     busy = true;
     const focused = document.activeElement;
@@ -241,9 +246,11 @@ export function editor(ctx, heading, fields, save, refresh,
       status.focus();
       return;
     }
-    dialog.close();
-    ctx.toast(successText, 'ok');
-    try { await refresh(); } catch (error) { ctx.toast(errorMessage(error), 'error'); }
+    await preserveScrollPosition(ctx.container, async () => {
+      dialog.close();
+      ctx.toast(successText, 'ok');
+      try { await refresh(); } catch (error) { ctx.toast(errorMessage(error), 'error'); }
+    });
   } },
   framed ? h('div', { class: 'business-editor-scroll' }, body, status) : [body, status],
   h('div', { class: 'actions business-editor-actions' }, cancel, submit));

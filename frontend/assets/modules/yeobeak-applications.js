@@ -1,6 +1,7 @@
 import { mountQualificationReview, mountApplicationResubmission } from './qualification-review.js';
 import { qualificationButton } from './qualification-badge.js';
 import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
+import { preserveScrollPosition } from '../js/scroll-position.js';
 import { badge, clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { mobileRecordList } from './mobile-record-list.js';
@@ -156,7 +157,11 @@ export async function mount(ctx) {
     openDetail({applicationId:routedApplication},heading);
   }
 
-  async function load(page, criteria, focusResults = false) {
+  function load(...args) {
+    return preserveScrollPosition(root, () => loadData(...args));
+  }
+
+  async function loadData(page, criteria, focusResults = false) {
     const id = ++currentRequest;
     activeCriteria = criteria;
     const query = new URLSearchParams({ page, size: pageSize });
@@ -244,7 +249,11 @@ export async function mount(ctx) {
     dialog.showModal();
     void fetchDetail();
 
-    async function fetchDetail() {
+    function fetchDetail() {
+      return preserveScrollPosition(dialog, fetchDetailData);
+    }
+
+    async function fetchDetailData() {
       clear(content).append(notice('info', '신청서 상세를 불러오는 중입니다.'));
       content.setAttribute('aria-busy', 'true');
       try {

@@ -1,3 +1,4 @@
+import { preserveScrollPosition } from '../js/scroll-position.js';
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { reportExport, reportNumber, reportPeriod, reportTable } from './report-view.js';
 import { findingEfficiency } from './finding-efficiency.js';
@@ -71,7 +72,8 @@ export async function mountFullTime(ctx, container) {
   container.append(status, results);
   await load();
 
-  async function load() {
+  function load(...args) { return preserveScrollPosition(container, () => loadData(...args)); }
+  async function loadData() {
     if (!form.checkValidity()) { form.reportValidity();return; }
     remembered?.capture();
     const filters = new URLSearchParams({ anchor: anchor.value });
@@ -164,7 +166,8 @@ export async function mountFindingDetail(ctx, container) {
   container.append(status, results);
   await load();
 
-  async function load(publish = true) {
+  function load(...args) { return preserveScrollPosition(container, () => loadData(...args)); }
+  async function loadData(publish = true) {
     if (!form.isConnected) return;
     let filters;
     try { filters = reportQuery(controls); }

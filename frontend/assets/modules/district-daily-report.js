@@ -1,3 +1,4 @@
+import { preserveScrollPosition } from '../js/scroll-position.js';
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { action, input } from './business-ui.js';
 import { calendarPeriod, reportNumber, reportScopeFromQuery } from './report-view.js';
@@ -93,7 +94,8 @@ export async function mount(ctx) {
     district.disabled = !region.value || !choices.length;
   }
 
-  async function load(override = null) {
+  function load(...args) { return preserveScrollPosition(ctx.container, () => loadData(...args)); }
+  async function loadData(override = null) {
     if (!form.checkValidity()) { form.reportValidity();return; }
     rememberedDate?.capture();
     const choices = { date: date.value, regionCode: override?.regionCode ?? region.value,

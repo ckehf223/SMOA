@@ -5,6 +5,7 @@
 import { mountNotConnected } from '../js/placeholder.js';
 import { programLinkAttrs } from '../js/app-route.js';
 import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
+import { preserveScrollPosition } from '../js/scroll-position.js';
 import { badge, clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { mobileRecordList } from './mobile-record-list.js';
 import { icon } from '../js/icons.js';
@@ -103,7 +104,7 @@ function run(ctx, task, success, after) {
       button.setAttribute('aria-busy', 'true');
     }
     try {
-      if (await task() === false) return;
+      if (await preserveScrollPosition(ctx.container, task) === false) return;
       if (success) ctx.toast(success, 'ok');
     } catch (error) {
       const actions = dialog?.querySelector('.record-dialog-actions');
@@ -236,7 +237,11 @@ function pageList(ctx, host, query, unit, render, title, help) {
   const panel = h('section', { class: 'panel record-list', tabindex: -1, hidden: true }, toolbar, content);
   host.replaceChildren(status, panel);
 
-  async function load(next = offset, focusPage = content.querySelector('nav')?.contains(document.activeElement)) {
+  function load(...args) {
+    return preserveScrollPosition(ctx.container, () => loadData(...args));
+  }
+
+  async function loadData(next = offset, focusPage = content.querySelector('nav')?.contains(document.activeElement)) {
     const id = ++requestId;
     const params = query();
     params.set('limit', limit);
@@ -826,7 +831,11 @@ async function mountActivities(ctx) {
         })) }] : []),
     ], activities, '활동 목록', '조건에 맞는 활동 기록이 없습니다.', 1, showDetail), '활동 목록', '활동자 이름을 누르거나 행을 더블클릭하면 상세정보를 볼 수 있습니다.');
   let summaryRequest = 0;
-  async function load(reset = false) {
+  function load(...args) {
+    return preserveScrollPosition(ctx.container, () => loadData(...args));
+  }
+
+  async function loadData(reset = false) {
     const id = ++summaryRequest;
     const [summary] = await Promise.all([ctx.api.get(`${base(ctx)}/summary?${query()}`), reset ? pages.reset() : pages.load()]);
     if (id !== summaryRequest) return;
@@ -980,7 +989,11 @@ async function mountActivityTimes(ctx, options) {
         action('닫기', editor.close, ''))));
   }
 
-  async function loadSummary() {
+  function loadSummary() {
+    return preserveScrollPosition(ctx.container, loadSummaryData);
+  }
+
+  async function loadSummaryData() {
     const id = ++summaryId;
     summaryStatus.replaceChildren(h('p', { class: 'muted', text: '시간을 집계하는 중…' }));
     try {
@@ -1101,7 +1114,11 @@ async function mountStages(ctx) {
   seedQueryPeriod(ctx,'legacy-stage-query',{from,to},{today:today()},'today');
   const remembered=ctx.viewState?.bind('legacy-stage-query',{from,to});
   const host = h('div');
-  async function load() {
+  function load() {
+    return preserveScrollPosition(ctx.container, loadData);
+  }
+
+  async function loadData() {
     remembered?.capture();
     const params = new URLSearchParams();
     if (from.value) params.set('from', from.value);

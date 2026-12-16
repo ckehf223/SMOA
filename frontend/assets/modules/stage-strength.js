@@ -1,3 +1,4 @@
+import { preserveScrollPosition } from '../js/scroll-position.js';
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
@@ -111,7 +112,8 @@ function showBasis(ctx, host, base, data, row, cell, trigger) {
   heading.focus();
   void load(1);
 
-  async function load(page, refocus = content.querySelector('nav')?.contains(document.activeElement)) {
+  function load(...args) { return preserveScrollPosition(dialog, () => loadData(...args)); }
+  async function loadData(page, refocus = content.querySelector('nav')?.contains(document.activeElement)) {
     const id = ++request;
     query.set('page', page);
     query.set('size', pageSize);
@@ -210,7 +212,8 @@ export async function mountStageStrength(ctx, container) {
   container.append(root);
   await load();
 
-  async function load() {
+  function load(...args) { return preserveScrollPosition(root, () => loadData(...args)); }
+  async function loadData() {
     if (search.disabled) return;
     if (!filters.checkValidity()) { filters.reportValidity();return; }
     remembered?.capture();

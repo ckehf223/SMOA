@@ -1,6 +1,7 @@
 import { badge, clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { programLinkAttrs } from '../js/app-route.js';
+import { preserveScrollPosition } from '../js/scroll-position.js';
 import { openTargetEditor } from './target-editor.js';
 import { action, anyText, districtKey, districtSelect, editor, input } from './business-ui.js';
 import { calendarPeriod, reportScopeFromQuery } from './report-view.js';
@@ -162,7 +163,11 @@ export async function mount(ctx) {
     if (!canWrite) activityDraft.clear();
   }
 
-  async function load(next = scope, { chooseSingleDistrict = false, keepDraft = false } = {}) {
+  function load(next = scope, options = {}) {
+    return preserveScrollPosition(ctx.container, () => loadContext(next, options));
+  }
+
+  async function loadContext(next, { chooseSingleDistrict = false, keepDraft = false } = {}) {
     // 구역 이동은 저장 없이 바로 조회한다. 이전 활동 초안은 새 구역 조회가 성공한 뒤 비운다.
     const changingDateOnly = next.date !== scope.date && districtKey(next) === districtKey(scope);
     if (changingDateOnly && activityDraft.size && !keepDraft && !confirmAction('저장하지 않은 구성원 활동이 있습니다. 저장하지 않고 다른 일자로 이동하시겠습니까?')) {
@@ -210,7 +215,7 @@ export async function mount(ctx) {
       }
       clear(status);
       renderControls();
-      renderView();
+      await renderView();
     } catch (error) {
       status.replaceChildren(notice('error', errorMessage(error)),
         action('다시 시도', () => load(next, { chooseSingleDistrict, keepDraft })));
@@ -337,13 +342,15 @@ export async function mount(ctx) {
         const activities = context.members.map(({ employeeId, status }) => ({
           employeeId, status: Number((activityDraft.has(employeeId) ? activityDraft.get(employeeId) : status) || '4'),
         }));
-        setContext(await ctx.api.put(API + '/data/activities', { ...scope, activities }));
-        activityDraft.clear();
-        lastSave = `전체 ${count(activities.length)}명 저장됨`;
-        ctx.toast?.(lastSave, 'ok');
-        saving = false;
-        renderView();
-        content.querySelector('.daily-save-message')?.focus({ preventScroll: true });
+        await preserveScrollPosition(ctx.container, async () => {
+          setContext(await ctx.api.put(API + '/data/activities', { ...scope, activities }));
+          activityDraft.clear();
+          lastSave = `전체 ${count(activities.length)}명 저장됨`;
+          ctx.toast?.(lastSave, 'ok');
+          saving = false;
+          await renderView();
+          content.querySelector('.daily-save-message')?.focus({ preventScroll: true });
+        });
       } catch (error) {
         saveStatus.replaceChildren(notice('error', errorMessage(error)));
         save.disabled = false;
@@ -689,7 +696,8 @@ export async function mount(ctx) {
       buttons.forEach((button) => { button.disabled = false; });
     } catch (error) {
       if (reportRequest !== id) return;
-      clear(report).append(notice('error', errorMessage(error)), action('다시 조회', renderView));
+      clear(report).append(notice('error', errorMessage(error)),
+        action('다시 조회', () => preserveScrollPosition(ctx.container, renderView)));
     }
   }
 
@@ -773,7 +781,7 @@ export async function mount(ctx) {
     clear(content);
     clear(confirmation);
     renderConfirmationControls();
-    if(view==='deletions') {void showDeletions(loadVersion);return;}
+    if(view==='deletions') return showDeletions(loadVersion);
     if (view === 'targets' && context) {
       const pending = focusedTarget ? null : renderHoldPanel();
       if (pending) content.append(pending);
@@ -790,7 +798,7 @@ export async function mount(ctx) {
       }
       content.append(notice('info', context?.districts.length ? '구역과 일자를 선택한 뒤 조회하세요.' : '조회할 수 있는 구역이 없습니다.'));
     } else if (view === 'activities') content.append(renderActivities());
-    else void showReport(id);
+    else return showReport(id);
   }
 
   async function showDeletions(version){
@@ -811,7 +819,8 @@ export async function mount(ctx) {
       if(version!==loadVersion)return;
       deletionRequest=null;
       if(!result.isConnected)return;
-      result.replaceChildren(notice('error',errorMessage(error)),action('다시 조회',()=>{clear(content);void showDeletions(version);}));
+      result.replaceChildren(notice('error',errorMessage(error)),action('다시 조회',()=>
+        preserveScrollPosition(ctx.container,()=>{clear(content);return showDeletions(version);})));
     }
   }
 

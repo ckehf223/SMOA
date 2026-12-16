@@ -1,3 +1,4 @@
+import { preserveScrollPosition } from '../js/scroll-position.js';
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { calendarPeriod, reportCards, reportExport, reportGrid, useReportLayout, weekNavigation } from './report-view.js';
 import { findingChart } from './finding-chart.js';
@@ -64,7 +65,8 @@ export async function mount(ctx) {
     return values;
   }
 
-  async function load() {
+  function load(...args) { return preserveScrollPosition(ctx.container, () => loadData(...args)); }
+  async function loadData() {
     remembered?.capture();
     if (!from.validity.valid || !to.validity.valid) {
       clear(status).append(notice('error', '시작일은 종료일 이전으로 선택해 주세요.'));

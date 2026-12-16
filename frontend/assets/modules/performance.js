@@ -1,3 +1,4 @@
+import { preserveScrollPosition } from '../js/scroll-position.js';
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { reportCards, reportExport, reportNumber, reportPeriod, reportTable, useReportLayout } from './report-view.js';
 import { ageFilters, cohortTable, currentWeek, dimensionSelects, initialScope, introducerSelect, periodLabel, reportQuery, reportSelection, resetConditions } from './performance-filters.js';
@@ -349,7 +350,8 @@ async function mountOverview(ctx) {
   ctx.container.append(status, results);
   await load();
 
-  async function load(publish = true) {
+  function load(...args) { return preserveScrollPosition(ctx.container, () => loadData(...args)); }
+  async function loadData(publish = true) {
     if (!form.isConnected) return;
     let filters;
     try { filters = reportQuery(controls); }

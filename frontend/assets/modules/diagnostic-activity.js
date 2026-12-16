@@ -1,4 +1,5 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
+import { preserveScrollPosition, preserveScrollDuring } from '../js/scroll-position.js';
 import { reportCards, reportGrid, reportNumber } from './report-view.js';
 
 const weekdays = ['일', '월', '화', '수', '목', '금', '토'];
@@ -58,10 +59,11 @@ export function diagnosticActivity(unfiltered, selection, loadWeekday, districts
   for (const control of [place, hour]) control.addEventListener('change', () => {
     selection.place = place.value;
     selection.hour = hour.value;
-    render();
+    preserveScrollDuring(panel, render);
   });
 
-  async function applyWeekday() {
+  function applyWeekday() { return preserveScrollPosition(panel, loadWeekdayData); }
+  async function loadWeekdayData() {
     const value = weekday.value;
     const target = district.value;
     const request = ++generation;

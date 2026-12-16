@@ -1,3 +1,4 @@
+import { preserveScrollPosition } from '../js/scroll-position.js';
 import { errorMessage, field, h, notice, select } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 
@@ -82,7 +83,8 @@ export function regionalReportText(ctx, { date, regionCode, districts = [] }) {
     });
   }
 
-  async function load() {
+  function load(...args) { return preserveScrollPosition(section, () => loadData(...args)); }
+  async function loadData() {
     if (loading || !region.value || !day.value) return;
     const version = ++request;
     const params = currentQuery();

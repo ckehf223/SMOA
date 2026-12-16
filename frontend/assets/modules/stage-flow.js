@@ -1,3 +1,4 @@
+import { preserveScrollPosition } from '../js/scroll-position.js';
 import { badge, clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { calendarPeriod, reportGrid, useReportLayout, weekNavigation } from './report-view.js';
@@ -97,7 +98,8 @@ export async function mountStageFlow(ctx, districts) {
   });
   await load();
 
-  async function load() {
+  function load(...args) { return preserveScrollPosition(ctx.container, () => loadData(...args)); }
+  async function loadData() {
     let query;
     try {
       query = reportQuery({ from, to, district, className, employment, classification, member: introducer.member });

@@ -1,7 +1,8 @@
 import { clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { calendarPeriod } from './report-view.js';
-import { readTablePageSize, tablePageSizeSelect, tablePagination, preserveScrollPosition } from '../js/table-viewport.js';
+import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
+import { preserveScrollDuring, preserveScrollPosition } from '../js/scroll-position.js';
 import { createRoundAttempts } from './calling-sheet-attempts.js';
 import { createColumnFilters } from './calling-sheet-filters.js';
 import { openMemberPicker, useMemberPickerStyles } from './member-picker.js';
@@ -266,7 +267,7 @@ export async function mount(ctx, { notion = false } = {}) {
     return {...values,...headerFilters.params(),...(notion && { notion:true })};
   }
 
-  function apply() {
+  function apply({ keepScroll = true } = {}) {
     if (notion && !canDelete) controls.trash.checked = false;
     controls.callerEmployeeId.value = notion || activeView.key === 'mine' ? selectedMember?.id || '' : '';
     assigneePicker.setSelected(activeView.key === 'mine' ? selectedMember : null);
@@ -305,7 +306,7 @@ export async function mount(ctx, { notion = false } = {}) {
       clear(listHost).append(notice('info', '콜링자를 선택하면 해당 콜링 내역을 조회합니다.'));
       return;
     }
-    void load();
+    void load(undefined, undefined, false, keepScroll);
   }
 
   function activate(view) {
@@ -316,7 +317,7 @@ export async function mount(ctx, { notion = false } = {}) {
       viewButtons.get(view)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
     activeView = view;
-    apply();
+    apply({ keepScroll: false });
   }
   function resetFilters(){
     if (notion) {
@@ -453,7 +454,7 @@ export async function mount(ctx, { notion = false } = {}) {
     if (drafts.size && !saving && confirmAction('저장하지 않은 변경을 취소하시겠습니까?')) {
       drafts.clear();
       updateActions();
-      void preserveScrollPosition(listHost,()=>load('save',gridPosition()));
+      void preserveScrollPosition(listHost,()=>load('save',gridPosition()), listHost, { descendants: false });
     }
   }
   const discardChanges = button('변경 취소', discardDrafts);
@@ -494,7 +495,7 @@ export async function mount(ctx, { notion = false } = {}) {
       for (const row of pending) drafts.delete(row.id);
       ctx.toast('콜링시트 변경을 저장했습니다.', 'success');
       await load('save', scroll, true);
-      });
+      }, listHost, { descendants: false });
       return true;
     } catch (err) {
       ctx.toast(errorMessage(err), 'error');
@@ -551,7 +552,12 @@ export async function mount(ctx, { notion = false } = {}) {
     return scroll && { ...scroll, top: 0 };
   }
 
-  async function load(focusTarget, scroll, saved = false) {
+  function load(focusTarget, scroll, saved = false, keepScroll = true) {
+    const operation = () => loadWorksheet(focusTarget, scroll, saved);
+    return keepScroll ? preserveScrollPosition(root, operation, root, { descendants: false }) : operation();
+  }
+
+  async function loadWorksheet(focusTarget, scroll, saved) {
     const token = ++request;
     const chart = activeView.mode === 'chart';
     const preserveList = Boolean((focusTarget === 'save' || focusTarget === 'page' || focusTarget === 'sort' || focusTarget?.startsWith('filter:')) && !chart && visibleResult);
@@ -574,7 +580,7 @@ export async function mount(ctx, { notion = false } = {}) {
       if (chart) renderStats(result);
       else if (page > 1 && !result.items.length) {
         page = Math.min(page - 1, Math.max(1, Math.ceil(result.total / result.size)));
-        return await load(focusTarget, scroll);
+        return await loadWorksheet(focusTarget, scroll, saved);
       } else renderList(result, focusTarget, scroll);
       if (token === request && exportResults) exportResults.disabled = false;
       return true;
@@ -708,7 +714,7 @@ export async function mount(ctx, { notion = false } = {}) {
     Object.assign(activeView,layout);
     columnLayouts[activeView.key] = layout;
     ctx.viewState?.set('notion-column-layouts-v1',columnLayouts);
-    if (visibleResult) renderList(visibleResult,null,gridPosition());
+    if (visibleResult) preserveScrollDuring(root, () => renderList(visibleResult,null,gridPosition()));
   }
   if (notion) {
     notionToolbar = createNotionToolbar({ root, controls, columns: notionColumns, headerFilters, apply, resetFilters,
@@ -889,7 +895,7 @@ export async function mount(ctx, { notion = false } = {}) {
         const control = button(label, () => {
           layoutPreference = value;
           try { localStorage.setItem(layoutStorageKey, value); } catch {}
-          renderList(visibleResult, null, gridPosition());
+          preserveScrollDuring(root, () => renderList(visibleResult, null, gridPosition()));
         }, 'btn small');
         control.setAttribute('aria-pressed', String(summary === (value === 'summary')));
         return control;
@@ -901,7 +907,7 @@ export async function mount(ctx, { notion = false } = {}) {
       root.dataset.callingDensity = density;
       try { localStorage.setItem(densityStorageKey,density); } catch {}
       // Recreate only the display, retaining drafts and the user's saved column widths/order.
-      renderList(visibleResult, 'density', gridPosition());
+      preserveScrollDuring(root, () => renderList(visibleResult, 'density', gridPosition()));
     });
     const pager = tablePagination({ page, pages: pageCount, controls: grid.id, label: '콜링시트 목록 페이지',
       onPage: value => { page = value; return load('page', keepGridColumn()); } });
@@ -1377,7 +1383,7 @@ export async function mount(ctx, { notion = false } = {}) {
     if ((next !== lastSummaryLayout || lastNarrowScreen !== narrowScreen.matches) && visibleResult) {
       lastSummaryLayout = next;
       lastNarrowScreen = narrowScreen.matches;
-      renderList(visibleResult, null, gridPosition());
+      preserveScrollDuring(root, () => renderList(visibleResult, null, gridPosition()));
     }
   });
   layoutObserver.observe(root);

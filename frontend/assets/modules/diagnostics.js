@@ -1,3 +1,4 @@
+import { preserveScrollPosition } from '../js/scroll-position.js';
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { styleStatusTabs } from './status-tabs.js';
 import { icon } from '../js/icons.js';
@@ -70,7 +71,8 @@ export async function mount(ctx) {
     if (download) download.disabled = !lastQuery || queryPending || (active === 1 && venuePending);
   }
 
-  async function load() {
+  function load(...args) { return preserveScrollPosition(ctx.container, () => loadData(...args)); }
+  async function loadData() {
     remembered?.capture();
     const selectedDay = kind.value === 'month' ? anchor.value + '-01' : anchor.value;
     if (!anchor.value || !anchor.validity.valid) return;

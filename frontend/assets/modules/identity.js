@@ -5,6 +5,7 @@ import { menuEditor } from './menu-editor.js';
 import { icon } from '../js/icons.js';
 import { mountPackages } from './permission-packages.js';
 import { mobileRecordList } from './mobile-record-list.js';
+import { preserveScrollPosition, preserveScrollDuring } from '../js/scroll-position.js';
 
 const ACTION_LABEL = { access: '접근', read: '조회', write: '저장', export: '내보내기' };
 const normalize = (value) => String(value ?? '').normalize('NFKC').trim().toLocaleLowerCase('ko-KR');
@@ -96,10 +97,12 @@ function managementDialog(ctx, trigger, { title, controls, submitLabel = '저장
       submit.focus();
       return;
     }
-    dialog.close();
-    ctx.toast(success, 'ok');
-    try { await done(); }
-    catch (error) { ctx.toast(errorMessage(error), 'error'); }
+    await preserveScrollPosition(ctx.container, async () => {
+      dialog.close();
+      ctx.toast(success, 'ok');
+      try { await done(); }
+      catch (error) { ctx.toast(errorMessage(error), 'error'); }
+    });
   } }, fields, status);
   const dialog = h('dialog', { class: 'panel identity-dialog', 'aria-labelledby': 'identity-dialog-title',
     oncancel: (event) => { if (busy) event.preventDefault(); },
@@ -122,7 +125,11 @@ async function mountPrograms(ctx) {
   let renderId = 0;
   const listState = { search: '', active: '' };
   const treeState = { expanded: new Set(), scrollTop: 0 };
-  async function render(selection = menuSelection, focusMenu = false) {
+  function render(...args) {
+    return preserveScrollPosition(root, () => renderData(...args));
+  }
+
+  async function renderData(selection = menuSelection, focusMenu = false) {
     const id = ++renderId;
     menuSelection = selection;
     const [programs, layout, modules] = await Promise.all([
@@ -141,7 +148,7 @@ async function mountPrograms(ctx) {
         view = key;
         ctx.viewState?.set('identity.view', key);
         try {
-          await render();
+          await renderData();
           root.querySelector('.menu-edit-tabs button[aria-pressed="true"]')?.focus({ preventScroll: true });
         } catch (error) {
           if (view === key) { view = previousView; ctx.viewState?.set('identity.view', previousView); }
@@ -161,7 +168,7 @@ async function mountPrograms(ctx) {
         addProgram: (group, trigger) => showForm(null, trigger, group),
         editProgramInfo: (id, trigger) => showForm(programs.find((program) => program.programId === id), trigger),
       }));
-      if (focusMenu) root.querySelector('#menu-edit-title')?.focus();
+      if (focusMenu) root.querySelector('#menu-edit-title')?.focus({ preventScroll: true });
       return;
     }
     const placement = new Map(layout.placements.map((item) => [item.programId, item]));
@@ -230,7 +237,11 @@ async function mountAccounts(ctx) {
     root.querySelector('input[type="search"]')?.focus({ preventScroll: true });
   };
 
-  async function render() {
+  function render() {
+    return preserveScrollPosition(root, renderData);
+  }
+
+  async function renderData() {
     const [accounts, packages, otpPolicy] = await Promise.all([
       ctx.api.get('/api/admin/accounts'),
       ctx.api.get('/api/admin/packages'),
@@ -283,7 +294,7 @@ async function mountAccounts(ctx) {
         ctx.toast('계정을 삭제했습니다.', 'ok');
         const index = accounts.findIndex((item) => item.id === account.id);
         if (index !== -1) accounts.splice(index, 1);
-        directory.updateRows(accounts);
+        preserveScrollDuring(root, () => directory.updateRows(accounts));
         root.querySelector('input[type="search"]')?.focus({ preventScroll: true });
       } catch (error) {
         ctx.toast(errorMessage(error), 'error');
@@ -381,7 +392,7 @@ function showOtpKey(root, username, secret, trigger) {
     dialog.remove();
     window.removeEventListener('pagehide', removeKey);
     window.removeEventListener('smoa:navigation', removeKey);
-    if (trigger?.isConnected) trigger.focus();
+    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
   };
   dialog.addEventListener('close', removeKey, { once: true });
   window.addEventListener('pagehide', removeKey, { once: true });

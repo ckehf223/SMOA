@@ -10,6 +10,7 @@ import { clear, errorMessage, h, notice, toast } from './ui.js';
 import { icon, programIcon } from './icons.js';
 import { legacyRoute } from './app-route.js';
 import { createViewStateStore } from './view-state.js';
+import { preserveScrollPosition } from './scroll-position.js';
 import { programContext } from './program-context.js';
 
 const navEl = document.getElementById('nav');
@@ -294,6 +295,10 @@ async function refreshMenus() {
   current = next;
   if (!viewStateStore) viewStateStore = makeViewStateStore();
   renderNav();
+  if (changed && previous.accountId === next.accountId && current.menus.some(menu => menu.programId === routeState?.programId)) {
+    await preserveScrollPosition(mainEl, () => openProgram(routeState.programId, true));
+    return;
+  }
   if (changed || previous.accountId !== next.accountId) { route(routeState); return; }
   const item = current.menus.find((menu) => menu.programId === routeState?.programId);
   if (item) {

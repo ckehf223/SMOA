@@ -1,6 +1,7 @@
 import { action, districtKey, input, queryValues } from './business-ui.js';
 import { mobileRecordList } from './mobile-record-list.js';
 import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
+import { preserveScrollPosition } from '../js/scroll-position.js';
 import { clear, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { styleStatusTabs } from './status-tabs.js';
@@ -40,7 +41,7 @@ function dialogWithTitle(ctx, title, trigger) {
     class: 'record-dialog after-report-dialog', 'aria-labelledby': heading.id,
     onclose: () => {
       dialog.remove();
-      if (trigger.isConnected) trigger.focus();
+      if (trigger.isConnected) trigger.focus({ preventScroll: true });
     },
   }, content);
   ctx.container.append(dialog);
@@ -238,7 +239,7 @@ export async function mount(ctx) {
       ctx.viewState?.set('after.view',view);
       tabButtons.get(view).setAttribute('aria-selected', 'true');
       tabButtons.get(view).tabIndex = 0;
-      void load(1);
+      void load(1, false, false);
     }
     if (focus) tabButtons.get(view).focus();
   }
@@ -323,7 +324,12 @@ export async function mount(ctx) {
   if (tabs) styleStatusTabs(tabs);
   clear(root).append(filters, ...[tabs, status, ...results.values()].filter(Boolean));
 
-  async function load(page, focusPage = false) {
+  function load(page, focusPage = false, keepScroll = true) {
+    const operation = () => loadResults(page, focusPage);
+    return keepScroll ? preserveScrollPosition(root, operation) : operation();
+  }
+
+  async function loadResults(page, focusPage) {
     const token = ++requestId;
     const view = activeView;
     const result = results.get(view);
@@ -341,7 +347,7 @@ export async function mount(ctx) {
         || status.contains(document.activeElement) || document.activeElement === document.body);
       if (records) {
         const pages = Math.max(1, Math.ceil(data.total / data.size));
-        if (data.page > pages) return load(pages, focusPage);
+        if (data.page > pages) return loadResults(pages, focusPage);
         renderList(data, pages);
       } else clear(result).append(
         h('header', { class: 'after-report-list-header' }, h('h3', { text: VIEWS[view] })),
