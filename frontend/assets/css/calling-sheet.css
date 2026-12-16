@@ -567,3 +567,5 @@
   .calling-sheet-attempt-actions > :last-child { grid-column:2; grid-row:1; }
   .calling-sheet-attempt-actions > :not(.primary):not(:last-child) { grid-column:1 / -1; margin:0; }
 }
+.calling-popover-drag-handle { cursor:grab; touch-action:none; user-select:none; }
+.calling-popover-drag-handle.is-dragging { cursor:grabbing; }

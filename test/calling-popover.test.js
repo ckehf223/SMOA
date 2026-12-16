@@ -136,6 +136,16 @@ test('history and detail popovers can expand after a small loading message near 
   }
 });
 
+test('a loading member picker reserves usable list space instead of opening a tiny editor below a low row',()=>{
+  const env=runtime({anchor:rect(30,600,90,36),height:110});
+  showCallingPopover(env.dialog,env.trigger,{maxHeight:420,placementHeight:360});
+  assert.equal(env.dialog.dataset.popoverPlacement,'top');
+  env.dialog.naturalHeight=420;env.resize();env.step();
+  assert.equal(env.dialog.dataset.popoverPlacement,'top');
+  assert.ok(env.dialog.getBoundingClientRect().height>=360);
+  assert.ok(env.dialog.getBoundingClientRect().bottom<=600);
+});
+
 test('viewport changes reposition; close, navigation, and disconnection release every listener',()=>{
   for(const end of ['close','navigate','disconnect','dialogDisconnected']) {
     const env=runtime({anchor:rect(50,100,100,32),height:600,width:374});

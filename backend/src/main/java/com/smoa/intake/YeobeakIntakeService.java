@@ -83,6 +83,17 @@ class YeobeakIntakeService {
     }
 
     private Accepted save(YeobeakIntakeRequest request, String applicationId, String remoteAddress) {
+        return save(request,applicationId,remoteAddress,null,null,false);
+    }
+
+    Accepted publishManual(YeobeakIntakeRequest request,String remoteAddress,Map<String,Object> employee,LocalDate day) {
+        String id=validate(request);
+        if(!assignable(employee))throw invalid();
+        return save(request,id,remoteAddress,employee,day,true);
+    }
+
+    private Accepted save(YeobeakIntakeRequest request,String applicationId,String remoteAddress,
+            Map<String,Object> selectedEmployee,LocalDate selectedDay,boolean manual) {
         if (alreadyAccepted(applicationId)) return new Accepted(applicationId, false);
 
         Long documentId = mapper.findConsentDocument(request.privacyConsent().version());
@@ -99,8 +110,8 @@ class YeobeakIntakeService {
                 answers.field(),answers.availability(),answers.residence(),java.util.Map.of(),null);
         var assessment = qualification == null ? null : qualification.assess(facts,day);
         String referral = answers.referral();
-        Map<String,Object> introducer = null;
-        if (referral != null && !referral.isBlank()) {
+        Map<String,Object> introducer = selectedEmployee;
+        if (!manual && referral != null && !referral.isBlank()) {
             String rosterDate=day.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE);
             var matches=MemberNames.matching(mapper.members(rosterDate),referral,member -> Objects.toString(member.get("name"),""));
             if (matches.size()==1) {
@@ -115,14 +126,15 @@ class YeobeakIntakeService {
         row.put("tool", "여백");
         row.put("autoAssigned",false);
         // Qualification is advisory; only the matched referrer and report state control routing.
-        if (assignable(introducer) && daily.lockUnconfirmedDay(new DistrictKey(
-                (String)introducer.get("regionCode"),(String)introducer.get("districtCode")),day)) {
+        LocalDate findingDay=selectedDay==null?day:selectedDay;
+        if (assignable(introducer) && (manual || daily.lockUnconfirmedDay(new DistrictKey(
+                (String)introducer.get("regionCode"),(String)introducer.get("districtCode")),findingDay))) {
             row.put("autoAssigned",true);
             row.put("employeeId",introducer.get("memberId"));
             row.put("employeeName",introducer.get("name"));
             for (String key : java.util.List.of("regionCode","districtCode","regionName","districtName","className"))
                 row.put(key,introducer.get(key));
-            row.put("findDate",day.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE));
+            row.put("findDate",findingDay.format(java.time.format.DateTimeFormatter.BASIC_ISO_DATE));
         }
         row.put("applicationId", applicationId);
         row.put("appliedAt", LocalDateTime.ofInstant(request.submittedAt(), ZoneOffset.UTC));
@@ -143,7 +155,7 @@ class YeobeakIntakeService {
         row.put("notes", PhoneMasker.mask(answers.notes()).text());
         row.put("phoneEnvelope", vault.sealText(answers.phone(), aad(applicationId, "PHONE_ENC")));
         row.put("phoneLast4", phoneLast4(answers.phone()));
-        row.put("applicationDetail", vault.sealText(applicationDetail(answers,referral), aad(applicationId, "APPLICATION_DETAIL_ENC")));
+        row.put("applicationDetail", vault.sealText(applicationDetail(answers,referral,manual?ApplicationSource.MANUAL:ApplicationSource.YEOBAEK), aad(applicationId, "APPLICATION_DETAIL_ENC")));
         row.put("remoteAddress", remoteAddress == null ? "" : remoteAddress);
 
         saved(mapper.insertSheet(row));
@@ -155,7 +167,8 @@ class YeobeakIntakeService {
         saved(mapper.archiveApplication(applicationId));
         if (qualification != null) {
             boolean assigned=Boolean.TRUE.equals(row.get("autoAssigned"));
-            if (!assigned && assignable(introducer)) qualification.saveInitial(applicationId,facts,assessment,false,
+            if(manual)qualification.saveManualInitial(applicationId,facts,assessment);
+            else if (!assigned && assignable(introducer)) qualification.saveInitial(applicationId,facts,assessment,false,
                     new com.smoa.intake.qualification.QualificationService.PendingDistrict((String)introducer.get("regionCode"),
                         (String)introducer.get("districtCode"),Objects.toString(introducer.get("memberId")),day.toString()));
             else qualification.saveInitial(applicationId,facts,assessment,assigned);
@@ -171,6 +184,7 @@ class YeobeakIntakeService {
     }
 
     private boolean alreadyAccepted(String applicationId) {
+        if(mapper.findDeletedApplication(applicationId)!=null)return true;
         // 일보에서 신규 건을 삭제해도 원신청서는 보존된다. 재전송으로 시트나 대상자를 되살리지 않는다.
         if (mapper.findArchivedApplication(applicationId) != null) return true;
         if (mapper.findApplication(applicationId) == null) return false;
@@ -179,9 +193,9 @@ class YeobeakIntakeService {
         return true;
     }
 
-    private String applicationDetail(YeobeakIntakeRequest.Answers answers,String referral) {
+    private String applicationDetail(YeobeakIntakeRequest.Answers answers,String referral,ApplicationSource source) {
         Map<String, Object> values = new LinkedHashMap<>();
-        values.put("source", ApplicationSource.YEOBAEK);
+        values.put("source", source);
         values.put("name", answers.name());
         values.put("birthDate", answers.birthDate());
         values.put("residence", answers.residence());
@@ -200,7 +214,7 @@ class YeobeakIntakeService {
         }
     }
 
-    private static String validate(YeobeakIntakeRequest request) {
+    static String validate(YeobeakIntakeRequest request) {
         if (request == null || request.privacyConsent() == null || request.answers() == null) throw invalid();
         String applicationId;
         try {

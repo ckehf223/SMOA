@@ -4,7 +4,9 @@
     <sql id="summaryColumns">
         A.APPLICATION_ID AS applicationId, CAST(COALESCE(RS.PERSON_ID,S.PERSON_ID) AS CHAR) AS personId,
         DATE_FORMAT(A.APPLIED_DTTM, '%Y-%m-%dT%H:%i:%s.%fZ') AS submittedAt,
-        COALESCE(S.PERSON_NAME,C.TARGET_NAME) AS name, COALESCE(S.PHONE_LAST4,JSON_VALUE(R.CONFIG_VALUE,'$.phoneLast4')) AS phoneLast4,
+        COALESCE(S.PERSON_NAME,C.TARGET_NAME,JSON_VALUE(M.CONFIG_VALUE,'$.name')) AS name,
+        COALESCE(S.PHONE_LAST4,JSON_VALUE(R.CONFIG_VALUE,'$.phoneLast4'),JSON_VALUE(M.CONFIG_VALUE,'$.phoneLast4')) AS phoneLast4,
+        (M.CONFIG_CODE IS NOT NULL) AS manual, (A.PERSON_ID IS NOT NULL) AS businessApplied,
         CASE A.SEX_CODE WHEN 'MM' THEN '남' WHEN 'FM' THEN '여' END AS gender,
         DATE_FORMAT(STR_TO_DATE(NULLIF(A.BIRTH_DATE, ''), '%Y%m%d'), '%Y-%m-%d') AS birthDate,
         A.PREFERRED_PLACE AS location, <include refid="region"/> AS regionCode, <include refid="district"/> AS districtCode,
@@ -14,11 +16,26 @@
              WHEN WF.CONFIG_CODE IS NOT NULL THEN 'RESUBMITTED' ELSE JSON_VALUE(Q.CONFIG_VALUE,'$.status') END AS qualificationStatus,
         COALESCE(JSON_VALUE(Q.CONFIG_VALUE,'$.finalDecision'),JSON_VALUE(Q.CONFIG_VALUE,'$.automaticDecision')) AS qualificationDecision
     </sql>
-    <sql id="region">COALESCE(RS.ORG_MSTR_CODE,S.ORG_MSTR_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.regionCode'),JSON_VALUE(Q.CONFIG_VALUE,'$.regionCode'))</sql>
-    <sql id="district">COALESCE(RS.ORG_CODE,S.ORG_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.districtCode'),JSON_VALUE(Q.CONFIG_VALUE,'$.districtCode'))</sql>
+    <sql id="region">COALESCE(RS.ORG_MSTR_CODE,S.ORG_MSTR_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.regionCode'),JSON_VALUE(Q.CONFIG_VALUE,'$.regionCode'),JSON_VALUE(M.CONFIG_VALUE,'$.regionCode'))</sql>
+    <sql id="district">COALESCE(RS.ORG_CODE,S.ORG_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.districtCode'),JSON_VALUE(Q.CONFIG_VALUE,'$.districtCode'),JSON_VALUE(M.CONFIG_VALUE,'$.districtCode'))</sql>
 
     <sql id="fromApplications">
-        FROM YEOBEAK_APPLICATION A
+        FROM (
+          SELECT APPLICATION_ID,APPLIED_DTTM,PERSON_ID,CONSENT_ID,CONSENT_IND,CONSENT_VERSION,CONSENT_DTTM,
+                 SEX_CODE,BIRTH_DATE,PREFERRED_PLACE FROM YEOBEAK_APPLICATION
+          UNION ALL
+          SELECT CONVERT(JSON_VALUE(D.CONFIG_VALUE,'$.applicationId') USING ascii),
+                 STR_TO_DATE(JSON_VALUE(D.CONFIG_VALUE,'$.submittedAt'),'%Y-%m-%dT%H:%i:%s.%fZ'),NULL,NULL,
+                 CASE WHEN JSON_VALUE(D.CONFIG_VALUE,'$.consented') IN ('true','1') THEN 'Y' ELSE 'N' END,
+                 JSON_VALUE(D.CONFIG_VALUE,'$.consentVersion'),
+                 STR_TO_DATE(JSON_VALUE(D.CONFIG_VALUE,'$.consentedAt'),'%Y-%m-%dT%H:%i:%s.%fZ'),
+                 JSON_VALUE(D.CONFIG_VALUE,'$.gender'),COALESCE(JSON_VALUE(D.CONFIG_VALUE,'$.birthDate'),''),
+                 JSON_VALUE(D.CONFIG_VALUE,'$.location')
+          FROM SYSCFG D WHERE D.LIB_ID=#{libraryId} AND D.CONFIG_CODE LIKE 'YAM1!_%' ESCAPE '!'
+            AND JSON_VALUE(D.CONFIG_VALUE,'$.state')='DRAFT'
+            AND NOT EXISTS(SELECT 1 FROM YEOBEAK_APPLICATION EXISTING WHERE EXISTING.APPLICATION_ID=JSON_VALUE(D.CONFIG_VALUE,'$.applicationId'))
+        ) A
+        LEFT JOIN SYSCFG M ON M.LIB_ID=#{libraryId} AND M.CONFIG_CODE=CONCAT('YAM1_',A.APPLICATION_ID)
         LEFT JOIN CALLING_SHEET S ON S.APPLICATION_ID = A.APPLICATION_ID AND S.PERSON_ID = A.PERSON_ID
             AND S.SYS_RUSR_ID = 'YEOBEAK'
         LEFT JOIN CONSENTLOG C ON C.CONSENT_ID=A.CONSENT_ID AND C.APPLICATION_ID=A.APPLICATION_ID
@@ -31,11 +48,16 @@
             AND HLD.CONFIG_CODE=CONCAT('HLD1_',COALESCE(RS.PERSON_ID,A.PERSON_ID))
     </sql>
 
+    <sql id="payloadTables">
+        LEFT JOIN YEOBEAK_APPLICATION PAYLOAD ON PAYLOAD.APPLICATION_ID=A.APPLICATION_ID
+    </sql>
+
     <sql id="districtNames">
         LEFT JOIN ORGDTL O ON O.ORG_MSTR_CODE = <include refid="region"/> AND O.ORG_CODE = <include refid="district"/>
     </sql>
 
     <sql id="scope">
+        AND NOT EXISTS(SELECT 1 FROM SYSCFG DELETED WHERE DELETED.LIB_ID=#{libraryId} AND DELETED.CONFIG_CODE=CONCAT('YAD1_',A.APPLICATION_ID))
         AND (1 = 0
         <if test="unassigned"> OR (<include refid="region"/> IS NULL AND <include refid="district"/> IS NULL) </if>
         <foreach collection="districts" item="d">
@@ -48,9 +70,9 @@
         WHERE 1 = 1
         <include refid="scope"/>
         <if test="f.qLike != null">
-            AND (COALESCE(S.PERSON_NAME,C.TARGET_NAME) LIKE #{f.qLike} ESCAPE '!'
+            AND (COALESCE(S.PERSON_NAME,C.TARGET_NAME,JSON_VALUE(M.CONFIG_VALUE,'$.name')) LIKE #{f.qLike} ESCAPE '!'
                 OR CONVERT(A.APPLICATION_ID USING utf8mb4) COLLATE utf8mb4_general_ci LIKE #{f.qLike} ESCAPE '!'
-            <if test="f.phoneLast4 != null"> OR COALESCE(S.PHONE_LAST4,JSON_VALUE(R.CONFIG_VALUE,'$.phoneLast4')) = #{f.phoneLast4} </if>)
+            <if test="f.phoneLast4 != null"> OR COALESCE(S.PHONE_LAST4,JSON_VALUE(R.CONFIG_VALUE,'$.phoneLast4'),JSON_VALUE(M.CONFIG_VALUE,'$.phoneLast4')) = #{f.phoneLast4} </if>)
         </if>
         <if test="f.from != null"> AND A.APPLIED_DTTM &gt;= #{f.from} </if>
         <if test="f.until != null"> AND A.APPLIED_DTTM &lt; #{f.until} </if>
@@ -65,8 +87,9 @@
 
     <select id="page" resultType="map">
         SELECT <include refid="summaryColumns"/>, NULLIF(S.REFERRAL_CODE,'') AS referral,
-               CASE WHEN NULLIF(S.REFERRAL_CODE,'') IS NULL THEN A.APPLICATION_DETAIL_ENC ELSE NULL END AS applicationDetail
+               CASE WHEN NULLIF(S.REFERRAL_CODE,'') IS NULL THEN COALESCE(PAYLOAD.APPLICATION_DETAIL_ENC,JSON_VALUE(M.CONFIG_VALUE,'$.applicationDetail')) ELSE NULL END AS applicationDetail
         <include refid="fromApplications"/>
+        <include refid="payloadTables"/>
         <include refid="districtNames"/>
         <include refid="filters"/>
         ORDER BY A.APPLIED_DTTM DESC, A.APPLICATION_ID DESC
@@ -80,10 +103,12 @@
     </select>
 
     <select id="detail" resultType="map">
-        SELECT <include refid="summaryColumns"/>, A.PHONE_ENC AS phoneEnvelope, A.APPLICATION_DETAIL_ENC AS applicationDetail,
+        SELECT <include refid="summaryColumns"/>, COALESCE(PAYLOAD.PHONE_ENC,JSON_VALUE(M.CONFIG_VALUE,'$.phoneEnvelope')) AS phoneEnvelope,
+               COALESCE(PAYLOAD.APPLICATION_DETAIL_ENC,JSON_VALUE(M.CONFIG_VALUE,'$.applicationDetail')) AS applicationDetail,
                A.CONSENT_IND AS consentInd, A.CONSENT_VERSION AS consentVersion,
                DATE_FORMAT(A.CONSENT_DTTM, '%Y-%m-%dT%H:%i:%s.%fZ') AS consentedAt
         <include refid="fromApplications"/>
+        <include refid="payloadTables"/>
         <include refid="districtNames"/>
         WHERE A.APPLICATION_ID = #{id}
         <include refid="scope"/>

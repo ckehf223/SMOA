@@ -215,7 +215,7 @@ smoa:
       name: "신청서"
       group: "기록관리"
       category: BUSINESS
-      actions: [read]
+      actions: [read, write]
       page: /pages/yeobeakApplications.html
       module: yeobeakApplications
       sort-order: 125

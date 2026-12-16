@@ -57,7 +57,7 @@ class QualificationServiceTest {
         when(store.assignPerson(anyMap())).thenReturn(1);when(store.assignSheet(anyMap())).thenReturn(1);when(store.insertFinding(anyMap())).thenReturn(1);
     }
     static YeobeakApplicationService.Detail detail(boolean assigned,boolean cancelled) {
-        var s=new YeobeakApplicationService.Summary(ID,"2026-12-06T15:01:00Z","가상 신청자","1234","여",null,null,null,null,null,assigned,"77",cancelled,null,null,null);
+        var s=new YeobeakApplicationService.Summary(ID,"2026-12-06T15:01:00Z","가상 신청자","1234","여",null,null,null,null,null,assigned,"77",cancelled,null,null,null,false,true);
         return new YeobeakApplicationService.Detail(s,"2000",null,"가상역",null,null,"학생","경영학","월수금 가능",null,null,true,"test",null,ApplicationSource.YEOBAEK);
     }
     ReviewRequest request(String action,String revision,String region){return new ReviewRequest(action,revision,"전화로 일정 확인",LocalDate.now(ZoneId.of("Asia/Seoul")).toString(),region,"D1","88");}

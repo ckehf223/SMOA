@@ -56,7 +56,8 @@ public class YeobeakApplicationService {
     public record Summary(String applicationId, String submittedAt, String name, String phoneLast4, String gender,
             String birthDate, String location, String regionCode, String districtCode, String districtName,
             boolean assigned, String personId, boolean findingCancelled,
-            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String phone, String qualificationStatus, String qualificationDecision) {
+            @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL) String phone, String qualificationStatus, String qualificationDecision,
+            boolean manual,boolean businessApplied) {
         @Override public String toString() { return "Summary[applicationId=" + applicationId + ", contact=redacted]"; }
     }
 
@@ -165,7 +166,8 @@ public class YeobeakApplicationService {
                 last4 != null && last4.matches("[0-9]{4}") ? last4 : null, value(row, "gender"), value(row, "birthDate"),
                 masked(value(row, "location")), masked(region), masked(district), masked(value(row, "districtName")),
                 region != null && district != null && value(row,"personId") != null && !Set.of("PENDING","CANCELLED").contains(Objects.toString(row.get("qualificationStatus"),"")),  value(row, "personId"),
-                List.of("1","true").contains(Objects.toString(row.get("findingCancelled"),"")), includePhone ? phone(row) : null, value(row,"qualificationStatus"), value(row,"qualificationDecision"));
+                List.of("1","true").contains(Objects.toString(row.get("findingCancelled"),"")), includePhone ? phone(row) : null, value(row,"qualificationStatus"), value(row,"qualificationDecision"),
+                List.of("1","true").contains(Objects.toString(row.get("manual"),"")),List.of("1","true").contains(Objects.toString(row.get("businessApplied"),"")));
     }
 
     private String phone(Map<String,Object> row) {

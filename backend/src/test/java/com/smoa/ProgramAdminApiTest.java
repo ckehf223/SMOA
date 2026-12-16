@@ -61,7 +61,7 @@ class ProgramAdminApiTest extends ApiTestBase {
         assertThat(notionSheet.superAdminOnly()).isFalse();
         admin.get("/api/programs/callingSheetNotion/module").andExpect(status().isOk())
                 .andExpect(jsonPath("$.moduleId").value("callingSheetNotion")).andExpect(jsonPath("$.connected").value(true));
-        assertThat(programs.findById("yeobeakApplications")).map(Program::actions).contains(Set.of(ProgramAction.READ));
+        assertThat(programs.findById("yeobeakApplications")).map(Program::actions).contains(Set.of(ProgramAction.READ,ProgramAction.WRITE));
         JsonNode menus = admin.json(admin.get("/api/auth/me").andExpect(status().isOk())).get("menus");
         Map<String, String> groups = new LinkedHashMap<>();
         menus.forEach(menu -> groups.put(menu.get("programId").asText(), menu.get("group").asText()));

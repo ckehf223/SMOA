@@ -6,6 +6,7 @@ import { badge, clear, errorMessage, field, h, notice, select, table } from '../
 import { icon } from '../js/icons.js';
 import { mobileRecordList } from './mobile-record-list.js';
 import { seedQueryPeriod, calendarPeriod, weekNavigation } from './report-view.js';
+import { openApplicationEntry, mountApplicationActions } from './application-management.js';
 
 
 const PLACES = ['잠실', '건대', '군자', '천호'];
@@ -32,6 +33,7 @@ function dateText(value) {
 }
 
 function assignment(row) {
+  if(row.manual&&!row.businessApplied)return badge('신청서 등록 · 업무 미반영','warn');
   if (row.qualificationStatus === 'PENDING' && row.regionCode && row.districtCode) return badge(display(row.districtName || row.districtCode)+' · 관리자승인 대기중', 'warn');
   if (row.qualificationStatus === 'HELD') return badge('구역 보류함', 'warn');
   if (row.qualificationStatus === 'CANCELLED') return badge('신청 취소 · 원본 보관', 'warn');
@@ -150,7 +152,10 @@ export async function mount(ctx) {
       }))));
 
   root.append(form, status, h('section', { class: 'panel ya-list', 'aria-labelledby': heading.id },
-    h('header', { class: 'ya-list-head' }, h('div',{class:'ya-list-heading'},heading,resultCount), sizeControl), criteriaLabel, results));
+    h('header', { class: 'ya-list-head' }, h('div',{class:'ya-list-heading'},heading,resultCount), h('div',{class:'ya-list-actions'},
+      ctx.permissions?.write?button('신청서 신규 등록',event=>void openApplicationEntry(ctx,BASE,event.currentTarget,async saved=>{
+        await load(1,activeCriteria||queryValues());openDetail({applicationId:saved.applicationId},heading);
+      })):null,sizeControl)), criteriaLabel, results));
   await load(1, queryValues());
   const routedApplication=ctx.initialQuery?.get('applicationId');
   if(root.isConnected&&routedApplication&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(routedApplication)){
@@ -221,8 +226,8 @@ export async function mount(ctx) {
       { label: '선호 장소', render: (row) => display(row.location) },
       { label: '배정 구역', render: assignment },
       { label: '추천인', render: (row) => display(row.referral) },
-      { label: '합자 판별', render: row => qualificationButton(row.qualificationDecision,{'aria-label':display(row.name)+' 합자 판별 보기',onclick:event=>openDetail(row,event.currentTarget,'qualification')}) },
-      ...((ctx.programId==='applicationReview'?ctx.permissions:ctx.me?.permissions?.applicationReview)?.write ? [{label:'재상신',render:row=>h('button',{class:'btn small',type:'button',text:'재상신',onclick:event=>openDetail(row,event.currentTarget,'resubmission')})}] : []),
+      { label: '합자 판별', render: row => row.manual&&!row.businessApplied?'업무 반영 대기':qualificationButton(row.qualificationDecision,{'aria-label':display(row.name)+' 합자 판별 보기',onclick:event=>openDetail(row,event.currentTarget,'qualification')}) },
+      ...((ctx.programId==='applicationReview'?ctx.permissions:ctx.me?.permissions?.applicationReview)?.write ? [{label:'재상신',render:row=>row.manual&&!row.businessApplied?'—':h('button',{class:'btn small',type:'button',text:'재상신',onclick:event=>openDetail(row,event.currentTarget,'resubmission')})}] : []),
     ], items), 0);
     grid.classList.add('ya-table');
     grid.dataset.tablePaging = 'external';
@@ -269,7 +274,10 @@ export async function mount(ctx) {
           };
           if(mode==='qualification')await mountQualificationReview(ctx,content,data,changed);
           else if(mode==='resubmission')await mountApplicationResubmission(ctx,content,data,changed);
-          else content.append(...applicationDetails(data));
+          else {
+            content.append(...applicationDetails(data));
+            await mountApplicationActions(ctx,content,data,changed);
+          }
         }
       } catch (error) {
         if (dialog.open && dialog.isConnected) clear(content).append(notice('error', errorMessage(error)),

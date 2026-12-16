@@ -47,7 +47,8 @@ export function showCallingPopover(dialog,trigger,options={}) {
   activePopovers.get(dialog)?.();
   const win=dialog.ownerDocument?.defaultView || window;
   const visual=win.visualViewport;
-  let stopped=false,frame=0,measure=true,last,anchorKey='',viewportKey='';
+  let stopped=false,frame=0,measure=true,last,anchorKey='',viewportKey='',manual,drag;
+  const handle=options.draggable===false?null:dialog.querySelector?.('.member-picker-head, .notion-popup-head, .calling-sheet-attempt-heading');
   const viewport=()=>({left:visual?.offsetLeft || 0,top:visual?.offsetTop || 0,
     width:visual?.width || win.innerWidth,height:visual?.height || win.innerHeight});
   const key=rect=>[rect.left,rect.top,rect.right,rect.bottom,rect.width,rect.height].join(':');
@@ -57,12 +58,34 @@ export function showCallingPopover(dialog,trigger,options={}) {
     win.removeEventListener('resize',invalidate);win.removeEventListener('scroll',onScroll,true);
     win.removeEventListener('smoa:navigation',dismiss);
     visual?.removeEventListener('resize',invalidate);visual?.removeEventListener('scroll',invalidate);
+    if(handle){
+      stopDrag();handle.removeEventListener('pointerdown',startDrag);handle.removeEventListener('pointermove',moveDrag);
+      handle.removeEventListener('pointerup',stopDrag);handle.removeEventListener('pointercancel',stopDrag);
+      handle.removeEventListener('lostpointercapture',stopDrag);handle.classList.remove('calling-popover-drag-handle');
+    }
     dialog.removeEventListener('close',cleanup);activePopovers.delete(dialog);
   };
   const dismiss=()=>{if(dialog.open&&dialog.isConnected)dialog.close();cleanup();};
   const invalidate=()=>{measure=true;};
   const onScroll=event=>{if(!dialog.contains(event.target))invalidate();};
   const observer=win.ResizeObserver?new win.ResizeObserver(invalidate):null;
+  function startDrag(event){
+    if(event.button!==0||event.isPrimary===false||event.target.closest?.('button,a,input,select,textarea,[contenteditable="true"]'))return;
+    const box=dialog.getBoundingClientRect();
+    drag={pointerId:event.pointerId,x:event.clientX,y:event.clientY,left:box.left,top:box.top};
+    manual={left:box.left,top:box.top};handle.setPointerCapture(event.pointerId);
+    handle.classList.add('is-dragging');event.preventDefault();
+  }
+  function moveDrag(event){
+    if(!drag||event.pointerId!==drag.pointerId)return;
+    manual={left:drag.left+event.clientX-drag.x,top:drag.top+event.clientY-drag.y};
+    measure=true;update();event.preventDefault();
+  }
+  function stopDrag(){
+    if(!drag)return;const pointerId=drag.pointerId;drag=null;
+    if(handle.hasPointerCapture?.(pointerId))handle.releasePointerCapture(pointerId);
+    handle.classList.remove('is-dragging');
+  }
   function update() {
     if(stopped)return;
     if(!dialog.isConnected||!dialog.open||trigger?.isConnected===false){dismiss();return;}
@@ -76,7 +99,13 @@ export function showCallingPopover(dialog,trigger,options={}) {
     dialog.style.maxWidth=bounds.maxWidth+'px';
     dialog.style.maxHeight=bounds.maxHeight+'px';
     const box=dialog.getBoundingClientRect();
-    const next=positionCallingPopover(anchor,box,visible,{...options,
+    if(manual){
+      manual={left:clamp(manual.left,bounds.left,bounds.right-box.width),top:clamp(manual.top,bounds.top,bounds.bottom-box.height)};
+      dialog.style.left=manual.left+'px';dialog.style.top=manual.top+'px';dialog.dataset.popoverPlacement='manual';
+      last={...manual,width:box.width,height:box.height,placement:'manual'};anchorKey=nextAnchorKey;viewportKey=nextViewportKey;measure=false;return;
+    }
+    const size={width:box.width,height:Math.max(box.height,Math.min(finite(options.placementHeight),bounds.maxHeight))};
+    const next=positionCallingPopover(anchor,size,visible,{...options,
       ...(unchanged&&{preferredPlacement:last.placement,minHeight:0})});
     if(unchanged&&next.placement===last.placement&&!next.overlay){
       // Keep the search box still as its list shrinks. Async details and history can grow
@@ -95,6 +124,12 @@ export function showCallingPopover(dialog,trigger,options={}) {
   dialog.classList.add('calling-anchored-popup');
   Object.assign(dialog.style,{position:'fixed',margin:'0',inset:'auto',minWidth:'0',minHeight:'0',boxSizing:'border-box'});
   activePopovers.set(dialog,cleanup);dialog.addEventListener('close',cleanup,{once:true});
+  if(handle){
+    handle.classList.add('calling-popover-drag-handle');
+    handle.addEventListener('pointerdown',startDrag);handle.addEventListener('pointermove',moveDrag);
+    handle.addEventListener('pointerup',stopDrag);handle.addEventListener('pointercancel',stopDrag);
+    handle.addEventListener('lostpointercapture',stopDrag);
+  }
   win.addEventListener('resize',invalidate);win.addEventListener('scroll',onScroll,{capture:true,passive:true});
   win.addEventListener('smoa:navigation',dismiss);
   visual?.addEventListener('resize',invalidate);visual?.addEventListener('scroll',invalidate);

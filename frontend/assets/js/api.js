@@ -69,7 +69,7 @@ export const api = {
   put: (url, body) => request('PUT', url, body ?? {}),
   patch: (url, body) => request('PATCH', url, body ?? {}),
   files: (url, body) => request('POST', url, body, { formData: true, accept: 'multipart/form-data, application/json;q=0.9' }),
-  del: (url) => request('DELETE', url),
+  del: (url, body) => request('DELETE', url, body),
   /** 서버가 권한을 검사한 뒤 파일을 내려준다. Blob 으로 받아 저장한다(경로 노출·외부 이동 없음). */
   async download(url, filename, body) {
     const blob = await request(body === undefined ? 'GET' : 'POST', url, body, { blob: true, accept: '*/*' });

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyMap;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -74,6 +75,22 @@ class YeobeakIntakeServiceTest {
             return 1;
         });
         when(mapper.archiveApplication(ID)).thenReturn(1);
+    }
+
+    @Test void manualPublishingUsesTheChosenIntroducerAndDateInsteadOfReferralAutoRouting()throws Exception{
+        allowWrites();
+        var employee=Map.<String,Object>of("memberId",88L,"name","직접 선택한 인도자","assignable","Y","regionCode","R1","districtCode","D1");
+        service.publishManual(request(VERSION),"127.0.0.1",employee,LocalDate.of(2026,12,2));
+        var row=stored.get();assertThat(row.get("autoAssigned")).isEqualTo(true);assertThat(row.get("employeeId")).isEqualTo(88L);
+        assertThat(row.get("findDate")).isEqualTo("20261202");
+        assertThat(vault.openText(row.get("applicationDetail").toString(),YeobeakIntakeService.aad(ID,"APPLICATION_DETAIL_ENC"))).contains("MANUAL_APPLICATION");
+        verify(mapper).insertFinding(anyMap());verify(mapper,never()).members(anyString());
+    }
+
+    @Test void aDeletedReceiptCannotBeRecreatedByAWebsiteRetry(){
+        when(mapper.findDeletedApplication(ID)).thenReturn(ID);
+        assertThat(service.accept(request(VERSION),"127.0.0.1").created()).isFalse();
+        verify(mapper,never()).insertPerson(anyMap());verify(mapper,never()).insertSheet(anyMap());
     }
 
     @Test

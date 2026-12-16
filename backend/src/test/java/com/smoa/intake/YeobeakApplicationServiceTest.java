@@ -255,26 +255,35 @@ class YeobeakApplicationServiceTest {
         params.put("districts", DISTRICTS);
         params.put("unassigned", false);
         params.put("libraryId","fixture");
+        var smokeQueries=new java.util.ArrayList<Map<String,Object>>();
         for (String statement : List.of("page", "count", "detail")) {
+            var smoke=new HashMap<String,Object>(params);smoke.put("libraryId","SYSTEM");smoke.put("unassigned",true);
+            var bound=config.getMappedStatement("com.smoa.intake.persistence.YeobeakApplicationMapper."+statement).getBoundSql(smoke);
+            var values=new java.util.ArrayList<Object>();var metadata=config.newMetaObject(smoke);
+            for(var parameter:bound.getParameterMappings())values.add(bound.hasAdditionalParameter(parameter.getProperty())?bound.getAdditionalParameter(parameter.getProperty()):metadata.getValue(parameter.getProperty()));
+            smokeQueries.add(Map.of("statement",statement,"sql",bound.getSql(),"values",values));
             String sql = bound(config, statement, params);
             assertThat(sql).contains("S.APPLICATION_ID = A.APPLICATION_ID AND S.PERSON_ID = A.PERSON_ID",
-                    "COALESCE(RS.ORG_MSTR_CODE,S.ORG_MSTR_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.regionCode'),JSON_VALUE(Q.CONFIG_VALUE,'$.regionCode')) = ?",
-                    "COALESCE(RS.ORG_CODE,S.ORG_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.districtCode'),JSON_VALUE(Q.CONFIG_VALUE,'$.districtCode')) = ?", "R.LIB_ID=?")
+                    "COALESCE(RS.ORG_MSTR_CODE,S.ORG_MSTR_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.regionCode'),JSON_VALUE(Q.CONFIG_VALUE,'$.regionCode'),JSON_VALUE(M.CONFIG_VALUE,'$.regionCode')) = ?",
+                    "COALESCE(RS.ORG_CODE,S.ORG_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.districtCode'),JSON_VALUE(Q.CONFIG_VALUE,'$.districtCode'),JSON_VALUE(M.CONFIG_VALUE,'$.districtCode')) = ?", "R.LIB_ID=?",
+                    "DELETED.CONFIG_CODE=CONCAT('YAD1_',A.APPLICATION_ID)","D.CONFIG_CODE LIKE 'YAM1!_%' ESCAPE '!'")
                     .doesNotContain("S.ORG_MSTR_CODE IS NULL");
             if ("detail".equals(statement)) {
-                assertThat(sql).contains("WHERE A.APPLICATION_ID = ?", "A.APPLICATION_DETAIL_ENC", "A.PHONE_ENC AS phoneEnvelope");
+                assertThat(sql).contains("WHERE A.APPLICATION_ID = ?", "PAYLOAD.APPLICATION_DETAIL_ENC", "COALESCE(PAYLOAD.PHONE_ENC,JSON_VALUE(M.CONFIG_VALUE,'$.phoneEnvelope')) AS phoneEnvelope");
             } else {
-                assertThat(sql).contains("COALESCE(S.PHONE_LAST4,JSON_VALUE(R.CONFIG_VALUE,'$.phoneLast4')) = ?", "ESCAPE '!'",
+                assertThat(sql).contains("COALESCE(S.PHONE_LAST4,JSON_VALUE(R.CONFIG_VALUE,'$.phoneLast4'),JSON_VALUE(M.CONFIG_VALUE,'$.phoneLast4')) = ?", "ESCAPE '!'",
                         "CONVERT(A.APPLICATION_ID USING utf8mb4) COLLATE utf8mb4_general_ci LIKE ?")
                         .doesNotContain("A.PHONE_ENC AS phoneEnvelope");
                 if ("page".equals(statement)) assertThat(sql).contains("NULLIF(S.REFERRAL_CODE,'') AS referral",
-                        "CASE WHEN NULLIF(S.REFERRAL_CODE,'') IS NULL THEN A.APPLICATION_DETAIL_ENC ELSE NULL END AS applicationDetail");
+                        "CASE WHEN NULLIF(S.REFERRAL_CODE,'') IS NULL THEN COALESCE(PAYLOAD.APPLICATION_DETAIL_ENC,JSON_VALUE(M.CONFIG_VALUE,'$.applicationDetail')) ELSE NULL END AS applicationDetail");
                 else assertThat(sql).doesNotContain("APPLICATION_DETAIL_ENC");
             }
         }
+        java.nio.file.Files.createDirectories(java.nio.file.Path.of("build"));
+        java.nio.file.Files.writeString(java.nio.file.Path.of("build/application-management-sql.json"),new ObjectMapper().writeValueAsString(smokeQueries));
         params.put("unassigned", true);
-        assertThat(bound(config, "detail", params)).contains("COALESCE(RS.ORG_MSTR_CODE,S.ORG_MSTR_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.regionCode'),JSON_VALUE(Q.CONFIG_VALUE,'$.regionCode')) IS NULL",
-                "COALESCE(RS.ORG_CODE,S.ORG_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.districtCode'),JSON_VALUE(Q.CONFIG_VALUE,'$.districtCode')) IS NULL");
+        assertThat(bound(config, "detail", params)).contains("COALESCE(RS.ORG_MSTR_CODE,S.ORG_MSTR_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.regionCode'),JSON_VALUE(Q.CONFIG_VALUE,'$.regionCode'),JSON_VALUE(M.CONFIG_VALUE,'$.regionCode')) IS NULL",
+                "COALESCE(RS.ORG_CODE,S.ORG_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.districtCode'),JSON_VALUE(Q.CONFIG_VALUE,'$.districtCode'),JSON_VALUE(M.CONFIG_VALUE,'$.districtCode')) IS NULL");
         params.put("unassigned", false);
         params.put("districts", List.of());
         assertThat(bound(config, "detail", params)).contains("AND (1 = 0 )");

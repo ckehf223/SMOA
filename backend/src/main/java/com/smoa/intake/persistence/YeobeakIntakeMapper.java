@@ -10,6 +10,7 @@ public interface YeobeakIntakeMapper {
     String findApplication(String applicationId);
 
     String findArchivedApplication(String applicationId);
+    String findDeletedApplication(String applicationId);
 
     Long findConsentDocument(String version);
 

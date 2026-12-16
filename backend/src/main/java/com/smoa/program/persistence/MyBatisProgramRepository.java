@@ -132,6 +132,8 @@ public class MyBatisProgramRepository implements ProgramRepository {
         if (Boolean.TRUE.equals(row.writeUse)) {
             actions.add(ProgramAction.WRITE);
         }
+        // Receipt editing is a supported capability; package write permission remains independently required.
+        if ("yeobeakApplications".equals(row.programId)) actions.add(ProgramAction.WRITE);
         if (Boolean.TRUE.equals(row.exportUse)) {
             actions.add(ProgramAction.EXPORT);
         }

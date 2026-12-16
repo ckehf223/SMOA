@@ -66,6 +66,8 @@ public class ProgramAuthorizationManagers {
                         request.getParameter("includeDeleted"), "").strip().toLowerCase(java.util.Locale.ROOT)))) return true;
         if ("applicationReview".equals(program) && ("assignment-options".equals(route)
                 || route.matches("items/[^/]+/resubmission"))) return true;
+        if (Set.of("yeobeakApplications","applicationReview").contains(program)
+                && ("entry-options".equals(route)||route.matches("items/[^/]+/management"))) return true;
         if ("dailyEvangelism".equals(program) && route.matches("data/holds/[^/]+/resubmission-options")) return true;
         return Set.of("afterAll", "afterOrganizer", "afterParticipant").contains(program)
                 && route.matches("items/[^/]+/name-options");

@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.smoa.intake.persistence.YeobeakIntakeMapper">
+    <select id="findDeletedApplication" resultType="string">
+        SELECT SUBSTRING(CONFIG_CODE,6) FROM SYSCFG WHERE CONFIG_CODE=CONCAT('YAD1_',#{applicationId}) LIMIT 1
+    </select>
     <select id="members" resultType="map">
         SELECT DISTINCT E.EMPL_ID AS memberId, E.EMPL_NAME_HAN AS name,
                E.ORG_MSTR_CODE AS regionCode, E.ORG_CODE AS districtCode, E.BAN_CODE AS className,

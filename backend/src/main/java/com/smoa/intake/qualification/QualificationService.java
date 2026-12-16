@@ -85,6 +85,10 @@ public class QualificationService {
     public void saveInitial(String id,Facts facts,Assessment assessment,boolean assigned) {
         saveInitial(id,facts,assessment,assigned,null);
     }
+    public void saveManualInitial(String id,Facts facts,Assessment assessment){
+        save(id,new Stored("ASSIGNED",assessment.result(),facts,null,
+                List.of(event("MANUAL_ASSIGN","신청서 업무 반영 버튼으로 구역·인도자 지정")),null),AuditStamp.current());
+    }
     public void saveInitial(String id,Facts facts,Assessment assessment,boolean assigned,PendingDistrict pending) {
         save(id,new Stored(assigned?"ASSIGNED":"PENDING",assessment.result(),facts,null,
                 List.of(event(assigned?"AUTO_ASSIGN":"AUTO_EVALUATE",assigned?

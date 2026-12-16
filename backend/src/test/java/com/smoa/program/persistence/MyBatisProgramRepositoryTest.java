@@ -135,4 +135,16 @@ class MyBatisProgramRepositoryTest {
         row.sortOrder = order;
         return row;
     }
+
+    @Test void receiptWriteCapabilityDoesNotGrantWritePermissionToAReadOnlyPackage(){
+        var receipt=row("yeobeakApplications","/pages/yeobeakApplications.html",125);
+        receipt.writeUse=false;when(mapper.selectAllPrograms()).thenReturn(List.of(receipt));
+        assertThat(programs.toProgram(receipt).supports(ProgramAction.WRITE)).isTrue();
+        var packages=mock(PackageRepository.class);var access=new AccessService(packages,programs);
+        var account=new Account("fixture","fixture","가상","pkg","fake",true,1);
+        when(packages.findById("pkg")).thenReturn(Optional.of(new PermissionPackage("pkg","읽기",true,false,
+                Map.of("yeobeakApplications",new ActionPermission(true,true,false,false)),DataScope.all())));
+        assertThat(access.resolve(account).can("yeobeakApplications",ProgramAction.WRITE)).isFalse();
+        verify(mapper,never()).updateProgram(any());verify(mapper,never()).insertProgram(any());
+    }
 }
