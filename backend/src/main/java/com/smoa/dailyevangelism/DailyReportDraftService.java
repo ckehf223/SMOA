@@ -25,6 +25,7 @@ import com.smoa.crypto.ContactVault;
 import com.smoa.dailyevangelism.DailyEvangelismData.AssignIntakeRequest;
 import com.smoa.dailyevangelism.DailyEvangelismData.ConfirmRequest;
 import com.smoa.dailyevangelism.DailyEvangelismData.Context;
+import com.smoa.dailyevangelism.DailyEvangelismData.DatedTarget;
 import com.smoa.dailyevangelism.DailyEvangelismData.DraftAction;
 import com.smoa.dailyevangelism.DailyEvangelismData.DraftEdit;
 import com.smoa.dailyevangelism.DailyEvangelismData.DraftBaseline;
@@ -416,6 +417,11 @@ public class DailyReportDraftService {
                 var key = scope.district();
                 var day = scope.day();
                 if (edit.action()==DraftAction.FORM) {
+                    var previous=projected.get(edit.id());
+                    long formPersonId=id;
+                    DatedTarget beforeForm=id>0 && previous!=null && !Objects.equals(previous.stageCode(),edit.target().stageCode())
+                            ? records.reportTargets(key,day).stream().filter(row->row.person().id()==formPersonId).findFirst()
+                                .orElseThrow(DailyEvangelismService::stale) : null;
                     var values = openValues(scope,edit);
                     values.putAll(so);
                     if (id>0) {
@@ -433,7 +439,7 @@ public class DailyReportDraftService {
                     id = Long.parseLong(editor.save(grant,PROGRAM,id<0 ? null : id,values));
                     assigned.put(edit.id(),id);
                     editedForms.add(Long.toString(id));
-                    persistFormChanges(grant,scope,id,projected.get(edit.id()),edit.target(),dropReason);
+                    persistFormChanges(grant,scope,id,previous,edit.target(),dropReason,beforeForm);
                     latest.put(Long.toString(id),persistedRevision(scope,id));
                 } else if (edit.action()==DraftAction.ASSIGN) {
                     var changed = daily.assignIntake(grant,Long.toString(id),new AssignIntakeRequest(day.toString(),
@@ -478,7 +484,7 @@ public class DailyReportDraftService {
         if(changed)records.saveBaselines(scope.district(),scope.day(),baselines,AuditStamp.current());
     }
 
-    private void persistFormChanges(AccessGrant grant,ReportScope scope,long id,Target before,Target after,String reason) {
+    private void persistFormChanges(AccessGrant grant,ReportScope scope,long id,Target before,Target after,String reason,DatedTarget beforeForm) {
         String personId = Long.toString(id);
         boolean wasDropped = before!=null && "DROPPED".equals(before.status());
         boolean dropped = "DROPPED".equals(after.status());
@@ -486,7 +492,7 @@ public class DailyReportDraftService {
             throw DailyEvangelismRules.newSubmissionRequired();
         }
         if (before!=null && !Objects.equals(before.stageCode(),after.stageCode())) {
-            daily.update(grant,personId,change(scope,id,after.stageCode(),null));
+            daily.updateAfterForm(grant,scope.district(),scope.day(),id,change(scope,id,after.stageCode(),null),beforeForm);
         }
         if (dropped && !wasDropped) {
             daily.update(grant,personId,change(scope,id,null,reason));

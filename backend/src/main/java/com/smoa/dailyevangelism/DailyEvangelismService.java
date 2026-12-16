@@ -24,6 +24,7 @@ import com.smoa.dailyevangelism.DailyEvangelismData.ActivityOption;
 import com.smoa.dailyevangelism.DailyEvangelismData.AssignIntakeRequest;
 import com.smoa.dailyevangelism.DailyEvangelismData.Change;
 import com.smoa.dailyevangelism.DailyEvangelismData.Context;
+import com.smoa.dailyevangelism.DailyEvangelismData.DatedTarget;
 import com.smoa.dailyevangelism.DailyEvangelismData.DistrictOption;
 import com.smoa.dailyevangelism.DailyEvangelismData.Employee;
 import com.smoa.dailyevangelism.DailyEvangelismData.Member;
@@ -317,14 +318,33 @@ public class DailyEvangelismService {
     }
 
     private Target updateReportTarget(AccessGrant grant,DistrictKey district,LocalDate day,long id,UpdateTargetRequest input,boolean restore) {
+        return updateReportTarget(grant,district,day,id,input,restore,null);
+    }
+
+    /** The caller captured this report state under the district lock before saving profile fields. */
+    Target updateAfterForm(AccessGrant grant,DistrictKey district,LocalDate day,long id,UpdateTargetRequest input,DatedTarget beforeForm) {
+        require(grant,ProgramAction.WRITE);
+        if (beforeForm == null || beforeForm.person().id() != id) throw new IllegalArgumentException("Invalid report stage baseline");
+        return updateReportTarget(grant,district,day,id,input,false,beforeForm);
+    }
+
+    private Target updateReportTarget(AccessGrant grant,DistrictKey district,LocalDate day,long id,UpdateTargetRequest input,
+            boolean restore,DatedTarget beforeForm) {
         if(restore)throw DailyEvangelismRules.newSubmissionRequired();
         requireEditable(grant,district,day);
         var current=records.lockTarget(district,day,id);
         if (current==null) throw ApiException.notFound("대상자를 찾을 수 없습니다.");
         if (!current.revision().equals(input.revision())) throw stale();
-        var entry=records.reportTargets(district,day).stream().filter(r->r.person().id()==id).findFirst()
+        var entry=beforeForm != null ? beforeForm : records.reportTargets(district,day).stream().filter(r->r.person().id()==id).findFirst()
                 .orElseThrow(()->ApiException.notFound("선택한 일보의 대상자를 찾을 수 없습니다."));
         var person=entry.person();
+        if (beforeForm != null) {
+            // Profile audit timestamps are not later stage arrivals. Keep the pre-save chronology,
+            // but use the freshly saved names, assignment and revision in the stage journal.
+            person=new Person(current.id(),current.employeeId(),current.name(),current.employeeName(),current.className(),
+                    person.stageCode(),current.findDate(),person.failDate(),person.failReason(),current.source(),current.revision(),
+                    current.type1(),current.type2(),current.teacher());
+        }
         boolean dropped=person.failDate()!=null;
         if(!DailyEvangelismRules.blank(input.stageCode()))requireOpenForStage(id,day);
         if (dropped!=restore) throw ApiException.conflict("INVALID_TARGET_STATUS",restore ? "이미 진행 중인 대상자입니다." : "탈락한 대상자는 먼저 복귀해 주세요.");
