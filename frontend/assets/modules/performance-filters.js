@@ -157,7 +157,7 @@ export function introducerSelect(options, districts, controls, selected = '') {
   return { member, element, refresh };
 }
 
-export function reportQuery({ from, to, district, className, employment, classification, member, ageFrom, ageTo, ageUnknown }) {
+export function reportQuery({ from, to, ...scope }) {
   const filters = new URLSearchParams();
   if (from.value && to.value && from.value > to.value) {
     throw new Error('시작일은 종료일 이전으로 선택해 주세요.');
@@ -165,6 +165,10 @@ export function reportQuery({ from, to, district, className, employment, classif
   if (!from.value || !to.value) filters.set('allPeriod', 'true');
   if (from.value) filters.set('from', from.value);
   if (to.value) filters.set('to', to.value);
+  return scopeQuery(scope, filters);
+}
+
+export function scopeQuery({ district, className, employment, classification, member, ageFrom, ageTo, ageUnknown }, filters = new URLSearchParams()) {
   for (const control of [className, employment, classification, member]) {
     if (control?.value) filters.set(control.name, control.value);
   }

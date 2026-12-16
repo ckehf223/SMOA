@@ -33,7 +33,7 @@ public class ReportFilterOptions {
     public record Option(String value, String label) {}
     public record Member(String value, String label, String regionCode, String districtCode,
             String className, String employment) {}
-    public record Pair(String regionCode, String districtCode) {}
+    public record Pair(String regionCode, String districtCode, String name) {}
     public record Choices(List<Pair> districts, int weekStart, List<Option> classes, List<Option> employments,
             List<Option> classifications, List<Member> members) {}
 
@@ -80,8 +80,12 @@ public class ReportFilterOptions {
         var ordered = members.stream().sorted(Comparator.comparingInt((Member m) -> ranks.getOrDefault(m.value(), Integer.MAX_VALUE))
                 .thenComparing(Member::label, Collator.getInstance(Locale.KOREAN))
                 .thenComparing(Member::value)).toList();
-        var districts = reference.districts().stream().map(d -> d.key()).filter(scope::covers)
-                .map(d -> new Pair(d.regionCode(), d.districtCode())).toList();
+        // The region dashboard can open directly on growth, without loading the overview's filter labels.
+        Map<String, String> regions = new LinkedHashMap<>();
+        if ("regionData".equals(program)) reference.regions().forEach(r -> regions.put(r.regionCode(), r.name()));
+        var districts = reference.districts().stream().filter(d -> scope.covers(d.key()))
+                .map(d -> new Pair(d.key().regionCode(), d.key().districtCode(), "regionData".equals(program)
+                        ? regions.getOrDefault(d.key().regionCode(), d.key().regionCode()) + " / " + d.name() : null)).toList();
         List<Option> classOptions = options(classes, rows, "className");
         if ("classData".equals(program)) classOptions = classOptions.stream()
                 .filter(option -> visibleClass(option.value(), classes))

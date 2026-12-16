@@ -13,9 +13,8 @@ html .shell-body .region-analysis .business-results:has(> .region-kpis) {
   box-shadow: none;
 }
 
-.region-analysis .region-summary-tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: none; }
+.region-analysis .region-summary-tabs { max-width: none; }
 .region-analysis .region-summary-tabs > .btn { flex: 0 1 auto; padding-inline: 13px; }
-.region-analysis .region-analysis-views { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 html .shell-body .region-analysis .detail-switch > .btn { border-color: transparent; background: transparent; box-shadow: none; }
 html .shell-body .region-analysis .detail-switch > .btn[aria-pressed="true"] { background: var(--primary); color: var(--primary-text); border-color: transparent; }
 html .shell-body .region-analysis .detail-switch > .btn:not(.primary):not(.danger):not(.calling-target-link):hover:enabled { border-color: transparent; }
@@ -298,7 +297,6 @@ html .shell-body .region-analysis .detail-switch > .btn[aria-pressed="true"]:not
 
 @container region-overview (max-width: 560px) {
   .region-analysis .region-summary-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .region-analysis .region-summary-tabs > .btn:last-child { grid-column: 1 / -1; }
   .region-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .region-kpi { min-block-size: 116px; padding: 10px; }
   .region-kpi-heading { gap: 4px; }

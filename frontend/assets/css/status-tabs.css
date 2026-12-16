@@ -17,6 +17,7 @@ html .shell-body .program-page .status-tabs {
 html .shell-body .program-page .status-tabs-count-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); width: min(100%, 360px); }
 html .shell-body .program-page .status-tabs-count-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); width: min(100%, 640px); }
 html .shell-body .program-page .status-tabs-count-5 { grid-template-columns: repeat(5, minmax(0, 1fr)); width: min(100%, 800px); }
+html .shell-body .program-page .status-tabs-count-6 { grid-template-columns: repeat(6, minmax(0, 1fr)); width: min(100%, 960px); }
 html .shell-body .program-page .status-tabs-count-7 { grid-template-columns: repeat(7, minmax(0, 1fr)); width: min(100%, 1080px); }
 /* Personal/history and stage views have longer three-part labels than the dashboard. */
 html .shell-body .program-page .performance-history-tabs.status-tabs-count-3 { width: min(100%, 600px); }
@@ -55,7 +56,7 @@ html .shell-body .program-page .status-tabs > button:is([aria-selected="true"], 
 html .shell-body .program-page .status-tabs > button.btn:is([aria-selected="true"], [aria-pressed="true"]):hover:enabled:not(.primary):not(.danger):not(.calling-target-link) {
   border-color: var(--primary);
   background: var(--design-rate-tint);
-  color: var(--primary);
+  color: var(--design-rate-ink, var(--primary));
   font-weight: 700;
 }
 html .shell-body .program-page .status-tabs > button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
@@ -64,6 +65,6 @@ html .shell-body .program-page .status-tabs > button:focus-visible { outline: 2p
   html .shell-body .program-page .status-tabs > button { min-height: 44px; gap: 4px; padding-inline: 5px; }
   html .shell-body .program-page .performance-history-tabs.status-tabs-count-3 > button { min-height: 56px; }
   html .shell-body .program-page .status-tabs > button > svg { width: 14px; height: 14px; }
-  html .shell-body .program-page :is(.status-tabs-count-4, .status-tabs-count-5, .status-tabs-count-7) { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  html .shell-body .program-page :is(.status-tabs-count-4, .status-tabs-count-5, .status-tabs-count-6, .status-tabs-count-7) { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   html .shell-body .program-page :is(.status-tabs-count-5, .status-tabs-count-7) > button:last-child { grid-column: 1 / -1; }
 }

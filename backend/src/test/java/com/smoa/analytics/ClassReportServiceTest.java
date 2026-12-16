@@ -31,7 +31,7 @@ class ClassReportServiceTest {
     private final AccessGrant grant=new AccessGrant(null,"fixture","가상",true,false,
             Map.of("classData",new ActionPermission(true,true,false,true)),Map.of(),DataScope.org(Set.of(FIRST)));
     private final ClassReportScope scopes=new ClassReportScope(mapper,reference,new ScopeEnforcer(reference));
-    private final PerformanceService service=new PerformanceService(analytics,mapper,participation,scopes);
+    private final PerformanceService service=new PerformanceService(analytics,mapper,participation,scopes,mock(SystemSettingsService.class));
 
     ClassReportServiceTest(){
         when(reference.activeDistricts()).thenReturn(Set.of(FIRST,PEER,OTHER));
@@ -66,6 +66,50 @@ class ClassReportServiceTest {
         }
         assertThat(grant.scope().districts()).containsExactly(FIRST);
     }
+    @Test
+    void growthChecksPeerClassAccessInBothPeriodsWithoutLoadingActivityDetails() {
+        var result = service.growth(grant, "classData", "month", "2024-03-31", null, null,
+                "1반", null, null, null, null, null, false);
+        assertThat(result.anchor()).isEqualTo("2024-03-31");
+        assertThat(result.current().to()).isEqualTo("2024-03-29");
+        assertThat(result.previous().to()).isEqualTo("2024-02-29");
+        for (var window : List.of(result.current(), result.previous())) {
+            assertThat(window.rows()).singleElement().satisfies(r -> {
+                assertThat(r.selection()).isEqualTo("1B");
+                assertThat(r.group()).isEqualTo("1반");
+            });
+            assertThat(window.total()).hasSize(9).containsEntry("findings", 5L);
+        }
+        verify(mapper).currentDistrictClasses(anyString());
+        verify(mapper, times(2)).selectPerformancePeople(anyMap(),
+                argThat(f -> f.stagesOnly() && f.className().equals("1B") && f.classScope().size() == 1),
+                argThat(keys -> Set.copyOf(keys).equals(Set.of(FIRST, PEER))), eq(false));
+        verifyNoInteractions(participation);
+        assertThatThrownBy(() -> service.growth(grant, "classData", "month", "2024-03-31", null, null,
+                "2B", null, null, null, null, null, false))
+                .isInstanceOfSatisfying(ApiException.class, e -> assertThat(e.code()).isEqualTo("OUT_OF_CLASS_SCOPE"));
+    }
+
+    @Test
+    void growthMergesAuthorizedNumericAliasesWithClassCodesAndLabelsAcrossWindows() {
+        when(mapper.currentDistrictClasses(anyString())).thenReturn(List.of(
+                row("D1", "1", 0), row("D3", "1B", 0), row("D4", "2", 0)));
+        when(mapper.selectPerformancePeople(anyMap(), any(), anyList(), anyBoolean()))
+                .thenReturn(List.of(row("D1", "1", 2), row("D3", "1B", 3), row("D3", "2", 100)))
+                .thenReturn(List.of(row("D3", "1반", 4), row("D4", "1", 100)));
+        var result = service.growth(grant, "classData", "month", "2024-03-12", null, null,
+                "1", null, null, null, null, null, false);
+        for (var window : List.of(result.current(), result.previous())) {
+            assertThat(window.rows()).extracting(PerformanceService.Line::selection).containsExactly("1B");
+            assertThat(window.rows().getFirst().group()).isEqualTo("1반");
+        }
+        assertThat(result.current().total()).containsEntry("findings", 5L);
+        assertThat(result.previous().total()).containsEntry("findings", 4L);
+        verify(mapper, times(2)).selectPerformancePeople(anyMap(),
+                argThat(f -> "1B".equals(f.className()) && "1".equals(f.classScope().getFirst().alias())),
+                argThat(keys -> Set.copyOf(keys).equals(Set.of(FIRST, PEER))), eq(false));
+    }
+
     @Test
     void explicitOtherClassAndUnrelatedDistrictAreRejectedBeforeFacts() {
         assertThatThrownBy(()->service.overview(grant,"classData",null,null,null,null,"2B",null))

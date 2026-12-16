@@ -30,6 +30,22 @@ class ClassReportSqlTest {
         assertScope(sql("com.smoa.memberhistory.MemberHistoryMapper.findingGroups",detail),"R.FIND_BAN_CODE");
     }
     @Test
+    void growthCountsOnlyMilestonesInsideTheWindowAndKeepsScopeBindings() {
+        var classes = List.of(new ClassReportScope.ClassKey("R1", "1B", "1반", "1"));
+        var filter = new PerformanceService.Filter("2024-03-01", "2024-03-29", "R1", "D1", "1B", "X",
+                "CLASS", "JOB", classes, 18, 28, false, true);
+        var id = "com.smoa.module.mapper.AnalyticsMapper.selectPerformancePeople";
+        var bound = sql(id, filter);
+        assertScope(bound, "R.BAN_CODE");
+        assertThat(text(bound)).contains("c.BASE_CODE = ?", "c.BASE_CODE REGEXP '^[123]B$' AND LEFT(c.BASE_CODE, 1) = R.BAN_CODE",
+                "R.sourceDate BETWEEN", "R.AGE >= ?", "R.AGE <= ?", "R.JOB_CODE = ?",
+                "R.CLASS2_CODE = ?", "SUM(R.idx = 0) AS findings", "SUM(R.idx = 8) AS centerRegistered FROM events")
+                .doesNotContain("Advanced", "nextDate", "findingsToFindA", "ACTIVE_MSTR", "2024-03");
+        var overview = new PerformanceService.Filter("2024-03-01", "2024-03-29", null, null, null, null, "STAGE");
+        assertThat(text(sql(id, overview))).contains("R.nextDate", "findingsAdvanced", "findingsToFindA");
+    }
+
+    @Test
     void emptyClassPermissionFailsClosedEvenWhenDistrictsAreSupplied() {
         var filter = new PerformanceService.Filter(null,null,null,null,null,null,"CLASS",null,List.of());
         assertThat(text(sql("com.smoa.module.mapper.AnalyticsMapper.selectPerformancePeople",filter))).contains("AND (1 = 0 )");

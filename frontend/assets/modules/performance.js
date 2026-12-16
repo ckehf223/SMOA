@@ -216,6 +216,11 @@ export async function mount(ctx) {
   const member = ctx.programId === 'memberData';
   const classView = ctx.programId === 'classData';
   const tabs = [{ id: 'summary', label: member ? '개인별 분석' : classView ? '반별 분석' : '단계별 실적', open: mountOverview }];
+  if (member || classView) tabs.push({ id: 'growth', label: '성장 분석', open: async (tab) => {
+    const selection = { ...tab.performanceSelection };
+    const { mountGrowth } = await import('./growth-analysis.js');
+    if (!tab.signal?.aborted) await mountGrowth({ ...tab, performanceSelection: selection });
+  } });
   if (member || classView) tabs.push({ id: 'findings', label: '찾기효율분석', open: (tab) => mountFindingDetail(tab, tab.container) });
   if (member) tabs.push({ id: 'full-time', label: '전일자 전도현황', open: (tab) => mountFullTime(tab, tab.container) });
   if (!member && !classView) tabs.unshift({ id: 'strength', label: '단계 강약 분석', open: async (tab) => {
@@ -236,7 +241,7 @@ async function mountTabs(ctx, tabs) {
   const filterHost = h('div', { class: 'status-query-host' });
   const tablist = h('div', { class: 'performance-history-tabs', role: 'tablist', 'aria-label': '조회 화면' });
   const headerExports = ctx.pageActions && ctx.programId !== 'stagePerformance' && ctx.permissions?.export;
-  const rememberedTab = ctx.viewState?.get('performance.tab', tabs[0].id);
+  const rememberedTab = ctx.initialQuery?.get('view') === 'growth' ? 'growth' : ctx.viewState?.get('performance.tab', tabs[0].id);
   let active = Math.max(0, tabs.findIndex(({ id }) => id === rememberedTab));
   const items = tabs.map(({ id, label, open }, index) => {
     const tabId = namespace + '-' + id;
@@ -273,7 +278,7 @@ async function mountTabs(ctx, tabs) {
       if (actionSlot) actionSlot.hidden = i !== index;
     });
     const tab = items[index];
-    const scoped = index < 2 && ['memberData', 'classData'].includes(ctx.programId);
+    const scoped = ['summary', 'findings'].includes(tabs[index].id) && ['memberData', 'classData'].includes(ctx.programId);
     const version = JSON.stringify(ctx.performanceSelection);
     if (tab.started && (!scoped || tab.selection === version)) return;
     tab.started = true;

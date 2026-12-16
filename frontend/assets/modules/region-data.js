@@ -1,4 +1,4 @@
-import { clear, field, h, table } from '../js/ui.js';
+import { clear, errorMessage, field, h, notice, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { column, districtKey, districtSelect, input, mountData } from './business-ui.js';
 import { reportGrid, reportNumber, reportPeriod, reportTable, useReportLayout } from './report-view.js';
@@ -159,48 +159,69 @@ export async function mount(ctx) {
   ctx.container.classList.add('detail-analysis', 'region-analysis');
   const options = await ctx.api.get('/api/programs/regionData/data/filter-options');
   const routed = initialScope(ctx.initialQuery, options.districts, options);
-  const openTrend = ctx.initialQuery?.get('view') === 'trend' || ctx.viewState?.get('region.view', 'overview') === 'trend';
+  const initialView = ctx.initialQuery?.get('view') || ctx.viewState?.get('region.view', 'overview');
   const requestedRegion = ctx.initialQuery?.get('regionCode');
-  const trendState = openTrend ? {
-    anchor: ctx.initialQuery.get('anchor') || ctx.initialQuery.get('to'),
+  const trendState = initialView === 'trend' ? {
+    anchor: ctx.initialQuery?.get('anchor') || ctx.initialQuery?.get('to'),
     region: options.districts.some((row) => row.regionCode === requestedRegion) ? requestedRegion : '',
     district: districtKey(routed),
   } : {};
-  const overview = h('div');
-  const trend = h('div', { hidden: true });
+  const overview = h('div', { id: 'region-overview' });
+  const trend = h('div', { id: 'region-trend', hidden: true });
+  const growth = h('div', { id: 'region-growth', hidden: true });
+  const trendFilters = h('div', { class: 'status-filter-panel' });
+  const growthFilters = h('div', { class: 'status-filter-panel' });
   const exportHost = ctx.pageActions && h('div', { class: 'actions' });
   if (exportHost) ctx.pageActions.append(exportHost);
   let overviewStarted = false;
-  const overviewTab = h('button', { type: 'button', class: 'btn', text: '구역별 실적', 'aria-pressed': 'true',
-    onclick: () => showAnalysis(false) });
-  const trendTab = h('button', { type: 'button', class: 'btn', text: '구역별 8주 추이', 'aria-pressed': 'false',
-    onclick: () => showAnalysis(true) });
-  const trendNav = styleStatusTabs(h('div', { class: 'region-analysis-views', role: 'group', 'aria-label': '구역별 데이터 보기' }, overviewTab, trendTab));
-  ctx.container.append(overview, trend);
+  let growthStarted = false;
+  const tabs = Object.entries({ overview: '구역별 실적', trend: '구역별 8주 추이', growth: '성장 분석' })
+    .map(([value, text]) => h('button', { type: 'button', class: 'btn', value, text, 'aria-controls': 'region-' + value,
+      onclick: () => showAnalysis(value, true) }));
+  const navigation = styleStatusTabs(h('div', { class: 'region-analysis-views', role: 'group', 'aria-label': '구역별 데이터 보기' }, tabs));
+  const secondary = h('div', {}, h('div', { class: 'status-query-host' }, trendFilters, growthFilters), navigation, trend, growth);
+  ctx.container.append(overview, secondary);
 
-  function showAnalysis(weekly) {
-    ctx.viewState?.set('region.view', weekly ? 'trend' : 'overview');
-    overview.hidden = weekly;
-    trend.hidden = !weekly;
-    trendNav.hidden = !weekly;
-    if (exportHost) exportHost.hidden = weekly;
-    overviewTab.setAttribute('aria-pressed', String(!weekly));
-    trendTab.setAttribute('aria-pressed', String(weekly));
-    if (weekly && !trend.firstChild) trend.append(weeklyTrend({ ...ctx, analysisNavigation: trendNav }, trendState));
-    if (!weekly && !overviewStarted) {
-      overviewStarted = true;
-      return mountOverview(ctx, overview, trend, trendState, options, routed, exportHost, () => {
-        showAnalysis(true);
-        trendTab.focus();
-      });
+  async function showAnalysis(view, focus = false, selection = routed) {
+    const fromTrend = !trend.hidden;
+    ctx.viewState?.set('region.view', view);
+    overview.hidden = view !== 'overview';
+    secondary.hidden = !overview.hidden;
+    trendFilters.hidden = trend.hidden = view !== 'trend';
+    growthFilters.hidden = growth.hidden = view !== 'growth';
+    if (exportHost) exportHost.hidden = overview.hidden;
+    for (const tab of tabs) tab.setAttribute('aria-pressed', String(tab.value === view));
+    if (focus && overview.hidden) tabs.find(tab => tab.value === view).focus();
+    if (view === 'trend' && !trend.firstChild) trend.append(weeklyTrend({ ...ctx, filterHost: trendFilters }, trendState));
+    if (view === 'growth' && !growthStarted) {
+      growthStarted = true;
+      return startGrowth(fromTrend ? { district: trendState.district, to: trendState.anchor } : selection);
     }
-    if (!weekly) overview.querySelector('.region-summary-tabs [aria-pressed="true"]')?.focus();
+    if (view === 'overview' && !overviewStarted) {
+      overviewStarted = true;
+      await mountOverview(ctx, overview, trend, trendState, options, routed, exportHost, showAnalysis);
+    }
+    if (focus && !overview.hidden) overview.querySelector('.region-summary-tabs [aria-pressed="true"]')?.focus();
   }
 
-  await showAnalysis(openTrend);
+  async function startGrowth(selection) {
+    clear(growthFilters);
+    clear(growth).append(notice('info', '성장 분석을 불러오는 중입니다.'));
+    try {
+      const { mountGrowth } = await import('./growth-analysis.js');
+      if (ctx.signal?.aborted) return;
+      await mountGrowth({ ...ctx, container: clear(growth), filterHost: growthFilters, pageActions: null,
+        performanceOptions: { districts: options.districts, choices: options }, performanceSelection: { ...selection } });
+    } catch (error) {
+      clear(growth).append(notice('error', errorMessage(error)), h('button', { type: 'button', class: 'btn',
+        text: '다시 불러오기', onclick: () => startGrowth(selection) }));
+    }
+  }
+
+  await showAnalysis(['trend', 'growth'].includes(initialView) ? initialView : 'overview');
 }
 
-function mountOverview(ctx, overview, trend, trendState, options, routed, exportHost, openTrend) {
+function mountOverview(ctx, overview, trend, trendState, options, routed, exportHost, showAnalysis) {
   const navigation = h('div', { class: 'status-navigation-host' });
   const viewKeys = ['findings', 'participation', 'transitions', 'time'];
   const display = ctx.viewState?.get('region.overview-display', {}) || {};
@@ -305,7 +326,12 @@ function mountOverview(ctx, overview, trend, trendState, options, routed, export
       }
       show(active);
       clear(navigation).append(styleStatusTabs(h('div', { class: 'region-summary-tabs', role: 'group', 'aria-label': '구역별 분석 보기' }, buttons,
-        h('button', { class: 'btn', type: 'button', text: '구역별 8주 추이', onclick: openTrend }))));
+        h('button', { class: 'btn', type: 'button', text: '구역별 8주 추이', 'aria-controls': 'region-trend', 'aria-pressed': 'false',
+          onclick: () => showAnalysis('trend', true) }),
+        h('button', { class: 'btn', type: 'button', text: '성장 분석', 'aria-controls': 'region-growth', 'aria-pressed': 'false',
+          onclick: () => showAnalysis('growth', true, {
+            ...values, district: scope, classification: values.classification2 === 'all' ? '' : values.classification2,
+          }) }))));
       return [
         h('div', { class: 'region-summary-scope' },
           h('strong', { text: `${periodLabel(data)} · ${available.get(scope) || '전체 구역'}` }),
