@@ -6,21 +6,24 @@ const button = (text, onclick, className = 'btn') => h('button', { type: 'button
 
 /** A short work list and one person workspace share the worksheet's draft map. */
 export function createCallingMobile({ root, opts, rounds, districtName, getDraft, draftCount, isSaving, showPopup, narrowScreen,
-  getQuery, isFresh, refresh, renderField, renderAssignment, renderManualResult, attempts, saveRow, removeRow }) {
+  getQuery, isFresh, refresh, renderField, renderAssignment, renderManualResult, attempts, saveRow, removeRow,
+  notion=false,getDisplayRow=row=>row }) {
   let rows = [], dialog, currentId, selectedRound, body, footer, heading, position, previous, next, close;
   const state = row => callingRowState(row, getDraft(row), rounds);
   const current = () => rows.find(row => row.id === currentId);
 
   function paintRow(node, row) {
+    const shown=getDisplayRow(row);
     const value = state(row), latest = value.latest;
     const selected = preferredCallingRound(row, getDraft(row), rounds, getQuery());
     const owner = value.assignments.find(round => round.code === selected);
+    const ownerName=notion?shown.assignedUserName:owner?.callerName;
     node.classList.toggle('is-dirty', value.dirty);
     clear(node).append(h('div', { class: 'calling-work-row-head' },
-      h('strong', { text: row.targetName }),
+      h('strong', { text: shown.targetName }),
       h('span', { class: 'calling-work-status', text: value.dirty ? '미저장' : value.status === 'NEW' ? '신규' : value.status || '신규' })),
-    h('div', { class: 'calling-work-row-meta', text: [districtName(row), row.introducerName || '인도자 미지정',
-      owner?.callerName ? '담당 ' + owner.callerName : '담당 미지정'].join(' · ') }),
+    h('div', { class: 'calling-work-row-meta', text: [districtName(shown), shown.introducerName || '인도자 미지정',
+      ownerName ? '담당 ' + ownerName : '담당 미지정'].join(' · ') }),
     h('div', { class: 'calling-work-row-bottom' },
       h('span', { class: value.result ? 'calling-work-result' : 'muted', text: value.result || '아직 콜링 결과가 없습니다.' }),
       h('small', { class: 'muted', text: latest?.date ? latest.date.slice(5).replace('-', '.') : row.foundDate ? '찾기 ' + row.foundDate.slice(5).replace('-', '.') : '' }),
@@ -111,15 +114,21 @@ export function createCallingMobile({ root, opts, rounds, districtName, getDraft
   }
 
   function render(row) {
+    const shown=getDisplayRow(row);
     const value = state(row), writable = opts.canWrite && !row.deleted;
-    heading.textContent = row.targetName;
-    position.textContent = [districtName(row), (rows.indexOf(row) + 1) + ' / ' + rows.length + '명'].join(' · ');
+    heading.textContent = shown.targetName;
+    position.textContent = [districtName(shown), (rows.indexOf(row) + 1) + ' / ' + rows.length + '명'].join(' · ');
     const contact = h('section', { class: 'calling-work-contact' },
+      notion?h('div',{class:'notion-mobile-contact-fields'},
+        field('대상자',renderField('targetName',row)),field('연락처',renderField('phone',row)),
+        field('인도자',renderField('introducerName',row)),field('구역',renderField('district',row)),
+        field('찾기일',renderField('foundDate',row))) :
       h('div', {}, h('strong', { text: row.phone || (row.phoneLast4 ? '연락처 끝 ' + row.phoneLast4 : '연락처 없음') }),
         h('small', { class: 'muted calling-work-contact-meta' },
           row.introducerName ? h('span', { text: '인도자 ' + row.introducerName }) : null,
           row.foundDate ? h('span', { class:'calling-work-contact-date', text: '찾기 ' + row.foundDate }) : null)));
     const record = h('section', { class: 'calling-work-record' });
+    if(notion)record.append(field('콜링 상태',renderField('callStatus',row)),field('콜링 담당',renderField('assignedUserName',row)));
     if (attempts) {
       const round = h('select', { 'aria-label': '기록할 콜링 차수' }, rounds.map(option =>
         h('option', { value: option.code, text: option.label })));
@@ -148,7 +157,8 @@ export function createCallingMobile({ root, opts, rounds, districtName, getDraft
       record.append(field('콜링 차수', round), selected);
       renderRound();
     } else {
-      record.append(field('콜링 상태', renderField('callStatus', row)), field('콜링 결과', renderField('callResult', row)));
+      if(!notion)record.append(field('콜링 상태',renderField('callStatus',row)));
+      record.append(field('콜링 결과',renderField('callResult',row)));
     }
     if (attempts && renderManualResult) record.append(field('콜링 결과 직접 입력',renderManualResult(row),
       '구역자체콜링 등 일반 결과를 입력합니다.'));
@@ -157,6 +167,9 @@ export function createCallingMobile({ root, opts, rounds, districtName, getDraft
       h('div', { class: 'calling-work-extra-fields' }, ['manpikConfirmedAt', 'manpikInfo', 'notes'].map(key =>
         field({ manpikConfirmedAt: '만픽 날짜', manpikInfo: '만픽 정보', notes: '콜링 특이사항' }[key], renderField(key, row)))));
     const details = h('details', { class: 'calling-work-extra' }, h('summary', { text: '대상자 정보' }),
+      notion?h('div',{class:'notion-mobile-details'},[
+        ['sexCode','성별'],['ageText','나이'],['residence','거주지'],['preferredPlace','선호 장소'],['consultTopic','컨설팅 주제'],
+      ].map(([key,label])=>field(label,renderField(key,row)))) :
       h('dl', {}, [['성별 · 나이', [row.sexCode, row.ageText].filter(Boolean).join(' · ')], ['거주지', row.residence],
         ['선호 장소', row.preferredPlace], ['컨설팅 주제', row.consultTopic], ['신청 비고', row.applicationRemarks]].map(([label, text]) =>
         h('div', {}, h('dt', { text: label }), h('dd', { text: text || '—' })))),
@@ -167,6 +180,7 @@ export function createCallingMobile({ root, opts, rounds, districtName, getDraft
     clear(body).append(contact, record, extras, details);
     clear(footer).append(h('small', { role: 'status' }));
     if (writable) footer.append(button('변경 저장', async event => {
+      if(notion){const invalid=body.querySelector(':invalid');if(invalid){invalid.reportValidity();return;}}
       event.currentTarget.disabled = true;
       if (await saveRow(row)) afterSaved(row);
       update();

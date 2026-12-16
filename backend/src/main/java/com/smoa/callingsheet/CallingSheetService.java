@@ -70,6 +70,9 @@ public class CallingSheetService {
             "manpikInfo", "manpikConfirmedAt", "callStatus", "callResult");
     private static final Set<String> MANUAL_FIELDS = Set.of("targetName", "phone", "callStatus", "callResult", "foundDate", "introducerName",
             "regionCode", "districtCode", "notes", "consultTopic", "manpikInfo", "manpikConfirmedAt", "assignedUserId", "rounds");
+    private static final Set<String> NOTION_FIELDS = Set.of("rowVersion", "targetName", "phone", "callStatus", "callResult",
+            "introducerName", "regionCode", "districtCode", "sexCode", "ageText", "residence", "preferredPlace", "consultTopic",
+            "manpikInfo", "manpikConfirmedAt", "assignedUserId", "rounds", "notesAppend");
     private static final LocalDate MIN_DATE = LocalDate.of(1900, 1, 1);
     private static final LocalDate MAX_DATE = LocalDate.of(2100, 12, 31);
 
@@ -78,6 +81,7 @@ public class CallingSheetService {
         BODY_KEYS.add("phone");
         BODY_KEYS.add("rounds");
         BODY_KEYS.add("rowVersion");
+        BODY_KEYS.add("notesAppend");
     }
 
     private final CallingSheetRepository repository;
@@ -192,11 +196,13 @@ public class CallingSheetService {
             if (secret != null && vault.available()) {
                 String application = secret.applicationId();
                 String prefix = application == null ? null : "SMOA:v1:CALLING_SHEET:application:" + application + ":";
-                if (secret.phoneEnc() != null) {
-                    String aad = prefix == null ? CallingSheetAad.phone(repository.libraryId(), row.id()) : prefix + "PHONE_ENC";
-                    try { item.put("phone", vault.openText(secret.phoneEnc(), aad)); }
+                boolean localPhone = SheetLocalEdits.phoneEdited(row.sourceEnc());
+                String phoneEnvelope = localPhone ? SheetLocalEdits.phoneEnvelope(row.sourceEnc()) : secret.phoneEnc();
+                if (phoneEnvelope != null) {
+                    String aad = prefix == null || localPhone ? CallingSheetAad.phone(repository.libraryId(), row.id()) : prefix + "PHONE_ENC";
+                    try { item.put("phone", vault.openText(phoneEnvelope, aad)); }
                     catch (ContactCryptoException ex) { item.put("phoneUnavailable", true); }
-                } else if (prefix == null && secret.notionSourceEnc() != null) {
+                } else if (!localPhone && prefix == null && secret.notionSourceEnc() != null) {
                     try {
                         String original = vault.openText(secret.notionSourceEnc(), CallingSheetAad.notionSource(repository.libraryId(), row.id()));
                         String contacts = importedContacts(original);
@@ -205,7 +211,7 @@ public class CallingSheetService {
                         item.put("phoneUnavailable", true);
                     }
                 }
-                if (prefix != null && secret.detailEnc() != null && isBlank(row.consultTopic())) {
+                if (prefix != null && secret.detailEnc() != null && isBlank(row.consultTopic()) && !SheetLocalEdits.has(row.sourceEnc(), "consultTopic")) {
                     try {
                         String value = vault.openText(secret.detailEnc(), prefix + "APPLICATION_DETAIL_ENC");
                         item.put("consultTopic", PhoneMasker.mask(JSON.readTree(value).path("directing").asText("")).text());
@@ -276,9 +282,13 @@ public class CallingSheetService {
     public SheetRow create(AccessGrant grant, Map<String, Object> body) {
         requireAction(grant, ProgramAction.WRITE);
         ScopeSpec scope = ScopeSpec.of(grant, reference);
+        boolean notion = CallingSheetAccess.notion(grant);
+        validateEditPolicy(body, notion, true);
         Parsed p = parse(body, true);
+        if (notion && p.fields.get(SheetField.SEX_CODE) instanceof String sex) p.fields.put(SheetField.SEX_CODE, SheetColumnFilter.normalize("sexCode", sex));
+        if (p.notesAppend != null) appendNotes(p, "");
         if (repository.assignmentOnly()) {
-            if (!MANUAL_FIELDS.containsAll(body.keySet())) throw ApiException.badRequest("INVALID_FIELD", "콜링시트 등록 항목을 확인하세요.");
+            if (!notion && !MANUAL_FIELDS.containsAll(body.keySet())) throw ApiException.badRequest("INVALID_FIELD", "콜링시트 등록 항목을 확인하세요.");
             validateSheetStatus(p, true);
         }
         if (p.rowVersion != null) {
@@ -295,12 +305,22 @@ public class CallingSheetService {
                 true);
         List<RoundEntry> rounds = mergeRounds(List.of(), p.rounds, new ArrayList<>(), new ArrayList<>(), scope);
         checkReferences(values, rounds, p.fields.keySet(), scope);
+        if (notion) {
+            fillOwnerName(values, p.fields.keySet());
+            if (p.fields.containsKey(SheetField.ASSIGNED_USER_ID)) p.fields.put(SheetField.ASSIGNED_USER_NAME, values.get(SheetField.ASSIGNED_USER_NAME));
+        }
         requireKeyIfNeeded(p);
         AuditStamp stamp = AuditStamp.current();
         return unitOfWork.execute(() -> {
             repository.lockForWrite();
             SheetRow created = repository.insert(new NewSheet(values, rounds),
-                    id -> sealAll(id, p, null, p.fields.keySet()), stamp);
+                    id -> {
+                        var secrets = sealAll(id, p, null, p.fields.keySet());
+                        if (!notion) return secrets;
+                        return new Secrets(secrets.phone(), SheetLocalEdits.mark(secrets.sourceEnc(), null, p.fields,
+                                body.containsKey("callStatus") && body.get("callStatus") == null, p.phonePresent,
+                                secrets.phone() == null ? null : secrets.phone().envelope(), secrets.phone() == null ? null : secrets.phone().last4()));
+                    }, stamp);
             if (!repository.assignmentOnly()) repository.appendAudit(audit("callingSheet.create", created.id(), grant, null, createdJson(created)), stamp);
             return created;
         });
@@ -390,8 +410,12 @@ public class CallingSheetService {
     }
 
     private Prepared prepare(AccessGrant grant, ScopeSpec scope, long id, Map<String, Object> body) {
+        boolean notion = CallingSheetAccess.notion(grant);
+        validateEditPolicy(body, notion, false);
         Parsed p = parse(body, false);
-        if (repository.assignmentOnly()) validateAssignmentPatch(body, p);
+        if (notion && p.fields.get(SheetField.SEX_CODE) instanceof String sex) p.fields.put(SheetField.SEX_CODE, SheetColumnFilter.normalize("sexCode", sex));
+        if (repository.assignmentOnly() && !notion) validateAssignmentPatch(body, p);
+        if (notion && body.get("callStatus") != null) validateSheetStatus(p, false);
         if (p.rowVersion == null) {
             throw ApiException.badRequest("ROW_VERSION_REQUIRED", "rowVersion 이 필요합니다.");
         }
@@ -402,6 +426,9 @@ public class CallingSheetService {
         if (current.rowVersion() != p.rowVersion) {
             throw versionConflict();
         }
+        if (p.notesAppend != null) appendNotes(p, current.notes());
+        boolean autoStatus = notion && body.containsKey("callStatus") && body.get("callStatus") == null;
+        if (autoStatus) p.fields.remove(SheetField.CALL_STATUS);
         // 현재 값과 같은 값은 변경이 아니다(마스킹된 값을 그대로 다시 보내도 봉인 보존본을 지우지 않는다).
         Map<SheetField, Object> changes = new EnumMap<>(SheetField.class);
         for (Map.Entry<SheetField, Object> e : p.fields.entrySet()) {
@@ -413,6 +440,7 @@ public class CallingSheetService {
         // A later notes/assignment edit must never renew this decision by accident.
         boolean manualResult = p.fields.containsKey(SheetField.CALL_RESULT);
         if (manualResult) changes.put(SheetField.CALL_RESULT, p.fields.get(SheetField.CALL_RESULT));
+        if (notion) p.fields.forEach((field,value) -> { if (SheetLocalEdits.FIELDS.contains(field)) changes.put(field,value); });
         if (changes.containsKey(SheetField.TARGET_NAME) && isBlank((String) changes.get(SheetField.TARGET_NAME))) {
             throw ApiException.badRequest("INVALID_FIELD", "대상자 이름은 비울 수 없습니다.");
         }
@@ -421,14 +449,15 @@ public class CallingSheetService {
         String district = changes.containsKey(SheetField.DISTRICT_CODE) ? (String) changes.get(SheetField.DISTRICT_CODE)
                 : current.districtCode();
         checkDistrict(region, district, scope,
-                changes.containsKey(SheetField.REGION_CODE) || changes.containsKey(SheetField.DISTRICT_CODE));
+                notion || changes.containsKey(SheetField.REGION_CODE) || changes.containsKey(SheetField.DISTRICT_CODE));
         List<RoundEntry> upserts = new ArrayList<>();
         List<String> removals = new ArrayList<>();
         mergeRounds(current.rounds(), p.rounds, upserts, removals, scope);
         checkReferences(changes, upserts, p.fields.keySet(), scope);
+        if (notion || SheetLocalEdits.has(current.sourceEnc(), "assignedUserId")) fillOwnerName(changes, p.fields.keySet());
         Set<SheetField> touched = changes.keySet();
         Parsed effective = p.restrictedTo(touched);
-        boolean noop = changes.isEmpty() && upserts.isEmpty() && removals.isEmpty() && !p.phonePresent;
+        boolean noop = changes.isEmpty() && upserts.isEmpty() && removals.isEmpty() && !p.phonePresent && !autoStatus;
         List<String> changed = new ArrayList<>();
         changes.keySet().forEach(f -> changed.add(f.key()));
         if (p.phonePresent) {
@@ -440,14 +469,12 @@ public class CallingSheetService {
             return new Prepared(id, current, p.rowVersion, null, true, changed);
         }
         requireKeyIfNeeded(effective);
-        Set<SheetField> sealedFields = touched;
-        if (manualResult && Objects.equals(current.callResult(), p.fields.get(SheetField.CALL_RESULT))
-                && p.numbers.getOrDefault(SheetField.CALL_RESULT, List.of()).isEmpty()) {
-            // The client only knows the masked display. Renewing a result decision must not
-            // erase an existing sealed number merely because that display text was re-entered.
-            sealedFields = new LinkedHashSet<>(touched);
-            sealedFields.remove(SheetField.CALL_RESULT);
-        }
+        Set<SheetField> sealedFields = new LinkedHashSet<>(touched);
+        // A client can re-enter only the masked display of an unchanged value.
+        // Keep its existing encrypted numbers while still recording an explicit
+        // sheet override/manual result decision. Newly supplied raw numbers replace it.
+        sealedFields.removeIf(field -> field.personalText() && Objects.equals(current.value(field), changes.get(field))
+                && p.numbers.getOrDefault(field, List.of()).isEmpty() && !(p.appendNotes && field == SheetField.NOTES));
         Secrets secrets = sealAll(id, effective, current, sealedFields);
         boolean phoneChange = p.phonePresent;
         boolean sourceChange = effective.touchesPersonalText(sealedFields);
@@ -456,6 +483,21 @@ public class CallingSheetService {
             source = ManualCallingResult.mark(sourceChange ? source : current.sourceEnc(),
                     calculator == null ? Map.of() : calculator.snapshot(current, scope));
             sourceChange = true;
+        }
+        {
+            var localValues = new EnumMap<SheetField,Object>(SheetField.class);
+            changes.forEach((field,value) -> {
+                if (SheetLocalEdits.FIELDS.contains(field) && (notion || SheetLocalEdits.has(current.sourceEnc(), field.key())
+                        || field == SheetField.ASSIGNED_USER_NAME && SheetLocalEdits.has(current.sourceEnc(), "assignedUserId")))
+                    localValues.put(field,value);
+            });
+            if (!localValues.isEmpty() || notion && (autoStatus || p.phonePresent)) {
+                source = SheetLocalEdits.mark(sourceChange ? source : current.sourceEnc(), current, localValues, autoStatus,
+                        notion && p.phonePresent, secrets.phone() == null ? null : secrets.phone().envelope(), secrets.phone() == null ? null : secrets.phone().last4());
+                sourceChange = true;
+            }
+            changes.keySet().removeAll(localValues.keySet());
+            if (notion) phoneChange = false;
         }
         Update update = new Update(changes, upserts, removals, phoneChange, secrets.phone(), sourceChange,
                 source);
@@ -498,6 +540,32 @@ public class CallingSheetService {
         validateSheetStatus(patch, false);
     }
 
+    private static void validateEditPolicy(Map<String,Object> body, boolean notion, boolean create) {
+        if (body == null) throw ApiException.badRequest("INVALID_BODY", "요청 본문이 필요합니다.");
+        if (notion && body.keySet().stream().anyMatch(key -> !NOTION_FIELDS.contains(key)
+                    && !(create && Set.of("foundDate", "notes").contains(key)))
+                || !notion && body.containsKey("notesAppend") || body.containsKey("notes") && body.containsKey("notesAppend"))
+            throw ApiException.badRequest("INVALID_FIELD", "이 메뉴에서 수정할 수 없는 항목입니다.");
+        if (!notion && body.get("manpikInfo") instanceof String text && text.chars().anyMatch(Character::isISOControl))
+            throw invalid(SheetField.MANPIK_INFO);
+    }
+
+    private void fillOwnerName(Map<SheetField,Object> values, Set<SheetField> requested) {
+        if (!requested.contains(SheetField.ASSIGNED_USER_ID) || !values.containsKey(SheetField.ASSIGNED_USER_ID)) return;
+        String id = (String) values.get(SheetField.ASSIGNED_USER_ID);
+        String name = id == null ? "" : accounts.findById(id).filter(Account::active).map(Account::displayName)
+                .orElseThrow(() -> ApiException.badRequest("INVALID_ACCOUNT", "연결할 계정을 찾을 수 없습니다."));
+        values.put(SheetField.ASSIGNED_USER_NAME, PhoneMasker.mask(name).text());
+    }
+
+    private static void appendNotes(Parsed parsed, String existing) {
+        if (parsed.notesAppend.isBlank()) return;
+        var appended = PhoneMasker.maskMultiline(parsed.notesAppend);
+        parsed.fields.put(SheetField.NOTES, existing == null || existing.isEmpty() ? appended.text() : existing + "\n" + appended.text());
+        parsed.numbers.put(SheetField.NOTES, appended.numbers());
+        parsed.appendNotes = true;
+    }
+
     private static void validateSheetStatus(Parsed patch, boolean create) {
         if (patch.fields.get(SheetField.CALL_STATUS) instanceof String status
                 && (status.length() > 20 || !create && status.isBlank())) throw invalid(SheetField.CALL_STATUS);
@@ -517,6 +585,8 @@ public class CallingSheetService {
         String phone;
         final List<RoundInput> rounds = new ArrayList<>();
         Long rowVersion;
+        String notesAppend;
+        boolean appendNotes;
 
         boolean touchesPersonalText(Set<SheetField> touched) {
             return touched.stream().anyMatch(SheetField::personalText);
@@ -527,6 +597,7 @@ public class CallingSheetService {
             Parsed copy = new Parsed();
             copy.phonePresent = phonePresent;
             copy.phone = phone;
+            copy.appendNotes = appendNotes;
             numbers.forEach((f, n) -> {
                 if (touched.contains(f)) {
                     copy.numbers.put(f, n);
@@ -546,6 +617,10 @@ public class CallingSheetService {
             }
         }
         Parsed p = new Parsed();
+        if (body.containsKey("notesAppend")) {
+            if (!(body.get("notesAppend") instanceof String)) throw invalid(SheetField.NOTES);
+            p.notesAppend = (String) normalize(SheetField.NOTES, body.get("notesAppend"));
+        }
         for (SheetField f : SheetField.values()) {
             if (!body.containsKey(f.key())) {
                 continue;
@@ -574,7 +649,7 @@ public class CallingSheetService {
         }
         if (body.containsKey("rowVersion")) {
             Object raw = body.get("rowVersion");
-            if (!(raw instanceof Number n) || n.longValue() < 1) {
+            if (!(raw instanceof Number n) || n.longValue() < 1 || n.doubleValue() != n.longValue()) {
                 throw ApiException.badRequest("INVALID_FIELD", "rowVersion 이 올바르지 않습니다.");
             }
             p.rowVersion = n.longValue();
@@ -849,39 +924,32 @@ public class CallingSheetService {
         boolean personal = touched.stream().anyMatch(SheetField::personalText);
         String source = null;
         if (personal) {
-            ObjectNode fields = existingSource(current);
+            ObjectNode root = SheetLocalEdits.root(current == null ? null : current.sourceEnc());
+            ObjectNode fields = SheetLocalEdits.fields(root);
             for (SheetField f : touched) {
                 if (!f.personalText()) {
                     continue;
                 }
+                ArrayNode preserved = p.appendNotes && f == SheetField.NOTES && fields.get(f.key()) instanceof ArrayNode old
+                        ? old.deepCopy() : JSON.createArrayNode();
                 fields.remove(f.key());
                 List<String> numbers = p.numbers.getOrDefault(f, List.of());
-                if (!numbers.isEmpty()) {
-                    ArrayNode array = fields.putArray(f.key());
+                if (!numbers.isEmpty() || !preserved.isEmpty()) {
+                    ArrayNode array = preserved;
+                    fields.set(f.key(), array);
+                    int offset = array.size();
                     for (int i = 0; i < numbers.size(); i++) {
-                        array.add(vault.sealText(numbers.get(i), CallingSheetAad.source(lib, id, f.key(), i)));
+                        array.add(vault.sealText(numbers.get(i), CallingSheetAad.source(lib, id, f.key(), offset + i)));
                     }
                 }
             }
             if (fields.size() > 0) {
-                ObjectNode root = JSON.createObjectNode().put("v", 1);
-                root.set("f", fields);
+                source = root.toString();
+            } else if (current != null && current.sourceEnc() != null) {
                 source = root.toString();
             }
         }
         return new Secrets(phone, source);
-    }
-
-    private static ObjectNode existingSource(SheetRow current) {
-        if (current == null || current.sourceEnc() == null) {
-            return JSON.createObjectNode();
-        }
-        try {
-            var node = JSON.readTree(current.sourceEnc()).path("f");
-            return node instanceof ObjectNode o ? o.deepCopy() : JSON.createObjectNode();
-        } catch (java.io.IOException e) {
-            throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "INTERNAL_ERROR", "서버 오류가 발생했습니다.");
-        }
     }
 
     // ================= 질의 파라미터 =================

@@ -149,7 +149,7 @@ class CallingSheetApiTest extends ApiTestBase {
                 .andExpect(status().isBadRequest());
         restricted.patch(url, Map.of("rowVersion", 1, "rounds", List.of(Map.of("code", "99", "callerEmployeeId", "E-VIRT-1"))))
                 .andExpect(status().isBadRequest());
-        restricted.patch(url, Map.of("rowVersion", 1, "manpikInfo", "여러\n줄"))
+        restricted.patch(url, Map.of("rowVersion", 1, "manpikInfo", List.of("문자열이 아닌 값")))
                 .andExpect(status().isBadRequest());
         restricted.patch(url, Map.of("rowVersion", 1, "notes", "명부 배정 확인", "rounds",
                         List.of(Map.of("code", "0", "callerEmployeeId", "E-VIRT-2", "callerName", "임의 이름"))))

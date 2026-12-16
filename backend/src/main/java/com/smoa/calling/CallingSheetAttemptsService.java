@@ -148,7 +148,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
             String result = CallingRules.text(input.result(), 100, "콜링 결과", true);
             String notes = CallingRules.mask(CallingRules.text(input.notes(), 2000, "콜링 특이사항", false));
             var subject = new Subject(sheet.targetId() == null ? null : sheet.targetId().toString(), sheet.targetName(),
-                    null, sheet.introducerName(), sheet.districtKey(), null,
+                    null, sheet.introducerName(), SheetLocalEdits.securityDistrict(sheet), null,
                     sheet.foundDate() == null ? null : LocalDate.parse(sheet.foundDate()), false,
                     sheet.introducerId(), null, sheet.ageText());
             int number = Integer.parseInt(input.roundCode());
@@ -288,7 +288,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
 
     private List<CallingRecord> rows(DataScope scope, SheetRow sheet) {
         return calling.sheetCalls(scope, List.of(sheet.id())).stream().map(CallingRepository.SheetCall::record)
-                .filter(row -> Objects.equals(row.subject().district(), sheet.districtKey())).sorted(NEWEST).toList();
+                .filter(row -> Objects.equals(row.subject().district(), SheetLocalEdits.securityDistrict(sheet))).sorted(NEWEST).toList();
     }
     private static String status(CallingRecord row) { return row.round().number() == 0 ? "NEW" : row.round().label(); }
     private static String code(CallingRecord row) { return RoundEntry.SAME_DAY_LABEL.equals(row.round().label()) ? RoundEntry.SAME_DAY_CODE : row.round().name() == null && row.round().number() == 5 ? "EXTRA" : row.round().name() != null && !"5차".equals(row.round().label()) ? row.round().label() : Integer.toString(row.round().number()); }

@@ -88,7 +88,7 @@ class CallingSheetNotionAccessTest extends ApiTestBase {
         user.get(NOTION + "/stats").andExpect(jsonPath("$.total").value(1));
         user.get(NOTION + "/export/items.xlsx").andExpect(status().isForbidden());
         user.get(NOTION + "/targets").andExpect(status().isForbidden());
-        var edit = Map.of("rowVersion", 1, "notes", "허용된 수정");
+        var edit = Map.of("rowVersion", 1, "notesAppend", "허용된 수정");
         user.patch(NOTION + "/items/" + first, edit).andExpect(status().isForbidden());
         accounts.update(account.withPackageIds(List.of(all.packageId(), read.packageId(), other.packageId())));
         user.get(NOTION + "/worksheet?notion=true").andExpect(jsonPath("$.total").value(2));

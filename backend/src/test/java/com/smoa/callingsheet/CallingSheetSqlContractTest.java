@@ -66,7 +66,7 @@ class CallingSheetSqlContractTest {
         for (String statement : List.of("selectSheets", "countSheets", "selectColumnValues", "selectStatsSummary",
                 "selectStatsByDistrict", "selectStatsByStatus", "selectStatsByResult")) {
             String query = normalized(sql(statement, params));
-            assertThat(query).as(statement).contains(unassigned, "AND S.OWNER_USER_ID IS NULL",
+            assertThat(query).as(statement).contains(unassigned, "_notionEdits.values.assignedUserId", "ELSE S.OWNER_USER_ID END) IS NULL",
                     "CONCAT('QAPP_',S.APPLICATION_ID)", "IN ('PENDING','CANCELLED')",
                     "CONCAT('HLD1_',S.PERSON_ID)", "'$.suppressOriginalFinding'",
                     "CONCAT('PDEL1_',S.PERSON_ID)", "JSON_VALUE(PD.CONFIG_VALUE,'$.state')='DELETED'",
@@ -94,20 +94,24 @@ class CallingSheetSqlContractTest {
                 "selectStatsByDistrict", "selectStatsByResult")) {
             BoundSql bound = sql(name, params);
             assertThat(normalized(bound)).contains("FROM CALLING_SHEET S", "FROM CALLING_ASSIGN R",
-                    "OR (S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?)", "NOT EXISTS", "S.PHONE_LAST4 = ?", "ESCAPE '!'",
-                    "S.MANPIK_DATE IS NOT NULL", "END) LIKE ? ESCAPE '!'", "FROM CALLING_SHEET_CALL L JOIN CALLING C",
+                    "OR (S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?)", "NOT EXISTS", "ELSE S.PHONE_LAST4 END) = ?", "ESCAPE '!'",
+                    "ELSE S.MANPIK_DATE END) IS NOT NULL", "END) LIKE ? ESCAPE '!'", "FROM CALLING_SHEET_CALL L JOIN CALLING C",
                     "RPAD(NULLIF(C.CALL_TIME, ''), 6, '0') DESC, C.CALL_ID DESC").doesNotContain("S.LIB_ID", "PHONE_ENC",
                     "APPLICATION_DETAIL_ENC", "2468", "%literal");
             assertThat(normalized(bound)).contains("QC.CONFIG_CODE=CONCAT('QAPP_',S.APPLICATION_ID)", "JSON_VALUE(QC.CONFIG_VALUE,'$.status') IN ('PENDING','CANCELLED')");
             // Keep unrelated large report JSON out of MariaDB's materialized qualification-status set.
             assertThat(normalized(bound)).contains("WHERE QC.CONFIG_CODE LIKE 'QAPP!_%' ESCAPE '!'");
             assertThat(normalized(bound)).contains("JSON_VALUE(S.SOURCE_ENC,'$.f._dailyDeletion.status')");
-            assertThat(normalized(bound).split("FROM CALLING_SHEET S")[0]).doesNotContain("S.SOURCE_ENC AS sourceEnc");
+            // Internal row projections need the preserved marker for phones and subsequent versioned edits.
+            // CallingSheetService.view remains the public allowlist; aggregate queries do not select this envelope.
+            if (!name.equals("selectSheets"))
+                assertThat(normalized(bound).split("FROM CALLING_SHEET S")[0]).doesNotContain("S.SOURCE_ENC AS sourceEnc");
             assertThat(parameters(bound)).contains("f.roundCode", "f.phoneLast4", "f.qLike", "f.callResultLike");
         }
-        assertThat(normalized(sql("selectSheets", params))).contains(
-                "ORDER BY S.ORG_MSTR_CODE DESC , REGEXP_REPLACE(S.ORG_CODE, '[0-9]+$', '') DESC ,",
-                "CAST(NULLIF(REGEXP_SUBSTR(S.ORG_CODE, '[0-9]+$'), '') AS DECIMAL(65, 0)) DESC , S.ORG_CODE DESC");
+        String sorted = normalized(sql("selectSheets", params));
+        String ordering = sorted.substring(sorted.lastIndexOf("ORDER BY"));
+        assertThat(ordering).contains("_notionEdits.values.regionCode", "_notionEdits.values.districtCode",
+                "REGEXP_REPLACE(", "REGEXP_SUBSTR(", "'[0-9]+$'", "AS DECIMAL(65, 0)) DESC", "S.SHEET_ID DESC");
         params.put("districts", List.of());
         assertThat(normalized(sql("selectSheets", params))).contains("AND (1 = 0 )");
     }
@@ -144,6 +148,43 @@ class CallingSheetSqlContractTest {
                 "JSON_EXTRACT(S.SOURCE_ENC, '$.f._notionImport.source')").doesNotContain("R1", "38");
         params.put("districts", List.of());
         assertThat(normalized(sql("selectWorksheetSecrets", params))).contains("AND (1 = 0 )");
+    }
+
+    @Test
+    void sourceOnlyCellUpdatesCannotMutateApplicationPersonColumnsOrOwnership() {
+        var params = new HashMap<String,Object>();
+        params.put("changed", List.of()); params.put("sourceChange", true);
+        params.put("scopeUnassigned", false);
+        params.put("districts", List.of(Map.of("regionCode", "R1", "districtCode", "D1")));
+        var bound = sql("updateSheet", params);
+        String update = normalized(bound), assignments = update.substring(0, update.indexOf(" WHERE "));
+        assertThat(update).contains("UPDATE CALLING_SHEET S", "SOURCE_ENC = ?", "ROW_VERSION = ROW_VERSION + 1",
+                "S.SHEET_ID = ?", "S.ROW_VERSION = ?", "OR (S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?)");
+        assertThat(assignments).doesNotContain("PERSON_NAME", "PERSON_ID", "APPLICATION_ID", "EMPL_ID", "EMPL_NAME_HAN",
+                "PHONE_ENC", "PHONE_LAST4", "ORG_MSTR_CODE", "ORG_CODE", "FIND_DATE", "APPLICATION_DETAIL_ENC",
+                "SEX_CODE", "AGE", "RESIDENCE", "PREFERRED_PLACE", "CONSULT_TOPIC", "SHEET_MEMO", "CALLING_NOTE");
+        assertThat(parameters(bound)).contains("sourceEnc", "id", "expectedVersion")
+                .anyMatch(key -> key.endsWith(".regionCode")).anyMatch(key -> key.endsWith(".districtCode"))
+                .doesNotContain("targetId", "targetName", "phoneEnc", "phoneLast4", "foundDate");
+    }
+
+    @Test
+    void localCellFiltersAndStatusUseDisplayOverridesWhileScopeStillUsesPhysicalSourceDistricts() {
+        var params = new HashMap<String,Object>();
+        params.put("scopeUnassigned", false);
+        params.put("districts", List.of(Map.of("regionCode", "R1", "districtCode", "D1")));
+        params.put("offset", 0); params.put("limit", 25);
+        params.put("column", SheetColumnFilter.column("targetName").sql());
+        params.put("f", Map.of("notion", true, "qLike", "%가상 표시%", "phoneLast4", "9876", "sort", "callStatus"));
+        for (String name : List.of("selectSheets", "countSheets", "selectColumnValues", "selectStatsSummary", "selectStatsByStatus")) {
+            String query = normalized(sql(name, params));
+            assertThat(query).as(name).contains("_notionEdits.values.callStatus", "_notionEdits.values.targetName", "_notionEdits.values.notes",
+                    "_notionEdits.phone.present", "_notionEdits.phone.last4", "COALESCE(NR.statusLabel, '0차')",
+                    "OR (S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?)").doesNotContain("가상 표시", "9876");
+        }
+        String select = normalized(sql("selectSheets", params));
+        assertThat(select).contains("_notionEdits.values.consultTopic", "_notionEdits.values.manpikInfo",
+                "S.PERSON_ID AS targetId", "S.EMPL_ID AS introducerId", "securityRegionCode", "securityDistrictCode");
     }
 
     @Test
@@ -216,11 +257,13 @@ class CallingSheetSqlContractTest {
         params.put("f", Map.of("callStatus", "NEW"));
         for (String name : List.of("selectSheets", "countSheets", "selectStatsSummary", "selectStatsByStatus")) {
             assertThat(normalized(sql(name, params)))
-                    .contains("BINARY (CASE WHEN A.CALL_ID IS NULL THEN S.CALL_STATUS", "END) IN (BINARY 'NEW', BINARY '0차', BINARY '신규')");
+                    .contains("BINARY COALESCE(", "_notionEdits.values.callStatus", "CASE WHEN A.CALL_ID IS NULL THEN S.CALL_STATUS",
+                            "IN (BINARY 'NEW', BINARY '0차', BINARY '신규')");
         }
         params.put("f", Map.of("callStatus", "2차"));
         var exact = sql("selectSheets", params);
-        assertThat(normalized(exact)).contains("BINARY (CASE WHEN A.CALL_ID IS NULL THEN S.CALL_STATUS", "END) = BINARY ?").doesNotContain("'0차'");
+        assertThat(normalized(exact)).contains("BINARY COALESCE(", "_notionEdits.values.callStatus",
+                "CASE WHEN A.CALL_ID IS NULL THEN S.CALL_STATUS", "= BINARY ?").doesNotContain("'0차'");
         assertThat(parameters(exact)).contains("f.callStatus");
     }
 
@@ -258,7 +301,7 @@ class CallingSheetSqlContractTest {
                 "targetNameLike","%대상%","introducerNameLike","%인도%"));
         for(String id:List.of("selectSheets","countSheets","selectColumnValues","selectStatsSummary","selectStatsByStatus","selectStatsByDistrict","selectStatsByResult")){
             var bound=sql(id,params);
-            assertThat(normalized(bound)).contains("S.PERSON_NAME LIKE ?","S.EMPL_NAME_HAN LIKE ?",
+            assertThat(normalized(bound)).contains("_notionEdits.values.targetName", "_notionEdits.values.introducerName", "LIKE ? ESCAPE '!'",
                 "EXISTS (SELECT 1 FROM CALLING_ASSIGN M WHERE M.SHEET_ID=S.SHEET_ID", "M.CALL_SEQ=?",
                 "M.CALL_USER_ID=?","M.CALL_EMPL_ID=?","M.SYS_MUSR_DTTM >= ?","M.SYS_MUSR_DTTM < ?");
             assertThat(parameters(bound)).contains("f.targetNameLike","f.introducerNameLike","f.mineUserId","f.callerEmployeeId","f.assignedFrom","f.assignedUntil");
@@ -303,7 +346,7 @@ class CallingSheetSqlContractTest {
                 "columns",List.of(new SheetColumnFilter("callStatus", null, List.of("NEW"), false).sql())));
         for (String id : List.of("selectSheets","countSheets","selectColumnValues","selectStatsByStatus","selectStatsByResult")) {
             assertThat(normalized(sql(id, params))).contains("CONCAT(MAX(CALL_SEQ), '차')", "NR.SHEET_ID = S.SHEET_ID", "_notionImport.duplicateOf",
-                    "COALESCE(NR.statusLabel, '0차')", "S.CONSULT_TOPIC LIKE ?", "A.CALL_RESULT_RAW", "S.SHEET_MEMO")
+                    "COALESCE(NR.statusLabel, '0차')", "_notionEdits.values.consultTopic", "S.CONSULT_TOPIC", "A.CALL_RESULT_RAW", "S.SHEET_MEMO")
                     .doesNotContain("검사");
         }
         params.put("f",Map.of("sort","callStatus"));

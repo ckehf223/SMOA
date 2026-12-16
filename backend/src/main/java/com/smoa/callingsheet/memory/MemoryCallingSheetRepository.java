@@ -45,16 +45,20 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
     private org.springframework.beans.factory.ObjectProvider<com.smoa.callingsheet.CallingSheetResultProjection> projection;
 
     private SheetRow projected(SheetRow row, ScopeSpec scope) {
+        row = com.smoa.callingsheet.SheetLocalEdits.securitySnapshot(row, row.regionCode(), row.districtCode());
         var calculator = projection == null ? null : projection.getIfAvailable();
-        return calculator == null ? row : calculator.project(row, scope);
+        return com.smoa.callingsheet.SheetLocalEdits.apply(calculator == null ? row : calculator.project(row, scope));
     }
     @Override
     public synchronized Map<Long, WorksheetSecret> worksheetSecrets(List<Long> ids, ScopeSpec scope) {
         Map<Long, WorksheetSecret> result = new TreeMap<>();
         for (long id : ids) {
             var row = rows.get(id);
-            if (row != null && !row.deleted() && scope.covers(row.regionCode(), row.districtCode()) && phones.containsKey(id)) {
-                result.put(id, new WorksheetSecret(phones.get(id).envelope(), null, null, null));
+            if (row != null && !row.deleted() && scope.covers(row.regionCode(), row.districtCode())
+                    && (phones.containsKey(id) || com.smoa.callingsheet.SheetLocalEdits.phoneEdited(row.sourceEnc()))) {
+                String envelope = com.smoa.callingsheet.SheetLocalEdits.phoneEdited(row.sourceEnc())
+                        ? com.smoa.callingsheet.SheetLocalEdits.phoneEnvelope(row.sourceEnc()) : phones.get(id).envelope();
+                result.put(id, new WorksheetSecret(envelope, null, null, null));
             }
         }
         return result;
@@ -184,7 +188,7 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
                 secrets.sourceEnc(), 1L, now);
         rows.put(id, created);
         if (secrets.phone() != null) phones.put(id, secrets.phone());
-        return created;
+        return com.smoa.callingsheet.SheetLocalEdits.apply(created);
     }
 
     @Override

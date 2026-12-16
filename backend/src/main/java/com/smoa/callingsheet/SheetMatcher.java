@@ -19,7 +19,8 @@ public final class SheetMatcher {
         if (r.deleted() != f.trash()) {
             return false;
         }
-        if (!scope.covers(r.regionCode(), r.districtCode())) {
+        var securityDistrict = SheetLocalEdits.securityDistrict(r);
+        if (!scope.covers(securityDistrict == null ? null : securityDistrict.regionCode(), securityDistrict == null ? null : securityDistrict.districtCode())) {
             return false;
         }
         if (f.regionCode() != null && !f.regionCode().equals(r.regionCode())) {

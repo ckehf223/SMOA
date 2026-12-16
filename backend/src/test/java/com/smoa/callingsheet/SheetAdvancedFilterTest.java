@@ -141,6 +141,7 @@ class SheetAdvancedFilterTest {
                     .doesNotContain("가상", "부재");
         }
         String ordered=CONFIG.getMappedStatement(CallingSheetMapper.class.getName()+".selectSheets").getBoundSql(params).getSql().replaceAll("\\s+"," ");
-        assertThat(ordered).contains("S.ORG_MSTR_CODE ASC", "S.ORG_CODE ASC , S.FIND_DATE DESC , S.SHEET_ID DESC");
+        assertThat(ordered).contains("_notionEdits.values.regionCode", "ELSE S.ORG_MSTR_CODE END) ASC",
+                "_notionEdits.values.districtCode", "ELSE S.ORG_CODE END) ASC , S.FIND_DATE DESC , S.SHEET_ID DESC");
     }
 }

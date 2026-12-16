@@ -24,6 +24,76 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
     private com.smoa.callingsheet.memory.MemoryCallingSheetRepository sheetRows;
 
     @Test
+    void notionCellBundlePreservesExistingCallingHistoryAndManualStatusUntilExplicitlyReturnedToAutomatic() throws Exception {
+        var admin = loggedInAdmin(); var sheet = create(admin, "가상 노션 셀 편집 이력 보존", "R1");
+        String id = sheet.path("id").asText(), path = NOTION + "/items/" + id;
+        admin.patch(BASE + "/items/" + id, Map.of("rowVersion", sheet.path("rowVersion").asLong(), "rounds",
+                java.util.List.of(Map.of("code", "1", "callerEmployeeId", "E-VIRT-1")))).andExpect(status().isOk());
+        post(admin, item(admin,id), "1", "2026-12-16", "10:00", "부재");
+        var history = admin.json(admin.get(path + "/attempts").andExpect(status().isOk()));
+        var page = admin.json(admin.get(NOTION + "/worksheet?q=가상 노션 셀 편집 이력 보존&notion=true")
+                .andExpect(status().isOk())).path("items").get(0);
+        var roundResult = page.path("roundResults").path("1").deepCopy();
+        assertThat(roundResult.path("result").asText()).isEqualTo("부재");
+        var writer = loggedIn(createAccount(createPackage("노션 통합 셀 편집",
+                perms("callingSheetNotion", full(), "callingManage", full()), org("R1", "D1"))));
+        var edits = Map.of("id", id, "rowVersion", page.path("rowVersion").asLong(),
+                "fields", Map.of("callStatus", "담당 확인 완료", "targetName", "가상 노션 셀 편집 후",
+                        "manpikInfo", "첫 약속\n둘째 약속", "notesAppend", "가상 추가 메모"),
+                "rounds", java.util.List.of(Map.of("code", "1", "callerEmployeeId", "E-VIRT-2")));
+        writer.post(NOTION + "/items/with-results", Map.of("items", java.util.List.of(edits)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.resultsSaved").value(0));
+        assertThat(admin.json(admin.get(path + "/attempts").andExpect(status().isOk()))).isEqualTo(history);
+        var edited = admin.json(admin.get(NOTION + "/worksheet?q=가상 노션 셀 편집 후&notion=true")
+                .andExpect(status().isOk())).path("items").get(0);
+        assertThat(edited.path("roundResults").path("1")).isEqualTo(roundResult);
+        assertThat(edited.path("callStatus").asText()).isEqualTo("담당 확인 완료");
+        assertThat(edited.path("rounds").get(0).path("callerEmployeeId").asText()).isEqualTo("E-VIRT-2");
+        writer.patch(path, Map.of("rowVersion", edited.path("rowVersion").asLong(), "rounds",
+                java.util.List.of(Map.of("code", "5", "callerEmployeeId", "E-VIRT-2"))))
+                .andExpect(status().isOk());
+        post(admin, item(admin,id), "2", "2026-12-16", "11:00", "재통화");
+        for (String endpoint : java.util.List.of("/items", "/worksheet", "/stats"))
+            writer.get(NOTION + endpoint + "?q=가상 노션 셀 편집 후&notion=true&callStatus=담당 확인 완료")
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
+        writer.get(NOTION + "/column-values?q=가상 노션 셀 편집 후&notion=true&column=callStatus")
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].value").value("담당 확인 완료"));
+        byte[] bytes = writer.get(NOTION + "/export/items.xlsx?q=가상 노션 셀 편집 후&notion=true")
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray();
+        try (var workbook = new XSSFWorkbook(new ByteArrayInputStream(bytes))) {
+            assertThat(workbook.getSheet("콜링시트").getRow(1).getCell(1).getStringCellValue()).isEqualTo("담당 확인 완료");
+        }
+        var automatic = new LinkedHashMap<String,Object>();
+        automatic.put("rowVersion", item(admin,id).path("rowVersion").asLong()); automatic.put("callStatus", null);
+        writer.patch(path, automatic).andExpect(status().isOk());
+        writer.get(NOTION + "/worksheet?q=가상 노션 셀 편집 후&notion=true").andExpect(status().isOk())
+                .andExpect(jsonPath("$.items[0].callStatus").value("5차"));
+        admin.get(MANAGE + "/page?search=가상 노션 셀 편집").andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2));
+    }
+
+    @Test
+    void notionProtectedFieldInCombinedSaveRejectsCallingAndSheetWritesTogether() throws Exception {
+        var admin = loggedInAdmin(); var sheet = create(admin, "가상 노션 보호 통합 저장", "R1");
+        String id = sheet.path("id").asText();
+        var writer = loggedIn(createAccount(createPackage("노션 보호 통합 권한",
+                perms("callingSheetNotion", full(), "callingManage", full()), org("R1", "D1"))));
+        for (var invalid : Map.<String,Object>of("foundDate", "2026-12-16", "history", java.util.List.of(),
+                "notes", "기존 내용 교체", "applicationRemarks", "비고 교체").entrySet()) {
+            var attempt = new LinkedHashMap<String,Object>(body(sheet, "1", "2026-12-16", "12:00", "부재"));
+            attempt.remove("rowVersion"); attempt.put("action", "create");
+            var row = Map.of("id", id, "rowVersion", sheet.path("rowVersion").asLong(),
+                    "fields", Map.of(invalid.getKey(), invalid.getValue()), "attempts", java.util.List.of(attempt));
+            writer.post(NOTION + "/items/with-results", Map.of("items", java.util.List.of(row)))
+                    .andExpect(status().isBadRequest());
+        }
+        assertThat(item(admin,id).path("rowVersion")).isEqualTo(sheet.path("rowVersion"));
+        writer.get(NOTION + "/items/" + id + "/attempts").andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(0));
+        admin.get(MANAGE + "/page?search=가상 노션 보호 통합 저장").andExpect(jsonPath("$.total").value(0));
+    }
+
+    @Test
     void coordinatorResultDoesNotCreateCallingAndARealNewerAttemptSupersedesIt() throws Exception {
         var admin = loggedInAdmin();
         var sheet = create(admin, "가상 직접 결과", "R1");

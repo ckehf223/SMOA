@@ -37,7 +37,15 @@ public final class CallingSheetAccess {
         if (!scopes.isEmpty()) {
             scopes.put(CallingSheetService.PROGRAM_ID, bound.actionScopes().getOrDefault(NOTION_PROGRAM, Map.of()));
         }
+        var programs = new LinkedHashMap<>(bound.programs());
+        programs.put(CallingSheetService.PROGRAM_ID, bound.programs().get(NOTION_PROGRAM));
         return new AccessGrant(bound.account(), bound.packageId(), bound.packageName(), bound.packageActive(),
-                bound.superAdmin(), permissions, bound.programs(), bound.scope(), scopes);
+                bound.superAdmin(), permissions, programs, bound.scope(), scopes);
+    }
+
+    /** Only the HTTP delegation carries this alias; raw permissions never select edit policy. */
+    public static boolean notion(AccessGrant grant) {
+        var program = grant.programs().get(CallingSheetService.PROGRAM_ID);
+        return program != null && NOTION_PROGRAM.equals(program.programId());
     }
 }

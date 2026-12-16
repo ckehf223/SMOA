@@ -12,13 +12,72 @@
         CASE WHEN <include refid="unseparatedNotionRemarks"/> THEN S.CALLING_NOTE ELSE S.SHEET_MEMO END
     </sql>
 
+    <sql id="displayNotes">
+        COALESCE(JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.notes'),
+            CASE WHEN <include refid="unseparatedNotionRemarks"/> THEN '' ELSE S.CALLING_NOTE END, '')
+    </sql>
+
+    <!-- Display overrides never change identity, authorization or the canonical call join. -->
+    <sql id="displayTargetName">
+        COALESCE(JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.targetName'), S.PERSON_NAME)
+    </sql>
+    <sql id="displayIntroducerName">
+        (CASE WHEN JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits.values.introducerName')
+            THEN COALESCE(JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.introducerName'), '') ELSE S.EMPL_NAME_HAN END)
+    </sql>
+    <sql id="displayRegionCode">
+        (CASE WHEN JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits.values.regionCode')
+            THEN JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.regionCode') ELSE S.ORG_MSTR_CODE END)
+    </sql>
+    <sql id="displayDistrictCode">
+        (CASE WHEN JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits.values.districtCode')
+            THEN JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.districtCode') ELSE S.ORG_CODE END)
+    </sql>
+    <sql id="displaySexCode">
+        (CASE WHEN JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits.values.sexCode')
+            THEN COALESCE(JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.sexCode'), '') ELSE S.SEX_CODE END)
+    </sql>
+    <sql id="displayResidence">
+        (CASE WHEN JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits.values.residence')
+            THEN COALESCE(JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.residence'), '') ELSE S.RESIDENCE END)
+    </sql>
+    <sql id="displayPreferredPlace">
+        (CASE WHEN JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits.values.preferredPlace')
+            THEN COALESCE(JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.preferredPlace'), '') ELSE S.PREFERRED_PLACE END)
+    </sql>
+    <sql id="displayConsultTopic">
+        (CASE WHEN JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits.values.consultTopic')
+            THEN COALESCE(JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.consultTopic'), '') ELSE S.CONSULT_TOPIC END)
+    </sql>
+    <sql id="displayManpikInfo">
+        (CASE WHEN JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits.values.manpikInfo')
+            THEN COALESCE(JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.manpikInfo'), '') ELSE S.MANPIK_INFO END)
+    </sql>
+    <sql id="displayAssignedUserId">
+        (CASE WHEN JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits.values.assignedUserId')
+            THEN JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.assignedUserId') ELSE S.OWNER_USER_ID END)
+    </sql>
+    <sql id="displayManpikConfirmedAt">
+        (CASE WHEN JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits.values.manpikConfirmedAt')
+            THEN REPLACE(LEFT(JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.manpikConfirmedAt'),10),'-','') ELSE S.MANPIK_DATE END)
+    </sql>
+    <sql id="displayPhoneLast4">
+        (CASE WHEN JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits.phone.present')
+            THEN JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.phone.last4') ELSE S.PHONE_LAST4 END)
+    </sql>
+    <sql id="displayAssignedUserName">
+        COALESCE(U.USER_NAME_HAN, JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.assignedUserName'))
+    </sql>
+
     <sql id="ageText">
-        COALESCE(NULLIF(TRIM(S.AGE), ''),
+        (CASE WHEN JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits.values.ageText')
+            THEN COALESCE(JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.ageText'), '')
+            ELSE COALESCE(NULLIF(TRIM(S.AGE), ''),
             CASE WHEN S.BIRTH_DATE BETWEEN '19000101' AND DATE_FORMAT(UTC_TIMESTAMP() + INTERVAL 9 HOUR, '%Y%m%d')
                  THEN CASE WHEN S.APPLICATION_ID IS NOT NULL
                      THEN YEAR(COALESCE(S.APPLIED_DTTM, UTC_TIMESTAMP()) + INTERVAL 9 HOUR) - CAST(LEFT(S.BIRTH_DATE, 4) AS UNSIGNED) + 1
                      ELSE TIMESTAMPDIFF(YEAR, STR_TO_DATE(S.BIRTH_DATE, '%Y%m%d'),
-                       COALESCE(S.APPLIED_DTTM, UTC_TIMESTAMP()) + INTERVAL 9 HOUR) END END, '')
+                       COALESCE(S.APPLIED_DTTM, UTC_TIMESTAMP()) + INTERVAL 9 HOUR) END END, '') END)
     </sql>
 
     <!-- A manual result supersedes the canonical versions seen at entry. A new/edited latest call wins again. -->
@@ -28,6 +87,7 @@
         ) THEN COALESCE(S.CALL_RESULT, '')
         ELSE COALESCE(NULLIF(A.CALL_RESULT_RAW, ''), A.CALL_RESULT, '') END)</sql>
     <sql id="currentStatus">
+        COALESCE(JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.callStatus'),
         <choose>
             <when test="_parameter.containsKey(&quot;f&quot;) and f != null and f.notion">COALESCE(NR.statusLabel, '0차')</when>
             <otherwise>(CASE WHEN A.CALL_ID IS NULL THEN S.CALL_STATUS
@@ -36,33 +96,34 @@
         WHEN A.CALL_SEQ IN ('1','2','3','4','5') THEN CONCAT(A.CALL_SEQ, '차')
         WHEN A.CALL_SEQ = 'EXTRA' THEN '추가회차'
         ELSE COALESCE(NULLIF(A.CALL_SEQ_NAME,''), A.CALL_SEQ) END)</otherwise>
-        </choose>
+        </choose>)
     </sql>
 
     <sql id="columns">
+        COALESCE(S.ORG_MSTR_CODE, '') AS securityRegionCode, COALESCE(S.ORG_CODE, '') AS securityDistrictCode,
         S.SHEET_ID AS id, S.PERSON_ID AS targetId, <include refid="currentStatus"/> AS callStatus,
         <include refid="currentResult"/> AS callResult,
         DATE_FORMAT(STR_TO_DATE(S.FIND_DATE, '%Y%m%d'), '%Y-%m-%d') AS foundDate,
-        S.PERSON_NAME AS targetName, S.EMPL_ID AS introducerId,
-        COALESCE(S.EMPL_NAME_HAN, '') AS introducerName, S.ORG_MSTR_CODE AS regionCode,
-        S.ORG_CODE AS districtCode,
-        CASE S.SEX_CODE WHEN 'MM' THEN '남' WHEN 'FM' THEN '여' ELSE COALESCE(S.SEX_CODE, '') END AS sexCode,
+        <include refid="displayTargetName"/> AS targetName, S.EMPL_ID AS introducerId,
+        COALESCE(<include refid="displayIntroducerName"/>, '') AS introducerName, <include refid="displayRegionCode"/> AS regionCode,
+        <include refid="displayDistrictCode"/> AS districtCode,
+        CASE <include refid="displaySexCode"/> WHEN 'MM' THEN '남' WHEN 'FM' THEN '여' ELSE COALESCE(<include refid="displaySexCode"/>, '') END AS sexCode,
         <include refid="ageText"/> AS ageText,
-        COALESCE(S.RESIDENCE, '') AS residence, COALESCE(S.PREFERRED_PLACE, '') AS preferredPlace,
-        COALESCE(CASE WHEN <include refid="unseparatedNotionRemarks"/> THEN '' ELSE S.CALLING_NOTE END, '') AS notes,
+        COALESCE(<include refid="displayResidence"/>, '') AS residence, COALESCE(<include refid="displayPreferredPlace"/>, '') AS preferredPlace,
+        <include refid="displayNotes"/> AS notes,
         <include refid="remarks"/> AS applicationRemarks,
-        COALESCE(S.CONSULT_TOPIC, '') AS consultTopic,
-        DATE_FORMAT(STR_TO_DATE(S.MANPIK_DATE, '%Y%m%d'), '%Y-%m-%d') AS manpikConfirmedAt,
-        COALESCE(S.MANPIK_INFO, '') AS manpikInfo, S.OWNER_USER_ID AS assignedUserId,
-        COALESCE(U.USER_NAME_HAN, '') AS assignedUserName,
-        S.PHONE_LAST4 AS phoneLast4, S.ROW_VERSION AS rowVersion,
+        COALESCE(<include refid="displayConsultTopic"/>, '') AS consultTopic,
+        DATE_FORMAT(STR_TO_DATE(<include refid="displayManpikConfirmedAt"/>, '%Y%m%d'), '%Y-%m-%d') AS manpikConfirmedAt,
+        COALESCE(<include refid="displayManpikInfo"/>, '') AS manpikInfo, <include refid="displayAssignedUserId"/> AS assignedUserId,
+        COALESCE(<include refid="displayAssignedUserName"/>, '') AS assignedUserName,
+        <include refid="displayPhoneLast4"/> AS phoneLast4, S.ROW_VERSION AS rowVersion,
         (COALESCE(JSON_VALUE(S.SOURCE_ENC,'$.f._dailyDeletion.status'),'') = 'TRASHED') AS deleted,
         DATE_FORMAT(COALESCE(S.APPLIED_DTTM, S.SYS_RUSR_DTTM), '%Y-%m-%dT%H:%i:%sZ') AS createdAt,
         DATE_FORMAT(S.SYS_MUSR_DTTM, '%Y-%m-%dT%H:%i:%sZ') AS updatedAt
     </sql>
 
     <sql id="fromSheets">
-        FROM CALLING_SHEET S LEFT JOIN USERMSTR U ON U.USER_ID = S.OWNER_USER_ID
+        FROM CALLING_SHEET S LEFT JOIN USERMSTR U ON U.USER_ID = <include refid="displayAssignedUserId"/>
         <if test="_parameter.containsKey(&quot;f&quot;) and f != null and f.notion">
             LEFT JOIN (
                 SELECT SHEET_ID, CONCAT(MAX(CALL_SEQ), '차') AS statusLabel
@@ -119,24 +180,24 @@
     <!-- Column keys are an allow-list; all selected values and round codes are bound parameters. -->
     <sql id="columnValue">
         COALESCE(<choose>
-            <when test="column.key == 'targetName'">S.PERSON_NAME</when>
-            <when test="column.key == 'phone'">S.PHONE_LAST4</when>
+            <when test="column.key == 'targetName'"><include refid="displayTargetName"/></when>
+            <when test="column.key == 'phone'"><include refid="displayPhoneLast4"/></when>
             <when test="column.key == 'callStatus'">CASE WHEN <include refid="currentStatus"/> IN ('NEW','신규','0차') THEN 'NEW' ELSE <include refid="currentStatus"/> END</when>
             <when test="column.key == 'callResult'"><include refid="currentResult"/></when>
-            <when test="column.key == 'district'">CONCAT(S.ORG_MSTR_CODE, CHAR(31), S.ORG_CODE)</when>
-            <when test="column.key == 'introducerName'">S.EMPL_NAME_HAN</when>
+            <when test="column.key == 'district'">CONCAT(<include refid="displayRegionCode"/>, CHAR(31), <include refid="displayDistrictCode"/>)</when>
+            <when test="column.key == 'introducerName'"><include refid="displayIntroducerName"/></when>
             <when test="column.key == 'foundDate'">DATE_FORMAT(STR_TO_DATE(S.FIND_DATE,'%Y%m%d'),'%Y-%m-%d')</when>
-            <when test="column.key == 'manpikConfirmedAt'">DATE_FORMAT(STR_TO_DATE(S.MANPIK_DATE,'%Y%m%d'),'%Y-%m-%d')</when>
-            <when test="column.key == 'assignedUserName'">U.USER_NAME_HAN</when>
-            <when test="column.key == 'sexCode'">CASE S.SEX_CODE WHEN 'MM' THEN '남' WHEN 'FM' THEN '여' ELSE S.SEX_CODE END</when>
+            <when test="column.key == 'manpikConfirmedAt'">DATE_FORMAT(STR_TO_DATE(<include refid="displayManpikConfirmedAt"/>,'%Y%m%d'),'%Y-%m-%d')</when>
+            <when test="column.key == 'assignedUserName'"><include refid="displayAssignedUserName"/></when>
+            <when test="column.key == 'sexCode'">CASE <include refid="displaySexCode"/> WHEN 'MM' THEN '남' WHEN 'FM' THEN '여' ELSE <include refid="displaySexCode"/> END</when>
             <when test="column.key == 'ageText'"><include refid="ageText"/></when>
-            <when test="column.key == 'residence'">S.RESIDENCE</when>
-            <when test="column.key == 'preferredPlace'">S.PREFERRED_PLACE</when>
-            <when test="column.key == 'consultTopic'">S.CONSULT_TOPIC</when>
+            <when test="column.key == 'residence'"><include refid="displayResidence"/></when>
+            <when test="column.key == 'preferredPlace'"><include refid="displayPreferredPlace"/></when>
+            <when test="column.key == 'consultTopic'"><include refid="displayConsultTopic"/></when>
             <when test="column.key == 'notes'">CONCAT_WS(CHAR(10), NULLIF(TRIM(<include refid="remarks"/>), ''),
-                CASE WHEN <include refid="unseparatedNotionRemarks"/> OR COALESCE(TRIM(<include refid="remarks"/>),'') = TRIM(COALESCE(S.CALLING_NOTE,''))
-                    THEN NULL ELSE NULLIF(S.CALLING_NOTE,'') END)</when>
-            <when test="column.key == 'manpikInfo'">S.MANPIK_INFO</when>
+                CASE WHEN COALESCE(TRIM(<include refid="remarks"/>),'') = TRIM(<include refid="displayNotes"/>)
+                    THEN NULL ELSE NULLIF(<include refid="displayNotes"/>,'') END)</when>
+            <when test="column.key == 'manpikInfo'"><include refid="displayManpikInfo"/></when>
             <when test="column.roundCode != null">(SELECT R.CALL_USER_NAME FROM CALLING_ASSIGN R WHERE R.SHEET_ID=S.SHEET_ID AND R.CALL_SEQ=#{column.roundCode} LIMIT 1)</when>
             <otherwise>NULL</otherwise>
         </choose>, '')
@@ -149,10 +210,10 @@
         <if test="f.notion">
             AND JSON_VALUE(S.SOURCE_ENC,'$.f._notionImport.duplicateOf') IS NULL
         </if>
-        <if test="f.targetNameLike != null">AND S.PERSON_NAME LIKE #{f.targetNameLike} ESCAPE '!'</if>
-        <if test="f.introducerNameLike != null">AND S.EMPL_NAME_HAN LIKE #{f.introducerNameLike} ESCAPE '!'</if>
+        <if test="f.targetNameLike != null">AND <include refid="displayTargetName"/> LIKE #{f.targetNameLike} ESCAPE '!'</if>
+        <if test="f.introducerNameLike != null">AND <include refid="displayIntroducerName"/> LIKE #{f.introducerNameLike} ESCAPE '!'</if>
         <if test="f.regionCode != null">
-          AND S.ORG_MSTR_CODE = #{f.regionCode} AND S.ORG_CODE = #{f.districtCode}
+          AND <include refid="displayRegionCode"/> = #{f.regionCode} AND <include refid="displayDistrictCode"/> = #{f.districtCode}
         </if>
         <choose>
             <when test="f.callStatus == 'NEW'">
@@ -164,7 +225,7 @@
         <if test="f.foundFrom != null"> AND S.FIND_DATE &gt;= DATE_FORMAT(#{f.foundFrom}, '%Y%m%d') </if>
         <if test="f.foundTo != null"> AND S.FIND_DATE &lt;= DATE_FORMAT(#{f.foundTo}, '%Y%m%d') </if>
         <if test="f.createdFrom != null"> AND COALESCE(S.APPLIED_DTTM, S.SYS_RUSR_DTTM) &gt;= #{f.createdFrom} </if>
-        <if test="f.assignedUserId != null"> AND S.OWNER_USER_ID = #{f.assignedUserId} </if>
+        <if test="f.assignedUserId != null"> AND <include refid="displayAssignedUserId"/> = #{f.assignedUserId} </if>
         <if test="f.assignmentActive">
             AND EXISTS (SELECT 1 FROM CALLING_ASSIGN M WHERE M.SHEET_ID=S.SHEET_ID
                 <if test="f.roundCode != null">AND M.CALL_SEQ=#{f.roundCode}</if>
@@ -178,19 +239,19 @@
             )
         </if>
         <choose>
-            <when test="f.assigned == 'any'"> AND S.OWNER_USER_ID IS NOT NULL </when>
-            <when test="f.assigned == 'none'"> AND S.OWNER_USER_ID IS NULL </when>
+            <when test="f.assigned == 'any'"> AND <include refid="displayAssignedUserId"/> IS NOT NULL </when>
+            <when test="f.assigned == 'none'"> AND <include refid="displayAssignedUserId"/> IS NULL </when>
         </choose>
         <choose>
-            <when test="f.manpik == 'any'"> AND S.MANPIK_DATE IS NOT NULL </when>
-            <when test="f.manpik == 'none'"> AND S.MANPIK_DATE IS NULL </when>
+            <when test="f.manpik == 'any'"> AND <include refid="displayManpikConfirmedAt"/> IS NOT NULL </when>
+            <when test="f.manpik == 'none'"> AND <include refid="displayManpikConfirmedAt"/> IS NULL </when>
         </choose>
         <if test="f.roundCode != null">
             AND <if test="f.roundState == 'none'"> NOT </if> EXISTS (
                 SELECT 1 FROM CALLING_ASSIGN R WHERE R.SHEET_ID = S.SHEET_ID AND R.CALL_SEQ = #{f.roundCode}
             )
         </if>
-        <if test="f.phoneLast4 != null"> AND S.PHONE_LAST4 = #{f.phoneLast4} </if>
+        <if test="f.phoneLast4 != null"> AND <include refid="displayPhoneLast4"/> = #{f.phoneLast4} </if>
         <foreach collection="f.columns" item="column" nullable="true">
             <choose>
                 <when test="!column.choices.isEmpty()">
@@ -210,28 +271,28 @@
         </if>
         <if test="f.qLike != null">
             AND (
-                S.PERSON_NAME LIKE #{f.qLike} ESCAPE '!'
-                OR S.EMPL_NAME_HAN LIKE #{f.qLike} ESCAPE '!'
-                OR S.RESIDENCE LIKE #{f.qLike} ESCAPE '!'
-                OR S.PREFERRED_PLACE LIKE #{f.qLike} ESCAPE '!'
-                OR S.CALLING_NOTE LIKE #{f.qLike} ESCAPE '!'
+                <include refid="displayTargetName"/> LIKE #{f.qLike} ESCAPE '!'
+                OR <include refid="displayIntroducerName"/> LIKE #{f.qLike} ESCAPE '!'
+                OR <include refid="displayResidence"/> LIKE #{f.qLike} ESCAPE '!'
+                OR <include refid="displayPreferredPlace"/> LIKE #{f.qLike} ESCAPE '!'
+                OR <include refid="displayNotes"/> LIKE #{f.qLike} ESCAPE '!'
                 OR (<include refid="remarks"/>) LIKE #{f.qLike} ESCAPE '!'
-                OR S.CONSULT_TOPIC LIKE #{f.qLike} ESCAPE '!'
+                OR <include refid="displayConsultTopic"/> LIKE #{f.qLike} ESCAPE '!'
                 OR <include refid="currentStatus"/> LIKE #{f.qLike} ESCAPE '!'
                 OR <include refid="currentResult"/> LIKE #{f.qLike} ESCAPE '!'
                 <if test="f.notion">
                     OR DATE_FORMAT(STR_TO_DATE(S.FIND_DATE,'%Y%m%d'),'%Y-%m-%d') LIKE #{f.qLike} ESCAPE '!'
-                    OR DATE_FORMAT(STR_TO_DATE(S.MANPIK_DATE,'%Y%m%d'),'%Y-%m-%d') LIKE #{f.qLike} ESCAPE '!'
+                    OR DATE_FORMAT(STR_TO_DATE(<include refid="displayManpikConfirmedAt"/>,'%Y%m%d'),'%Y-%m-%d') LIKE #{f.qLike} ESCAPE '!'
                     OR (<include refid="ageText"/>) LIKE #{f.qLike} ESCAPE '!'
-                    OR (CASE S.SEX_CODE WHEN 'MM' THEN '남' WHEN 'FM' THEN '여' ELSE S.SEX_CODE END) LIKE #{f.qLike} ESCAPE '!'
+                    OR (CASE <include refid="displaySexCode"/> WHEN 'MM' THEN '남' WHEN 'FM' THEN '여' ELSE <include refid="displaySexCode"/> END) LIKE #{f.qLike} ESCAPE '!'
                 </if>
-                OR U.USER_NAME_HAN LIKE #{f.qLike} ESCAPE '!'
-                OR S.MANPIK_INFO LIKE #{f.qLike} ESCAPE '!'
+                OR <include refid="displayAssignedUserName"/> LIKE #{f.qLike} ESCAPE '!'
+                OR <include refid="displayManpikInfo"/> LIKE #{f.qLike} ESCAPE '!'
                 OR EXISTS (
                     SELECT 1 FROM CALLING_ASSIGN R WHERE R.SHEET_ID = S.SHEET_ID
                        AND R.CALL_USER_NAME LIKE #{f.qLike} ESCAPE '!'
                 )
-                <if test="f.qLast4 != null"> OR S.PHONE_LAST4 = #{f.qLast4} </if>
+                <if test="f.qLast4 != null"> OR <include refid="displayPhoneLast4"/> = #{f.qLast4} </if>
             )
         </if>
     </sql>
@@ -261,7 +322,8 @@
     <sql id="direction"><choose><when test="f.desc">DESC</when><otherwise>ASC</otherwise></choose></sql>
 
     <select id="selectSheets" resultType="map">
-        SELECT <include refid="columns"/>
+        SELECT <include refid="columns"/>,
+               CASE WHEN JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits') THEN S.SOURCE_ENC END AS sourceEnc
         <include refid="fromSheets"/>
         <include refid="filters"/>
          ORDER BY
@@ -272,16 +334,16 @@
                     <when test="sortEntry.key == 'id'">S.SHEET_ID</when>
                     <when test="sortEntry.key == 'callStatus'"><include refid="currentStatus"/></when>
                     <when test="sortEntry.key == 'callResult'"><include refid="currentResult"/></when>
-                    <when test="sortEntry.key == 'targetName'">S.PERSON_NAME</when>
-                    <when test="sortEntry.key == 'introducerName'">S.EMPL_NAME_HAN</when>
+                    <when test="sortEntry.key == 'targetName'"><include refid="displayTargetName"/></when>
+                    <when test="sortEntry.key == 'introducerName'"><include refid="displayIntroducerName"/></when>
                     <when test="sortEntry.key == 'district'">
-                        S.ORG_MSTR_CODE <include refid="multiDirection"/>,
-                        REGEXP_REPLACE(S.ORG_CODE, '[0-9]+$', '') <include refid="multiDirection"/>,
-                        CAST(NULLIF(REGEXP_SUBSTR(S.ORG_CODE, '[0-9]+$'), '') AS DECIMAL(65, 0)) <include refid="multiDirection"/>,
-                        S.ORG_CODE
+                        <include refid="displayRegionCode"/> <include refid="multiDirection"/>,
+                        REGEXP_REPLACE(<include refid="displayDistrictCode"/>, '[0-9]+$', '') <include refid="multiDirection"/>,
+                        CAST(NULLIF(REGEXP_SUBSTR(<include refid="displayDistrictCode"/>, '[0-9]+$'), '') AS DECIMAL(65, 0)) <include refid="multiDirection"/>,
+                        <include refid="displayDistrictCode"/>
                     </when>
-                    <when test="sortEntry.key == 'manpikConfirmedAt'">S.MANPIK_DATE</when>
-                    <when test="sortEntry.key == 'assignedUserName'">U.USER_NAME_HAN</when>
+                    <when test="sortEntry.key == 'manpikConfirmedAt'"><include refid="displayManpikConfirmedAt"/></when>
+                    <when test="sortEntry.key == 'assignedUserName'"><include refid="displayAssignedUserName"/></when>
                     <when test="sortEntry.key == 'createdAt'">COALESCE(S.APPLIED_DTTM, S.SYS_RUSR_DTTM)</when>
                     <when test="sortEntry.key == 'updatedAt'">S.SYS_MUSR_DTTM</when>
                     <otherwise>S.FIND_DATE</otherwise>
@@ -294,16 +356,16 @@
             <when test="f.sort == 'id'">S.SHEET_ID</when>
             <when test="f.sort == 'callStatus'"><include refid="currentStatus"/></when>
             <when test="f.sort == 'callResult'"><include refid="currentResult"/></when>
-            <when test="f.sort == 'targetName'">S.PERSON_NAME</when>
-            <when test="f.sort == 'introducerName'">S.EMPL_NAME_HAN</when>
+            <when test="f.sort == 'targetName'"><include refid="displayTargetName"/></when>
+            <when test="f.sort == 'introducerName'"><include refid="displayIntroducerName"/></when>
             <when test="f.sort == 'district'">
-                S.ORG_MSTR_CODE <include refid="direction"/>,
-                REGEXP_REPLACE(S.ORG_CODE, '[0-9]+$', '') <include refid="direction"/>,
-                CAST(NULLIF(REGEXP_SUBSTR(S.ORG_CODE, '[0-9]+$'), '') AS DECIMAL(65, 0)) <include refid="direction"/>,
-                S.ORG_CODE
+                <include refid="displayRegionCode"/> <include refid="direction"/>,
+                REGEXP_REPLACE(<include refid="displayDistrictCode"/>, '[0-9]+$', '') <include refid="direction"/>,
+                CAST(NULLIF(REGEXP_SUBSTR(<include refid="displayDistrictCode"/>, '[0-9]+$'), '') AS DECIMAL(65, 0)) <include refid="direction"/>,
+                <include refid="displayDistrictCode"/>
             </when>
-            <when test="f.sort == 'manpikConfirmedAt'">S.MANPIK_DATE</when>
-            <when test="f.sort == 'assignedUserName'">U.USER_NAME_HAN</when>
+            <when test="f.sort == 'manpikConfirmedAt'"><include refid="displayManpikConfirmedAt"/></when>
+            <when test="f.sort == 'assignedUserName'"><include refid="displayAssignedUserName"/></when>
             <when test="f.sort == 'createdAt'">COALESCE(S.APPLIED_DTTM, S.SYS_RUSR_DTTM)</when>
             <when test="f.sort == 'updatedAt'">S.SYS_MUSR_DTTM</when>
             <otherwise>S.FIND_DATE</otherwise>
@@ -408,8 +470,8 @@
     </select>
 
     <select id="selectStatsSummary" resultType="map">
-        SELECT COUNT(*) AS total, COUNT(CASE WHEN S.OWNER_USER_ID IS NULL THEN 1 END) AS unassigned,
-               COUNT(S.MANPIK_DATE) AS manpik
+        SELECT COUNT(*) AS total, COUNT(CASE WHEN <include refid="displayAssignedUserId"/> IS NULL THEN 1 END) AS unassigned,
+               COUNT(<include refid="displayManpikConfirmedAt"/>) AS manpik
         <include refid="fromSheets"/> <include refid="filters"/>
     </select>
 
@@ -426,9 +488,9 @@
     </select>
 
     <select id="selectStatsByDistrict" resultType="map">
-        SELECT S.ORG_MSTR_CODE AS regionCode, S.ORG_CODE AS districtCode, COUNT(*) AS cnt
+        SELECT <include refid="displayRegionCode"/> AS regionCode, <include refid="displayDistrictCode"/> AS districtCode, COUNT(*) AS cnt
         <include refid="fromSheets"/> <include refid="filters"/>
-        GROUP BY S.ORG_MSTR_CODE, S.ORG_CODE ORDER BY cnt DESC, regionCode, districtCode
+        GROUP BY <include refid="displayRegionCode"/>, <include refid="displayDistrictCode"/> ORDER BY cnt DESC, regionCode, districtCode
     </select>
 
     <update id="updateSheet">
