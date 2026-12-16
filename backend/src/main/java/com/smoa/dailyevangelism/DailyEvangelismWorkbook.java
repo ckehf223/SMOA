@@ -448,7 +448,7 @@ final class DailyEvangelismWorkbook {
             boolean later = finalized && selected.hasLaterMilestone(row,change.date());
             if (!later) {
                 describe(selected, row, district, change);
-                if (details.containsKey(change)) addDetails(selected,row,details.get(change),finalized,stage);
+                if (details.containsKey(change)) addDetails(selected,row,details.get(change),finalized,stage,sameBokshinGroup(change));
             }
             if (metadataOnly) {
                 if(rollback && !later) selected.put(row,"현재단계",stage);
@@ -471,6 +471,10 @@ final class DailyEvangelismWorkbook {
     }
 
     private static void addDetails(Table table,Row row,Map<String,String> fields,boolean finalized,String stage) {
+        addDetails(table,row,fields,finalized,stage,false);
+    }
+
+    private static void addDetails(Table table,Row row,Map<String,String> fields,boolean finalized,String stage,boolean preserveBokshin) {
         // Existing cumulative workbooks own their descriptive cells. A daily report updates
         // stage dates; it must not replace a manually registered address, classification or teacher.
         if (table.isNew(row)) for(String field:List.of("도구","성별","나이","거주지","찾기장소","찾기시간"))
@@ -482,6 +486,10 @@ final class DailyEvangelismWorkbook {
                 if (!fields.containsKey(milestone)) continue;
                 var value=DailyEvangelismRules.storedDate(fields.get(milestone).replace("-",""));
                 if (value==null && !fields.get(milestone).isBlank()) throw invalidWorkbook();
+                if (preserveBokshin && "복음방".equals(milestone)) {
+                    if(value!=null)table.putIfBlank(row,milestone,value);
+                    continue;
+                }
                 if (value==null) table.clear(row,milestone);
                 else table.put(row,milestone,value);
             }
@@ -579,7 +587,13 @@ final class DailyEvangelismWorkbook {
         if (!table.hasLaterMilestone(row, change.date())) table.put(row, "현재단계", stage);
         table.putIfBlank(row, "찾B", change.findDate());
         // Confirmed changes carry the authoritative milestone, including date corrections.
-        table.put(row, stage, "찾B".equals(stage) && change.findDate() != null ? change.findDate() : change.date());
+        if (!sameBokshinGroup(change))
+            table.put(row, stage, "찾B".equals(stage) && change.findDate() != null ? change.findDate() : change.date());
+    }
+
+    private static boolean sameBokshinGroup(Change change) {
+        return "복음방".equals(canonicalStage(DailyEvangelismRules.displayStage(change.fromStage())))
+                && "복음방".equals(canonicalStage(DailyEvangelismRules.displayStage(change.toStage())));
     }
 
     private static void warn(List<String> warnings, Change change, String reason) {

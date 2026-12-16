@@ -17,6 +17,8 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.web.cors.CorsConfiguration;
+import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smoa.common.ApiError;
@@ -33,9 +35,16 @@ class YeobeakIntakeSecurity {
     @Order(1)
     SecurityFilterChain yeobeakIntakeFilterChain(HttpSecurity http, ObjectMapper json,
             @Value("${SMOA_APPLICATION_TOKEN:}") String token) throws Exception {
-        http.securityMatcher(request -> HttpMethod.POST.matches(request.getMethod())
+        var cors=new CorsConfiguration();
+        cors.setAllowedOrigins(YeobeakBrowserDelivery.ORIGINS);
+        cors.setAllowedMethods(java.util.List.of("POST","OPTIONS"));
+        cors.setAllowedHeaders(java.util.List.of("Authorization","Content-Type"));
+        cors.setAllowCredentials(false);
+        cors.setMaxAge(600L);
+        var source=new UrlBasedCorsConfigurationSource();source.registerCorsConfiguration(PATH,cors);
+        http.securityMatcher(request -> (HttpMethod.POST.matches(request.getMethod()) || HttpMethod.OPTIONS.matches(request.getMethod()))
                         && (request.getContextPath() + PATH).equals(request.getRequestURI()))
-                .cors(AbstractHttpConfigurer::disable)
+                .cors(config -> config.configurationSource(source))
                 .csrf(AbstractHttpConfigurer::disable)
                 .httpBasic(AbstractHttpConfigurer::disable)
                 .requestCache(AbstractHttpConfigurer::disable)
@@ -58,6 +67,8 @@ class YeobeakIntakeSecurity {
         var headers = Collections.list(request.getHeaders(HttpHeaders.AUTHORIZATION));
         if (headers.size() != 1) return false;
         String header = headers.getFirst();
+        // Signature and body validation happens before deserialization in the controller.
+        if(YeobeakBrowserDelivery.candidate(header,request.getHeader(HttpHeaders.ORIGIN)))return true;
         return header.regionMatches(true, 0, "Bearer ", 0, 7)
                 && MessageDigest.isEqual(token.getBytes(StandardCharsets.UTF_8),
                         header.substring(7).getBytes(StandardCharsets.UTF_8));

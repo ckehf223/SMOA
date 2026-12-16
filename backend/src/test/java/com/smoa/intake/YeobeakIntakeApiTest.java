@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.cookie;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -106,6 +107,53 @@ class YeobeakIntakeApiTest {
         mvc.perform(post(YeobeakIntakeSecurity.PATH).contentType(MediaType.APPLICATION_JSON)
                 .header(HttpHeaders.AUTHORIZATION, BEARER).content("{\"answers\":null,\"answers\":null}"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_APPLICATION"));
+        verifyNoInteractions(service);
+    }
+
+    private static String browserToken(String body,String origin,long expires) throws Exception {
+        String hash=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(body.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        var mac=javax.crypto.Mac.getInstance("HmacSHA256");
+        mac.init(new javax.crypto.spec.SecretKeySpec("synthetic-yeobeak-fixture".getBytes(java.nio.charset.StandardCharsets.UTF_8),"HmacSHA256"));
+        byte[] signature=mac.doFinal(("SMOA-YEOBAEK-BROWSER-v1\n"+origin+"\n"+expires+"\n"+hash).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return "Yeobeak "+expires+"."+java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(signature);
+    }
+
+    @Test void browserDeliveryAllowsOnlyTheHomepageOriginsAndDoesNotUseSessionCookies() throws Exception {
+        for(String origin:YeobeakBrowserDelivery.ORIGINS) {
+            mvc.perform(options(YeobeakIntakeSecurity.PATH).header("Origin",origin)
+                    .header("Access-Control-Request-Method","POST").header("Access-Control-Request-Headers","authorization,content-type"))
+                    .andExpect(status().isOk()).andExpect(header().string("Access-Control-Allow-Origin",origin))
+                    .andExpect(header().doesNotExist("Access-Control-Allow-Credentials"));
+        }
+        mvc.perform(options(YeobeakIntakeSecurity.PATH).header("Origin","https://outside.example")
+                .header("Access-Control-Request-Method","POST")).andExpect(status().isForbidden());
+        verifyNoInteractions(service);
+    }
+
+    @Test void aShortLivedSignatureAcceptsOnlyItsExactBodyAndOrigin() throws Exception {
+        String origin="https://yeo-baek.co.kr",id=YeobeakIntakeServiceTest.ID;
+        String body=json.writeValueAsString(YeobeakIntakeServiceTest.request(YeobeakIntakeServiceTest.VERSION));
+        long expires=java.time.Instant.now().getEpochSecond()+120;
+        when(service.accept(any(),anyString())).thenReturn(new YeobeakIntakeService.Accepted(id,true));
+        mvc.perform(post(YeobeakIntakeSecurity.PATH).header("Origin",origin)
+                .header("Authorization",browserToken(body,origin,expires)).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.applicationId").value(id))
+                .andExpect(header().string("Access-Control-Allow-Origin",origin)).andExpect(cookie().doesNotExist("JSESSIONID"));
+        reset(service);
+        for(String changed:java.util.List.of(body+" ",body.replace(id,"11111111-1111-4111-8111-111111111111"))) {
+            mvc.perform(post(YeobeakIntakeSecurity.PATH).header("Origin",origin)
+                    .header("Authorization",browserToken(body,origin,expires)).contentType(MediaType.APPLICATION_JSON).content(changed))
+                    .andExpect(status().isUnauthorized());
+        }
+        mvc.perform(post(YeobeakIntakeSecurity.PATH).header("Origin","https://www.yeo-baek.co.kr")
+                .header("Authorization",browserToken(body,origin,expires)).contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isUnauthorized());
+        for(long expiry:java.util.List.of(expires-300,expires+3600)) {
+            mvc.perform(post(YeobeakIntakeSecurity.PATH).header("Origin",origin)
+                    .header("Authorization",browserToken(body,origin,expiry)).contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isUnauthorized());
+        }
         verifyNoInteractions(service);
     }
 }
