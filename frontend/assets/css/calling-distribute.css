@@ -1,0 +1,83 @@
+/* 콜링 배분: 팀장 배분과 콜링자 처리 화면. 모바일 320px부터 한 열로 읽힌다. */
+.calling-distribute { display: grid; gap: 12px; min-width: 0; }
+.calling-distribute .cd-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); overflow-x: auto; }
+.calling-distribute .cd-tab { border: 0; border-bottom: 3px solid transparent; background: none; color: var(--muted); font: inherit; font-weight: 700; padding: 10px 12px; cursor: pointer; white-space: nowrap; }
+.calling-distribute .cd-tab[aria-selected="true"] { color: var(--primary); border-bottom-color: var(--primary); }
+.calling-distribute .cd-body { min-width: 0; }
+.calling-distribute .cd-help { margin: 0 0 10px; }
+.calling-distribute .cd-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 10px; }
+.calling-distribute .cd-filters .field { margin: 0; min-width: 140px; }
+.calling-distribute .cd-filters .cd-grow { flex: 1 1 180px; }
+.calling-distribute .cd-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 8px; }
+.calling-distribute .cd-chip { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 999px; padding: 6px 12px; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.calling-distribute .cd-chip[aria-pressed="true"] { border-color: var(--primary); color: var(--primary); background: var(--design-rate-tint, var(--ok-bg)); }
+.calling-distribute .cd-check { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; }
+.calling-distribute .cd-list-head { padding: 6px 2px; }
+.calling-distribute .cd-rows { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); }
+.calling-distribute .cd-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-top: 1px solid var(--line); min-width: 0; }
+.calling-distribute .cd-row:first-child { border-top: 0; }
+.calling-distribute .cd-row.is-excluded { opacity: .55; }
+.calling-distribute .cd-row.is-done { background: color-mix(in srgb, var(--ok-bg) 55%, transparent); }
+.calling-distribute .cd-row-main, .calling-distribute .cd-row-open { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; }
+.calling-distribute .cd-row-open { border: 0; background: none; color: inherit; font: inherit; text-align: left; padding: 4px 0; cursor: pointer; min-height: 44px; }
+.calling-distribute .cd-row-text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.calling-distribute .cd-row-text small { color: var(--muted); overflow-wrap: anywhere; }
+.calling-distribute .cd-row select { max-width: 45%; }
+.calling-distribute .cd-tag, .calling-distribute .cd-round { flex: none; border-radius: 6px; padding: 2px 7px; font-size: 11px; font-weight: 700; border: 1px solid var(--line); }
+.calling-distribute .cd-tag-new { color: var(--primary); border-color: var(--primary); }
+.calling-distribute .cd-tag-next { color: var(--ok); border-color: var(--ok); }
+.calling-distribute .cd-tag-pending { color: var(--warn); border-color: var(--warn); background: var(--warn-bg); }
+.calling-distribute .cd-tag-excluded { color: var(--muted); }
+.calling-distribute .cd-tag-done { color: var(--ok); background: var(--ok-bg); border-color: transparent; }
+.calling-distribute .cd-team, .calling-distribute .cd-progress { margin-top: 12px; padding: 12px; }
+.calling-distribute .cd-team h3, .calling-distribute .cd-preview h3 { margin: 0 0 4px; font-size: 15px; }
+.calling-distribute .cd-people { display: grid; gap: 6px; margin: 8px 0; }
+.calling-distribute .cd-person { display: grid; grid-template-columns: minmax(60px, 1fr) auto 76px auto; gap: 8px; align-items: center; }
+.calling-distribute .cd-person small { color: var(--muted); }
+.calling-distribute .cd-person input { width: 76px; }
+.calling-distribute .cd-preview { margin-top: 12px; }
+.calling-distribute .cd-summary { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+.calling-distribute .cd-summary-item { display: grid; gap: 2px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); min-width: 110px; }
+.calling-distribute .cd-summary-item small { color: var(--muted); }
+.calling-distribute .cd-sticky { position: sticky; bottom: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 10px; margin-top: 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); box-shadow: 0 -4px 12px rgb(0 0 0 / 8%); }
+.calling-distribute .cd-sticky-count { font-weight: 700; }
+.calling-distribute .cd-sticky-actions { display: flex; gap: 6px; }
+.calling-distribute .cd-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 8px 0; }
+.calling-distribute .cd-kpis > div { display: grid; gap: 2px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); text-align: center; }
+.calling-distribute .cd-kpis small { color: var(--muted); }
+.calling-distribute .cd-kpis strong { font-size: 20px; }
+.calling-distribute .cd-bar { display: inline-block; flex: 1; height: 8px; min-width: 60px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.calling-distribute .cd-bar > span { display: block; height: 100%; background: var(--primary); }
+.calling-distribute .cd-bar-wide { display: block; width: 100%; margin-bottom: 10px; }
+.calling-distribute .cd-progress summary { display: flex; align-items: center; gap: 10px; cursor: pointer; }
+.calling-distribute .cd-progress-num { color: var(--muted); font-size: 12px; white-space: nowrap; }
+.calling-distribute .cd-move { display: flex; gap: 6px; margin: 10px 0; }
+.calling-distribute .cd-me { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; }
+.calling-distribute .cd-me-name { font-size: 15px; }
+.calling-distribute .cd-dialog { width: min(560px, calc(100vw - 16px)); max-height: calc(100dvh - 16px); overflow: auto; padding: 14px; }
+.calling-distribute .cd-dialog-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+.calling-distribute .cd-dialog-head h3 { margin: 0; }
+.calling-distribute .cd-dialog-head small { color: var(--muted); }
+.calling-distribute .cd-phones { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.calling-distribute .cd-call { min-height: 46px; font-size: 15px; text-decoration: none; }
+.calling-distribute .cd-info { display: grid; grid-template-columns: max-content 1fr; gap: 4px 10px; margin: 8px 0; font-size: 13px; }
+.calling-distribute .cd-info dt { color: var(--muted); }
+.calling-distribute .cd-info dd { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.calling-distribute .cd-history { margin: 8px 0; font-size: 13px; }
+.calling-distribute .cd-dialog h4 { margin: 12px 0 6px; }
+.calling-distribute .cd-results { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; }
+.calling-distribute .cd-result { min-height: 44px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; font-weight: 600; cursor: pointer; padding: 6px; }
+.calling-distribute .cd-result[aria-pressed="true"] { border-color: var(--primary); background: var(--primary); color: var(--primary-text); }
+.calling-distribute .cd-inline { display: flex; gap: 8px; margin-top: 8px; }
+.calling-distribute .cd-dialog textarea { width: 100%; }
+.calling-distribute .cd-message { min-height: 1.2em; color: var(--error); font-size: 13px; }
+.calling-distribute .cd-dialog-actions { position: sticky; bottom: -14px; display: flex; gap: 8px; justify-content: flex-end; padding: 10px 0 0; background: var(--panel); }
+.calling-distribute .cd-dialog-actions .btn { min-height: 46px; flex: 1 1 0; }
+@media (max-width: 520px) {
+  .calling-distribute .cd-filters .field { min-width: 0; flex: 1 1 calc(50% - 8px); }
+  .calling-distribute .cd-filters .btn { flex: 1 1 100%; }
+  .calling-distribute .cd-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .calling-distribute .cd-person { grid-template-columns: 1fr 70px auto; }
+  .calling-distribute .cd-person small { grid-column: 1 / -1; grid-row: 2; }
+  .calling-distribute .cd-row select { max-width: 50%; }
+}

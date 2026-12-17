@@ -1,0 +1,127 @@
+// 콜링 배분 화면의 순수 계산. 화면·API와 분리해 node 테스트로 검증한다.
+// 담당 지정과 결과 저장은 콜링시트의 차수 담당(1~5차)과 차수별 결과를 그대로 쓴다.
+
+export const ROUND_CODES = ['1', '2', '3', '4', '5'];
+/** 다시 연락하지 않는 결과. 표기 차이(띄어쓰기)는 비교 전에 없앤다. */
+export const FINAL_RESULTS = ['만남픽스', '만픽', '거절', '비합', '차단', '다른번호', '없는번호', '구역자체콜링'];
+const CALLBACK_WORDS = ['재콜', '재통화', '회신'];
+
+const squash = value => String(value ?? '').replace(/\s+/g, '');
+const caller = round => String(round?.callerName ?? '').trim();
+const hasCaller = round => Boolean(caller(round) || round?.callerEmployeeId);
+
+export function isFinalResult(result) {
+  const key = squash(result);
+  return Boolean(key) && FINAL_RESULTS.some(word => key.includes(word));
+}
+
+export function isCallbackResult(result) {
+  const key = squash(result);
+  return Boolean(key) && CALLBACK_WORDS.some(word => key.includes(word));
+}
+
+function assignedRounds(row) {
+  return (row.rounds || []).filter(round => ROUND_CODES.includes(String(round.code)) && hasCaller(round))
+    .sort((a, b) => Number(a.code) - Number(b.code));
+}
+
+/**
+ * 이 차수에 결과가 있는지. 통화 기록이 연결된 차수만 완료로 본다.
+ * 콜링 상태는 담당한 가장 높은 차수에서 자동으로 정해지고 콜링 결과는 이전 차수의 값일 수 있어 완료 근거로 쓰지 않는다.
+ * 다만 더 높은 차수가 이미 배분된 이전 차수는 끝난 것으로 본다(예전 노션 기록).
+ */
+export function roundDone(row, code) {
+  if (row.roundResults?.[code]) return true;
+  const highest = Math.max(0, ...assignedRounds(row).map(round => Number(round.code)));
+  return Number(code) < highest;
+}
+
+/**
+ * 배분 후보 판정. 다음 회차·미완료·신규·제외를 구분하고 배분할 차수를 정한다.
+ * reason: new | next | pending | excluded
+ */
+export function classifyCandidate(row) {
+  const rounds = assignedRounds(row);
+  const last = rounds.at(-1);
+  const result = String(row.callResult ?? '').trim();
+  const callback = isCallbackResult(result);
+  if (isFinalResult(result)) return { reason: 'excluded', why: `종결 결과(${result})`, roundCode: null, callback };
+  if (!last) return { reason: result ? 'next' : 'new', roundCode: '1', callback };
+  if (!roundDone(row, last.code)) {
+    return { reason: 'pending', roundCode: String(last.code), currentCaller: caller(last), currentCallerId: last.callerEmployeeId || '',
+      why: `${last.code}차 ${caller(last) || '담당'} 결과 미입력`, callback };
+  }
+  const next = Number(last.code) + 1;
+  if (next > 5) return { reason: 'excluded', why: '5차까지 완료', roundCode: null, callback };
+  return { reason: 'next', roundCode: String(next), previousCaller: caller(last), previousCallerId: last.callerEmployeeId || '', callback };
+}
+
+const PRIORITY = { pending: 1, next: 2, new: 3, excluded: 9 };
+export function candidatePriority(row, info = classifyCandidate(row)) {
+  return (info.callback ? 0 : 10) + PRIORITY[info.reason];
+}
+
+/** 콜링자 본인에게 지금 남아 있는 차수(가장 높은 차수 기준). 없으면 null. */
+export function myTask(row, memberId, memberName) {
+  const id = String(memberId ?? ''), name = String(memberName ?? '').trim();
+  const mine = assignedRounds(row).filter(round => (id && String(round.callerEmployeeId ?? '') === id)
+    || (!round.callerEmployeeId && name && caller(round) === name));
+  const round = mine.at(-1);
+  if (!round) return null;
+  const result = row.roundResults?.[round.code];
+  return { roundCode: String(round.code), done: roundDone(row, String(round.code)), result: result || null };
+}
+
+/**
+ * 선택한 대상을 콜링자에게 나눈다.
+ * people: [{id, name, load(남은 건), limit(추가 상한, 없으면 무제한), fixed: 이 사람에게 고정할 항목 id 목록}]
+ * 우선순위가 높은 항목부터 '남은 건 + 이번 추가'가 가장 적은 사람에게 한 건씩 준다.
+ * 이전 담당자가 참여 중이고 같은 부담이면 그 사람을 먼저 고른다.
+ * 반환: { assignments: Map(itemId -> personId), unassigned: [itemId] }
+ */
+export function distribute(items, people, { useLoad = true } = {}) {
+  const state = people.map((person, order) => ({ ...person, order, added: 0,
+    base: useLoad ? Math.max(0, Number(person.load) || 0) : 0,
+    limit: person.limit === '' || person.limit == null ? Infinity : Math.max(0, Number(person.limit) || 0) }));
+  const assignments = new Map();
+  const unassigned = [];
+  const byId = new Map(state.map(person => [String(person.id), person]));
+  for (const person of state) for (const itemId of person.fixed || []) {
+    if (assignments.has(String(itemId))) continue;
+    assignments.set(String(itemId), String(person.id));
+    person.added++;
+  }
+  const ordered = [...items].filter(item => !assignments.has(String(item.id)))
+    .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
+  for (const item of ordered) {
+    const open = state.filter(person => person.added < person.limit);
+    if (!open.length) { unassigned.push(String(item.id)); continue; }
+    const load = person => person.base + person.added;
+    const least = Math.min(...open.map(load));
+    const tied = open.filter(person => load(person) === least);
+    const previous = item.previousId ? byId.get(String(item.previousId)) : null;
+    const chosen = previous && tied.includes(previous) ? previous : tied.sort((a, b) => a.order - b.order)[0];
+    assignments.set(String(item.id), String(chosen.id));
+    chosen.added++;
+  }
+  return { assignments, unassigned };
+}
+
+/** 미리보기 집계: 사람별 추가 건수. */
+export function countByPerson(assignments) {
+  const counts = new Map();
+  for (const personId of assignments.values()) counts.set(personId, (counts.get(personId) || 0) + 1);
+  return counts;
+}
+
+export function chunk(list, size = 100) {
+  const result = [];
+  for (let index = 0; index < list.length; index += size) result.push(list.slice(index, index + size));
+  return result;
+}
+
+/** 한국 시간 날짜 YYYY-MM-DD. */
+export function koreaDay(date = new Date(), offsetDays = 0) {
+  const shifted = new Date(date.getTime() + 9 * 3600_000 + offsetDays * 86400_000);
+  return shifted.toISOString().slice(0, 10);
+}

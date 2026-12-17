@@ -67,6 +67,7 @@ const programIcons = {
   afterParticipant: 'activity',
   callingSheet: 'file',
   callingSheetNotion: 'file',
+  callingDistribute: 'people',
   dailyEvangelism: 'file',
   districtDailyReport: 'file',
   users: 'people',
