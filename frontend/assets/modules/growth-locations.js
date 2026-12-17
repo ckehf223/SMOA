@@ -53,7 +53,7 @@ export function findingAnalysis(windows,selection,index,program) {
   const misses=sum(current.filter(s=>!s.place)), missedTimes=sum(current.filter(s=>s.hour==null));
   if(!total)note.push('기준 7일에 찾기 기록이 없습니다. 이전 기간의 분포만 표시합니다.');
   else if(misses||missedTimes)note.push('기준 '+total+'건 중 장소 미입력 '+misses+'건, 시간 미입력 '+missedTimes+'건입니다. 빠진 항목은 일정 제안에서 제외했습니다.');
-  if(total&&!recent.length)actions.push('다음 찾기부터 장소와 시간을 함께 입력해 요일별로 다시 시도할 조건을 찾아보세요.');
+  if(total&&!recent.length&&(!selection||program!=='memberData'||!complete.some(r=>r.periods>=2)))actions.push('다음 찾기부터 장소와 시간을 함께 입력해 요일별로 다시 시도할 조건을 찾아보세요.');
   if(region){
     const sites=known('place'), count=i=>sites.filter(r=>r.counts[i]>0).length;
     if(count(0)){
@@ -70,12 +70,14 @@ export function findingAnalysis(windows,selection,index,program) {
     }
     if(recent.length){
       const main=recent[0], other=recent.find(r=>r.site!==main.site);
-      actions.push(main.label+'에 구역 활동을 한 번 잡고, '+(other?other.label+'에도 인원을 나눠':'다른 한 곳에서도 같은 시간에 활동해')+' 장소별 활동시간과 찾기 건수를 함께 비교해 보세요.');
+      model.candidate=main.label;
+      actions.push(main.label+'에 구역 활동을 한 번 잡으세요. 같은 요일과 시간대에 '+(other?other.site+'에서도':'다른 장소에서도')+' 같은 방법으로 한 번 더 진행해 보세요.');
     }
   }else if(cls){
     if(selection==null)note.push('전체 분포입니다. 반을 선택하면 같은 조건에서 찾기를 기록한 반원 수와 동행 제안을 볼 수 있습니다.');
     else if(recent.length){
       const shared=recent.sort((a,b)=>b.people[0]-a.people[0]||byCount(a,b))[0];
+      model.candidate=shared.label;
       const n=shared.people[0];
       note.push(shared.label+'에 찾기 '+shared.counts[0]+'건'+(n?'을 기록한 인도자는 '+n+'명입니다.':'이 있습니다. 명부에 연결된 인도자는 없습니다.'));
       if(n>=2){
@@ -97,11 +99,13 @@ export function findingAnalysis(windows,selection,index,program) {
     const repeats=complete.filter(r=>r.periods>=2).sort((a,b)=>b.periods-a.periods||byCount(a,b));
     if(repeats.length){
       const r=repeats[0];
+      model.candidate=r.label;
       note.push(r.label+' 조합은 여섯 기간 중 '+r.periods+'개 기간에 나타났습니다.'+(total?' 기준 7일에는 '+r.counts[0]+'건이었습니다.':''));
       if(canCompare&&changed(r,index)!==0)(changed(r,index)>0?good:check).push('반복한 조건 · '+movement(r,index));
       actions.push(r.label+'에 한 번 더 활동하고, 다른 요일에 같은 장소와 시간대로 한 번 더 시도해 차이를 기록해 보세요.');
     }else if(recent.length){
       note.push('두 기간 이상 반복된 장소·요일·시간 조합은 아직 없습니다.');
+      model.candidate=recent[0].label;
       actions.push(recent[0].label+'에 한 번 더 시도해 같은 조건에서 찾기가 이어지는지 살펴보세요.');
     }
   }

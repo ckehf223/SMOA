@@ -8,7 +8,7 @@ export const profiles = {
   },
   classData: {
     unit:'반', title:'반의 꾸준한 참여와 역할 분담',
-    lead:['repeat','active','workMinutes','leaders','reports','findA'],
+    lead:['repeat','active','workMinutes','leaders','reports','findings'],
     focus:'반복 참여', attempt:'한 번 참여한 반원과 다음 활동 날짜를 미리 정하고 주관과 참여 역할을 번갈아 맡아 보세요.',
   },
   memberData: {

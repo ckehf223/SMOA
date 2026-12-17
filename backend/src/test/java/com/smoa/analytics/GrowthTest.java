@@ -162,6 +162,7 @@ class GrowthTest {
                 .containsEntry("reportedFindings",4L).containsEntry("activeDays",1L).doesNotContainKeys("targetCalls","ownCalls")
                 .containsEntry("reportsWithFindings",2L).containsEntry("led",1L);
         });
+        assertThat(result.current().byDay()).contains(new PerformanceService.DayWork(id,7,1,1,90,2));
         assertThat(result.history().get(1).total()).containsEntry("workMinutes",60L);
         assertThat(result.previous().rows()).isEmpty();
         verify(mapper).growthFacts(anyMap(),any(),eq(List.of(FIRST)),eq(false));
@@ -182,12 +183,38 @@ class GrowthTest {
         missing.remove("hourOfDay");
         var facts=List.of(finding(1,"R1","1B"),finding(1,"R1","1반"),finding(2,"R1","1"),
                 finding(4,"R2","1B"),finding(5,"R1","2B"),missing);
-        var result=GrowthSignals.combine(stage,facts,filter,access,null,Map.of(FIRST,"1구역"),Map.of("1B","1반"));
+        var result=new GrowthSignals().combine(stage,facts,filter,access,null,Map.of(FIRST,"1구역"),Map.of("1B","1반"));
         assertThat(result.patterns()).containsExactlyInAnyOrder(
                 new PerformanceService.FindingSlot("1B","가상 공원",7,0,3,2),
                 new PerformanceService.FindingSlot(null,"가상 공원",7,0,3,2),
                 new PerformanceService.FindingSlot("1B",null,7,null,1,1),
                 new PerformanceService.FindingSlot(null,null,7,null,1,1));
+    }
+
+    @Test void onlyCommonLogMembersContributeToParticipationChangesAndEachComparisonUsesTheAnchor() {
+        var signals = new GrowthSignals();
+        var access = new ClassReportScope.Access(DataScope.org(Set.of(FIRST)),null);
+        var filter = new PerformanceService.Filter("2024-03-01","2024-03-31",null,null,null,null,"STAGE");
+        var end = LocalDate.parse(filter.to());
+        var snapshots = new java.util.ArrayList<PerformanceService.Window>();
+        for (var statuses : List.of("11441-","1414-1","41414-")) {
+            var facts = new java.util.ArrayList<Map<String,Object>>();
+            for (int i=0;i<statuses.length();i++) {
+                if (statuses.charAt(i)=='-') continue;
+                var row=finding(i+1,"R1","1B");
+                row.put("dayKey",end.toString().replace("-","")); row.put("kind","LOG");
+                row.put("outcome","AT"+statuses.charAt(i)); facts.add(row);
+            }
+            var window = new PerformanceService.Window(end.minusDays(6).toString(),end.toString(),List.of(),new java.util.HashMap<>());
+            snapshots.add(signals.combine(window,facts,filter,access,null,Map.of(FIRST,"1구역"),Map.of()));
+            end=end.minusWeeks(1);
+        }
+        assertThat(snapshots.getFirst().participationChanges()).isEmpty();
+        assertThat(snapshots.getFirst().byDay()).contains(new PerformanceService.DayWork(null,7,5,3,0,0));
+        assertThat(snapshots.get(1).participationChanges()).containsExactlyInAnyOrder(
+                new PerformanceService.ParticipationChange(null,1,1,1,1),
+                new PerformanceService.ParticipationChange(ReportFilterOptions.memberKey("R1","D1",""),1,1,1,1));
+        assertThat(snapshots.get(2).participationChanges()).contains(new PerformanceService.ParticipationChange(null,1,2,1,1));
     }
 
     @Test void classSignalsMergeAliasesAndRejectUnrelatedClassesAndDistricts() {
@@ -200,7 +227,7 @@ class GrowthTest {
             facts.add(Map.of("kind","LOG","outcome","AT3","employeeId",1,"className",cls,
                     "regionCode","R1","districtCode",cls.equals("1B")?"D2":"D1","dayKey","2024030"+(facts.size()+1)));
         }
-        var result=GrowthSignals.combine(stage,facts,filter,access,null,Map.of(FIRST,"1구역"),Map.of("1B","1반"));
+        var result=new GrowthSignals().combine(stage,facts,filter,access,null,Map.of(FIRST,"1구역"),Map.of("1B","1반"));
         assertThat(result.rows()).singleElement().satisfies(line->assertThat(line.selection()).isEqualTo("1B"));
         assertThat(result.total()).containsEntry("active",1L).containsEntry("repeat",1L).containsEntry("activeDays",2L);
     }

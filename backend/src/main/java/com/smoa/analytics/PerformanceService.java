@@ -58,9 +58,12 @@ public class PerformanceService {
     public record Overview(Filter period, List<Metric> metrics, List<Line> rows, Map<String, Long> total,
             List<Transition> transitions, PerformanceParticipation.Summary participation) {}
     public record FindingSlot(String selection, String place, int weekday, Integer hour, long count, int contributors) {}
-    public record Window(String from, String to, List<Line> rows, Map<String, Long> total, List<FindingSlot> patterns) {
+    public record DayWork(String selection, int weekday, int logged, int active, long minutes, int reports) {}
+    public record ParticipationChange(String selection, int continued, int started, int paused, int inactive) {}
+    public record Window(String from, String to, List<Line> rows, Map<String, Long> total, List<FindingSlot> patterns,
+            List<DayWork> byDay, List<ParticipationChange> participationChanges) {
         Window(String from, String to, List<Line> rows, Map<String, Long> total) {
-            this(from, to, rows, total, List.of());
+            this(from, to, rows, total, List.of(), List.of(), List.of());
         }
     }
     public record Growth(String period, String anchor, Window current, Window previous, List<Metric> metrics, List<Window> history) {}
@@ -154,9 +157,12 @@ public class PerformanceService {
                 facts.addAll(mapper.growthFacts(report.schema(),context,allowed,unassigned));
                 facts.addAll(mapper.growthFindings(report.schema(),f,allowed,unassigned));
             }
-            var windows = ends.stream().map(end -> GrowthSignals.combine(
-                    window(read,program,report,end.minusDays(6),end), facts,context,report.access(),report.selected(),
-                    report.names(),report.classes())).toList();
+            var signals = new GrowthSignals();
+            var windows = new java.util.ArrayList<Window>();
+            for (var end : ends) {
+                windows.add(signals.combine(window(read,program,report,end.minusDays(6),end), facts,context,
+                        report.access(),report.selected(),report.names(),report.classes()));
+            }
             return new Growth(period,anchor.toString(),windows.getFirst(),windows.get(1),STAGES,windows.subList(2,windows.size()));
         }
         var dates = GrowthPeriod.of(period, anchor, "week".equals(period) ? settings.read(read).weekStart() : 0);

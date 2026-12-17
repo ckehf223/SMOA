@@ -33,7 +33,10 @@ public class ReportFilterOptions {
     public record Option(String value, String label) {}
     public record Member(String value, String label, String regionCode, String districtCode,
             String className, String employment) {}
-    public record Pair(String regionCode, String districtCode, String name) {}
+    public record Pair(String regionCode, String districtCode, String name) {
+        @com.fasterxml.jackson.annotation.JsonProperty
+        public String selection() { return memberKey(regionCode, districtCode, ""); }
+    }
     public record Choices(List<Pair> districts, int weekStart, List<Option> classes, List<Option> employments,
             List<Option> classifications, List<Member> members) {}
 

@@ -4,6 +4,8 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
+import com.smoa.analytics.PerformanceService.DayWork;
+import com.smoa.analytics.PerformanceService.ParticipationChange;
 import com.smoa.analytics.PerformanceService.FindingSlot;
 import com.smoa.analytics.PerformanceService.Line;
 import com.smoa.analytics.PerformanceService.Window;
@@ -12,9 +14,10 @@ import com.smoa.permission.DistrictKey;
 
 /** Combines independently recorded work with stage totals. No individual source rows are returned. */
 final class GrowthSignals {
-    private GrowthSignals() {}
+    // Request-local. Capture the anchor first and compare each prior window to it, never to its neighbour.
+    private final Map<String,Participation> anchor = new HashMap<>();
 
-    static Window combine(Window stages, List<Map<String,Object>> facts, PerformanceService.Filter filter,
+    Window combine(Window stages, List<Map<String,Object>> facts, PerformanceService.Filter filter,
             ClassReportScope.Access access, String member, Map<DistrictKey,String> names, Map<String,String> classes) {
         var rows = new LinkedHashMap<String,Line>();
         var groups = new HashMap<String,Measures>();
@@ -67,7 +70,43 @@ final class GrowthSignals {
         groups.forEach((key,values)->rows.get(key).values().putAll(values.finish()));
         stages.total().putAll(total.finish());
         var patterns = slots.entrySet().stream().map(e -> e.getValue().finish(e.getKey())).toList();
-        return new Window(stages.from(),stages.to(),List.copyOf(rows.values()),stages.total(),patterns);
+        var byDay = new ArrayList<DayWork>();
+        var changes = new ArrayList<ParticipationChange>();
+        boolean first = anchor.isEmpty();
+        groups.put(null,total);
+        groups.forEach((selection,measures) -> {
+            measures.days.forEach((day,work) -> byDay.add(new DayWork(selection,day,work.logged.size(),
+                    work.active.size(),work.minutes,work.reports)));
+            var state = new Participation(measures.logged,measures.active.keySet());
+            if (first) anchor.put(selection,state);
+            else if (anchor.containsKey(selection)) {
+                var change = anchor.get(selection).compare(selection,state);
+                if (change!=null) changes.add(change);
+            }
+        });
+        return new Window(stages.from(),stages.to(),List.copyOf(rows.values()),stages.total(),patterns,byDay,changes);
+    }
+
+    private record Participation(Set<String> logged, Set<String> active) {
+        ParticipationChange compare(String selection, Participation past) {
+            int continued=0,started=0,paused=0,inactive=0;
+            for (String id : logged) {
+                if (!past.logged.contains(id)) continue;
+                if (active.contains(id)) {
+                    if (past.active.contains(id)) continued++;
+                    else started++;
+                } else if (past.active.contains(id)) paused++;
+                else inactive++;
+            }
+            if (continued+started+paused+inactive==0) return null;
+            return new ParticipationChange(selection,continued,started,paused,inactive);
+        }
+    }
+
+    private static final class Daily {
+        final Set<String> logged = new HashSet<>(), active = new HashSet<>();
+        long minutes;
+        int reports;
     }
 
     private static String text(Map<String,Object> row,String key) { return Objects.toString(row.get(key),"").strip(); }
@@ -88,8 +127,9 @@ final class GrowthSignals {
         }
     }
 
-    private record Span(long start,long end) {}
+    private record Span(long start,long end,int weekday) {}
     private static final class Measures {
+        final Map<Integer,Daily> days = new TreeMap<>();
         final Map<String,Long> metrics = new LinkedHashMap<>();
         final Map<String,Set<String>> active = new HashMap<>();
         final Map<String,List<Span>> times = new HashMap<>();
@@ -97,6 +137,10 @@ final class GrowthSignals {
                 leaders = new HashSet<>(), logDays = new HashSet<>(), timeDays = new HashSet<>();
         void count(String metric) { metrics.merge(metric,1L,Long::sum); }
         void add(Map<String,Object> row,String day,String id) {
+            LocalDate date;
+            try { date = LocalDate.parse(day,DateTimeFormatter.BASIC_ISO_DATE); }
+            catch (java.time.DateTimeException invalidDate) { return; }
+            int weekday = date.getDayOfWeek().getValue();
             String outcome = text(row,"outcome");
             switch (text(row,"kind")) {
                 case "LOG" -> {
@@ -108,10 +152,13 @@ final class GrowthSignals {
                         default -> "";
                     };
                     if (id.isBlank() || outcome.isEmpty()) return;
+                    var daily = days.computeIfAbsent(weekday,k -> new Daily());
+                    daily.logged.add(id);
                     logged.add(id);
                     logDays.add(day);
                     count("logs");
                     if ("4".equals(outcome)) return;
+                    daily.active.add(id);
                     active.computeIfAbsent(id,k -> new HashSet<>()).add(day);
                     if ("1".equals(outcome)) { proactive.add(id); count("proactiveDays"); }
                     if ("2".equals(outcome)) count("supportDays");
@@ -122,12 +169,13 @@ final class GrowthSignals {
                     int duration = number(row,"duration");
                     String time = text(row,"startTime");
                     if (id.isBlank() || duration<=0 || !time.matches("[0-9]{4}")) { count("unknownTimes"); return; }
-                    long start = LocalDate.parse(day,DateTimeFormatter.BASIC_ISO_DATE).toEpochDay()*1440
+                    long start = date.toEpochDay()*1440
                             + Integer.parseInt(time.substring(0,2))*60L + Integer.parseInt(time.substring(2));
-                    times.computeIfAbsent(id,k -> new ArrayList<>()).add(new Span(start,start+duration));
+                    times.computeIfAbsent(id,k -> new ArrayList<>()).add(new Span(start,start+duration,weekday));
                     timeDays.add(id+"/"+day);
                 }
                 case "LEAD", "JOIN" -> {
+                    days.computeIfAbsent(weekday,k -> new Daily()).reports++;
                     count("reports");
                     if (!id.isBlank()) reporters.add(id);
                     if ("LEAD".equals(row.get("kind"))) {
@@ -157,7 +205,9 @@ final class GrowthSignals {
                 spans.sort(Comparator.comparingLong(Span::start));
                 long until=Long.MIN_VALUE, sum=0;
                 for (var span : spans) {
-                    sum+=Math.max(0,span.end()-Math.max(until,span.start()));
+                    long extra = Math.max(0,span.end()-Math.max(until,span.start()));
+                    days.computeIfAbsent(span.weekday(),k -> new Daily()).minutes+=extra;
+                    sum+=extra;
                     until=Math.max(until,span.end());
                 }
                 minutes+=sum;
