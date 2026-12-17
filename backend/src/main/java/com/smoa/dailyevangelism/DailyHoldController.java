@@ -16,6 +16,11 @@ public class DailyHoldController {
     public DailyHoldData.Item hold(@PathVariable String personId,@RequestBody DailyHoldData.Submit input) {
         return service.hold(CurrentAccount.require(),personId,input);
     }
+    @DeleteMapping("/holds/{holdId}")
+    public ResponseEntity<Void> delete(@PathVariable String holdId, @RequestBody DailyHoldData.Delete input) {
+        service.delete(CurrentAccount.require(),holdId,input);
+        return ResponseEntity.noContent().build();
+    }
     @GetMapping("/holds")
     public ResponseEntity<DailyHoldData.ListView> list(@RequestParam String regionCode,@RequestParam String districtCode) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())

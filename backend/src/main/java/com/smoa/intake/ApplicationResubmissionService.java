@@ -337,7 +337,7 @@ public class ApplicationResubmissionService {
         if(truth(latest,"deletionPending"))return "직전 재상신 대상자가 삭제 검토 중입니다.";
         return allowActive||inactive(latest)?null:"직전 재상신 대상자가 진행 중이므로 다시 등록할 수 없습니다.";
     }
-    private static boolean inactive(Map<String,Object> p){return text(p,"failDate")!=null||Set.of("HELD","RESUBMITTED").contains(Objects.toString(p.get("holdState"),""))
+    private static boolean inactive(Map<String,Object> p){return text(p,"failDate")!=null||Set.of("HELD","RESUBMITTED","DELETED").contains(Objects.toString(p.get("holdState"),""))
             ||Set.of("PENDING","CANCELLED").contains(Objects.toString(p.get("qualificationStatus"),""))
             ||p.get("employeeId")==null&&"NEW".equals(text(p,"stageCode"));}
     private String revision(String origin,Map<String,Object> original,Map<String,Object> latest,Ledger ledger){

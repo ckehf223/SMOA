@@ -57,8 +57,13 @@ public class PerformanceService {
     public record Transition(String from, String to, String advanced) {}
     public record Overview(Filter period, List<Metric> metrics, List<Line> rows, Map<String, Long> total,
             List<Transition> transitions, PerformanceParticipation.Summary participation) {}
-    public record Window(String from, String to, List<Line> rows, Map<String, Long> total) {}
-    public record Growth(String period, String anchor, Window current, Window previous, List<Metric> metrics) {}
+    public record FindingSlot(String selection, String place, int weekday, Integer hour, long count, int contributors) {}
+    public record Window(String from, String to, List<Line> rows, Map<String, Long> total, List<FindingSlot> patterns) {
+        Window(String from, String to, List<Line> rows, Map<String, Long> total) {
+            this(from, to, rows, total, List.of());
+        }
+    }
+    public record Growth(String period, String anchor, Window current, Window previous, List<Metric> metrics, List<Window> history) {}
     private record Report(ClassReportScope.Access access, Filter filter, String selected,
             Map<DistrictKey, String> names, Map<String, String> classes, Map<String, Object> schema,
             Map<String, Integer> memberRanks) {}
@@ -134,12 +139,32 @@ public class PerformanceService {
         var today = LocalDate.now(ZoneId.of("Asia/Seoul"));
         var anchor = AnalyticsService.date(rawAnchor, today);
         if (anchor.isAfter(today)) throw ApiException.badRequest("INVALID_PERIOD", "기준일은 오늘까지 선택할 수 있습니다.");
+        if ("trend".equals(period)) {
+            var ends = List.of(anchor,anchor.minusWeeks(1),anchor.minusWeeks(2),
+                    anchor.minusMonths(1),anchor.minusMonths(2),anchor.minusMonths(3));
+            var query = reportPeriod(ends.getLast().minusDays(6).toString(),anchor.toString(),region,district,false);
+            var report = prepare(read,program,query,className,classification,employment,member,ages);
+            var f = report.filter();
+            var scope = report.access().scope();
+            var context = new Filter(f.from(),f.to(),region,district,f.className(),null,f.mode(),f.employment(),f.classScope());
+            var facts = new java.util.ArrayList<Map<String,Object>>();
+            if (!scope.isEmptyAssignment()) {
+                var allowed = List.copyOf(scope.districts());
+                boolean unassigned = scope.type()==ScopeType.ALL && region==null;
+                facts.addAll(mapper.growthFacts(report.schema(),context,allowed,unassigned));
+                facts.addAll(mapper.growthFindings(report.schema(),f,allowed,unassigned));
+            }
+            var windows = ends.stream().map(end -> GrowthSignals.combine(
+                    window(read,program,report,end.minusDays(6),end), facts,context,report.access(),report.selected(),
+                    report.names(),report.classes())).toList();
+            return new Growth(period,anchor.toString(),windows.getFirst(),windows.get(1),STAGES,windows.subList(2,windows.size()));
+        }
         var dates = GrowthPeriod.of(period, anchor, "week".equals(period) ? settings.read(read).weekStart() : 0);
         var query = reportPeriod(dates.from().toString(), dates.to().toString(), region, district, false);
         var report = prepare(read, program, query, className, classification, employment, member, ages);
         return new Growth(period, anchor.toString(),
                 window(read, program, report, dates.from(), dates.to()),
-                window(read, program, report, dates.previousFrom(), dates.previousTo()), STAGES);
+                window(read, program, report, dates.previousFrom(), dates.previousTo()), STAGES,List.of());
     }
 
     // Each period needs its own end date for the historical roster fallback when FIND_DATE is missing.

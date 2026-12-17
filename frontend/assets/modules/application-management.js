@@ -5,6 +5,7 @@ const PLANS=['여행','해외 유학 / 교환학생 / 워홀','직장 / 알바',
 const today=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 const action=(text,onclick,className='btn')=>h('button',{type:'button',class:className,text,onclick});
 const pair=d=>JSON.stringify([d.regionCode,d.districtCode]);
+const destinations={CALLING:'콜링시트만',DAILY:'전도일보 + 대상자 정보',ALL:'전체 (콜링시트 + 전도일보 + 대상자 정보)'};
 const canWrite=ctx=>Boolean(ctx.permissions?.write);
 
 function dialog(ctx,title,trigger){
@@ -16,9 +17,9 @@ function dialog(ctx,title,trigger){
 }
 
 export async function openApplicationEntry(ctx,base,trigger,onSaved){
-  if(!canWrite(ctx))return;
+  if(!canWrite(ctx)||ctx.programId!=='yeobeakApplications')return;
   const {modal,body}=dialog(ctx,'신청서 신규 등록',trigger),feedback=h('div',{role:'status'});
-  body.append(notice('info','등록한 신청서는 목록에만 저장됩니다. 업무 반영 버튼을 눌러야 전도일보·콜링시트·대상자관리에 등록됩니다.'));
+  body.append(notice('info','등록한 신청서는 목록에만 저장됩니다. 상세의 업무 반영에서 콜링시트, 전도일보와 대상자 정보, 전체 중 하나를 선택할 수 있습니다.'));
   const controls={};
   const input=(key,type='text',max=200,required=false)=>controls[key]=h('input',{name:key,type,maxlength:max,required,autocomplete:'off'});
   const choice=(key,values)=>controls[key]=select([['','선택'],...values],'',{name:key,required:true});
@@ -88,12 +89,15 @@ export async function mountApplicationActions(ctx,container,application,onChange
   let current;
   try{current=await ctx.api.get(endpoint+'/management');if(!section.isConnected)return;}
   catch(error){message.append(notice('error',errorMessage(error)));return;}
-  section.insertBefore(h('p',{class:'muted',text:current.applied?'업무에 반영된 신청서입니다. 신청서를 삭제해도 이미 반영한 업무 자료는 유지됩니다.':'신청서만 등록되어 있습니다. 업무 반영을 누르면 전도일보·콜링시트·대상자관리에 함께 등록됩니다.'}),message);
-  if(current.manual&&!current.applied){
+  const entry=ctx.programId==='yeobeakApplications';
+  const summary=current.applied?(current.destination?destinations[current.destination]+' 반영 완료. ':'')+'신청서를 삭제해도 이미 반영한 업무 자료는 유지됩니다.'
+    :entry?'업무 반영에서 보낼 곳을 선택해 주세요.':'아직 업무에 반영되지 않았습니다. 신청서 메뉴에서 보낼 곳을 선택할 수 있습니다.';
+  section.insertBefore(h('p',{class:'muted',text:summary}),message);
+  if(entry&&current.manual&&!current.applied){
     buttons.append(action('업무 반영',event=>openPublish(event.currentTarget),'btn primary'));
     if(!current.canApply)message.append(notice('warn','개인정보 동의가 확인되지 않아 업무 반영은 할 수 없습니다. 신청서 등록·삭제는 가능합니다.'));
     buttons.firstChild.disabled=!current.canApply;
-  }else buttons.append(badge('업무 반영됨','ok'));
+  }else if(current.applied)buttons.append(badge('업무 반영됨','ok'));
   const remove=action('신청서 삭제',async()=>{
     if(!confirm('신청서를 삭제할까요?\n신청서 목록에서 제거되며, 이미 반영한 전도일보·콜링시트·대상자 자료는 유지됩니다.'))return;
     remove.disabled=true;
@@ -108,21 +112,31 @@ export async function mountApplicationActions(ctx,container,application,onChange
     const date=h('input',{type:'date',value:today(),max:today(),min:application.submittedAt?.slice(0,10),required:true});
     const district=select([['','구역 선택']],'',{required:true}),employee=select([['','인도자 선택']],'',{required:true});
     const feedback=h('div',{role:'status'}),optionsStatus=h('p',{class:'muted',role:'status'});
-    const submit=h('button',{type:'submit',class:'btn primary',text:'전도일보·콜링시트·대상자에 반영',disabled:true});
-    const fields=h('fieldset',{class:'ya-entry-fields'},h('div',{class:'ya-entry-grid'},field('신규 전도일보 일자 *',date),field('구역 *',district),field('인도자 *',employee)));
+    const destination=select([['','보낼 곳 선택'],...Object.entries(destinations)],'',{name:'destination',required:true});
+    const help=notice('info','한 번 반영하면 보낼 곳을 바꿀 수 없습니다. 신청서는 그대로 보관됩니다.');
+    const submit=h('button',{type:'submit',class:'btn primary',text:'업무 반영',disabled:true});
+    const fields=h('fieldset',{class:'ya-entry-fields'},field('보낼 곳 *',destination),
+      h('div',{class:'ya-entry-grid'},field('반영 일자 *',date),field('구역 *',district),field('인도자 *',employee)));
+    destination.addEventListener('change',()=>{
+      help.textContent=({
+        CALLING:'콜링시트에만 등록합니다. 일보가 확정된 날짜에도 보낼 수 있습니다.',
+        DAILY:'전도일보에 신규 찾B와 대상자 정보를 등록합니다. 콜링시트는 만들지 않습니다.',
+        ALL:'콜링시트와 전도일보 신규 찾B, 대상자 정보를 함께 등록합니다.'
+      }[destination.value]||'보낼 곳을 선택해 주세요.')+' 반영 후에는 변경할 수 없습니다.';
+    });
     let seq=0,saving=false,ready=false,pending;
     const form=h('form',{onsubmit:async event=>{
       event.preventDefault();if(saving||!ready)return;
-      if(!pending){const [regionCode,districtCode]=JSON.parse(district.value);pending={revision:current.revision,date:date.value,regionCode,districtCode,employeeId:employee.value};}
+      if(!pending){const [regionCode,districtCode]=JSON.parse(district.value);pending={revision:current.revision,destination:destination.value,date:date.value,regionCode,districtCode,employeeId:employee.value};}
       saving=true;fields.disabled=true;submit.disabled=true;clear(feedback);
       try{
-        await ctx.api.post(endpoint+'/apply',pending);modal.close();ctx.toast?.('신청서를 업무 자료에 반영했습니다.','ok');await onChanged({});
+        await ctx.api.post(endpoint+'/apply',pending);modal.close();ctx.toast?.(destinations[pending.destination]+' 반영을 완료했습니다.','ok');await onChanged({});
       }catch(error){
         if(!modal.isConnected)return;const uncertain=!error.status||error.status>=500;
         if(!uncertain){pending=null;fields.disabled=false;}
         clear(feedback).append(notice('error',errorMessage(error)));submit.textContent=uncertain?'같은 요청으로 재시도':'업무 반영';submit.disabled=false;
       }finally{saving=false;}
-    }},notice('info','선택한 구역과 인도자로 찾B 신규 건을 한 번 등록합니다. 신청서는 그대로 보관됩니다.'),fields,optionsStatus,feedback,h('div',{class:'actions'},submit));
+    }},fields,help,optionsStatus,feedback,h('div',{class:'actions'},submit));
     body.append(form);
     async function options(){
       const request=++seq,chosen=district.value,chosenEmployee=employee.value;ready=false;submit.disabled=true;

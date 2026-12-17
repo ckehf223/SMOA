@@ -24,5 +24,9 @@ public interface YeobeakIntakeMapper {
 
     int insertConsent(Map<String, Object> row);
 
+    boolean callingOnly(String applicationId);
+    int attachPersonPhone(Map<String,Object> row);
+    int archiveDailyApplication(Map<String,Object> row);
+
     int archiveApplication(String applicationId);
 }

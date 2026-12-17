@@ -46,6 +46,31 @@ class ClassReportSqlTest {
     }
 
     @Test
+    void growthUsesHistoricalClassAndOrgOnFactsWithoutExposingNotesOrContacts() throws Exception {
+        var filter = new PerformanceService.Filter("2026-09-11","2026-12-17",null,null,null,null,"CLASS",null,
+                List.of(new ClassReportScope.ClassKey("R1","1B","1반","1")));
+        String id="com.smoa.module.mapper.AnalyticsMapper.growthFacts";
+        var bound=sql(id,filter);
+        assertScope(bound,"R.BAN_CODE");
+        assertThat(text(bound)).contains("LOCAL_ACTIVE_LOG","ACTIVE_MSTR","MANAGER_REPORT","ACTIVE_REPORT",
+                "D.BASE_DATE BETWEEN V.EFF_DATE_FROM AND V.EFF_DATE_TO")
+                .doesNotContain("CALL_MEMO","PHONE","ANSWER1","CALL_EMPL_ID");
+        var findings=sql("com.smoa.module.mapper.AnalyticsMapper.growthFindings",filter);
+        assertScope(findings,"R.BAN_CODE");
+        assertThat(text(findings)).contains("P.FIND_BAN_CODE AS BAN_CODE","R.FIND_DATE BETWEEN","R.FIND_TIME",
+                "R.FIND_PLACE","SELECT DISTINCT HLD.CONFIG_CODE","SELECT DISTINCT PD.CONFIG_CODE",
+                "suppressOriginalFinding").doesNotContain("PHONE_ENC","PERSON_NAME");
+        var member=new PerformanceService.Filter(filter.from(),filter.to(),null,null,null,null,"MEMBER");
+        for (var mode:List.of(member,filter,new PerformanceService.Filter(filter.from(),filter.to(),null,null,null,null,"STAGE"))) {
+            for (String source:List.of(id,"com.smoa.module.mapper.AnalyticsMapper.growthFindings",
+                    "com.smoa.module.mapper.AnalyticsMapper.selectPerformancePeople")) {
+                assertThat(text(sql(source,mode))).contains("R.ORG_MSTR_CODE = ?","R.ORG_CODE = ?")
+                        .doesNotContain("CALLING","CALL_RESULT","CALL_EMPL_ID","CALL_MEMO");
+            }
+        }
+    }
+
+    @Test
     void emptyClassPermissionFailsClosedEvenWhenDistrictsAreSupplied() {
         var filter = new PerformanceService.Filter(null,null,null,null,null,null,"CLASS",null,List.of());
         assertThat(text(sql("com.smoa.module.mapper.AnalyticsMapper.selectPerformancePeople",filter))).contains("AND (1 = 0 )");
@@ -76,6 +101,7 @@ class ClassReportSqlTest {
             var summary=new PerformanceService.Filter(null,null,null,null,null,null,"CLASS",null,null,lower,upper,unknown);
             var detail=new MemberHistoryService.Criteria(null,null,null,null,null,null,null,null,lower,upper,unknown);
             for(var bound:List.of(sql("com.smoa.module.mapper.AnalyticsMapper.selectPerformancePeople",summary),
+                    sql("com.smoa.module.mapper.AnalyticsMapper.growthFindings",summary),
                     sql("com.smoa.memberhistory.MemberHistoryMapper.findingGroups",detail))) {
                 if(unknown) assertThat(text(bound)).contains("AND R.AGE IS NULL").doesNotContain("AND R.AGE >=", "AND R.AGE <=");
                 else {

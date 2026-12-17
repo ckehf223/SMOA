@@ -7,6 +7,7 @@ import java.util.Map;
 public final class DailyHoldData {
     private DailyHoldData() {}
 
+    public record Delete(String revision) {}
     public record Submit(String date, String regionCode, String districtCode, String revision,
             String reason, String requestId) {}
     public record Item(String holdId, String personId, String applicationId, String name, String date,

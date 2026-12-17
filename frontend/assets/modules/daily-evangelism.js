@@ -431,14 +431,16 @@ export async function mount(ctx) {
         }
         if(!panel.isConnected)return;
         total.textContent=count(holdRows.length)+'건';
-        const restoreHelp = cutoff ? '최신 확정일 이전의 일보에서는 보류 내역을 조회할 수 있습니다.' : '구역에서 직접 보류한 건은 오늘 날짜로 복귀할 수 있습니다.';
+        const restoreHelp = cutoff ? '최신 확정일 이전의 일보에서는 보류 내역을 조회할 수 있습니다.' : '구역에서 직접 보류한 건은 오늘 날짜로 복귀하거나 삭제할 수 있습니다.';
         body.replaceChildren(h('p',{class:'muted',text:restoreHelp+' 관리자승인 대기중인 신청은 조회만 가능하며 신청서 검토·배정에서 관리합니다.'}),
           holdRows.length?h('ul',{class:'daily-report-list'},holdRows.map(held=>h('li',{},
         h('div',{},h('strong',{text:held.name}),badge(held.kind==='QUALIFICATION_PENDING'?'관리자승인 대기중':'보류','warn'),h('span',{class:'muted',text:(held.kind==='QUALIFICATION_PENDING'?'신청일 ':'보류일 ')+held.date}),
           held.reason?h('p',{class:'daily-held-reason',text:held.kind==='QUALIFICATION_PENDING'?'관리자 검토 후 승인되면 찾B로 등록됩니다.':held.reason}):null),
         held.kind==='QUALIFICATION_PENDING' ? (ctx.me?.permissions?.applicationReview?.write ? h('a',{
           class:'btn small',text:'관리자 검토',...programLinkAttrs('applicationReview',{applicationId:held.applicationId})}):null)
-          : writeGranted&&!cutoff&&held.canResubmit?action('찾B로 복귀',()=>restoreHold(held),'small primary'):null))):notice('info','구역 보류 또는 관리자승인 대기중인 대상자가 없습니다.'));
+          : writeGranted&&context.writable!==false&&!cutoff&&held.canResubmit?h('div',{class:'actions'},
+            action('찾B로 복귀',()=>restoreHold(held),'small primary'),
+            action('삭제',()=>deleteHold(held,panel,populate),'small danger')):null))):notice('info','구역 보류 또는 관리자승인 대기중인 대상자가 없습니다.'));
       }catch(error){
         if(version!==loadVersion)return;
         holdRequest=null;
@@ -450,6 +452,20 @@ export async function mount(ctx) {
     panel.addEventListener('toggle',()=>{if(panel.isConnected){holdOpen=panel.open;if(panel.open)void populate();}});
     queueMicrotask(()=>void populate());
     return panel;
+  }
+
+  async function deleteHold(held,panel,populate){
+    if(!confirmAction(held.name+' ('+held.date+') 보류 건을 삭제할까요?\n보류함에서 사라지고 여기서 다시 복귀할 수 없습니다. 기존 신청서와 이력은 유지됩니다.'))return;
+    panel.inert=true;
+    try{
+      await ctx.api.del(API+'/data/holds/'+encodeURIComponent(held.holdId),{revision:held.revision});
+      ctx.toast?.('구역 보류함에서 삭제했습니다.','success');
+    }catch(error){ctx.toast(errorMessage(error),'error');}
+    if(panel.isConnected){
+      holdRows=holdRequest=null;
+      panel.inert=false;
+      await populate();
+    }
   }
 
   async function restoreHold(held){

@@ -22,21 +22,25 @@
         </choose>
     </sql>
 
-    <!-- Materialize the small global hold-key set once. A correlated EXISTS can scan large report
+    <!-- DISTINCT prevents MariaDB from merging the key sets into the outer query. A correlated EXISTS can scan large report
          JSON in SYSCFG once per person after dashboard CTE merging. Nullable legacy links stay visible.
          The column expression is a static include property, never request text. -->
     <sql id="notHeldOnlyPerson">
         AND (${a} IS NULL OR CONCAT('HLD1_',${a}) NOT IN (
-            SELECT HLD.CONFIG_CODE FROM SYSCFG HLD
-            WHERE HLD.CONFIG_CODE LIKE 'HLD1!_%' ESCAPE '!'
-              AND JSON_VALUE(HLD.CONFIG_VALUE,'$.suppressOriginalFinding') IN ('true','1')))
+            SELECT hidden.CONFIG_CODE FROM (
+                SELECT DISTINCT HLD.CONFIG_CODE FROM SYSCFG HLD
+                 WHERE HLD.CONFIG_CODE LIKE 'HLD1!_%' ESCAPE '!'
+                   AND JSON_VALUE(HLD.CONFIG_VALUE,'$.suppressOriginalFinding') IN ('true','1')
+            ) hidden))
     </sql>
 
     <sql id="notHeldPerson">
         <include refid="com.smoa.module.mapper.RecordsMapper.notHeldOnlyPerson"><property name="a" value="${a}"/></include>
         AND (${a} IS NULL OR CONCAT('PDEL1_',${a}) NOT IN (
-            SELECT PD.CONFIG_CODE FROM SYSCFG PD WHERE PD.CONFIG_CODE LIKE 'PDEL1!_%' ESCAPE '!'
-              AND JSON_VALUE(PD.CONFIG_VALUE,'$.state')='DELETED'))
+            SELECT hidden.CONFIG_CODE FROM (
+                SELECT DISTINCT PD.CONFIG_CODE FROM SYSCFG PD WHERE PD.CONFIG_CODE LIKE 'PDEL1!_%' ESCAPE '!'
+                   AND JSON_VALUE(PD.CONFIG_VALUE,'$.state')='DELETED'
+            ) hidden))
     </sql>
 
     <!-- 연락처 암호문(PHONE_ENC)은 어떤 SELECT 에서도 읽지 않는다. 끝 네 자리와 보유 여부만. -->

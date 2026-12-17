@@ -129,6 +129,82 @@ class GrowthTest {
         verifyNoInteractions(activities, settings);
     }
 
+    @Test void trendAlignsSixWeeksAndCombinesOnlyTheSelectedMembersRecordsWithoutDuplicateTime() {
+        var access=grant("memberData",DataScope.org(Set.of(FIRST)));
+        var id=ReportFilterOptions.memberKey("R1","D1","id:1");
+        var facts=new java.util.ArrayList<Map<String,Object>>();
+        for (String kind : List.of("TIME","TIME","LOG","LEAD","JOIN")) {
+            var row=new java.util.HashMap<String,Object>(Map.of("kind",kind,"dayKey","20240331","employeeId",1L,"regionCode","R1",
+                    "districtCode","D1","className","1B","itemName","가상","duration",60,"found",2));
+            row.put("outcome",kind.equals("LOG")?"AT1":"만픽");
+            row.put("startTime",facts.isEmpty()?"1000":"1030");
+            facts.add(row);
+        }
+        for (var skip:List.of(Map.of("employeeId","2"),Map.of("regionCode","R2"))) {
+            var row=new java.util.HashMap<>(facts.getLast());row.putAll(skip);facts.add(row);
+        }
+        var lastMonth=new java.util.HashMap<>(facts.getFirst());lastMonth.put("dayKey","20240229");facts.add(lastMonth);
+        when(mapper.growthFacts(anyMap(),any(),anyList(),eq(false))).thenReturn(facts);
+        when(mapper.growthFindings(anyMap(),any(),anyList(),eq(false))).thenReturn(
+                List.of(finding(1,"R1","1반"),finding(2,"R1","1반"),finding(1,"R2","1반")));
+        var result=service.growth(access,"memberData","trend","2024-03-31",null,null,null,null,null,id,null,null,false);
+        assertThat(result.current().patterns()).containsExactlyInAnyOrder(
+                new PerformanceService.FindingSlot(id,"가상 공원",7,0,1,1),
+                new PerformanceService.FindingSlot(null,"가상 공원",7,0,1,1));
+        assertThat(result.previous().patterns()).isEmpty();
+        assertThat(result.current().from()).isEqualTo("2024-03-25");
+        assertThat(result.previous().to()).isEqualTo("2024-03-24");
+        assertThat(result.history()).extracting(PerformanceService.Window::to)
+                .containsExactly("2024-03-17","2024-02-29","2024-01-31","2023-12-31");
+        assertThat(result.current().rows()).singleElement().satisfies(line->{
+            assertThat(line.selection()).isEqualTo(id);
+            assertThat(line.values()).containsEntry("workMinutes",90L).containsEntry("reports",2L)
+                .containsEntry("reportedFindings",4L).containsEntry("activeDays",1L).doesNotContainKeys("targetCalls","ownCalls")
+                .containsEntry("reportsWithFindings",2L).containsEntry("led",1L);
+        });
+        assertThat(result.history().get(1).total()).containsEntry("workMinutes",60L);
+        assertThat(result.previous().rows()).isEmpty();
+        verify(mapper).growthFacts(anyMap(),any(),eq(List.of(FIRST)),eq(false));
+    }
+
+    private static Map<String,Object> finding(int employee, String region, String cls) {
+        return new java.util.HashMap<>(Map.of("kind","FIND","employeeId",employee,"className",cls,
+                "regionCode",region,"districtCode","D1","dayKey","20240331","place"," 가상   공원 ","hourOfDay",0));
+    }
+
+    @Test void findingPatternsUseDistinctIntroducersPerClassAndKeepUnknownsSeparateFromMidnight() {
+        var access=new ClassReportScope.Access(DataScope.org(Set.of(FIRST)),
+                List.of(new ClassReportScope.ClassKey("R1","1B","1반","1")));
+        var filter=new PerformanceService.Filter("2024-03-25","2024-03-31",null,null,null,null,"CLASS");
+        var stage=new PerformanceService.Window(filter.from(),filter.to(),List.of(),new java.util.HashMap<>());
+        var missing=finding(3,"R1","1B");
+        missing.put("place","-");
+        missing.remove("hourOfDay");
+        var facts=List.of(finding(1,"R1","1B"),finding(1,"R1","1반"),finding(2,"R1","1"),
+                finding(4,"R2","1B"),finding(5,"R1","2B"),missing);
+        var result=GrowthSignals.combine(stage,facts,filter,access,null,Map.of(FIRST,"1구역"),Map.of("1B","1반"));
+        assertThat(result.patterns()).containsExactlyInAnyOrder(
+                new PerformanceService.FindingSlot("1B","가상 공원",7,0,3,2),
+                new PerformanceService.FindingSlot(null,"가상 공원",7,0,3,2),
+                new PerformanceService.FindingSlot("1B",null,7,null,1,1),
+                new PerformanceService.FindingSlot(null,null,7,null,1,1));
+    }
+
+    @Test void classSignalsMergeAliasesAndRejectUnrelatedClassesAndDistricts() {
+        var access=new ClassReportScope.Access(DataScope.org(Set.of(FIRST)),
+                List.of(new ClassReportScope.ClassKey("R1","1B","1반","1")));
+        var filter=new PerformanceService.Filter("2024-03-01","2024-03-07",null,null,null,null,"CLASS");
+        var stage=new PerformanceService.Window(filter.from(),filter.to(),List.of(),new java.util.HashMap<>());
+        var facts=new java.util.ArrayList<Map<String,Object>>();
+        for(var cls:List.of("1반","1","2B","1B")){
+            facts.add(Map.of("kind","LOG","outcome","AT3","employeeId",1,"className",cls,
+                    "regionCode","R1","districtCode",cls.equals("1B")?"D2":"D1","dayKey","2024030"+(facts.size()+1)));
+        }
+        var result=GrowthSignals.combine(stage,facts,filter,access,null,Map.of(FIRST,"1구역"),Map.of("1B","1반"));
+        assertThat(result.rows()).singleElement().satisfies(line->assertThat(line.selection()).isEqualTo("1B"));
+        assertThat(result.total()).containsEntry("active",1L).containsEntry("repeat",1L).containsEntry("activeDays",2L);
+    }
+
     @Test
     void emptyScopeReturnsZeroWithoutQueryingFacts() {
         var access = grant("memberData", DataScope.none());

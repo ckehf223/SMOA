@@ -78,6 +78,26 @@
         VALUES (#{personId}, #{name}, #{documentId}, #{consentedAt}, #{applicationId}, 'Y')
     </insert>
 
+    <select id="callingOnly" resultType="boolean">
+        SELECT EXISTS(SELECT 1 FROM SYSCFG WHERE CONFIG_CODE=CONCAT('YAM1_',#{applicationId})
+            AND JSON_VALUE(CONFIG_VALUE,'$.destination')='CALLING' AND JSON_VALUE(CONFIG_VALUE,'$.state')='APPLIED')
+    </select>
+    <update id="attachPersonPhone">
+        UPDATE PERSON_MSTR SET PHONE_ENC=#{personPhoneEnvelope},PHONE_LAST4=#{phoneLast4},PHONE=NULL
+        WHERE PERSON_ID=#{personId} AND SYS_RUSR_ID='YEOBEAK' AND PHONE_ENC IS NULL
+    </update>
+    <insert id="archiveDailyApplication">
+        INSERT INTO YEOBEAK_APPLICATION
+            (APPLICATION_ID, APPLIED_DTTM, PERSON_ID, CONSENT_ID, CONSENT_IND, CONSENT_VERSION, CONSENT_DTTM,
+             SEX_CODE, BIRTH_DATE, PREFERRED_PLACE, PHONE_ENC, APPLICATION_DETAIL_ENC, SYS_RUSR_ID, SYS_RUSR_DTTM)
+        SELECT C.APPLICATION_ID, #{appliedAt}, C.TARGET_ID, C.CONSENT_ID, C.CONSENT_IND, #{consentVersion}, #{consentedAt},
+               #{gender}, COALESCE(#{birthDate}, ''), #{place}, #{phoneEnvelope}, #{applicationDetail}, 'YEOBEAK', UTC_TIMESTAMP(6)
+          FROM CONSENTLOG C JOIN CONSENTDOC D ON D.DOC_ID=C.DOC_ID
+         WHERE C.APPLICATION_ID=#{applicationId} AND C.TARGET_ID=#{personId} AND C.CONSENT_IND='Y'
+           AND D.DOC_CODE='YEOBEAK_APPLICATION' AND D.SOURCE_VERSION=BINARY #{consentVersion}
+           AND TIMESTAMPDIFF(SECOND,C.CONSENT_AT,#{consentedAt})=0 AND #{consentedAt} &lt;= #{appliedAt}
+    </insert>
+
     <insert id="archiveApplication">
         INSERT INTO YEOBEAK_APPLICATION
             (APPLICATION_ID, APPLIED_DTTM, PERSON_ID, CONSENT_ID, CONSENT_IND, CONSENT_VERSION, CONSENT_DTTM,

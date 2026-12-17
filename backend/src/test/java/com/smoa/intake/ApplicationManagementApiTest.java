@@ -35,7 +35,7 @@ class ApplicationManagementApiTest {
     @AfterEach void cleanup(){SecurityContextHolder.clearContext();}
     @Test void registrationAndPublishingUseTheirDedicatedRoutesAndReceiveTheSubmittedForm()throws Exception{
         var input=new ApplicationManagementServiceTest().request(true);
-        var result=new ApplicationManagementService.State(id,"draft",true,false,true,null);
+        var result=new ApplicationManagementService.State(id,"draft",true,false,true,null,null);
         when(service.create(any(),eq("yeobeakApplications"),any())).thenReturn(result);
         mvc.perform(post("/api/programs/yeobeakApplications/items").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(input)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.applied").value(false));
@@ -43,9 +43,9 @@ class ApplicationManagementApiTest {
         verify(service).create(any(),eq("yeobeakApplications"),captured.capture());
         assertThat(captured.getValue().submittedAt()).isEqualTo(input.submittedAt());assertThat(captured.getValue().answers().phone()).isEqualTo("01000001234");
         mvc.perform(post("/api/programs/yeobeakApplications/items/"+id+"/apply").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"revision\":\"draft\",\"date\":\"2026-12-02\",\"regionCode\":\"R1\",\"districtCode\":\"D1\",\"employeeId\":\"8\"}"))
+                .content("{\"revision\":\"draft\",\"date\":\"2026-12-02\",\"regionCode\":\"R1\",\"districtCode\":\"D1\",\"destination\":\"DAILY\",\"employeeId\":\"8\"}"))
                 .andExpect(status().isOk());
-        verify(service).publish(any(),eq("yeobeakApplications"),eq(id),eq(new ApplicationManagementService.Publish("draft","2026-12-02","R1","D1","8")));
+        verify(service).publish(any(),eq("yeobeakApplications"),eq(id),eq(new ApplicationManagementService.Publish("draft","2026-12-02","R1","D1","8","DAILY")));
     }
     @Test void deletionRequiresTheRevisionBodyAndReturnsNoContent()throws Exception{
         mvc.perform(delete("/api/programs/yeobeakApplications/items/"+id).contentType(MediaType.APPLICATION_JSON).content("{\"revision\":\"draft\"}"))

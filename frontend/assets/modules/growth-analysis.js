@@ -1,6 +1,7 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { ageFilters, dimensionSelects, introducerSelect, scopeQuery, resetConditions } from './performance-filters.js';
 import { calendarPeriod } from './report-view.js';
+import { growthTrend } from './growth-trend.js';
 import { growthReport } from './growth-view.js';
 
 export async function mountGrowth(ctx) {
@@ -35,15 +36,14 @@ export async function mountGrowth(ctx) {
     h('div', { class: 'growth-basic' }, field('기준일', anchor), field('구역', district), field('반', className),
       introducer?.element, h('div', { class: 'growth-actions' }, toggle, reset, submit)), advanced);
   ctx.filterHost.append(form);
-  let period = ctx.viewState?.get('growth.period') === 'month' ? 'month' : 'week';
+  let period = 'trend';
   let metric = ctx.viewState?.get('growth.metric', 'findings');
-  const periods = [['week', '전주 대비'], ['month', '전월 대비']].map(([key, label]) => h('button', {
+  const periods = [['trend','종합 분석'], ['week', '단계 · 전주'], ['month', '단계 · 전월']].map(([key, label]) => h('button', {
     type: 'button', text: label, value: key, 'aria-pressed': String(key === period),
     onclick: () => {
       if (period === key || !form.reportValidity()) return;
       period = key;
       periods.forEach(button => button.setAttribute('aria-pressed', String(button.value === period)));
-      ctx.viewState?.set('growth.period', period);
       void load();
     },
   }));
@@ -77,7 +77,7 @@ export async function mountGrowth(ctx) {
     submit.disabled = true;
     clear(dates);
     clear(output);
-    status.textContent = '두 기간의 실적을 비교하고 있습니다.';
+    status.textContent = period==='trend'?'활동 기록·시간·사후보고, 찾기 장소·요일·시간대와 단계별 실적을 비교하고 있습니다.':'두 기간의 실적을 비교하고 있습니다.';
     try {
       const query = scopeQuery(controls);
       query.set('period', period);
@@ -88,6 +88,12 @@ export async function mountGrowth(ctx) {
       else if (ages.ageFrom.value || ages.ageTo.value) scope.push(`${ages.ageFrom.value || 0}~${ages.ageTo.value || 120}세`);
       const data = await ctx.api.get(`/api/programs/${ctx.programId}/data/growth?${query}`, { signal });
       if (signal.aborted || !form.isConnected) return;
+      if(period==='trend'){
+        status.textContent=[scope.join(' · '),data.current.to===today&&'오늘은 현재까지 입력된 기록을 포함합니다.',
+          (classification.value||ages.ageFrom.value||ages.ageTo.value||ages.ageUnknown.checked)&&'분류2·나이 조건은 단계별 도달과 찾기 분포에만 적용됩니다.'].filter(Boolean).join(' · ');
+        output.append(growthTrend(data,ctx.programId));
+        return;
+      }
       const { current, previous } = data;
       const days = 1 + (Date.parse(current.to) - Date.parse(current.from)) / 86400000;
       const prior = period === 'week' ? '전주' : '전월';

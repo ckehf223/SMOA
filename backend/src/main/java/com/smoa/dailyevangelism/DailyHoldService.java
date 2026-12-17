@@ -67,7 +67,7 @@ public class DailyHoldService {
         if (existing!=null) {
             var header=header(key,existing);
             var detail=open(key,header);
-            if (Objects.equals(detail.requestId(),requestId) && header.personId().equals(personId)
+            if ("HELD".equals(header.state()) && Objects.equals(detail.requestId(),requestId) && header.personId().equals(personId)
                     && header.holdDate().equals(day.toString()) && pair.equals(pair(header))) return item(key,header,detail,grant);
             throw ApiException.conflict("TARGET_ALREADY_HELD","이미 보류 처리한 신규 건입니다. 보류 목록을 확인해 주세요.");
         }
@@ -134,9 +134,22 @@ public class DailyHoldService {
     public Source sourceForResubmit(AccessGrant grant,String holdId) {
         requireResubmit(grant);
         var head=read(holdId,false);
+        if ("DELETED".equals(head.state())) throw stale();
         allowed(grant,head.regionCode(),head.districtCode());
         requireResubmit(grant,head);
         return new Source(holdId,holdId,head,open(holdId,head).form());
+    }
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public void delete(AccessGrant grant,String holdId,Delete input) {
+        DailyEvangelismService.require(grant,ProgramAction.WRITE);
+        if (input==null || input.revision()==null) throw invalid();
+        var write=grant.forProgram("dailyEvangelism",ProgramAction.WRITE);
+        var head=read(holdId,false);
+        if (!write.scope().allows(pair(head))) throw ApiException.forbidden("OUT_OF_SCOPE","해당 구역의 보류 건을 삭제할 수 없습니다.");
+        var source=lockForResubmit(write,holdId,input.revision());
+        var stamp=AuditStamp.current();
+        close(source,"DELETED",event(grant,stamp,"DELETE","",null,null),stamp);
     }
 
     /** Caller must create the new target and mark this hold in the same transaction. */
@@ -158,15 +171,19 @@ public class DailyHoldService {
     @Transactional(propagation=Propagation.MANDATORY)
     public void markResubmitted(Source source,String cycleId,String newPersonId,String why,AuditStamp stamp) {
         if (source==null || cycleId==null || newPersonId==null || !newPersonId.matches("[1-9][0-9]{0,17}")) throw invalid();
+        close(source,"RESUBMITTED",new Event(stamp.utcNow().toInstant(ZoneOffset.UTC).toString(),stamp.userId(),stamp.userName(),
+                "RESUBMIT",reason(why,1000),cycleId,newPersonId),stamp);
+    }
+
+    private void close(Source source,String state,Event event,AuditStamp stamp) {
         var head=read(source.key(),true);
         if (!Objects.equals(head.revision(),source.header().revision()) || !"HELD".equals(head.state())) throw stale();
         var detail=open(source.key(),head);
         var history=new ArrayList<>(detail.history());
-        history.add(new Event(stamp.utcNow().toInstant(ZoneOffset.UTC).toString(),stamp.userId(),stamp.userName(),
-                "RESUBMIT",reason(why,1000),cycleId,newPersonId));
+        history.add(event);
         var nextDetail=new Detail(detail.name(),detail.reason(),detail.requestId(),detail.sourceRevision(),
                 detail.form(),detail.originalForm(),List.copyOf(history));
-        var next=new Header("RESUBMITTED",head.personId(),head.holdDate(),head.regionCode(),head.districtCode(),
+        var next=new Header(state,head.personId(),head.holdDate(),head.regionCode(),head.districtCode(),
                 head.applicationId(),UUID.randomUUID().toString(),true,null,head.sheetIds());
         next=sealed(source.key(),next,nextDetail);
         var params=query(source.key());params.put("revision",head.revision());params.put("value",encode(next));params.put("stamp",stamp);
@@ -183,7 +200,7 @@ public class DailyHoldService {
         try {
             var h=json.readValue(value,Header.class);
             if (!validKey(key) || h.personId()==null || !h.personId().matches("-?[1-9][0-9]{0,17}")
-                    || h.state()==null || !List.of("HELD","RESUBMITTED").contains(h.state()) || !h.suppressOriginalFinding()
+                    || h.state()==null || !List.of("HELD","RESUBMITTED","DELETED").contains(h.state()) || !h.suppressOriginalFinding()
                     || h.sheetIds().stream().anyMatch(id->!id.matches("[1-9][0-9]{0,18}"))
                     || !DistrictKey.valid(h.regionCode(),h.districtCode()) || h.revision()==null || h.detail()==null
                     || (Long.parseLong(h.personId())>0 && !key.equals("HLD1_"+h.personId()))

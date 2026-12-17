@@ -326,6 +326,64 @@
          </if>
     </select>
 
+    <!-- Only structured measures leave the DB. Apply the same historical class and district
+         constraints to every source. The age and finding-type filters apply to milestones and their finding details. -->
+    <select id="growthFacts" resultType="map">
+        <bind name="scopeAll" value="false"/>
+        WITH <include refid="dashboardActivitySource"/>,
+        records_by_day AS (
+            SELECT L.BASE_DATE, L.EMPL_ID, NULL AS ORG_MSTR_CODE, NULL AS ORG_CODE,
+                   'LOG' AS kind, L.ACTIVE_LOG_TYPE AS outcome, 0 AS found
+              FROM LOCAL_ACTIVE_LOG L WHERE L.BASE_DATE <include refid="period"/>
+            UNION ALL
+            SELECT M.BASE_DATE, M.EMPL_ID, M.ORG_MSTR_CODE, M.ORG_CODE, 'LEAD', NULL, M.FIND_CNT
+              FROM MANAGER_REPORT M WHERE M.BASE_DATE <include refid="period"/>
+            UNION ALL
+            SELECT A.BASE_DATE, A.EMPL_ID, A.ORG_MSTR_CODE, A.ORG_CODE, 'JOIN', NULL, A.FIND_CNT
+              FROM ACTIVE_REPORT A WHERE A.BASE_DATE <include refid="period"/>
+        ), facts AS (
+            SELECT D.BASE_DATE,D.EMPL_ID,E.EMPL_NAME_HAN AS EMPL_NAME,E.BAN_CODE,E.JOB_CODE,
+                   CASE WHEN D.kind='LOG' THEN E.ORG_MSTR_CODE ELSE D.ORG_MSTR_CODE END AS ORG_MSTR_CODE,
+                   CASE WHEN D.kind='LOG' THEN E.ORG_CODE ELSE D.ORG_CODE END AS ORG_CODE,
+                   D.kind,D.outcome,D.found,NULL AS START_TIME,NULL AS DURATION_MINUTES
+              FROM records_by_day D
+              LEFT JOIN PSMSTR E ON E.EMPL_ID=D.EMPL_ID AND (E.EFF_DATE_FROM=(
+                    SELECT MAX(V.EFF_DATE_FROM) FROM PSMSTR V
+                     WHERE V.EMPL_ID=D.EMPL_ID AND D.BASE_DATE BETWEEN V.EFF_DATE_FROM AND V.EFF_DATE_TO)
+                    OR (D.kind='LOG' AND D.BASE_DATE &lt; E.EFF_DATE_FROM AND E.SYS_RUSR_ID='desktop-org-migration'
+                       AND NOT EXISTS (SELECT 1 FROM PSMSTR prior WHERE prior.EMPL_ID=E.EMPL_ID AND prior.EFF_DATE_FROM &lt; E.EFF_DATE_FROM)))
+             WHERE (D.kind!='LOG' OR E.EMPL_ID IS NOT NULL)
+               AND (D.kind!='LOG' OR NOT EXISTS(SELECT 1 FROM CDBASE T WHERE T.PATTERN_ID='PS01'
+                    AND T.BASE_CODE=E.TITLE_CODE AND T.CODE_NAME_HAN='지역장'))
+            UNION ALL
+            SELECT A.BASE_DATE,A.EMPL_ID,A.EMPL_NAME,A.BAN_CODE,A.JOB_CODE,A.ORG_MSTR_CODE,A.ORG_CODE,
+                   'TIME',NULL,0,A.START_TIME,A.DURATION_MINUTES FROM dashboard_activity A
+        )
+        SELECT R.BASE_DATE AS dayKey, R.ORG_MSTR_CODE AS regionCode, R.ORG_CODE AS districtCode,
+               R.EMPL_ID AS employeeId, R.EMPL_NAME AS itemName, R.BAN_CODE AS className,
+               R.kind AS kind, R.outcome AS outcome, R.found AS found,
+               R.START_TIME AS startTime, R.DURATION_MINUTES AS duration
+          FROM facts R WHERE 1=1 <include refid="performanceFilter"/>
+    </select>
+
+    <select id="growthFindings" resultType="map">
+        <bind name="scopeAll" value="false"/>
+        WITH <include refid="dashboardPeopleSource"/>, finding_rows AS (
+            SELECT P.ORG_MSTR_CODE, P.ORG_CODE, P.EMPL_ID, P.EMPL_NAME, P.FIND_BAN_CODE AS BAN_CODE,
+                   P.JOB_CODE, P.CLASS2_CODE, P.AGE, P.FIND_DATE, P.FIND_TIME, P.FIND_PLACE
+              FROM dashboard_people P
+        )
+        SELECT R.ORG_MSTR_CODE AS regionCode, R.ORG_CODE AS districtCode, R.BAN_CODE AS className,
+               R.EMPL_ID AS employeeId, R.EMPL_NAME AS itemName, 'FIND' AS kind, R.FIND_DATE AS dayKey,
+               NULLIF(TRIM(R.FIND_PLACE),'') AS place,
+               CASE WHEN TRIM(R.FIND_TIME) REGEXP '^([01][0-9]|2[0-3])(:?[0-5][0-9])(:?[0-5][0-9])?$'
+                    THEN CAST(LEFT(TRIM(R.FIND_TIME),2) AS UNSIGNED) END AS hourOfDay
+          FROM finding_rows R
+         WHERE R.FIND_DATE <include refid="period"/>
+           <include refid="performanceFilter"/>
+           <include refid="targetAge"/>
+    </select>
+
     <select id="selectPerformancePeople" resultType="map">
         <bind name="scopeAll" value="false"/>
         WITH <include refid="dashboardPeopleSource"/>, stages(idx) AS (SELECT 0 UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6 UNION ALL SELECT 7 UNION ALL SELECT 8), events AS (

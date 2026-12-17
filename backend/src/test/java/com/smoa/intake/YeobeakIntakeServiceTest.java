@@ -80,13 +80,29 @@ class YeobeakIntakeServiceTest {
     @Test void manualPublishingUsesTheChosenIntroducerAndDateInsteadOfReferralAutoRouting()throws Exception{
         allowWrites();
         var employee=Map.<String,Object>of("memberId",88L,"name","직접 선택한 인도자","assignable","Y","regionCode","R1","districtCode","D1");
-        service.publishManual(request(VERSION),"127.0.0.1",employee,LocalDate.of(2026,12,2));
+        service.publishManual(request(VERSION),"127.0.0.1",employee,LocalDate.of(2026,12,2),ApplicationManagementService.Destination.ALL);
         var row=stored.get();assertThat(row.get("autoAssigned")).isEqualTo(true);assertThat(row.get("employeeId")).isEqualTo(88L);
         assertThat(row.get("findDate")).isEqualTo("20261202");
         assertThat(vault.openText(row.get("applicationDetail").toString(),YeobeakIntakeService.aad(ID,"APPLICATION_DETAIL_ENC"))).contains("MANUAL_APPLICATION");
         verify(mapper).insertFinding(anyMap());verify(mapper,never()).members(anyString());
     }
 
+    @Test void sheetAloneNeverCreatesAPersonOrFinding(){
+        allowWrites();
+        var employee=Map.<String,Object>of("memberId",88L,"assignable","Y","regionCode","R1","districtCode","D1");
+        service.publishManual(request(VERSION),"127.0.0.1",employee,LocalDate.of(2026,12,2),ApplicationManagementService.Destination.CALLING);
+        verify(mapper).insertSheet(anyMap());verify(mapper,never()).insertFinding(anyMap());
+        verify(mapper,never()).insertPerson(anyMap());verify(mapper,never()).insertConsent(anyMap());
+        verify(mapper,never()).archiveApplication(anyString());
+    }
+    @Test void dailyAndPersonArchiveWithEncryptedPhoneWithoutASheet(){
+        allowWrites();when(mapper.archiveDailyApplication(anyMap())).thenReturn(1);when(mapper.attachPersonPhone(anyMap())).thenReturn(1);
+        var employee=Map.<String,Object>of("memberId",88L,"assignable","Y","regionCode","R1","districtCode","D1");
+        service.publishManual(request(VERSION),"127.0.0.1",employee,LocalDate.of(2026,12,2),ApplicationManagementService.Destination.DAILY);
+        verify(mapper,never()).insertSheet(anyMap());verify(mapper,never()).linkPerson(anyMap());
+        verify(mapper).insertFinding(anyMap());verify(mapper).archiveDailyApplication(anyMap());
+        assertThat(vault.openText(stored.get().get("personPhoneEnvelope").toString(),"SMOA:v1:PERSON_MSTR:77:PHONE_ENC")).isEqualTo(PHONE);
+    }
     @Test void aDeletedReceiptCannotBeRecreatedByAWebsiteRetry(){
         when(mapper.findDeletedApplication(ID)).thenReturn(ID);
         assertThat(service.accept(request(VERSION),"127.0.0.1").created()).isFalse();

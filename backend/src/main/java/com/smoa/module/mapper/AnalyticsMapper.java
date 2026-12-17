@@ -31,6 +31,14 @@ public interface AnalyticsMapper {
             @Param("f") Query query, @Param("districts") List<DistrictKey> districts,
             @Param("unassigned") boolean unassigned);
 
+    List<Map<String, Object>> growthFacts(@Param("schema") Map<String, Object> schema,
+            @Param("f") Filter query, @Param("districts") List<DistrictKey> districts,
+            @Param("unassigned") boolean unassigned);
+
+    List<Map<String, Object>> growthFindings(@Param("schema") Map<String, Object> schema,
+            @Param("f") Filter query, @Param("districts") List<DistrictKey> districts,
+            @Param("unassigned") boolean unassigned);
+
     List<Map<String, Object>> selectPerformancePeople(@Param("schema") Map<String, Object> schema,
             @Param("f") Filter query, @Param("districts") List<DistrictKey> districts,
             @Param("unassigned") boolean unassigned);

@@ -50,9 +50,10 @@ public class ApplicationManagementService {
             String consentVersion,Instant consentedAt,String regionCode,String districtCode){
         @Override public String toString(){return "Create[redacted]";}
     }
-    public record Publish(String revision,String date,String regionCode,String districtCode,String employeeId){}
+    public enum Destination { CALLING, DAILY, ALL }
+    public record Publish(String revision,String date,String regionCode,String districtCode,String employeeId,String destination){}
     public record Delete(String revision){}
-    public record State(String applicationId,String revision,boolean manual,boolean applied,boolean canApply,String personId){}
+    public record State(String applicationId,String revision,boolean manual,boolean applied,boolean canApply,String personId,String destination){}
     public record District(String regionCode,String districtCode,String name){}
     public record Employee(String id,String name,String className){}
     public record Options(List<District> districts,List<Employee> employees,boolean unassignedAllowed,String consentVersion){}
@@ -70,8 +71,8 @@ public class ApplicationManagementService {
         return new Options(choices,employees,scope.unassigned(),store.consentVersion());
     }
     public State create(AccessGrant grant,String program,Create input){
-        require(grant,program);if(input==null)throw invalid();String id=uuid(input.applicationId());
-        var scope=ScopeSpec.of(grant,reference);allowed(scope,input.regionCode(),input.districtCode(),true);
+        requireEntry(grant,program);if(input==null)throw invalid();String id=uuid(input.applicationId());
+        var scope=ScopeSpec.of(grant.forProgram(program,ProgramAction.WRITE),reference);allowed(scope,input.regionCode(),input.districtCode(),true);
         if(input.submittedAt()==null||input.submittedAt().isAfter(Instant.now().plusSeconds(60)))throw invalid();
         if(input.consented()&&(input.consentedAt()==null||input.consentedAt().isAfter(input.submittedAt())))throw invalid();
         var request=new YeobeakIntakeRequest(id,input.submittedAt(),new YeobeakIntakeRequest.Consent(input.consentVersion(),
@@ -105,8 +106,11 @@ public class ApplicationManagementService {
         require(grant,program);String id=uuid(rawId);applications.detail(grant,program,id);return state(id,manual(id));
     }
     public State publish(AccessGrant grant,String program,String rawId,Publish input){
-        require(grant,program);String id=uuid(rawId);if(input==null)throw invalid();
-        LocalDate date=day(input.date());var scope=ScopeSpec.of(grant,reference);allowed(scope,input.regionCode(),input.districtCode(),false);
+        requireEntry(grant,program);String id=uuid(rawId);if(input==null||input.destination()==null)throw invalid();
+        Destination destination;
+        try{destination=Destination.valueOf(input.destination());}catch(IllegalArgumentException error){throw invalid();}
+        boolean withDaily=destination!=Destination.CALLING;
+        LocalDate date=day(input.date());var scope=ScopeSpec.of(grant.forProgram(program,ProgramAction.WRITE),reference);allowed(scope,input.regionCode(),input.districtCode(),false);
         String fingerprint=digest(encode(input));
         return tx.execute(()->{
             lock();applications.detail(grant,program,id);var row=manual(id);if(row==null)throw invalid();
@@ -118,19 +122,27 @@ public class ApplicationManagementService {
                     .filter(m->assignable(m,input.regionCode(),input.districtCode())&&Objects.equals(input.employeeId(),text(m,"memberId")))
                     .findFirst().orElseThrow(()->ApiException.badRequest("INVALID_INTRODUCER","선택한 일자의 구역 명부에서 인도자를 선택해 주세요."));
             var pair=new DistrictKey(input.regionCode(),input.districtCode());
-            if(!daily.lockUnconfirmedDay(grant,pair,date))throw ApiException.conflict("REPORT_CONFIRMED","선택한 일자의 전도일보가 확정되어 반영할 수 없습니다.");
+            if(withDaily&&!daily.lockUnconfirmedDay(grant,pair,date))throw ApiException.conflict("REPORT_CONFIRMED","선택한 일자의 전도일보가 확정되어 반영할 수 없습니다.");
             try{
                 var original=(com.fasterxml.jackson.databind.node.ObjectNode)json.readTree(vault.openText(text(row,"applicationDetail"),YeobeakIntakeService.aad(id,"APPLICATION_DETAIL_ENC")));
                 original.put("phone",vault.openText(text(row,"phoneEnvelope"),YeobeakIntakeService.aad(id,"PHONE_ENC")));
                 var answers=json.readerFor(YeobeakIntakeRequest.Answers.class).without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).<YeobeakIntakeRequest.Answers>readValue(original);
                 var request=new YeobeakIntakeRequest(id,Instant.parse(text(row,"submittedAt")),new YeobeakIntakeRequest.Consent(text(row,"consentVersion"),Instant.parse(text(row,"consentedAt"))),answers);
-                intake.publishManual(request,AuditStamp.current().ip(),employee,date);
+                if(!intake.publishManual(request,AuditStamp.current().ip(),employee,date,destination).created())throw alreadyApplied();
             }catch(java.io.IOException error){throw unavailable();}
-            String person=store.archivedPerson(id);if(person==null)throw unavailable();
-            // The immutable archive now owns the encrypted answers. Keep only workflow metadata here.
-            var applied=new LinkedHashMap<String,Object>();for(String key:List.of("applicationId","fingerprint","submittedAt","regionCode","districtCode"))applied.put(key,row.get(key));
-            applied.put("state","APPLIED");applied.put("revision",UUID.randomUUID().toString());applied.put("personId",person);applied.put("publishFingerprint",fingerprint);
-            save("YAM1_"+id,applied);daily.refreshConfirmed(grant,pair,date);return state(id,applied);
+            String person=withDaily?store.archivedPerson(id):null;
+            if(withDaily&&person==null)throw unavailable();
+            // Only a receipt with a person can live in YEOBEAK_APPLICATION. Keep the sealed
+            // original and consent on the existing receipt for a stand-alone sheet.
+            var applied=new LinkedHashMap<String,Object>();
+            if(!withDaily)applied.putAll(row);
+            else for(String key:List.of("applicationId","fingerprint","submittedAt","phoneLast4"))applied.put(key,row.get(key));
+            applied.put("regionCode",pair.regionCode());applied.put("districtCode",pair.districtCode());
+            applied.put("state","APPLIED");applied.put("destination",destination.name());
+            applied.put("revision",UUID.randomUUID().toString());applied.put("personId",person);applied.put("publishFingerprint",fingerprint);
+            save("YAM1_"+id,applied);
+            if(withDaily)daily.refreshConfirmed(grant,pair,date);
+            return state(id,applied);
         });
     }
     public void delete(AccessGrant grant,String program,String rawId,Delete input){
@@ -146,7 +158,8 @@ public class ApplicationManagementService {
     }
     private State state(String id,Map<String,Object> row){
         boolean manual=row!=null,applied=!manual||"APPLIED".equals(text(row,"state"));
-        return new State(id,manual?text(row,"revision"):"archive:"+id,manual,applied,manual&&"DRAFT".equals(text(row,"state"))&&Boolean.TRUE.equals(row.get("consented")),manual?text(row,"personId"):store.archivedPerson(id));
+        return new State(id,manual?text(row,"revision"):"archive:"+id,manual,applied,manual&&"DRAFT".equals(text(row,"state"))&&Boolean.TRUE.equals(row.get("consented")),manual?text(row,"personId"):store.archivedPerson(id),
+                manual&&applied?Objects.toString(row.get("destination"),"ALL"):null);
     }
     private Map<String,Object> manual(String id){String raw=store.read(library,"YAM1_"+id);try{return raw==null?null:json.readValue(raw,new com.fasterxml.jackson.core.type.TypeReference<LinkedHashMap<String,Object>>(){});}catch(java.io.IOException e){throw unavailable();}}
     private void save(String code,Object row){if(store.save(library,code,encode(row),AuditStamp.current())<1)throw unavailable();}
@@ -158,6 +171,10 @@ public class ApplicationManagementService {
     private static void allowed(ScopeSpec scope,String region,String district,boolean blankAllowed){
         if(blankAllowed&&region==null&&district==null&&scope.unassigned())return;
         if(!DistrictKey.valid(region,district)||!scope.covers(region,district))throw ApiException.forbidden("OUT_OF_SCOPE","권한이 있는 구역을 선택해 주세요.");
+    }
+    private static void requireEntry(AccessGrant grant,String program){
+        require(grant,program);
+        if(!"yeobeakApplications".equals(program))throw ApiException.forbidden("APPLICATION_ENTRY_DENIED","신청서 메뉴에서만 등록과 업무 반영을 할 수 있습니다.");
     }
     private static void require(AccessGrant grant,String program){if(!Set.of("yeobeakApplications","applicationReview").contains(program)||!grant.canAll(program,ProgramAction.ACCESS,ProgramAction.READ,ProgramAction.WRITE))throw ApiException.forbidden("APPLICATION_WRITE_DENIED","신청서 수정 권한이 필요합니다.");}
     private static LocalDate day(String raw){try{var day=LocalDate.parse(raw);if(day.getYear()<1900||day.isAfter(LocalDate.now(KOREA)))throw invalid();return day;}catch(java.time.DateTimeException|NullPointerException e){throw invalid();}}

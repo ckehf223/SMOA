@@ -23,6 +23,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smoa.account.UnitOfWork;
 import com.smoa.callingsheet.PhoneMasker;
+import com.smoa.intake.ApplicationManagementService.Destination;
 import com.smoa.common.ApiException;
 import com.smoa.crypto.ContactVault;
 import com.smoa.dailyevangelism.DailyEvangelismService;
@@ -83,17 +84,17 @@ class YeobeakIntakeService {
     }
 
     private Accepted save(YeobeakIntakeRequest request, String applicationId, String remoteAddress) {
-        return save(request,applicationId,remoteAddress,null,null,false);
+        return save(request,applicationId,remoteAddress,null,null,false,Destination.ALL);
     }
 
-    Accepted publishManual(YeobeakIntakeRequest request,String remoteAddress,Map<String,Object> employee,LocalDate day) {
+    Accepted publishManual(YeobeakIntakeRequest request,String remoteAddress,Map<String,Object> employee,LocalDate day,Destination destination) {
         String id=validate(request);
-        if(!assignable(employee))throw invalid();
-        return save(request,id,remoteAddress,employee,day,true);
+        if(destination==null||!assignable(employee))throw invalid();
+        return save(request,id,remoteAddress,employee,day,true,destination);
     }
 
     private Accepted save(YeobeakIntakeRequest request,String applicationId,String remoteAddress,
-            Map<String,Object> selectedEmployee,LocalDate selectedDay,boolean manual) {
+            Map<String,Object> selectedEmployee,LocalDate selectedDay,boolean manual,Destination destination) {
         if (alreadyAccepted(applicationId)) return new Accepted(applicationId, false);
 
         Long documentId = mapper.findConsentDocument(request.privacyConsent().version());
@@ -158,13 +159,18 @@ class YeobeakIntakeService {
         row.put("applicationDetail", vault.sealText(applicationDetail(answers,referral,manual?ApplicationSource.MANUAL:ApplicationSource.YEOBAEK), aad(applicationId, "APPLICATION_DETAIL_ENC")));
         row.put("remoteAddress", remoteAddress == null ? "" : remoteAddress);
 
-        saved(mapper.insertSheet(row));
+        if (destination!=Destination.DAILY) saved(mapper.insertSheet(row));
+        if (destination==Destination.CALLING) return new Accepted(applicationId,true);
         saved(mapper.insertPerson(row));
         if (!(row.get("personId") instanceof Number id) || id.longValue() < 1) throw saveFailure();
-        saved(mapper.linkPerson(row));
+        if (destination==Destination.DAILY) {
+            row.put("personPhoneEnvelope",vault.sealText(answers.phone(),"SMOA:v1:PERSON_MSTR:"+id+":PHONE_ENC"));
+            saved(mapper.attachPersonPhone(row));
+        } else saved(mapper.linkPerson(row));
         if (Boolean.TRUE.equals(row.get("autoAssigned"))) saved(mapper.insertFinding(row));
         saved(mapper.insertConsent(row));
-        saved(mapper.archiveApplication(applicationId));
+        if (destination==Destination.DAILY) saved(mapper.archiveDailyApplication(row));
+        else saved(mapper.archiveApplication(applicationId));
         if (qualification != null) {
             boolean assigned=Boolean.TRUE.equals(row.get("autoAssigned"));
             if(manual)qualification.saveManualInitial(applicationId,facts,assessment);
@@ -188,6 +194,7 @@ class YeobeakIntakeService {
         // 일보에서 신규 건을 삭제해도 원신청서는 보존된다. 재전송으로 시트나 대상자를 되살리지 않는다.
         if (mapper.findArchivedApplication(applicationId) != null) return true;
         if (mapper.findApplication(applicationId) == null) return false;
+        if (mapper.callingOnly(applicationId)) return true;
         // 원본 보관 도입 전에 접수된 행만 기존 시트로부터 보강한다.
         saved(mapper.archiveApplication(applicationId));
         return true;

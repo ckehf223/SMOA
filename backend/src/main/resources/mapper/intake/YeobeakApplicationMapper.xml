@@ -2,17 +2,19 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.smoa.intake.persistence.YeobeakApplicationMapper">
     <sql id="summaryColumns">
-        A.APPLICATION_ID AS applicationId, CAST(COALESCE(RS.PERSON_ID,S.PERSON_ID) AS CHAR) AS personId,
+        A.APPLICATION_ID AS applicationId, CAST(COALESCE(RS.PERSON_ID,S.PERSON_ID,CASE WHEN JSON_VALUE(M.CONFIG_VALUE,'$.destination')='DAILY' AND R.CONFIG_CODE IS NULL THEN A.PERSON_ID END) AS CHAR) AS personId,
         DATE_FORMAT(A.APPLIED_DTTM, '%Y-%m-%dT%H:%i:%s.%fZ') AS submittedAt,
         COALESCE(S.PERSON_NAME,C.TARGET_NAME,JSON_VALUE(M.CONFIG_VALUE,'$.name')) AS name,
         COALESCE(S.PHONE_LAST4,JSON_VALUE(R.CONFIG_VALUE,'$.phoneLast4'),JSON_VALUE(M.CONFIG_VALUE,'$.phoneLast4')) AS phoneLast4,
-        (M.CONFIG_CODE IS NOT NULL) AS manual, (A.PERSON_ID IS NOT NULL) AS businessApplied,
+        (M.CONFIG_CODE IS NOT NULL) AS manual, (A.PERSON_ID IS NOT NULL OR COALESCE(JSON_VALUE(M.CONFIG_VALUE,'$.state'),'')='APPLIED') AS businessApplied,
         CASE A.SEX_CODE WHEN 'MM' THEN '남' WHEN 'FM' THEN '여' END AS gender,
         DATE_FORMAT(STR_TO_DATE(NULLIF(A.BIRTH_DATE, ''), '%Y%m%d'), '%Y-%m-%d') AS birthDate,
         A.PREFERRED_PLACE AS location, <include refid="region"/> AS regionCode, <include refid="district"/> AS districtCode,
         O.ORG_NAME_HAN AS districtName, ((R.CONFIG_CODE IS NOT NULL AND S.SHEET_ID IS NULL AND WF.CONFIG_CODE IS NULL)
           OR (JSON_VALUE(Q.CONFIG_VALUE,'$.status')='CANCELLED' AND WF.CONFIG_CODE IS NULL)) AS findingCancelled,
-        CASE WHEN JSON_VALUE(HLD.CONFIG_VALUE,'$.state')='HELD' THEN 'HELD'
+        CASE WHEN JSON_VALUE(HLD.CONFIG_VALUE,'$.state')='DELETED' THEN 'HOLD_DELETED'
+             WHEN JSON_VALUE(M.CONFIG_VALUE,'$.destination')='CALLING' THEN 'CALLING_ONLY'
+             WHEN JSON_VALUE(HLD.CONFIG_VALUE,'$.state')='HELD' THEN 'HELD'
              WHEN WF.CONFIG_CODE IS NOT NULL THEN 'RESUBMITTED' ELSE JSON_VALUE(Q.CONFIG_VALUE,'$.status') END AS qualificationStatus,
         COALESCE(JSON_VALUE(Q.CONFIG_VALUE,'$.finalDecision'),JSON_VALUE(Q.CONFIG_VALUE,'$.automaticDecision')) AS qualificationDecision
     </sql>
@@ -32,7 +34,8 @@
                  JSON_VALUE(D.CONFIG_VALUE,'$.gender'),COALESCE(JSON_VALUE(D.CONFIG_VALUE,'$.birthDate'),''),
                  JSON_VALUE(D.CONFIG_VALUE,'$.location')
           FROM SYSCFG D WHERE D.LIB_ID=#{libraryId} AND D.CONFIG_CODE LIKE 'YAM1!_%' ESCAPE '!'
-            AND JSON_VALUE(D.CONFIG_VALUE,'$.state')='DRAFT'
+            AND (JSON_VALUE(D.CONFIG_VALUE,'$.state')='DRAFT' OR
+                 (JSON_VALUE(D.CONFIG_VALUE,'$.state')='APPLIED' AND JSON_VALUE(D.CONFIG_VALUE,'$.destination')='CALLING'))
             AND NOT EXISTS(SELECT 1 FROM YEOBEAK_APPLICATION EXISTING WHERE EXISTING.APPLICATION_ID=JSON_VALUE(D.CONFIG_VALUE,'$.applicationId'))
         ) A
         LEFT JOIN SYSCFG M ON M.LIB_ID=#{libraryId} AND M.CONFIG_CODE=CONCAT('YAM1_',A.APPLICATION_ID)
@@ -77,10 +80,12 @@
         <if test="f.from != null"> AND A.APPLIED_DTTM &gt;= #{f.from} </if>
         <if test="f.until != null"> AND A.APPLIED_DTTM &lt; #{f.until} </if>
         <if test="f.place != null"> AND A.PREFERRED_PLACE = #{f.place} </if>
-        <if test="f.assignment == 'assigned'"> AND COALESCE(RS.ORG_MSTR_CODE,S.ORG_MSTR_CODE) IS NOT NULL
-            AND COALESCE(RS.ORG_CODE,S.ORG_CODE) IS NOT NULL AND COALESCE(JSON_VALUE(HLD.CONFIG_VALUE,'$.state'),'') != 'HELD' </if>
+        <if test="f.assignment == 'assigned'"> AND <include refid="region"/> IS NOT NULL
+            AND <include refid="district"/> IS NOT NULL AND COALESCE(JSON_VALUE(HLD.CONFIG_VALUE,'$.state'),'') NOT IN ('HELD','DELETED')
+            AND (RS.SHEET_ID IS NOT NULL OR S.ORG_CODE IS NOT NULL OR (JSON_VALUE(M.CONFIG_VALUE,'$.state')='APPLIED' AND R.CONFIG_CODE IS NULL)) </if>
         <if test="f.assignment == 'unassigned'"> AND (
             S.ORG_MSTR_CODE IS NULL AND S.ORG_CODE IS NULL AND R.CONFIG_CODE IS NULL AND WF.CONFIG_CODE IS NULL
+            AND COALESCE(JSON_VALUE(M.CONFIG_VALUE,'$.state'),'') != 'APPLIED'
             AND COALESCE(JSON_VALUE(Q.CONFIG_VALUE,'$.status'),'') != 'CANCELLED') </if>
         <if test="f.assignment == 'cancelled'"> AND WF.CONFIG_CODE IS NULL AND ((R.CONFIG_CODE IS NOT NULL AND S.SHEET_ID IS NULL) OR JSON_VALUE(Q.CONFIG_VALUE,'$.status')='CANCELLED') </if>
     </sql>

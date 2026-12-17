@@ -43,7 +43,7 @@ class ApplicationManagementServiceTest {
     YeobeakIntakeRequest.Answers answers(String name){return new YeobeakIntakeRequest.Answers("커리어",
         new YeobeakIntakeRequest.Plans(List.of("없음"),""),name,"여","01000001234","2000","가상동","군자","학생","가상 분야","가상 일정","다른 추천인","가상 비고");}
     ApplicationManagementService.Create request(boolean consent){return new ApplicationManagementService.Create(ID,submitted,answers("가상 신청자"),consent,VERSION,consent?submitted:null,null,null);}
-    ApplicationManagementService.Publish publish(String revision){return new ApplicationManagementService.Publish(revision,"2026-12-02","R1","D1","8");}
+    ApplicationManagementService.Publish publish(String revision){return new ApplicationManagementService.Publish(revision,"2026-12-02","R1","D1","8","ALL");}
     @BeforeEach void setup(){
         var env=new MockEnvironment();env.setActiveProfiles("local-memory");
         vault=new ContactVault(new SmoaProperties(null,null,null,null,new SmoaProperties.Contact("")),env);
@@ -55,10 +55,29 @@ class ApplicationManagementServiceTest {
         when(reference.activeDistricts()).thenReturn(Set.of(new DistrictKey("R1","D1")));
         when(roster.members("20261202")).thenReturn(List.of(member));
         when(daily.lockUnconfirmedDay(any(),any(),any())).thenReturn(true);
-        when(intake.publishManual(any(),anyString(),anyMap(),any())).thenAnswer(c->{
+        when(intake.publishManual(any(),anyString(),anyMap(),any(),any())).thenAnswer(c->{
             YeobeakIntakeRequest body=c.getArgument(0);assertThat(body.answers().phone()).isEqualTo("01000001234");
             assertThat(body.answers().referral()).isEqualTo("다른 추천인");person.set("77");return new YeobeakIntakeService.Accepted(ID,true);
         });
+    }
+    @Test void reviewWritersCannotCreateOrPublishEvenByDirectRequest(){
+        var writer=new AccessGrant(null,"test","test",true,false,Map.of("applicationReview",new ActionPermission(true,true,true,false)),Map.of(),DataScope.all());
+        assertThatThrownBy(()->service.create(writer,"applicationReview",request(true))).isInstanceOf(ApiException.class);
+        assertThatThrownBy(()->service.publish(writer,"applicationReview",ID,publish("r"))).isInstanceOf(ApiException.class);
+        verifyNoInteractions(store,locks,roster,intake);
+    }
+    @Test void callingOnlyEvenOnConfirmedDayPreservesTheEncryptedOriginalAndIsIdempotent(){
+        var first=service.create(grant(),PROGRAM,request(true));
+        when(daily.lockUnconfirmedDay(any(),any(),any())).thenReturn(false);
+        var input=new ApplicationManagementService.Publish(first.revision(),"2026-12-02","R1","D1","8","CALLING");
+        var applied=service.publish(grant(),PROGRAM,ID,input);
+        assertThat(applied.personId()).isNull();
+        assertThat(applied.destination()).isEqualTo("CALLING");
+        assertThat(configs.get("YAM1_"+ID)).contains("phoneEnvelope","applicationDetail").doesNotContain("01000001234");
+        assertThat(service.publish(grant(),PROGRAM,ID,input)).isEqualTo(applied);
+        assertThatThrownBy(()->service.publish(grant(),PROGRAM,ID,publish(first.revision()))).isInstanceOf(ApiException.class);
+        verifyNoInteractions(daily);
+        verify(intake).publishManual(any(),anyString(),anyMap(),any(),eq(ApplicationManagementService.Destination.CALLING));
     }
     @Test void registrationOnlyStoresAnEncryptedReceiptAndDoesNotCreateAnyBusinessRows()throws Exception{
         var state=service.create(grant(),PROGRAM,request(true));
@@ -85,9 +104,17 @@ class ApplicationManagementServiceTest {
         var result=service.publish(grant(),PROGRAM,ID,input);
         assertThat(result.applied()).isTrue();assertThat(result.personId()).isEqualTo("77");assertThat(result.canApply()).isFalse();
         assertThat(service.publish(grant(),PROGRAM,ID,input)).isEqualTo(result);
-        verify(intake,times(1)).publishManual(any(),anyString(),eq(member),eq(LocalDate.parse("2026-12-02")));
+        verify(intake,times(1)).publishManual(any(),anyString(),eq(member),eq(LocalDate.parse("2026-12-02")),eq(ApplicationManagementService.Destination.ALL));
         assertThat(configs.get("YAM1_"+ID)).doesNotContain("phoneEnvelope","applicationDetail");
-        assertThatThrownBy(()->service.publish(grant(),PROGRAM,ID,new ApplicationManagementService.Publish(result.revision(),"2026-12-02","R1","D1","8"))).isInstanceOf(ApiException.class);
+        assertThatThrownBy(()->service.publish(grant(),PROGRAM,ID,new ApplicationManagementService.Publish(result.revision(),"2026-12-02","R1","D1","8","ALL"))).isInstanceOf(ApiException.class);
+    }
+    @Test void invalidOrMissingDestinationCannotImplicitlyCreateEveryRecord(){
+        var first=service.create(grant(),PROGRAM,request(true));
+        for(String destination:Arrays.asList(null,"","invalid")){
+            var input=new ApplicationManagementService.Publish(first.revision(),"2026-12-02","R1","D1","8",destination);
+            assertThatThrownBy(()->service.publish(grant(),PROGRAM,ID,input)).isInstanceOf(ApiException.class);
+        }
+        verifyNoInteractions(intake,daily);
     }
     @Test void unconfirmedConsentCanBeRegisteredAndDeletedButCannotBePublished(){
         var state=service.create(grant(),PROGRAM,request(false));assertThat(state.canApply()).isFalse();
@@ -101,13 +128,13 @@ class ApplicationManagementServiceTest {
         assertThatThrownBy(()->service.publish(grant(),PROGRAM,ID,publish("stale"))).isInstanceOf(ApiException.class);
         when(daily.lockUnconfirmedDay(any(),any(),any())).thenReturn(false);
         assertThatThrownBy(()->service.publish(grant(),PROGRAM,ID,publish(state.revision()))).isInstanceOf(ApiException.class);
-        assertThatThrownBy(()->service.publish(grant(),PROGRAM,ID,new ApplicationManagementService.Publish(state.revision(),"2026-12-02","R1","D1","99"))).isInstanceOf(ApiException.class);
-        assertThatThrownBy(()->service.publish(grant(),PROGRAM,ID,new ApplicationManagementService.Publish(state.revision(),"2026-12-02","R2","D2","8"))).isInstanceOf(ApiException.class);
+        assertThatThrownBy(()->service.publish(grant(),PROGRAM,ID,new ApplicationManagementService.Publish(state.revision(),"2026-12-02","R1","D1","99","ALL"))).isInstanceOf(ApiException.class);
+        assertThatThrownBy(()->service.publish(grant(),PROGRAM,ID,new ApplicationManagementService.Publish(state.revision(),"2026-12-02","R2","D2","8","ALL"))).isInstanceOf(ApiException.class);
         assertThat(service.state(grant(),PROGRAM,ID).applied()).isFalse();verifyNoInteractions(intake);
     }
     @Test void businessFailureLeavesTheReceiptUnpublished(){
         var state=service.create(grant(),PROGRAM,request(true));
-        doThrow(ApiException.conflict("FAILED","가상 실패")).when(intake).publishManual(any(),anyString(),anyMap(),any());
+        doThrow(ApiException.conflict("FAILED","가상 실패")).when(intake).publishManual(any(),anyString(),anyMap(),any(),any());
         assertThatThrownBy(()->service.publish(grant(),PROGRAM,ID,publish(state.revision()))).isInstanceOf(ApiException.class);
         assertThat(service.state(grant(),PROGRAM,ID).applied()).isFalse();
     }

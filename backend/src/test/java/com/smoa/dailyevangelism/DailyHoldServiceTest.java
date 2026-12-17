@@ -68,6 +68,7 @@ class DailyHoldServiceTest {
         assertThat(item.reason()).isEqualTo("관리자승인 대기중");
         assertThatThrownBy(()->service.sourceForResubmit(grant,item.holdId())).isInstanceOf(ApiException.class);
         assertThatThrownBy(()->service.lockForResubmit(grant,item.holdId(),item.revision())).isInstanceOf(ApiException.class);
+        assertThatThrownBy(()->service.delete(grant,item.holdId(),new DailyHoldData.Delete(item.revision()))).isInstanceOf(ApiException.class);
         verify(mapper,never()).insert(anyMap());verify(mapper,never()).update(anyMap());
         verify(mapper).pendingApplications(argThat(p->p.get("storageKey").equals("fixture")&&p.get("regionCode").equals("R1")&&p.get("districtCode").equals("D1")));
     }
@@ -86,6 +87,23 @@ class DailyHoldServiceTest {
         assertThat(service.list(grant,"R1","D1").items()).containsExactly(item);
         assertThat(service.hold(grant,id,request)).isEqualTo(item);
         verify(mapper,times(1)).insert(anyMap());
+    }
+    @Test void deleteChecksRevisionAndKeepsOriginalSuppressedWithoutRestore() throws Exception {
+        String id=editor.save(grant,"people",null,form("가상 삭제"));
+        var item=service.hold(grant,id,request(id));
+        var key=item.holdId();
+        assertThatThrownBy(()->service.delete(grant,key,new DailyHoldData.Delete("stale"))).isInstanceOf(ApiException.class);
+        var denied=new AccessGrant(grant.account(),"pkg","test",true,false,grant.permissions(),Map.of(),DataScope.all(),
+                Map.of("dailyEvangelism",Map.of(com.smoa.program.ProgramAction.WRITE,DataScope.none())));
+        assertThatThrownBy(()->service.delete(denied,key,new DailyHoldData.Delete(item.revision()))).isInstanceOf(ApiException.class);
+        service.delete(grant,key,new DailyHoldData.Delete(item.revision()));
+        assertThat(service.list(grant,"R1","D1").items()).isEmpty();
+        var head=json.readValue(stored.get(key),DailyHoldData.Header.class);
+        assertThat(head.suppressOriginalFinding()).isTrue();
+        assertThat(head.state()).isEqualTo("DELETED");
+        assertThatThrownBy(()->service.sourceForResubmit(grant,key)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(()->service.lockForResubmit(grant,key,head.revision())).isInstanceOf(ApiException.class);
+        verify(mapper).update(anyMap());
     }
     @Test void aDistrictHoldAcceptsABlankReason(){
         String id=drafts.saveForm(grant,null,form("가상 선택사유"));
