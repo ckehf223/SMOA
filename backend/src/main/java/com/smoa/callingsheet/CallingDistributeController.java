@@ -2,7 +2,6 @@ package com.smoa.callingsheet;
 
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.CacheControl;
@@ -23,15 +22,14 @@ import com.smoa.security.CurrentAccount;
 import jakarta.servlet.http.HttpServletRequest;
 
 /**
- * 콜링 배분 API({@code /api/programs/callingDistribute/**}). 콜링 배분 메뉴의 권한과 구역만으로
- * 콜링시트 조회, 차수 담당 지정·회수, 차수 결과 새로 저장을 한다. 시트 행 수정·삭제·내보내기와 결과 수정은 열지 않는다.
+ * 콜링 배분(콜링자용 "내 콜링") API({@code /api/programs/callingDistribute/**}). 이 메뉴의 권한과 구역만으로
+ * 맡은 건 조회와 차수 결과 새로 저장을 한다. 담당 지정은 콜링 배분하기 메뉴에서만 하며,
+ * 시트 행 수정·삭제·내보내기와 결과 수정은 열지 않는다.
  * 실제 저장은 콜링시트와 같은 서비스를 거쳐 같은 검증·버전 확인·중복 방지를 쓴다.
  */
 @RestController
 @RequestMapping("/api/programs/callingDistribute")
 public class CallingDistributeController {
-    private static final Set<String> BATCH_KEYS = Set.of("id", "rowVersion", "rounds");
-    private static final Set<String> ROUND_KEYS = Set.of("code", "callerEmployeeId", "remove");
 
     private final CallingSheetService service;
     private final CallingNotionPreferencesService preferences;
@@ -78,31 +76,10 @@ public class CallingDistributeController {
         }).toList();
     }
 
-    /** 콜링시트 공용 보기(조회만). */
-    @GetMapping("/views")
-    public Map<String, Object> views() {
-        return preferences.readViews(grant());
-    }
-
     /** 콜링 결과 선택지(조회만). */
     @GetMapping("/result-options")
     public Map<String, Object> resultOptions() {
         return preferences.readOptions(grant());
-    }
-
-    /** 차수 담당 지정·회수만. 행의 다른 칸은 바꾸지 않는다. */
-    @PostMapping("/assignments")
-    public Map<String, Object> assign(@RequestBody CallingSheetController.BatchBody body) {
-        var items = body == null ? null : body.items();
-        if (items != null) for (var item : items) {
-            if (item == null || !BATCH_KEYS.containsAll(item.keySet()) || !(item.get("rounds") instanceof List<?> rounds) || rounds.isEmpty())
-                throw invalid("차수 담당만 지정할 수 있습니다.");
-            for (Object round : rounds)
-                if (!(round instanceof Map<?, ?> map) || !ROUND_KEYS.containsAll(map.keySet()))
-                    throw invalid("차수 담당만 지정할 수 있습니다.");
-        }
-        var rows = service.batch(grant(), items).stream().map(CallingSheetService::view).toList();
-        return Map.of("items", rows);
     }
 
     /** 맡은 차수의 통화 결과를 새로 저장한다. 기존 결과 수정·초기화와 행 수정은 하지 않는다. */

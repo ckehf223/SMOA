@@ -14,7 +14,8 @@ import jakarta.servlet.http.HttpServletRequest;
 @RestController
 @Profile({"local", "prod", "local-memory & calling-round-preview"})
 @RequestMapping({"/api/programs/callingSheet/items/{id:\\d{1,18}}/attempts",
-        "/api/programs/callingSheetNotion/items/{id:\\d{1,18}}/attempts"})
+        "/api/programs/callingSheetNotion/items/{id:\\d{1,18}}/attempts",
+        "/api/programs/callingAssign/items/{id:\\d{1,18}}/attempts"})
 public class CallingSheetAttemptsController {
     private final CallingSheetAttemptsService preview;
     private final HttpServletRequest request;

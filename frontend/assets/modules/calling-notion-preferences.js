@@ -127,8 +127,9 @@ function sharedState(value, columnKeys) {
 }
 
 /** Shared view preferences live on the server. A failed save never changes the cached view list. */
-export async function loadNotionViewLibrary({api,columnKeys=[]}) {
-  let state = sharedState(await api.get(sharedEndpoint),columnKeys), pending = false;
+/** endpoint: 같은 공용 보기를 다른 메뉴 권한으로 읽고 쓸 때의 경로(기본은 콜링시트). */
+export async function loadNotionViewLibrary({api,columnKeys=[],endpoint=sharedEndpoint}) {
+  let state = sharedState(await api.get(endpoint),columnKeys), pending = false;
   const publicView = view => ({...clone(view),shared:true,sharedRevision:state.revision});
   async function persist(next) {
     if (!state.writable) throw forbidden();
@@ -138,7 +139,7 @@ export async function loadNotionViewLibrary({api,columnKeys=[]}) {
       throw Error('저장할 보기 설정이 너무 큽니다. 조건이나 저장된 보기를 줄여 주세요.');
     pending = true;
     try {
-      const loaded = await api.put(sharedEndpoint,payload);
+      const loaded = await api.put(endpoint,payload);
       state = sharedState(loaded,columnKeys);
     } catch (error) {
       if (error.status === 409) throw Object.assign(new Error('다른 사용자가 공용 보기를 변경했습니다. 공용 보기 새로고침 후 다시 저장해 주세요.'),
@@ -152,7 +153,7 @@ export async function loadNotionViewLibrary({api,columnKeys=[]}) {
     get: key => { const view=state.views.find(view=>view.key===key);return view?publicView(view):null; },
     async refresh() {
       if (pending) throw Error('공용 보기를 저장하고 있습니다. 잠시 후 다시 조회하세요.');
-      const loaded=await api.get(sharedEndpoint);
+      const loaded=await api.get(endpoint);
       state=sharedState(loaded,columnKeys);
       return state.views.map(publicView);
     },

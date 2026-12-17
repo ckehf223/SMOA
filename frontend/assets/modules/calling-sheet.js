@@ -99,7 +99,8 @@ function sheetTable(columns, rows, emptyText, sortKeys, applied, sort, headerFil
   h('table', { class: 'data calling-sheet-grid', 'data-grid-pin-first': '4', 'data-grid-last-key': 'management' }, head, body));
 }
 
-export async function mount(ctx, { notion = false } = {}) {
+/** onWorksheet: 다른 메뉴가 같은 화면을 쓸 때 조회 조건·건수를 받는다(콜링시트는 쓰지 않는다). */
+export async function mount(ctx, { notion = false, onWorksheet = null } = {}) {
   const BASE=callingSheetApiBase(ctx.programId);
   const root = ctx.container;
   const showSheetPopup = notion ? showCallingPopover : undefined;
@@ -114,8 +115,8 @@ export async function mount(ctx, { notion = false } = {}) {
   root.append(notice('info', '콜링시트 설정을 불러오는 중입니다.'));
   const [opts,calendar] = await Promise.all([ctx.api.get(`${BASE}/options`),ctx.api.get('/api/auth/calendar').catch(()=>({}))]);
   const [viewLibrary,resultOptions] = notion ? await Promise.all([
-    loadNotionViewLibrary({api:ctx.api,columnKeys:NOTION_COLUMN_KEYS}),
-    createResultOptions({api:ctx.api,initial:opts.results}),
+    loadNotionViewLibrary({api:ctx.api,columnKeys:NOTION_COLUMN_KEYS,endpoint:BASE+'/notion/views'}),
+    createResultOptions({api:ctx.api,initial:opts.results,base:BASE+'/notion/result-options'}),
   ]) : [null,null];
   opts.sortKeys = opts.sortKeys.filter(key => notion || key !== 'assignedUserName');
   const sameDayFirst = rounds => [...rounds].sort((a,b) => Number(b.code === '001') - Number(a.code === '001'));
@@ -709,7 +710,10 @@ export async function mount(ctx, { notion = false } = {}) {
       else if (page > 1 && !result.items.length) {
         page = Math.min(page - 1, Math.max(1, Math.ceil(result.total / result.size)));
         return await loadWorksheet(focusTarget, scroll, saved);
-      } else renderList(result, focusTarget, scroll);
+      } else {
+        renderList(result, focusTarget, scroll);
+        onWorksheet?.({ query: { ...applied }, total: Number(result.total) || 0 });
+      }
       if (token === request && exportResults) exportResults.disabled = false;
       return true;
     } catch (err) {
@@ -1541,4 +1545,5 @@ export async function mount(ctx, { notion = false } = {}) {
   });
   layoutObserver.observe(root);
   apply();
+  if (onWorksheet) return { reload: () => load('save', gridPosition(), true) };
 }

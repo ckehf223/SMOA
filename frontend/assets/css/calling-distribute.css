@@ -81,3 +81,21 @@
   .calling-distribute .cd-person small { grid-column: 1 / -1; grid-row: 2; }
   .calling-distribute .cd-row select { max-width: 50%; }
 }
+
+/* 콜링 배분하기(팀장): 콜링시트 화면 위의 배분 막대와 배분·진행 현황 창 */
+.calling-assign .ca-bar { display: grid; gap: 10px; padding: 12px 14px; margin-bottom: 12px; }
+.calling-assign .ca-row { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; }
+.calling-assign .ca-title { display: grid; gap: 2px; min-width: 0; }
+.calling-assign .ca-title small { font-size: 12px; }
+.calling-assign .ca-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.calling-assign .ca-team { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.calling-assign .ca-person { display: inline-flex; align-items: center; gap: 6px; padding: 4px 4px 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); }
+.calling-assign .ca-person small { color: var(--muted); font-size: 11px; white-space: nowrap; }
+.calling-assign .ca-person input { width: 58px; min-height: 28px; padding: 2px 6px; font-size: 12px; }
+.calling-assign .ca-remove { border: 0; background: none; color: var(--muted); font-size: 16px; line-height: 1; width: 26px; height: 26px; border-radius: 50%; cursor: pointer; }
+.calling-assign .ca-remove:hover { background: var(--line); color: var(--text); }
+.calling-assign .ca-dialog { width: min(860px, calc(100vw - 16px)); }
+@media (max-width: 520px) {
+  .calling-assign .ca-actions { width: 100%; }
+  .calling-assign .ca-actions .btn { flex: 1 1 auto; }
+}

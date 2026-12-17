@@ -46,7 +46,7 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
   async function input(row, code, opener) {
     if (!opts.canRecordAttempts || row.deleted) return history(row, opener, code);
     const immediate = saveImmediately() === true;
-    const auto = immediate && ctx.programId === 'callingSheetNotion';
+    const auto = immediate && ['callingSheetNotion','callingAssign'].includes(ctx.programId);
     if (auto && beforeResult) {
       if (opening?.row===row) return;
       const check=opening={row};

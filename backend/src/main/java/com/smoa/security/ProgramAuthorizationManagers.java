@@ -60,8 +60,8 @@ public class ProgramAuthorizationManagers {
         if (("people".equals(program) || "dailyEvangelism".equals(program)) && route.startsWith("target-editor/")) return true;
         if ("people".equals(program) && route.matches("items/[^/]+/edit-phone")) return true;
         if ("activities".equals(program) && route.startsWith("time-segments/")) return true;
-        if (Set.of("callingManage", "callingSheet", "callingSheetNotion").contains(program) && "targets".equals(route)) return true;
-        if (Set.of("callingSheet", "callingSheetNotion").contains(program) && ("true".equalsIgnoreCase(request.getParameter("trash"))
+        if (Set.of("callingManage", "callingSheet", "callingSheetNotion", "callingAssign").contains(program) && "targets".equals(route)) return true;
+        if (Set.of("callingSheet", "callingSheetNotion", "callingAssign").contains(program) && ("true".equalsIgnoreCase(request.getParameter("trash"))
                 || Set.of("true", "on", "yes", "1").contains(java.util.Objects.toString(
                         request.getParameter("includeDeleted"), "").strip().toLowerCase(java.util.Locale.ROOT)))) return true;
         if ("applicationReview".equals(program) && ("assignment-options".equals(route)

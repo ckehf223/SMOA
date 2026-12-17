@@ -9,7 +9,7 @@ const unique = values => [...new Set((Array.isArray(values) ? values : []).map(n
 let nextId = 0;
 
 /** Server options are shared. Existing row labels are display-only until explicitly added. */
-export async function createResultOptions({ api, initial = [] }) {
+export async function createResultOptions({ api, initial = [], base = BASE }) {
   const legacy = unique(initial);
   let options = [], revision, writable = false, queue = Promise.resolve();
   function accept(result) {
@@ -19,7 +19,7 @@ export async function createResultOptions({ api, initial = [] }) {
     revision = result.revision;
     writable = result.writable === true;
   }
-  async function refresh() { accept(await api.get(BASE)); }
+  async function refresh() { accept(await api.get(base)); }
   async function persist(value) {
     if (!value || value.length > 100) throw Error('옵션 이름을 1~100자로 입력하세요.');
     if (!writable) throw Error('콜링 결과 옵션을 추가할 권한이 없습니다.');
@@ -27,7 +27,7 @@ export async function createResultOptions({ api, initial = [] }) {
     for (let attempt = 0; attempt < 2; attempt++) {
       if (options.length >= 100) throw Error('콜링 결과 옵션은 최대 100개까지 추가할 수 있습니다.');
       try {
-        accept(await api.put(BASE, { revision, options: [...options, value] }));
+        accept(await api.put(base, { revision, options: [...options, value] }));
         return value;
       } catch (error) {
         if (error.status !== 409 || attempt) throw error;

@@ -38,7 +38,7 @@ import jakarta.servlet.http.HttpServletRequest;
  * {@code /{programId}/data/**} 미연결 응답과 충돌하지 않는다.
  */
 @RestController
-@RequestMapping({"/api/programs/callingSheet", "/api/programs/callingSheetNotion"})
+@RequestMapping({"/api/programs/callingSheet", "/api/programs/callingSheetNotion", "/api/programs/callingAssign"})
 public class CallingSheetController {
 
     @org.springframework.beans.factory.annotation.Autowired

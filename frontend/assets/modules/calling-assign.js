@@ -1,0 +1,328 @@
+import { clear, errorMessage, h, notice, select, toast } from '../js/ui.js';
+import { mount as mountSheet } from './calling-sheet.js';
+import { openMemberPicker } from './member-picker.js';
+import {
+  candidatePriority, chunk, classifyCandidate, countByPerson, distribute, koreaDay, myTask,
+} from './calling-distribute-model.js';
+
+// 콜링 배분하기(팀장): 콜링시트와 같은 보기·필터 화면으로 대상을 좁힌 뒤,
+// 그 결과를 오늘 참여하는 콜링자에게 나눠 차수 담당으로 확정한다. 권한·구역은 이 메뉴의 것만 쓴다.
+const BASE = '/api/programs/callingAssign';
+const STORE = 'smoa.calling-assign.v1';
+const OLD_STORE = 'smoa.calling-distribute.v1';
+const REASONS = { new: '신규', next: '다음 회차', pending: '미완료', excluded: '제외' };
+const PAGE_SIZE = 200;
+const MAX_PAGES = 10;
+
+const read = key => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
+const load = () => {
+  const current = read(STORE);
+  if (current.team) return current;
+  const old = read(OLD_STORE);
+  return { ...current, team: old.team || [], limits: old.limits || {} };
+};
+const save = patch => { try { localStorage.setItem(STORE, JSON.stringify({ ...load(), ...patch })); } catch {} };
+const btn = (text, onclick, cls = 'btn') => h('button', { type: 'button', class: cls, text, onclick });
+const params = values => new URLSearchParams(Object.entries(values).filter(([, v]) => v !== '' && v != null && v !== false));
+const label = code => `${code}차`;
+const statusText = value => !value || value === 'NEW' || value === '0차' ? '신규' : value;
+function progressBar(pct) {
+  const fill = h('span');
+  fill.style.width = `${pct}%`;
+  return h('span', { class: 'cd-bar', role: 'progressbar', 'aria-valuenow': String(pct), 'aria-valuemin': '0', 'aria-valuemax': '100' }, fill);
+}
+
+export async function mount(ctx) {
+  if (ctx.programId !== 'callingAssign') throw Error('콜링 배분하기 메뉴를 다시 열어 주세요.');
+  for (const href of ['/assets/css/calling-sheet.css', '/assets/css/calling-sheet-notion.css', '/assets/css/calling-distribute.css'])
+    if (!document.querySelector(`link[href="${href}"]`)) document.head.append(h('link', { rel: 'stylesheet', href }));
+  const root = ctx.container;
+  root.classList.add('calling-distribute', 'calling-assign');
+  const bar = h('section', { class: 'ca-bar panel', 'aria-label': '배분' });
+  const sheetHost = h('div', { class: 'ca-sheet' });
+  root.append(bar, sheetHost);
+
+  let opts;
+  try { opts = await ctx.api.get(`${BASE}/options`); }
+  catch (error) {
+    clear(root).append(notice('error', error.status === 403 ? '콜링 배분하기 메뉴 권한이 필요합니다.' : errorMessage(error)));
+    return;
+  }
+  const districtNames = new Map((opts.districts || []).map(d => [`${d.regionCode}|${d.districtCode}`, d.name]));
+  const districtName = row => districtNames.get(`${row.regionCode}|${row.districtCode}`) || '구역 미지정';
+  const canAssign = opts.canWrite === true;
+  const today = opts.today || koreaDay();
+  let current = { query: null, total: 0 };
+  let status = null;
+  let sheet = null;
+
+  async function members(q) {
+    const rows = await ctx.api.get(`${BASE}/members?${params({ q, limit: 500 })}`);
+    return rows.map(row => ({ ...row, id: String(row.id), group: districtNames.get(`${row.regionCode}|${row.districtCode}`) || '구역 미입력',
+      detail: districtNames.get(`${row.regionCode}|${row.districtCode}`) || '' }));
+  }
+  async function worksheet(query) {
+    const items = [];
+    for (let page = 1; page <= MAX_PAGES; page++) {
+      const result = await ctx.api.get(`${BASE}/worksheet?${params({ ...query, size: PAGE_SIZE, page })}`);
+      items.push(...(result.items || []));
+      if (items.length >= Number(result.total || 0) || !(result.items || []).length) return { items, total: Number(result.total || items.length) };
+    }
+    return { items, total: items.length, truncated: true };
+  }
+  async function saveRounds(changes) {
+    let done = 0;
+    try {
+      for (const part of chunk(changes, 100)) { await ctx.api.post(`${BASE}/items/batch`, { items: part }); done += part.length; }
+    } catch (error) { error.saved = done; throw error; }
+    return done;
+  }
+
+  // ---------------- 참여 콜링자 ----------------
+  const team = () => (load().team || []).filter(p => p && p.id && p.name);
+  const setTeam = next => save({ team: next.map(({ id, name }) => ({ id: String(id), name })) });
+  async function loadTeamStatus(people, from) {
+    const result = new Map();
+    await Promise.all(people.map(async person => {
+      const { items } = await worksheet({ notion: true, callerEmployeeId: person.id, assignedFrom: from, assignedTo: today, sort: 'foundDate', dir: 'asc' });
+      const tasks = items.map(row => ({ row, task: myTask(row, person.id, person.name) })).filter(x => x.task);
+      result.set(person.id, { pending: tasks.filter(x => !x.task.done), done: tasks.filter(x => x.task.done) });
+    }));
+    return result;
+  }
+  async function refreshStatus() {
+    try { status = await loadTeamStatus(team(), koreaDay(new Date(), -6)); } catch { status = null; }
+    renderBar();
+  }
+
+  function renderBar() {
+    const people = team();
+    const limits = load().limits || {};
+    const chips = h('div', { class: 'ca-team' }, people.map(person => {
+      const info = status?.get(person.id);
+      const limit = h('input', { type: 'number', min: 0, max: 500, inputmode: 'numeric', placeholder: '상한', value: limits[person.id] ?? '',
+        'aria-label': `${person.name} 이번 추가 상한`,
+        onchange: e => save({ limits: { ...(load().limits || {}), [person.id]: e.target.value } }) });
+      return h('span', { class: 'ca-person' },
+        h('strong', { text: person.name }),
+        h('small', { text: info ? `남은 ${info.pending.length}` : '…' }),
+        limit,
+        h('button', { type: 'button', class: 'ca-remove', 'aria-label': `${person.name} 빼기`, text: '×',
+          onclick: () => { setTeam(people.filter(p => p.id !== person.id)); renderBar(); } }));
+    }), btn('+ 콜링자', e => openMemberPicker({ host: root, title: '오늘 참여하는 콜링자 추가', trigger: e.currentTarget, selected: '', emptyLabel: '',
+      loadOptions: members, compact: true, onSelect: row => {
+        if (!row?.id) return;
+        if (!people.some(p => p.id === row.id)) setTeam([...people, { id: row.id, name: row.name }]);
+        refreshStatus();
+      } }), 'btn small'));
+    const ready = canAssign && current.query && current.total > 0;
+    clear(bar).append(
+      h('div', { class: 'ca-row' },
+        h('span', { class: 'ca-title' }, h('strong', { text: '오늘 참여하는 콜링자' }),
+          h('small', { class: 'muted', text: '상한을 비우면 남은 건이 적은 사람부터 고르게 나눕니다.' })),
+        h('span', { class: 'ca-actions' },
+          btn('진행 현황', openProgress, 'btn small'),
+          h('button', { type: 'button', class: 'btn primary', disabled: !ready, onclick: openAssign,
+            text: current.query ? `지금 보이는 조건 ${current.total}건으로 배분` : '조회 후 배분' }))),
+      chips,
+      ...(canAssign ? [] : [notice('warn', '이 계정은 콜링 배분하기 쓰기 권한이 없어 조회만 할 수 있습니다.')]));
+  }
+
+  // ---------------- 배분 (현재 보기·필터 결과) ----------------
+  async function openAssign() {
+    if (!team().length) return toast('오늘 참여하는 콜링자를 먼저 추가하세요.', 'error');
+    const state = { rows: [], selected: new Set(), showExcluded: false, reasonFilter: '', preview: null };
+    const chips = h('div', { class: 'cd-chips' });
+    const list = h('div', { class: 'cd-list' });
+    const previewBox = h('section', { class: 'cd-preview' });
+    const foot = h('div', { class: 'cd-sticky' });
+    const dialog = h('dialog', { class: 'panel cd-dialog ca-dialog', onclose: () => dialog.remove() },
+      h('header', { class: 'cd-dialog-head' }, h('div', {}, h('h3', { text: '배분하기' }),
+        h('small', { text: '지금 콜링시트 화면의 보기·필터 결과를 나눕니다. 담당은 콜링시트의 해당 차수에 기록됩니다.' })),
+        btn('닫기', () => dialog.close(), 'btn small')),
+      chips, list, previewBox, foot);
+    root.append(dialog);
+    dialog.showModal();
+    list.append(notice('info', '대상을 불러오는 중입니다.'));
+    try {
+      if (!status) status = await loadTeamStatus(team(), koreaDay(new Date(), -6)).catch(() => null);
+      const { trash, includeDeleted, ...query } = current.query;
+      const { items, total, truncated } = await worksheet(query);
+      state.rows = items.map(row => { const info = classifyCandidate(row); return { row, info, priority: candidatePriority(row, info) }; })
+        .sort((a, b) => a.priority - b.priority);
+      state.selected = new Set(state.rows.filter(x => x.info.reason === 'new' || x.info.reason === 'next').map(x => x.row.id));
+      state.truncated = truncated ? total : 0;
+      renderList();
+    } catch (error) { clear(list).append(notice('error', errorMessage(error))); return; }
+
+    function visibleRows() {
+      return state.rows.filter(x => (state.showExcluded || x.info.reason !== 'excluded')
+        && (!state.reasonFilter || x.info.reason === state.reasonFilter || (state.reasonFilter === 'callback' && x.info.callback)));
+    }
+    function renderList() {
+      const counts = {};
+      for (const x of state.rows) counts[x.info.reason] = (counts[x.info.reason] || 0) + 1;
+      const callbacks = state.rows.filter(x => x.info.callback && x.info.reason !== 'excluded').length;
+      clear(chips).append(...[['', `전체 ${state.rows.length - (counts.excluded || 0)}`], ['callback', `재콜링 요청 ${callbacks}`],
+        ['pending', `미완료 ${counts.pending || 0}`], ['next', `다음 회차 ${counts.next || 0}`], ['new', `신규 ${counts.new || 0}`]]
+        .map(([key, text]) => h('button', { type: 'button', class: 'cd-chip', 'aria-pressed': String(state.reasonFilter === key), text,
+          onclick: () => { state.reasonFilter = key; renderList(); } })),
+      h('label', { class: 'cd-check' }, h('input', { type: 'checkbox', checked: state.showExcluded,
+        onchange: e => { state.showExcluded = e.target.checked; renderList(); } }), ` 제외 ${counts.excluded || 0}건 보기`));
+      const rows = visibleRows();
+      const all = rows.filter(x => x.info.reason !== 'excluded');
+      const allChecked = all.length && all.every(x => state.selected.has(x.row.id));
+      clear(list);
+      if (state.truncated) list.append(notice('warn', `조건에 맞는 ${state.truncated}건 중 앞의 ${state.rows.length}건만 불러왔습니다. 보기나 필터로 범위를 좁혀 주세요.`));
+      if (!rows.length) { list.append(notice('info', '이 구분에 해당하는 대상이 없습니다.')); renderFoot(); return; }
+      list.append(h('div', { class: 'cd-list-head' },
+        h('label', { class: 'cd-check' }, h('input', { type: 'checkbox', checked: Boolean(allChecked), onchange: e => {
+          for (const x of all) e.target.checked ? state.selected.add(x.row.id) : state.selected.delete(x.row.id);
+          state.preview = null; clear(previewBox); renderList();
+        } }), ` 보이는 대상 ${all.length}건 모두 선택`)));
+      list.append(h('ul', { class: 'cd-rows' }, rows.map(x => {
+        const disabled = x.info.reason === 'excluded';
+        return h('li', { class: 'cd-row' + (disabled ? ' is-excluded' : '') },
+          h('label', { class: 'cd-row-main' },
+            h('input', { type: 'checkbox', disabled, checked: state.selected.has(x.row.id), onchange: e => {
+              e.target.checked ? state.selected.add(x.row.id) : state.selected.delete(x.row.id);
+              state.preview = null; clear(previewBox); renderFoot();
+            } }),
+            h('span', { class: 'cd-row-text' },
+              h('strong', { text: x.row.targetName || '(이름 없음)' }),
+              h('small', { text: [districtName(x.row), x.row.introducerName && `인도 ${x.row.introducerName}`, x.row.foundDate && `찾기 ${x.row.foundDate}`].filter(Boolean).join(' · ') }),
+              h('small', { text: [statusText(x.row.callStatus), x.row.callResult && `결과 ${x.row.callResult}`, x.info.why || x.info.previousCaller && `이전 ${x.info.previousCaller}`].filter(Boolean).join(' · ') })),
+            h('span', { class: `cd-tag cd-tag-${x.info.reason}`, text: x.info.callback && !disabled ? '재콜링' : REASONS[x.info.reason] }),
+            x.info.roundCode ? h('span', { class: 'cd-round', text: label(x.info.roundCode) }) : null));
+      })));
+      renderFoot();
+    }
+    function buildPreview() {
+      const people = team();
+      const limits = load().limits || {};
+      const chosen = state.rows.filter(x => state.selected.has(x.row.id) && x.info.reason !== 'excluded');
+      const items = chosen.map(x => ({ id: x.row.id, priority: x.priority, previousId: x.info.previousCallerId || x.info.currentCallerId }));
+      const result = distribute(items, people.map(p => ({ id: p.id, name: p.name, limit: limits[p.id],
+        load: status?.get(p.id)?.pending.length || 0 })));
+      state.preview = { assignments: result.assignments, unassigned: result.unassigned };
+      renderPreview();
+      previewBox.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
+    function renderPreview() {
+      clear(previewBox);
+      if (!state.preview) { renderFoot(); return; }
+      const people = team();
+      const byId = new Map(state.rows.map(x => [x.row.id, x]));
+      const counts = countByPerson(state.preview.assignments);
+      previewBox.append(h('h3', { text: '미리보기' }),
+        h('div', { class: 'cd-summary' }, people.map(p => h('div', { class: 'cd-summary-item' },
+          h('strong', { text: p.name }), h('span', { text: `+${counts.get(p.id) || 0}건` }),
+          h('small', { text: `배분 후 남은 ${(status?.get(p.id)?.pending.length || 0) + (counts.get(p.id) || 0)}건` })))));
+      if (state.preview.unassigned.length) previewBox.append(notice('warn', `${state.preview.unassigned.length}건은 상한을 넘었거나 빼서 이번에 배분하지 않습니다.`));
+      const options = people.map(p => [p.id, p.name]);
+      previewBox.append(h('ul', { class: 'cd-rows' }, [...state.preview.assignments.entries()].map(([id, personId]) => {
+        const x = byId.get(id);
+        const choose = select([...options, ['', '이번에 빼기']], personId, { 'aria-label': `${x.row.targetName} 담당` });
+        choose.onchange = () => {
+          if (choose.value) state.preview.assignments.set(id, choose.value);
+          else { state.preview.assignments.delete(id); state.preview.unassigned.push(id); }
+          renderPreview();
+        };
+        return h('li', { class: 'cd-row' }, h('span', { class: 'cd-row-text' }, h('strong', { text: x.row.targetName }),
+          h('small', { text: `${label(x.info.roundCode)} · ${districtName(x.row)}${x.info.currentCaller ? ` · 기존 담당 ${x.info.currentCaller}` : ''}` })), choose);
+      })));
+      renderFoot();
+    }
+    async function confirm() {
+      const people = new Map(team().map(p => [p.id, p]));
+      const byId = new Map(state.rows.map(x => [x.row.id, x]));
+      const changes = [...state.preview.assignments.entries()].map(([id, personId]) => ({ id, rowVersion: byId.get(id).row.rowVersion,
+        rounds: [{ code: byId.get(id).info.roundCode, callerEmployeeId: people.get(personId).id }] }));
+      if (!changes.length) return;
+      if (!window.confirm(`${changes.length}건의 차수 담당을 지정할까요?`)) return;
+      foot.querySelectorAll('button').forEach(b => { b.disabled = true; });
+      try {
+        const done = await saveRounds(changes);
+        toast(`${done}건을 배분했습니다.`, 'ok');
+        dialog.close();
+      } catch (error) {
+        const message = error.status === 409 ? '다른 사람이 그 사이 일부 행을 바꿨습니다. 다시 열어 확인해 주세요.' : errorMessage(error);
+        toast(error.saved ? `${error.saved}건은 저장됐고 나머지는 저장하지 못했습니다. ${message}` : message, 'error');
+        if (error.saved) dialog.close();
+        else foot.querySelectorAll('button').forEach(b => { b.disabled = false; });
+      }
+      sheet?.reload();
+      refreshStatus();
+    }
+    function renderFoot() {
+      const selected = state.rows.filter(x => state.selected.has(x.row.id) && x.info.reason !== 'excluded').length;
+      clear(foot).append(h('span', { class: 'cd-sticky-count', text: `선택 ${selected}건 · 콜링자 ${team().length}명` }),
+        state.preview
+          ? h('span', { class: 'cd-sticky-actions' }, btn('다시 계산', buildPreview), btn(`${state.preview.assignments.size}건 확정`, confirm, 'btn primary'))
+          : btn('미리보기', () => selected ? buildPreview() : toast('배분할 대상을 선택하세요.', 'error'), 'btn primary'));
+    }
+  }
+
+  // ---------------- 진행 현황 ----------------
+  function openProgress() {
+    const people = team();
+    const period = select([['0', '오늘 배분'], ['2', '최근 3일'], ['6', '최근 7일']], load().progressDays || '0');
+    const box = h('div');
+    const dialog = h('dialog', { class: 'panel cd-dialog ca-dialog', onclose: () => dialog.remove() },
+      h('header', { class: 'cd-dialog-head' }, h('h3', { text: '진행 현황' }), btn('닫기', () => dialog.close(), 'btn small')),
+      h('div', { class: 'cd-filters' }, h('label', { class: 'field' }, h('span', { class: 'field-label', text: '기간' }), period),
+        btn('새로고침', () => render(), 'btn')), box);
+    root.append(dialog);
+    dialog.showModal();
+    period.onchange = () => { save({ progressDays: period.value }); render(); };
+    async function render() {
+      if (!people.length) { clear(box).append(notice('info', '오늘 참여하는 콜링자를 먼저 추가하세요.')); return; }
+      clear(box).append(notice('info', '현황을 불러오는 중입니다.'));
+      let byPerson;
+      try { byPerson = await loadTeamStatus(people, koreaDay(new Date(), -Number(period.value))); }
+      catch (error) { clear(box).append(notice('error', errorMessage(error))); return; }
+      let total = 0, done = 0;
+      for (const s of byPerson.values()) { total += s.pending.length + s.done.length; done += s.done.length; }
+      const rate = total ? Math.round(done * 100 / total) : 0;
+      clear(box).append(h('div', { class: 'cd-kpis' },
+        h('div', {}, h('small', { text: '배분' }), h('strong', { text: total })),
+        h('div', {}, h('small', { text: '완료' }), h('strong', { text: done })),
+        h('div', {}, h('small', { text: '남음' }), h('strong', { text: total - done })),
+        h('div', {}, h('small', { text: '진행률' }), h('strong', { text: `${rate}%` }))));
+      for (const person of people) {
+        const s = byPerson.get(person.id);
+        const count = s.pending.length + s.done.length;
+        const pct = count ? Math.round(s.done.length * 100 / count) : 0;
+        const pick = new Set();
+        const moveTo = select([['', '선택한 건을…'], ['__remove', '담당 회수(비우기)'], ...people.filter(p => p.id !== person.id).map(p => [p.id, `${p.name}에게 이관`])], '');
+        const apply = btn('적용', async () => {
+          if (!pick.size || !moveTo.value) return toast('옮길 건과 대상을 고르세요.', 'error');
+          const target = people.find(p => p.id === moveTo.value);
+          const changes = s.pending.filter(x => pick.has(x.row.id)).map(x => ({ id: x.row.id, rowVersion: x.row.rowVersion,
+            rounds: [moveTo.value === '__remove' ? { code: x.task.roundCode, remove: true } : { code: x.task.roundCode, callerEmployeeId: target.id }] }));
+          if (!window.confirm(`${changes.length}건을 ${target ? `${target.name}에게 이관` : '회수'}할까요? 완료한 건은 그대로 둡니다.`)) return;
+          try { await saveRounds(changes); toast('반영했습니다.', 'ok'); render(); sheet?.reload(); refreshStatus(); }
+          catch (error) { toast(error.status === 409 ? '그 사이 결과가 저장되었거나 행이 바뀌었습니다. 새로고침 후 다시 시도하세요.' : errorMessage(error), 'error'); }
+        }, 'btn small');
+        apply.disabled = !canAssign;
+        box.append(h('details', { class: 'cd-progress panel' },
+          h('summary', {}, h('strong', { text: person.name }), progressBar(pct),
+            h('span', { class: 'cd-progress-num', text: `${s.done.length}/${count} · 남은 ${s.pending.length}` })),
+          s.pending.length && canAssign ? h('div', { class: 'cd-move' }, moveTo, apply) : null,
+          h('ul', { class: 'cd-rows' }, [...s.pending, ...s.done].map(x => h('li', { class: 'cd-row' + (x.task.done ? ' is-done' : '') },
+            h('label', { class: 'cd-row-main' },
+              x.task.done ? h('span', { class: 'cd-tag cd-tag-done', text: '완료' })
+                : h('input', { type: 'checkbox', onchange: e => e.target.checked ? pick.add(x.row.id) : pick.delete(x.row.id) }),
+              h('span', { class: 'cd-row-text' }, h('strong', { text: x.row.targetName }),
+                h('small', { text: `${label(x.task.roundCode)} · ${districtName(x.row)}${x.task.result ? ` · ${x.task.result.result}` : x.row.callResult ? ` · 이전 결과 ${x.row.callResult}` : ''}` }))))))));
+      }
+    }
+    render();
+  }
+
+  renderBar();
+  refreshStatus();
+  // 콜링시트와 같은 헤더·보기·필터·표를 이 메뉴의 권한으로 띄운다. 조회할 때마다 조건과 건수를 받아 배분에 쓴다.
+  sheet = await mountSheet({ ...ctx, container: sheetHost }, { notion: true,
+    onWorksheet: info => { current = info; renderBar(); } });
+}

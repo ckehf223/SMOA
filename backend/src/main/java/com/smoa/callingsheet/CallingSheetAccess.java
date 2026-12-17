@@ -15,6 +15,7 @@ import jakarta.servlet.http.HttpServletRequest;
 public final class CallingSheetAccess {
     public static final String NOTION_PROGRAM = CallingSheetNotionProgramModule.PROGRAM_ID;
     public static final String DISTRIBUTE_PROGRAM = CallingDistributeProgramModule.PROGRAM_ID;
+    public static final String ASSIGN_PROGRAM = CallingAssignProgramModule.PROGRAM_ID;
     private static final String MANAGE_PROGRAM = "callingManage";
 
     private CallingSheetAccess() {}
@@ -22,7 +23,7 @@ public final class CallingSheetAccess {
     public static AccessGrant forRequest(AccessGrant grant, HttpServletRequest request) {
         var target = ProgramAuthorizationManagers.programRequest(request);
         if (target == null || !(CallingSheetService.PROGRAM_ID.equals(target.programId())
-                || NOTION_PROGRAM.equals(target.programId()))
+                || NOTION_PROGRAM.equals(target.programId()) || ASSIGN_PROGRAM.equals(target.programId()))
                 || !grant.canAll(target.programId(), ProgramAction.ACCESS, ProgramAction.READ, target.action())) {
             throw ApiException.forbidden("ACCESS_DENIED", "이 콜링시트 메뉴의 권한이 필요합니다.");
         }
@@ -30,6 +31,10 @@ public final class CallingSheetAccess {
         // selected by the security filter (including export and write helpers).
         var bound = grant.forProgram(target.programId(), target.action());
         if (CallingSheetService.PROGRAM_ID.equals(target.programId())) return bound;
+        // 콜링 배분하기: 콜링시트(노션)와 같은 화면을 이 메뉴의 권한·구역만으로 쓴다.
+        // 차수 결과 저장도 이 메뉴 권한으로 하도록 콜링 관리 권한까지 이 요청 안에서만 대체한다.
+        if (ASSIGN_PROGRAM.equals(target.programId()))
+            return substitute(bound, ASSIGN_PROGRAM, CallingSheetService.PROGRAM_ID, NOTION_PROGRAM, MANAGE_PROGRAM);
 
         // Replace, never combine with the original menu's permissions/scopes.
         // Other programs, especially callingManage, retain their original grants.
@@ -56,14 +61,19 @@ public final class CallingSheetAccess {
                 || !grant.canAll(DISTRIBUTE_PROGRAM, ProgramAction.ACCESS, ProgramAction.READ, target.action())) {
             throw ApiException.forbidden("ACCESS_DENIED", "콜링 배분 메뉴의 권한이 필요합니다.");
         }
-        var bound = grant.forProgram(DISTRIBUTE_PROGRAM, target.action());
-        var permission = bound.permissions().get(DISTRIBUTE_PROGRAM);
-        var program = bound.programs().get(DISTRIBUTE_PROGRAM);
-        var ownScopes = bound.actionScopes().getOrDefault(DISTRIBUTE_PROGRAM, Map.of());
+        return substitute(grant.forProgram(DISTRIBUTE_PROGRAM, target.action()), DISTRIBUTE_PROGRAM,
+                CallingSheetService.PROGRAM_ID, NOTION_PROGRAM, MANAGE_PROGRAM);
+    }
+
+    /** 요청한 메뉴의 권한·프로그램·구역으로 다른 메뉴 항목을 바꾼다(합치지 않는다). 계정 권한은 바꾸지 않는다. */
+    private static AccessGrant substitute(AccessGrant bound, String source, String... replaced) {
+        var permission = bound.permissions().get(source);
+        var program = bound.programs().get(source);
+        var ownScopes = bound.actionScopes().getOrDefault(source, Map.of());
         var permissions = new LinkedHashMap<>(bound.permissions());
         var programs = new LinkedHashMap<>(bound.programs());
         var scopes = new LinkedHashMap<String, Map<ProgramAction, DataScope>>(bound.actionScopes());
-        for (String id : java.util.List.of(CallingSheetService.PROGRAM_ID, NOTION_PROGRAM, MANAGE_PROGRAM)) {
+        for (String id : replaced) {
             permissions.put(id, permission);
             programs.put(id, program);
             if (!scopes.isEmpty()) scopes.put(id, ownScopes);
@@ -76,6 +86,6 @@ public final class CallingSheetAccess {
     public static boolean notion(AccessGrant grant) {
         var program = grant.programs().get(CallingSheetService.PROGRAM_ID);
         return program != null && (NOTION_PROGRAM.equals(program.programId())
-                || DISTRIBUTE_PROGRAM.equals(program.programId()));
+                || DISTRIBUTE_PROGRAM.equals(program.programId()) || ASSIGN_PROGRAM.equals(program.programId()));
     }
 }

@@ -203,6 +203,14 @@ smoa:
       page: /pages/callingSheetNotion.html
       module: callingSheetNotion
       sort-order: 116
+    - program-id: callingAssign
+      name: "콜링 배분하기"
+      group: "콜링 / 콜링 업무"
+      category: BUSINESS
+      actions: [read, write, export]
+      page: /pages/callingAssign.html
+      module: callingAssign
+      sort-order: 117
     - program-id: callingDistribute
       name: "콜링 배분"
       group: "콜링 / 콜링 업무"
@@ -210,7 +218,7 @@ smoa:
       actions: [read, write]
       page: /pages/callingDistribute.html
       module: callingDistribute
-      sort-order: 117
+      sort-order: 118
     - program-id: people
       name: "대상자 관리"
       group: "기록관리 / 대상자"

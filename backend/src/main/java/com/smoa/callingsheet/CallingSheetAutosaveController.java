@@ -15,9 +15,10 @@ import com.smoa.security.CurrentAccount;
 
 import jakarta.servlet.http.HttpServletRequest;
 
-/** Only the Notion menu exposes this read/write worksheet contract. */
+/** Only the Notion menu and the assignment menu built on it expose this read/write worksheet contract. */
 @RestController
-@RequestMapping("/api/programs/callingSheetNotion/items/{id:\\d{1,18}}")
+@RequestMapping({"/api/programs/callingSheetNotion/items/{id:\\d{1,18}}",
+        "/api/programs/callingAssign/items/{id:\\d{1,18}}"})
 public class CallingSheetAutosaveController {
     private final CallingSheetAutosaveService autosave;
 

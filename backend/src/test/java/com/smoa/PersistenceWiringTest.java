@@ -63,12 +63,12 @@ class PersistenceWiringTest {
         assertThat(yaml("application.yml", "smoa.bootstrap.enabled")).isEqualTo("${SMOA_BOOTSTRAP_ENABLED:false}");
         assertThat(yaml("application.yml", "smoa.bootstrap.environment")).isEqualTo("${SMOA_BOOTSTRAP_ENVIRONMENT:}");
         assertThat(yaml("application.yml", "mybatis.configuration.jdbc-type-for-null")).isEqualTo("NULL");
-        // 기존 콜링시트, 콜링시트(노션), 콜링 배분은 각각 독립된 기본 프로그램이다.
+        // 기존 콜링시트, 콜링시트(노션), 콜링 배분하기, 콜링 배분은 각각 독립된 기본 프로그램이다.
         int count = 0;
         while (yaml("application.yml", "smoa.seed-programs[" + count + "].program-id") != null) {
             count++;
         }
-        assertThat(count).isEqualTo(36);
+        assertThat(count).isEqualTo(37);
         // local 은 HTTP 로컬이라 명시적으로 secure=false, prod 는 true 유지
         assertThat(yaml("application-local.yml", "server.servlet.session.cookie.secure")).isEqualTo(false);
         assertThat(yaml("application-local.yml", "server.address")).isEqualTo("127.0.0.1");

@@ -28,7 +28,7 @@ public record MenuLayout(List<Group> groups, List<Placement> placements) {
             "자료작업 / 엑셀", "자료작업 / 일보", "관리 / 기준정보", "관리 / 계정·권한", "관리 / 시스템");
     private static final Set<String> BUILT_IN_PROGRAMS = Set.of("dashboard", "goals", "regionData", "memberData",
             "classData", "findingStats", "findingEfficiency", "diagnostics", "stagePerformance", "socialingManage", "socialingStats",
-            "callingManage", "callingStats", "callingSheet", "callingSheetNotion", "callingDistribute", "people", "activities", "regionalActivity", "afterAll",
+            "callingManage", "callingStats", "callingSheet", "callingSheetNotion", "callingAssign", "callingDistribute", "people", "activities", "regionalActivity", "afterAll",
             "afterOrganizer", "afterParticipant", "stages", "history", "reports", "daily", "organization", "codes",
             "users", "permissions", "programs", "settings");
 

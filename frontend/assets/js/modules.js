@@ -13,6 +13,7 @@ export const MODULES = {
   calling: '/assets/modules/calling.js',
   callingSheet: '/assets/modules/calling-sheet.js',
   callingSheetNotion: '/assets/modules/calling-sheet-notion.js',
+  callingAssign: '/assets/modules/calling-assign.js',
   callingDistribute: '/assets/modules/calling-distribute.js',
   imports: '/assets/modules/imports.js',
   goals: '/assets/modules/goals.js',

@@ -7,15 +7,28 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.smoa.access.AccessGrant;
 import com.smoa.security.CurrentAccount;
+import jakarta.servlet.http.HttpServletRequest;
 
+/** 콜링시트 공용 보기·결과 선택지. 콜링 배분하기 메뉴는 같은 설정을 그 메뉴의 권한으로 쓴다. */
 @RestController
-@RequestMapping("/api/programs/callingSheetNotion/notion")
+@RequestMapping({"/api/programs/callingSheetNotion/notion", "/api/programs/callingAssign/notion"})
 public class CallingNotionPreferencesController {
     private final CallingNotionPreferencesService service;
-    public CallingNotionPreferencesController(CallingNotionPreferencesService service) { this.service=service; }
-    @GetMapping("/views") public Map<String,Object> views() { return service.readViews(CurrentAccount.require()); }
-    @PutMapping("/views") public Map<String,Object> saveViews(@RequestBody JsonNode body) { return service.saveViews(CurrentAccount.require(),body); }
-    @GetMapping("/result-options") public Map<String,Object> options() { return service.readOptions(CurrentAccount.require()); }
-    @PutMapping("/result-options") public Map<String,Object> saveOptions(@RequestBody JsonNode body) { return service.saveOptions(CurrentAccount.require(),body); }
+    private final HttpServletRequest request;
+    public CallingNotionPreferencesController(CallingNotionPreferencesService service, HttpServletRequest request) {
+        this.service=service;
+        this.request=request;
+    }
+    @GetMapping("/views") public Map<String,Object> views() { return service.readViews(grant()); }
+    @PutMapping("/views") public Map<String,Object> saveViews(@RequestBody JsonNode body) { return service.saveViews(grant(),body); }
+    @GetMapping("/result-options") public Map<String,Object> options() { return service.readOptions(grant()); }
+    @PutMapping("/result-options") public Map<String,Object> saveOptions(@RequestBody JsonNode body) { return service.saveOptions(grant(),body); }
+
+    private AccessGrant grant() {
+        var account = CurrentAccount.require();
+        return request.getRequestURI().startsWith("/api/programs/callingAssign/")
+                ? CallingSheetAccess.forRequest(account, request) : account;
+    }
 }
