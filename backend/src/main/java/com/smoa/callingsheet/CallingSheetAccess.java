@@ -14,6 +14,8 @@ import jakarta.servlet.http.HttpServletRequest;
 /** HTTP-only delegation to the shared sheet service; never changes account permissions. */
 public final class CallingSheetAccess {
     public static final String NOTION_PROGRAM = CallingSheetNotionProgramModule.PROGRAM_ID;
+    public static final String DISTRIBUTE_PROGRAM = CallingDistributeProgramModule.PROGRAM_ID;
+    private static final String MANAGE_PROGRAM = "callingManage";
 
     private CallingSheetAccess() {}
 
@@ -43,9 +45,37 @@ public final class CallingSheetAccess {
                 bound.superAdmin(), permissions, programs, bound.scope(), scopes);
     }
 
+    /**
+     * 콜링 배분 메뉴 요청: 그 메뉴의 권한·구역만으로 시트 조회, 차수 담당, 차수 결과 저장을 하도록
+     * 이 요청 안에서만 콜링시트·콜링 관리 권한을 배분 메뉴 권한으로 대체한다(합치지 않는다).
+     * 허용 경로는 {@link CallingDistributeController} 가 정하며 내보내기는 없다.
+     */
+    public static AccessGrant forDistribute(AccessGrant grant, HttpServletRequest request) {
+        var target = ProgramAuthorizationManagers.programRequest(request);
+        if (target == null || !DISTRIBUTE_PROGRAM.equals(target.programId()) || target.action() == ProgramAction.EXPORT
+                || !grant.canAll(DISTRIBUTE_PROGRAM, ProgramAction.ACCESS, ProgramAction.READ, target.action())) {
+            throw ApiException.forbidden("ACCESS_DENIED", "콜링 배분 메뉴의 권한이 필요합니다.");
+        }
+        var bound = grant.forProgram(DISTRIBUTE_PROGRAM, target.action());
+        var permission = bound.permissions().get(DISTRIBUTE_PROGRAM);
+        var program = bound.programs().get(DISTRIBUTE_PROGRAM);
+        var ownScopes = bound.actionScopes().getOrDefault(DISTRIBUTE_PROGRAM, Map.of());
+        var permissions = new LinkedHashMap<>(bound.permissions());
+        var programs = new LinkedHashMap<>(bound.programs());
+        var scopes = new LinkedHashMap<String, Map<ProgramAction, DataScope>>(bound.actionScopes());
+        for (String id : java.util.List.of(CallingSheetService.PROGRAM_ID, NOTION_PROGRAM, MANAGE_PROGRAM)) {
+            permissions.put(id, permission);
+            programs.put(id, program);
+            if (!scopes.isEmpty()) scopes.put(id, ownScopes);
+        }
+        return new AccessGrant(bound.account(), bound.packageId(), bound.packageName(), bound.packageActive(),
+                bound.superAdmin(), permissions, programs, bound.scope(), scopes);
+    }
+
     /** Only the HTTP delegation carries this alias; raw permissions never select edit policy. */
     public static boolean notion(AccessGrant grant) {
         var program = grant.programs().get(CallingSheetService.PROGRAM_ID);
-        return program != null && NOTION_PROGRAM.equals(program.programId());
+        return program != null && (NOTION_PROGRAM.equals(program.programId())
+                || DISTRIBUTE_PROGRAM.equals(program.programId()));
     }
 }

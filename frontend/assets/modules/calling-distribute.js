@@ -6,8 +6,8 @@ import {
 
 // 콜링 배분: 팀장은 대상을 골라 콜링자에게 한 번에 차수 담당을 지정하고,
 // 콜링자는 자기 이름을 골라 맡은 건을 차례로 처리한다.
-// 자료·담당·결과는 콜링시트 API와 그 권한을 그대로 사용한다(콜링시트 화면과 같은 기록).
-const SHEET = '/api/programs/callingSheetNotion';
+// 자료·담당·결과는 콜링시트와 같은 기록이며, 권한·구역은 콜링 배분 메뉴의 것만 쓴다.
+const SHEET = '/api/programs/callingDistribute';
 const STORE = 'smoa.calling-distribute.v1';
 const REASONS = { new: '신규', next: '다음 회차', pending: '미완료', excluded: '제외' };
 const PAGE_SIZE = 200;
@@ -38,12 +38,12 @@ export async function mount(ctx) {
   try { opts = await ctx.api.get(`${SHEET}/options`); }
   catch (error) {
     clear(root).append(notice('error', error.status === 403
-      ? '콜링시트 메뉴 권한이 있어야 콜링 배분을 사용할 수 있습니다.' : errorMessage(error)));
+      ? '콜링 배분 메뉴 권한이 필요합니다.' : errorMessage(error)));
     return;
   }
   const [views, resultOptions] = await Promise.all([
-    ctx.api.get(`${SHEET}/notion/views`).then(v => v.views || []).catch(() => []),
-    ctx.api.get(`${SHEET}/notion/result-options`).then(v => v.options || []).catch(() => opts.results || []),
+    ctx.api.get(`${SHEET}/views`).then(v => v.views || []).catch(() => []),
+    ctx.api.get(`${SHEET}/result-options`).then(v => v.options || []).catch(() => opts.results || []),
   ]);
   const districtNames = new Map((opts.districts || []).map(d => [`${d.regionCode}|${d.districtCode}`, d.name]));
   const districtName = row => districtNames.get(`${row.regionCode}|${row.districtCode}`) || '구역 미지정';
@@ -69,7 +69,7 @@ export async function mount(ctx) {
     return { items, total: items.length, truncated: true };
   }
   async function saveRounds(changes) {
-    for (const part of chunk(changes, 100)) await ctx.api.post(`${SHEET}/items/batch`, { items: part });
+    for (const part of chunk(changes, 100)) await ctx.api.post(`${SHEET}/assignments`, { items: part });
   }
 
   const tabs = [
@@ -354,7 +354,7 @@ export async function mount(ctx) {
     const period = select([['0', '오늘 배분'], ['2', '최근 3일'], ['6', '최근 7일'], ['29', '최근 30일']], load().minePeriod || '6');
     const box = h('div');
     host.append(who, box);
-    if (!canRecord) host.prepend(notice('warn', '이 계정은 콜링 결과 저장 권한(콜링시트·콜링 관리 쓰기)이 없어 조회만 할 수 있습니다.'));
+    if (!canRecord) host.prepend(notice('warn', '이 계정은 콜링 배분 쓰기 권한이 없어 조회만 할 수 있습니다.'));
     period.onchange = () => { save({ minePeriod: period.value }); render(); };
     function renderWho() {
       clear(who).append(
@@ -433,7 +433,7 @@ export async function mount(ctx) {
         dialog.querySelectorAll('.cd-dialog-actions button').forEach(b => { b.disabled = true; });
         message.textContent = '저장 중입니다…';
         try {
-          await ctx.api.post(`${SHEET}/items/with-results`, { items: [{ id: row.id, rowVersion: row.rowVersion, fields: {},
+          await ctx.api.post(`${SHEET}/results`, { items: [{ id: row.id, rowVersion: row.rowVersion,
             attempts: [{ action: 'create', roundCode: code, requestId, date: today, time: `${hourSelect.value}:00`, caller: me.name, result: chosen, notes: notes.value }] }] });
           dialog.close();
           toast(`${row.targetName} 결과를 저장했습니다.`, 'ok');
