@@ -9,13 +9,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.ActiveProfiles;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.smoa.callingsheet.memory.MemoryCallingSheetRepository;
 import com.smoa.support.ApiTestBase;
 import com.smoa.support.TestClient;
 
@@ -25,12 +22,12 @@ class CallingDistributeAccessTest extends ApiTestBase {
     private static final String BASE = "/api/programs/callingDistribute";
     private static final String NOTION = "/api/programs/callingSheetNotion";
 
-    @Autowired private MemoryCallingSheetRepository sheets;
-
-    @BeforeEach void reset() { sheets.clear(); }
+    // 시트 저장소를 비우면 행 번호가 다시 1부터 시작해 다른 테스트가 남긴 통화 연결과 겹친다.
+    // 그래서 비우지 않고, 테스트마다 고유한 이름으로 만들어 그 이름으로만 조회한다.
+    private final String tag = "vdist" + UUID.randomUUID().toString().substring(0, 8);
 
     private JsonNode create(TestClient admin, String name, String region) throws Exception {
-        return admin.json(admin.post(NOTION + "/items", Map.of("targetName", name, "regionCode", region, "districtCode", "D1"))
+        return admin.json(admin.post(NOTION + "/items", Map.of("targetName", tag + " " + name, "regionCode", region, "districtCode", "D1"))
                 .andExpect(status().isCreated()));
     }
 
@@ -53,7 +50,7 @@ class CallingDistributeAccessTest extends ApiTestBase {
         caller.get(BASE + "/options").andExpect(status().isOk())
                 .andExpect(jsonPath("$.canWrite").value(true)).andExpect(jsonPath("$.canRecordAttempts").value(true));
         for (String path : List.of("/views", "/result-options", "/members?limit=5")) caller.get(BASE + path).andExpect(status().isOk());
-        caller.get(BASE + "/worksheet").andExpect(jsonPath("$.total").value(1))
+        caller.get(BASE + "/worksheet?q=" + tag).andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.items[0].id").value(mine.path("id").asText()));
         // 다른 메뉴의 API는 그대로 막혀 있다.
         caller.get(NOTION + "/worksheet").andExpect(status().isForbidden());
@@ -68,12 +65,12 @@ class CallingDistributeAccessTest extends ApiTestBase {
         var save = Map.of("items", List.of(Map.of("id", assigned.path("id").asText(), "rowVersion", assigned.path("rowVersion").asLong(),
                 "attempts", List.of(attempt("create")))));
         caller.post(BASE + "/results", save).andExpect(status().isOk());
-        var row = caller.json(caller.get(BASE + "/worksheet")).path("items").get(0);
+        var row = caller.json(caller.get(BASE + "/worksheet?q=" + tag)).path("items").get(0);
         assertThat(row.path("attemptCount").asInt()).isEqualTo(1);
         assertThat(row.path("roundResults").path("1").path("result").asText()).isEqualTo("부재");
         // 같은 요청을 다시 보내도 기록은 늘지 않는다(이미 바뀐 행 버전이라 거절).
         caller.post(BASE + "/results", save).andExpect(status().isConflict());
-        assertThat(caller.json(caller.get(BASE + "/worksheet")).path("items").get(0).path("attemptCount").asInt()).isEqualTo(1);
+        assertThat(caller.json(caller.get(BASE + "/worksheet?q=" + tag)).path("items").get(0).path("attemptCount").asInt()).isEqualTo(1);
     }
 
     @Test void onlyRoundAssignmentsAndNewResultsAreAccepted() throws Exception {
@@ -101,7 +98,7 @@ class CallingDistributeAccessTest extends ApiTestBase {
         var row = create(admin, "가상 조회 대상", "R1");
         viewer.get(BASE + "/options").andExpect(jsonPath("$.canWrite").value(false))
                 .andExpect(jsonPath("$.canRecordAttempts").value(false));
-        viewer.get(BASE + "/worksheet").andExpect(jsonPath("$.total").value(1));
+        viewer.get(BASE + "/worksheet?q=" + tag).andExpect(jsonPath("$.total").value(1));
         viewer.post(BASE + "/assignments", Map.of("items", List.of(Map.of("id", row.path("id").asText(),
                 "rowVersion", row.path("rowVersion").asLong(), "rounds", List.of(Map.of("code", "1", "callerEmployeeId", "E-VIRT-1"))))))
                 .andExpect(status().isForbidden());
