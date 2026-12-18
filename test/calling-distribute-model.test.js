@@ -81,3 +81,21 @@ test('노션에서 옮긴 차수 결과는 끝난 차수로 본다', () => {
   assert.equal(classifyCandidate(pending).reason, 'pending');
   assert.equal(classifyCandidate(pending).roundCode, '2');
 });
+
+test('배분 문자는 차수·구역별로 묶고 콜링자 문자에는 결과를 붙인다', async () => {
+  const { callingMessage } = await import('../frontend/assets/modules/calling-distribute-model.js');
+  const entries = [
+    { roundCode: '2', district: '9구역', introducer: '가상인도A', target: '가상대상1' },
+    { roundCode: '1', district: '10구역', introducer: '가상인도B', target: '가상대상2', time: '20:00', result: '만픽', notes: '만픽일\n정보' },
+    { roundCode: '1', district: '2구역', introducer: '가상인도C', target: '가상대상3', time: '19:00:00', result: '부재' },
+    { roundCode: '1', district: '2구역', introducer: '가상인도C', target: '가상대상4' },
+  ];
+  assert.equal(callingMessage({ callerName: '가상콜러', entries }), [
+    '☎️ 콜링 배분 ☎️', '', '가상콜러/4건',
+    '', '✅ 1차콜링', '', '- 2구역(2)', '인도자/대상자/시간대/결과/특이사항', '가상인도C/가상대상3', '가상인도C/가상대상4',
+    '', '- 10구역(1)', '인도자/대상자/시간대/결과/특이사항', '가상인도B/가상대상2',
+    '', '✅ 2차콜링', '', '- 9구역(1)', '인도자/대상자/시간대/결과/특이사항', '가상인도A/가상대상1'].join('\n'));
+  const withResults = callingMessage({ callerName: '가상콜러', entries, withResults: true });
+  assert.match(withResults, /\n가상인도C\/가상대상3\/19\/부재\n가상인도C\/가상대상4\n/);
+  assert.match(withResults, /\n가상인도B\/가상대상2\/20\/만픽\/만픽일 정보\n/);
+});

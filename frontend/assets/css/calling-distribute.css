@@ -457,3 +457,16 @@
   .calling-distribute .cd-range .smoa-date-control { grid-template-columns: minmax(0, 1fr) 28px; }
   .calling-distribute .cd-range .smoa-date-text { min-width: 0; padding-inline: 8px 0; letter-spacing: -.02em; }
 }
+
+/* 배분 문자 창 */
+.calling-distribute .cd-message-dialog { width: min(640px, calc(100vw - 24px)); }
+.calling-distribute .cd-message-all { display: flex; flex-wrap: wrap; gap: 6px; }
+.calling-distribute .cd-message-list { display: grid; gap: 14px; }
+.calling-distribute .cd-message { display: grid; gap: 6px; }
+.calling-distribute .cd-message-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.calling-distribute .cd-message-actions { display: inline-flex; gap: 6px; }
+.calling-distribute .cd-message-text { width: 100%; min-height: 120px; resize: vertical; font-size: 13px; line-height: 1.55; white-space: pre; overflow: auto; border: 1px solid var(--cn-line-strong); border-radius: 8px; background: var(--cn-soft); color: var(--cn-text); }
+.calling-distribute .cd-message-btn { margin-left: auto; border: 1px solid var(--cn-line-strong); border-radius: 6px; background: var(--cn-surface); color: var(--cn-text); box-shadow: none; white-space: nowrap; }
+@media (max-width: 640px) { .calling-distribute .cd-message-btn { margin-left: 0; width: 100%; } .calling-distribute .cd-message-text { font-size: 16px; } }
+.calling-distribute .cd-message-head strong { color: var(--cn-text); font-size: 15px; }
+.calling-distribute .cd-message-text { max-height: 320px; }

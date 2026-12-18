@@ -1,7 +1,8 @@
 import { clear, errorMessage, h, notice, select, toast } from '../js/ui.js';
 import { tablePagination } from '../js/table-viewport.js';
 import { openMemberPicker } from './member-picker.js';
-import { koreaDay, myTask } from './calling-distribute-model.js';
+import { callingMessage, koreaDay, myTask } from './calling-distribute-model.js';
+import { openMessageDialog } from './calling-message-dialog.js';
 
 // 콜링 배분(콜링자용): 공용 콜링 계정으로 들어와 자기 이름을 골라 맡은 건을 차례로 처리한다.
 // 배분은 팀장용 "콜링 배분하기" 메뉴에서 한다. 결과는 콜링시트와 같은 기록이며 권한·구역은 이 메뉴의 것만 쓴다.
@@ -85,7 +86,16 @@ const PER_PAGE = 10;
     const tools = h('div', { class: 'cd-tools' },
       h('div', { class: 'cd-range', role: 'group', 'aria-label': '배분일' }, h('span', { class: 'cd-tool-label', text: '배분일' }), from, h('span', { class: 'cd-range-dash', text: '–' }), to),
       h('label', { class: 'cd-name-search' }, h('span', { class: 'cd-search-icon', 'aria-hidden': 'true', text: '⌕' }), name),
-      quickBar);
+      quickBar,
+      h('button', { type: 'button', class: 'btn small cd-message-btn', text: '문자로 내려받기', onclick: () => {
+        if (!me) return toast('내 이름을 먼저 골라 주세요.', 'error');
+        const list = [...tasks].sort((a, b) => String(a.row.foundDate || '').localeCompare(String(b.row.foundDate || '')));
+        const text = list.length ? callingMessage({ callerName: me.name, withResults: true, entries: list.map(x => ({ roundCode: x.task.roundCode,
+          district: districtName(x.row), introducer: x.row.introducerName, target: x.row.targetName,
+          time: x.task.done ? x.task.result?.time : '', result: x.task.done ? x.task.result?.result : '', notes: x.task.done ? x.task.result?.notes : '' })) }) : '';
+        openMessageDialog(root, { title: `내 콜링 문자 (${from.value} ~ ${to.value})`, day: to.value, messages: text ? [{ name: me.name, text }] : [],
+          emptyText: '이 기간에 배분된 콜링이 없습니다.' });
+      } }));
     const box = h('div', { class: 'cd-list-area' });
     host.append(head, tabs, tools, box);
     if (!canRecord) host.prepend(notice('warn', '이 계정은 콜링 배분 쓰기 권한이 없어 조회만 할 수 있습니다.'));

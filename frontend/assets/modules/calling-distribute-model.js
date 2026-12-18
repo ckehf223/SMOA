@@ -127,3 +127,37 @@ export function koreaDay(date = new Date(), offsetDays = 0) {
   const shifted = new Date(date.getTime() + 9 * 3600_000 + offsetDays * 86400_000);
   return shifted.toISOString().slice(0, 10);
 }
+
+const districtNumber = name => { const match = String(name ?? '').match(/(\d+)\s*구역/) || String(name ?? '').match(/(\d+)/); return match ? Number(match[1]) : Infinity; };
+const plain = value => String(value ?? '').replace(/[\r\n]+/g, ' ').replace(/\//g, '·').trim();
+
+/**
+ * 콜링팀 단톡방에 보내던 배분 문자.
+ * entries: [{ roundCode, district, introducer, target, time, result, notes }]
+ * withResults=false(팀장 배분): 인도자/대상자만. true(콜링자): 결과가 있으면 시간대(시)/결과/특이사항까지.
+ * 차수 → 구역(번호 순) → 입력 순서로 묶는다.
+ */
+export function callingMessage({ callerName, entries, withResults = false }) {
+  const lines = ['☎️ 콜링 배분 ☎️', '', `${String(callerName ?? '').trim()}/${entries.length}건`];
+  const rounds = [...new Set(entries.map(e => String(e.roundCode)))].sort((a, b) => Number(a) - Number(b));
+  for (const round of rounds) {
+    lines.push('', `✅ ${round}차콜링`);
+    const inRound = entries.filter(e => String(e.roundCode) === round);
+    const districts = [...new Set(inRound.map(e => e.district || '구역 미지정'))]
+      .sort((a, b) => districtNumber(a) - districtNumber(b) || a.localeCompare(b, 'ko'));
+    for (const district of districts) {
+      const group = inRound.filter(e => (e.district || '구역 미지정') === district);
+      lines.push('', `- ${district}(${group.length})`, '인도자/대상자/시간대/결과/특이사항');
+      for (const e of group) {
+        const parts = [plain(e.introducer), plain(e.target)];
+        if (withResults && plain(e.result)) {
+          const hour = String(e.time ?? '').match(/^(\d{1,2})/);
+          parts.push(hour ? String(Number(hour[1])) : '', plain(e.result));
+          if (plain(e.notes)) parts.push(plain(e.notes));
+        }
+        lines.push(parts.join('/'));
+      }
+    }
+  }
+  return lines.join('\n');
+}

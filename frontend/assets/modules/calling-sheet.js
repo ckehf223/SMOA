@@ -104,7 +104,7 @@ function sheetTable(columns, rows, emptyText, sortKeys, applied, sort, headerFil
  * onWorksheet: 조회 조건·건수·현재 페이지 행을 받는다. selection: {has(id), set(rows, checked)}로 행 선택 칸을 붙인다.
  * allowCreate: false면 새로 만들기 버튼을 두지 않는다.
  */
-export async function mount(ctx, { notion = false, onWorksheet = null, selection = null, allowCreate = true } = {}) {
+export async function mount(ctx, { notion = false, onWorksheet = null, selection = null, allowCreate = true, allowExport = true } = {}) {
   const BASE=callingSheetApiBase(ctx.programId);
   const root = ctx.container;
   const showSheetPopup = notion ? showCallingPopover : undefined;
@@ -414,7 +414,7 @@ export async function mount(ctx, { notion = false, onWorksheet = null, selection
   const filterDetails = h('details', { class: 'calling-sheet-more-filters' },
     h('summary', { text: '상세 조회조건' }), h('div', { class: 'calling-sheet-advanced-fields' },
       advancedFields.map(([label, key]) => field(label, controls[key]))));
-  const exportResults = opts.canExport ? button('엑셀 내보내기', () => guarded(async () => {
+  const exportResults = opts.canExport && allowExport ? button('엑셀 내보내기', () => guarded(async () => {
     if (autosave?.pending && !await finishEdits()) return;
     await ctx.api.download(`${BASE}/export/items.xlsx?${parameters(applied)}`, '콜링시트.xlsx');
   })) : null;

@@ -2,8 +2,9 @@ import { clear, errorMessage, h, notice, select, toast } from '../js/ui.js';
 import { mount as mountSheet } from './calling-sheet.js';
 import { openMemberPicker } from './member-picker.js';
 import {
-  candidatePriority, chunk, classifyCandidate, countByPerson, distribute, koreaDay, myTask,
+  callingMessage, candidatePriority, chunk, classifyCandidate, countByPerson, distribute, koreaDay, myTask,
 } from './calling-distribute-model.js';
+import { openMessageDialog } from './calling-message-dialog.js';
 
 // 콜링 배분하기(팀장): 콜링시트와 같은 보기·필터 화면에서 배분할 대상을 체크한 뒤,
 // 오늘 참여하는 콜링자에게 나눠 차수 담당으로 확정한다. 권한·구역은 이 메뉴의 것만 쓴다.
@@ -93,6 +94,15 @@ export async function mount(ctx) {
       result.set(person.id, { pending: tasks.filter(x => !x.task.done), done: tasks.filter(x => x.task.done) });
     }));
     return result;
+  }
+  // 콜링자별 배분 문자(인도자/대상자). 해당 기간에 배분된 건 전체.
+  function teamMessages(people, byPerson) {
+    return people.map(person => {
+      const s = byPerson.get(person.id);
+      const list = s ? [...s.pending, ...s.done].sort((a, b) => String(a.row.foundDate || '').localeCompare(String(b.row.foundDate || ''))) : [];
+      return { name: person.name, text: list.length ? callingMessage({ callerName: person.name, entries: list.map(x => ({ roundCode: x.task.roundCode,
+        district: districtName(x.row), introducer: x.row.introducerName, target: x.row.targetName })) }) : '' };
+    }).filter(m => m.text);
   }
   async function refreshStatus() {
     try { status = await loadTeamStatus(team(), koreaDay(new Date(), -6)); } catch { status = null; }
@@ -253,6 +263,10 @@ export async function mount(ctx) {
         toast(`${done}건을 배분했습니다.`, 'ok');
         picked.clear();
         dialog.close();
+        // 배분한 콜링자에게 보낼 문자: 오늘 배분된 건 전체를 콜링자별로 묶는다.
+        const got = [...new Set(state.preview.assignments.values())].map(id => people.get(id)).filter(Boolean);
+        loadTeamStatus(got, today).then(byPerson => openMessageDialog(root, { title: '배분 문자', day: today, messages: teamMessages(got, byPerson) }))
+          .catch(error => toast(`배분 문자를 만들지 못했습니다. 진행 현황에서 다시 만들 수 있습니다. ${errorMessage(error)}`, 'error'));
       } catch (error) {
         const message = error.status === 409 ? '다른 사람이 그 사이 일부 행을 바꿨습니다. 다시 열어 확인해 주세요.' : errorMessage(error);
         toast(error.saved ? `${error.saved}건은 저장됐고 나머지는 저장하지 못했습니다. ${message}` : message, 'error');
@@ -279,7 +293,10 @@ export async function mount(ctx) {
     const dialog = h('dialog', { class: 'panel cd-dialog ca-dialog', onclose: () => dialog.remove() },
       h('header', { class: 'cd-dialog-head' }, h('h3', { text: '진행 현황' }), btn('닫기', () => dialog.close(), 'btn small cd-close')),
       h('div', { class: 'cd-filters' }, h('label', { class: 'field' }, h('span', { class: 'field-label', text: '기간' }), period),
-        btn('새로고침', () => render(), 'btn')), box);
+        btn('새로고침', () => render(), 'btn'), btn('배분 문자', () => lastByPerson
+          ? openMessageDialog(root, { title: '배분 문자', day: today, messages: teamMessages(people, lastByPerson) })
+          : toast('현황을 불러온 뒤 다시 눌러 주세요.', 'error'), 'btn')), box);
+    let lastByPerson = null;
     root.append(dialog);
     dialog.showModal();
     period.onchange = () => { save({ progressDays: period.value }); render(); };
@@ -289,6 +306,7 @@ export async function mount(ctx) {
       let byPerson;
       try { byPerson = await loadTeamStatus(people, koreaDay(new Date(), -Number(period.value))); }
       catch (error) { clear(box).append(notice('error', errorMessage(error))); return; }
+      lastByPerson = byPerson;
       let total = 0, done = 0;
       for (const s of byPerson.values()) { total += s.pending.length + s.done.length; done += s.done.length; }
       const rate = total ? Math.round(done * 100 / total) : 0;
@@ -331,7 +349,7 @@ export async function mount(ctx) {
   renderBar();
   refreshStatus();
   // 콜링시트와 같은 헤더·보기·필터·표를 이 메뉴의 권한으로 띄운다. 조회할 때마다 조건과 건수를 받아 배분에 쓴다.
-  sheet = await mountSheet({ ...ctx, container: sheetHost }, { notion: true, allowCreate: false,
+  sheet = await mountSheet({ ...ctx, container: sheetHost }, { notion: true, allowCreate: false, allowExport: false,
     selection: {
       has: id => picked.has(String(id)),
       set: (rows, checked) => { for (const row of rows) checked ? picked.set(String(row.id), row) : picked.delete(String(row.id)); renderBar(); },
