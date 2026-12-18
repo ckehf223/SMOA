@@ -115,9 +115,9 @@ export async function mount(ctx) {
         } }) },
         h('span', { class: 'cd-avatar', 'aria-hidden': 'true', text: me ? me.name.slice(0, 1) : '?' }),
         h('span', { text: me ? me.name : '내 이름 선택' }), h('span', { class: 'cd-caret', 'aria-hidden': 'true', text: '▾' }));
-      clear(head).append(who, pct == null ? null : h('div', { class: 'cd-rate' },
+      clear(head).append(...[who, pct == null ? null : h('div', { class: 'cd-rate' },
         h('span', { class: 'cd-rate-text' }, h('strong', { text: `${pct}%` }), h('small', { text: ` 완료 ${done} / ${total}` })),
-        progressBar(pct, true)));
+        progressBar(pct, true))].filter(Boolean));
     }
     // 배분 시각은 UTC(ISO)로 오므로 한국 날짜로 바꾼다.
     const assignedDay = x => { const at = ((x.row.rounds || []).find(r => String(r.code) === x.task.roundCode) || {}).assignedAt; const d = at ? new Date(at) : null; return d && !Number.isNaN(d.getTime()) ? koreaDay(d, 0) : ''; };
@@ -148,7 +148,7 @@ export async function mount(ctx) {
       const start = (page - 1) * PER_PAGE;
       const rows = shown.slice(start, start + PER_PAGE);
       const result = x => x.task.done ? (x.task.result?.result || x.row.callResult || '') : x.row.callResult ? `이전 ${x.row.callResult}` : '';
-      clear(box).append(rows.length ? h('div', { class: 'cd-table-wrap' }, h('table', { class: 'cd-table', id: 'cd-mine-rows' },
+      clear(box).append(...[rows.length ? h('div', { class: 'cd-table-wrap' }, h('table', { class: 'cd-table', id: 'cd-mine-rows' },
           h('thead', {}, h('tr', {}, ['상태', '대상자', '차수', '구역', '결과', '배분일'].map((t, i) => h('th', { scope: 'col', class: `cd-col-${i}`, text: t })))),
           h('tbody', {}, rows.map((x, offset) => { const index = start + offset; return h('tr', { class: x.task.done ? 'is-done' : '', tabindex: 0,
             onclick: () => openTask(index), onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTask(index); } } },
@@ -162,7 +162,7 @@ export async function mount(ctx) {
           : h('div', { class: 'cd-empty', text: term ? '이름이 맞는 대상이 없습니다.' : view === 'all' ? '이 기간에 나에게 배분된 콜링이 없습니다.' : '해당하는 건이 없습니다.' }),
         shown.length ? h('div', { class: 'cd-pager' },
           h('small', { class: 'cd-pager-count', text: `${shown.length}건 중 ${start + 1}–${Math.min(start + PER_PAGE, shown.length)}` }),
-          tablePagination({ page, pages, controls: 'cd-mine-rows', label: '내 콜링 페이지', onPage: value => { page = value; draw(); } })) : null);
+          tablePagination({ page, pages, controls: 'cd-mine-rows', label: '내 콜링 페이지', onPage: value => { page = value; draw(); } })) : null].filter(Boolean));
     }
     function openTask(index) {
       const x = shown[index];

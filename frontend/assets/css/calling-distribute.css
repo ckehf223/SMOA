@@ -359,3 +359,67 @@
   .calling-distribute .cd-table :is(.cd-col-0, .cd-col-1, .cd-col-2, .cd-col-3, .cd-col-4, .cd-col-5) { width: auto; }
   .calling-distribute .cd-table-wrap { overflow: visible; }
 }
+
+/* ===== 테마 따르기 (2026-12-18 보정): 노션 구조는 유지하고 색은 선택한 색상 테마·밝기를 쓴다 ===== */
+.calling-distribute, :root[data-theme="dark"] .calling-distribute {
+  --cn-text: var(--text); --cn-muted: var(--muted, color-mix(in srgb, var(--text) 62%, transparent));
+  --cn-faint: color-mix(in srgb, var(--text) 42%, transparent);
+  --cn-line: color-mix(in srgb, var(--line) 75%, transparent); --cn-line-strong: var(--line);
+  --cn-surface: var(--panel); --cn-soft: color-mix(in srgb, var(--primary) 5%, var(--panel));
+  --cn-hover: color-mix(in srgb, var(--primary) 7%, transparent); --cn-press: color-mix(in srgb, var(--primary) 12%, transparent);
+  --cn-blue: var(--primary); --cn-blue-soft: color-mix(in srgb, var(--primary) 13%, var(--panel));
+  --cn-head: color-mix(in srgb, var(--primary) 6%, var(--panel));
+  --cn-card-shadow: 0 1px 2px rgb(15 30 60 / 6%), 0 6px 20px rgb(15 30 60 / 6%);
+}
+:root[data-theme="dark"] .calling-distribute { --cn-card-shadow: 0 1px 2px rgb(0 0 0 / 40%), 0 8px 24px rgb(0 0 0 / 30%); }
+
+/* 내 콜링 전체를 한 장의 카드로: 배경과 구분된다 */
+.calling-distribute .cd-body { display: grid; gap: 14px; padding: 18px 20px 16px; border: 1px solid var(--cn-line-strong); border-radius: 12px; background: var(--cn-surface); box-shadow: var(--cn-card-shadow); }
+.calling-distribute .cd-head { padding-bottom: 2px; }
+.calling-distribute .cd-avatar { background: color-mix(in srgb, var(--primary) 16%, var(--panel)); color: var(--primary); }
+.calling-distribute .cd-me-name { font-size: 17px; }
+.calling-distribute .cd-rate-text strong { color: var(--primary); }
+.calling-distribute .cd-bar { background: color-mix(in srgb, var(--primary) 12%, var(--panel)); }
+.calling-distribute .cd-bar > span { background: var(--primary); }
+
+/* 보기 탭: 세로 스크롤 화살표가 생기지 않게, 선택은 테마 색 밑줄 */
+.calling-distribute .cd-kpis { overflow-y: hidden; scrollbar-width: none; }
+.calling-distribute .cd-kpis::-webkit-scrollbar { display: none; }
+.calling-distribute .cd-kpis > .cd-kpi { margin-bottom: 0; border-bottom: 0; box-shadow: inset 0 -2px 0 transparent; }
+.calling-distribute .cd-kpis > .cd-kpi[aria-pressed="true"] { color: var(--primary); box-shadow: inset 0 -2px 0 var(--primary); }
+.calling-distribute .cd-kpis > .cd-kpi[aria-pressed="true"] small { color: var(--primary); }
+.calling-distribute .cd-kpis > .cd-kpi[aria-pressed="true"] strong { background: var(--primary); color: var(--primary-text); }
+
+/* 도구 줄 */
+.calling-distribute .cd-name-search { border: 1px solid var(--cn-line-strong); background: var(--cn-surface); }
+.calling-distribute .cd-quick-btn[aria-pressed="true"] { background: var(--cn-blue-soft); color: var(--primary); }
+
+/* 표: 머리줄에 옅은 바탕, 행 사이 선, 테두리 있는 상자 */
+.calling-distribute .cd-table-wrap { border: 1px solid var(--cn-line-strong); border-radius: 10px; overflow: hidden; }
+.calling-distribute .cd-table thead th { background: var(--cn-head); color: var(--cn-muted); border-bottom: 1px solid var(--cn-line-strong); }
+.calling-distribute .cd-table tbody tr:last-child > * { border-bottom: 0; }
+.calling-distribute .cd-table tbody tr:nth-child(even) { background: color-mix(in srgb, var(--primary) 2.5%, transparent); }
+.calling-distribute .cd-table tbody tr:hover { background: var(--cn-hover); }
+.calling-distribute .cd-name { color: var(--cn-text); }
+.calling-distribute .cd-table tbody tr:hover .cd-name { color: var(--primary); border-bottom-color: currentColor; }
+.calling-distribute .cd-empty { border: 1px dashed var(--cn-line-strong); border-top-style: dashed; border-radius: 10px; }
+.calling-distribute .cd-pager .table-view-pagination .btn[aria-current="page"] { background: var(--primary); color: var(--primary-text); }
+
+/* 결과 입력 창과 배분 창 */
+.calling-distribute .cd-dialog { border: 1px solid var(--cn-line-strong); }
+.calling-distribute .cd-dialog .btn.primary, .calling-distribute .btn.primary, .calling-assign .ca-selection .ca-selection-action { background: var(--primary); border-color: var(--primary); color: var(--primary-text); }
+.calling-distribute .cd-dialog-actions .btn:not(.primary) { border: 1px solid var(--cn-line-strong); background: var(--cn-surface); color: var(--cn-text); }
+.calling-distribute .cd-info { padding: 4px 12px; border-radius: 8px; background: var(--cn-soft); }
+
+/* 콜링 배분하기 막대: 카드처럼, 콜링자 알약은 테마 색 */
+.calling-assign .ca-bar { border: 1px solid var(--cn-line-strong); border-radius: 12px; background: var(--cn-surface); box-shadow: var(--cn-card-shadow); }
+.calling-assign .ca-person { border-color: var(--cn-line-strong); background: var(--cn-soft); }
+.calling-assign .ca-person small { background: color-mix(in srgb, var(--primary) 14%, var(--panel)); color: var(--primary); font-weight: 600; }
+.calling-assign .ca-person input { background: var(--cn-surface); border: 1px solid var(--cn-line); }
+.calling-assign .ca-selection { border: 1px solid var(--cn-line-strong); }
+.calling-assign .ca-selection-count { color: var(--primary); }
+@media (max-width: 640px) {
+  .calling-distribute .cd-body { padding: 14px 12px; border-radius: 10px; }
+  .calling-distribute .cd-table-wrap { border-radius: 8px; }
+  .calling-distribute .cd-table tbody tr { padding: 10px 10px; }
+}
