@@ -40,7 +40,8 @@ export async function mount(ctx) {
   root.classList.add('calling-distribute', 'calling-assign');
   const bar = h('section', { class: 'ca-bar panel', 'aria-label': '배분' });
   const sheetHost = h('div', { class: 'ca-sheet' });
-  root.append(bar, sheetHost);
+  const selectionBar = h('div', { class: 'ca-selection', role: 'region', 'aria-label': '선택한 대상', hidden: true });
+  root.append(bar, sheetHost, selectionBar);
 
   let opts;
   try { opts = await ctx.api.get(`${BASE}/options`); }
@@ -107,8 +108,9 @@ export async function mount(ctx) {
         'aria-label': `${person.name} 이번 추가 상한`,
         onchange: e => save({ limits: { ...(load().limits || {}), [person.id]: e.target.value } }) });
       return h('span', { class: 'ca-person' },
+        h('span', { class: 'cd-avatar', 'aria-hidden': 'true', text: person.name.slice(0, 1) }),
         h('strong', { text: person.name }),
-        h('small', { text: info ? `남은 ${info.pending.length}` : '…' }),
+        h('small', { title: '아직 결과가 없는 배분 건', text: info ? `남은 ${info.pending.length}` : '…' }),
         limit,
         h('button', { type: 'button', class: 'ca-remove', 'aria-label': `${person.name} 빼기`, text: '×',
           onclick: () => { setTeam(people.filter(p => p.id !== person.id)); renderBar(); } }));
@@ -121,15 +123,19 @@ export async function mount(ctx) {
     const ready = canAssign && picked.size > 0;
     clear(bar).append(
       h('div', { class: 'ca-row' },
-        h('span', { class: 'ca-title' }, h('strong', { text: '오늘 참여하는 콜링자' }),
+        h('span', { class: 'ca-title' }, h('strong', { text: '오늘 콜링자' }),
           h('small', { class: 'muted', text: '표에서 배분할 대상을 체크하세요. 상한을 비우면 남은 건이 적은 사람부터 고르게 나눕니다.' })),
         h('span', { class: 'ca-actions' },
           btn('진행 현황', openProgress, 'btn small'),
-          picked.size ? btn('선택 해제', () => { picked.clear(); sheet?.reload(); renderBar(); }, 'btn small') : null,
           h('button', { type: 'button', class: 'btn primary', disabled: !ready, onclick: openAssign,
             text: picked.size ? `선택한 ${picked.size}건 배분` : '표에서 대상을 체크하세요' }))),
       chips,
       ...(canAssign ? [] : [notice('warn', '이 계정은 콜링 배분하기 쓰기 권한이 없어 조회만 할 수 있습니다.')]));
+    // 노션처럼 행을 고르면 아래에 선택 막대가 떠서 바로 배분할 수 있다.
+    clear(selectionBar).append(h('span', { class: 'ca-selection-count' }, h('strong', { text: `${picked.size}명` }), ' 선택됨'),
+      h('button', { type: 'button', class: 'ca-selection-action', text: '배분 미리보기', disabled: !ready, onclick: openAssign }),
+      h('button', { type: 'button', class: 'ca-selection-clear', text: '선택 해제', onclick: () => { picked.clear(); sheet?.reload(); renderBar(); } }));
+    selectionBar.hidden = picked.size === 0;
   }
 
   // ---------------- 배분 (현재 보기·필터 결과) ----------------
@@ -143,7 +149,7 @@ export async function mount(ctx) {
     const dialog = h('dialog', { class: 'panel cd-dialog ca-dialog', onclose: () => dialog.remove() },
       h('header', { class: 'cd-dialog-head' }, h('div', {}, h('h3', { text: '배분하기' }),
         h('small', { text: '표에서 체크한 대상을 나눕니다. 담당은 콜링시트의 해당 차수에 기록됩니다.' })),
-        btn('닫기', () => dialog.close(), 'btn small')),
+        btn('닫기', () => dialog.close(), 'btn small cd-close')),
       chips, list, previewBox, foot);
     root.append(dialog);
     dialog.showModal();
@@ -271,7 +277,7 @@ export async function mount(ctx) {
     const period = select([['0', '오늘 배분'], ['2', '최근 3일'], ['6', '최근 7일']], load().progressDays || '0');
     const box = h('div');
     const dialog = h('dialog', { class: 'panel cd-dialog ca-dialog', onclose: () => dialog.remove() },
-      h('header', { class: 'cd-dialog-head' }, h('h3', { text: '진행 현황' }), btn('닫기', () => dialog.close(), 'btn small')),
+      h('header', { class: 'cd-dialog-head' }, h('h3', { text: '진행 현황' }), btn('닫기', () => dialog.close(), 'btn small cd-close')),
       h('div', { class: 'cd-filters' }, h('label', { class: 'field' }, h('span', { class: 'field-label', text: '기간' }), period),
         btn('새로고침', () => render(), 'btn')), box);
     root.append(dialog);

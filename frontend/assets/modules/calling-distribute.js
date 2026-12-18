@@ -1,4 +1,5 @@
 import { clear, errorMessage, h, notice, select, toast } from '../js/ui.js';
+import { tablePagination } from '../js/table-viewport.js';
 import { openMemberPicker } from './member-picker.js';
 import { koreaDay, myTask } from './calling-distribute-model.js';
 
@@ -60,34 +61,37 @@ export async function mount(ctx) {
     return { items, total: items.length, truncated: true };
   }
   // ---------------- 내 콜링 ----------------
+  // 노션 데이터베이스처럼: 위에 내 이름·진행률, 보기 탭(전체·미진행·완료), 기간·이름 도구, 표, 아래 페이지 번호.
   async function mineTab(host) {
     let me = load().me || null;
     const stored = load();
-    const who = h('div', { class: 'cd-me' });
+    const PER_PAGE = 10;
     const from = h('input', { type: 'date', value: stored.mineFrom || koreaDay(new Date(), -6), 'aria-label': '배분일 시작' });
     const to = h('input', { type: 'date', value: stored.mineTo || today, 'aria-label': '배분일 끝' });
-    const name = h('input', { type: 'search', maxlength: 100, placeholder: '대상자 이름', autocomplete: 'off', 'aria-label': '대상자 이름 검색' });
+    const name = h('input', { type: 'search', maxlength: 100, placeholder: '대상자 이름 검색', autocomplete: 'off', 'aria-label': '대상자 이름 검색' });
     // 편의 버튼: [표시, 시작(오늘 기준 며칠 전), 끝(며칠 전)]
     const firstOfMonth = today.slice(0, 8) + '01';
     const quick = [['오늘', 0, 0], ['어제', 1, 1], ['최근 3일', 2, 0], ['최근 7일', 6, 0], ['이번 달', null, 0], ['최근 30일', 29, 0]];
     const quickBar = h('div', { class: 'cd-quick', role: 'group', 'aria-label': '조회 기간 빠른 선택' }, quick.map(([text, start, end]) =>
-      h('button', { type: 'button', class: 'cd-chip', text, onclick: () => {
+      h('button', { type: 'button', class: 'cd-quick-btn', text, onclick: () => {
         from.value = start == null ? firstOfMonth : koreaDay(new Date(), -start);
         to.value = koreaDay(new Date(), -end);
         search();
       } })));
-    const filters = h('div', { class: 'cd-search' },
-      h('label', { class: 'field' }, h('span', { class: 'field-label', text: '배분일' }),
-        h('span', { class: 'cd-range' }, from, h('span', { class: 'muted', text: '~' }), to)),
-      h('label', { class: 'field cd-grow' }, h('span', { class: 'field-label', text: '대상자' }), name),
-      btn('조회', () => search(), 'btn primary'),
+    const head = h('header', { class: 'cd-head' });
+    const tabs = h('div', { class: 'cd-kpis', role: 'tablist', 'aria-label': '처리 현황' });
+    const tools = h('div', { class: 'cd-tools' },
+      h('div', { class: 'cd-range', role: 'group', 'aria-label': '배분일' }, h('span', { class: 'cd-tool-label', text: '배분일' }), from, h('span', { class: 'cd-range-dash', text: '–' }), to),
+      h('label', { class: 'cd-name-search' }, h('span', { class: 'cd-search-icon', 'aria-hidden': 'true', text: '⌕' }), name),
       quickBar);
-    const box = h('div');
-    host.append(who, filters, box);
+    const box = h('div', { class: 'cd-list-area' });
+    host.append(head, tabs, tools, box);
     if (!canRecord) host.prepend(notice('warn', '이 계정은 콜링 배분 쓰기 권한이 없어 조회만 할 수 있습니다.'));
     let view = 'all';
+    let page = 1;
     let tasks = [];
     let shown = [];
+    let loaded = false;
     function markQuick() {
       for (const [i, [, start, end]] of quick.entries()) {
         const f = start == null ? firstOfMonth : koreaDay(new Date(), -start);
@@ -97,28 +101,34 @@ export async function mount(ctx) {
     function search() {
       if (from.value && to.value && from.value > to.value) [from.value, to.value] = [to.value, from.value];
       save({ mineFrom: from.value, mineTo: to.value });
+      page = 1;
       render();
     }
-    name.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); draw(); } });
-    name.addEventListener('input', () => draw());
+    name.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+    name.addEventListener('input', () => { page = 1; draw(); });
     from.addEventListener('change', search);
     to.addEventListener('change', search);
-    function renderWho() {
-      clear(who).append(
-        h('button', { type: 'button', class: 'btn cd-me-name', text: me ? `${me.name} ▾` : '내 이름 선택', onclick: e => pickMember({
-          title: '내 이름 선택', trigger: e.currentTarget, selected: me?.id || '', onSelect: row => {
-            if (!row?.id) return; me = { id: row.id, name: row.name }; save({ me }); renderWho(); render();
-          } }) }));
+    function renderHead(pct = null, done = 0, total = 0) {
+      const who = h('button', { type: 'button', class: 'cd-me-name', 'aria-label': me ? `${me.name} · 내 이름 바꾸기` : '내 이름 선택',
+        onclick: e => pickMember({ title: '내 이름 선택', trigger: e.currentTarget, selected: me?.id || '', onSelect: row => {
+          if (!row?.id) return; me = { id: row.id, name: row.name }; save({ me }); page = 1; renderHead(); render();
+        } }) },
+        h('span', { class: 'cd-avatar', 'aria-hidden': 'true', text: me ? me.name.slice(0, 1) : '?' }),
+        h('span', { text: me ? me.name : '내 이름 선택' }), h('span', { class: 'cd-caret', 'aria-hidden': 'true', text: '▾' }));
+      clear(head).append(who, pct == null ? null : h('div', { class: 'cd-rate' },
+        h('span', { class: 'cd-rate-text' }, h('strong', { text: `${pct}%` }), h('small', { text: ` 완료 ${done} / ${total}` })),
+        progressBar(pct, true)));
     }
     // 배분 시각은 UTC(ISO)로 오므로 한국 날짜로 바꾼다.
     const assignedDay = x => { const at = ((x.row.rounds || []).find(r => String(r.code) === x.task.roundCode) || {}).assignedAt; const d = at ? new Date(at) : null; return d && !Number.isNaN(d.getTime()) ? koreaDay(d, 0) : ''; };
     async function render() {
       markQuick();
-      if (!me) { clear(box).append(notice('info', '내 이름을 선택하면 나에게 배분된 콜링이 보입니다. 이 기기에 기억됩니다.')); return; }
-      clear(box).append(notice('info', '내 콜링을 불러오는 중입니다.'));
+      if (!me) { renderHead(); clear(tabs); clear(box).append(h('div', { class: 'cd-empty' }, h('strong', { text: '내 이름을 먼저 골라 주세요' }), h('span', { text: '나에게 배분된 콜링이 보입니다. 이 기기에 기억됩니다.' }))); return; }
+      if (!loaded) clear(box).append(h('div', { class: 'cd-empty', text: '내 콜링을 불러오는 중입니다.' }));
       const { items } = await worksheet({ callerEmployeeId: me.id, assignedFrom: from.value, assignedTo: to.value, sort: 'foundDate', dir: 'asc' });
+      loaded = true;
       tasks = items.map(row => ({ row, task: myTask(row, me.id, me.name) })).filter(x => x.task)
-        .sort((a, b) => Number(a.task.done) - Number(b.task.done));
+        .sort((a, b) => Number(a.task.done) - Number(b.task.done) || assignedDay(b).localeCompare(assignedDay(a)));
       draw();
     }
     function draw() {
@@ -128,25 +138,31 @@ export async function mount(ctx) {
       const done = named.filter(x => x.task.done).length;
       const pending = named.length - done;
       const pct = named.length ? Math.round(done * 100 / named.length) : 0;
+      renderHead(pct, done, named.length);
       shown = named.filter(x => view === 'all' || (view === 'done') === x.task.done);
-      const kpi = (key, text, value) => h('button', { type: 'button', class: 'cd-kpi', 'aria-pressed': String(view === key),
-        onclick: () => { view = key; draw(); } }, h('small', { text }), h('strong', { text: value }));
-      clear(box).append(
-        h('div', { class: 'cd-kpis', role: 'group', 'aria-label': '처리 현황' },
-          kpi('all', '전체', named.length), kpi('pending', '미진행', pending), kpi('done', '완료', done),
-          h('div', { class: 'cd-kpi cd-kpi-rate' }, h('small', { text: '진행률' }), h('strong', { text: `${pct}%` }), progressBar(pct, true))),
-        shown.length ? h('div', { class: 'cd-table-wrap' }, h('table', { class: 'cd-table' },
+      const pages = Math.max(1, Math.ceil(shown.length / PER_PAGE));
+      page = Math.min(Math.max(1, page), pages);
+      const kpi = (key, text, value) => h('button', { type: 'button', role: 'tab', class: 'cd-kpi', 'aria-pressed': String(view === key), 'aria-selected': String(view === key),
+        onclick: () => { view = key; page = 1; draw(); } }, h('small', { text }), h('strong', { text: value }));
+      clear(tabs).append(kpi('all', '전체', named.length), kpi('pending', '미진행', pending), kpi('done', '완료', done));
+      const start = (page - 1) * PER_PAGE;
+      const rows = shown.slice(start, start + PER_PAGE);
+      const result = x => x.task.done ? (x.task.result?.result || x.row.callResult || '') : x.row.callResult ? `이전 ${x.row.callResult}` : '';
+      clear(box).append(rows.length ? h('div', { class: 'cd-table-wrap' }, h('table', { class: 'cd-table', id: 'cd-mine-rows' },
           h('thead', {}, h('tr', {}, ['상태', '대상자', '차수', '구역', '결과', '배분일'].map((t, i) => h('th', { scope: 'col', class: `cd-col-${i}`, text: t })))),
-          h('tbody', {}, shown.map((x, index) => h('tr', { class: x.task.done ? 'is-done' : '', tabindex: 0,
+          h('tbody', {}, rows.map((x, offset) => { const index = start + offset; return h('tr', { class: x.task.done ? 'is-done' : '', tabindex: 0,
             onclick: () => openTask(index), onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTask(index); } } },
-            h('td', { class: 'cd-col-0' }, h('span', { class: `cd-tag ${x.task.done ? 'cd-tag-done' : 'cd-tag-next'}`, text: x.task.done ? '완료' : '미진행' })),
+            h('td', { class: 'cd-col-0' }, h('span', { class: `cd-tag ${x.task.done ? 'cd-tag-done' : 'cd-tag-todo'}`, text: x.task.done ? '완료' : '미진행' })),
             h('th', { scope: 'row', class: 'cd-col-1' }, h('button', { type: 'button', class: 'cd-name', text: x.row.targetName || '(이름 없음)',
               'aria-label': `${x.row.targetName} 결과 입력`, onclick: e => { e.stopPropagation(); openTask(index); } })),
-            h('td', { class: 'cd-col-2', text: label(x.task.roundCode) }),
+            h('td', { class: 'cd-col-2' }, h('span', { class: 'cd-round', text: label(x.task.roundCode) })),
             h('td', { class: 'cd-col-3', text: districtName(x.row) }),
-            h('td', { class: 'cd-col-4', text: x.task.done ? (x.task.result?.result || x.row.callResult || '') : x.row.callResult ? `이전 ${x.row.callResult}` : '' }),
-            h('td', { class: 'cd-col-5', text: assignedDay(x).slice(5).replace('-', '.') }))))))
-          : notice('info', term ? '이름이 맞는 대상이 없습니다.' : view === 'all' ? '이 기간에 나에게 배분된 콜링이 없습니다.' : '해당하는 건이 없습니다.'));
+            h('td', { class: 'cd-col-4', text: result(x) }),
+            h('td', { class: 'cd-col-5', text: assignedDay(x).slice(5).replace('-', '.') })); }))))
+          : h('div', { class: 'cd-empty', text: term ? '이름이 맞는 대상이 없습니다.' : view === 'all' ? '이 기간에 나에게 배분된 콜링이 없습니다.' : '해당하는 건이 없습니다.' }),
+        shown.length ? h('div', { class: 'cd-pager' },
+          h('small', { class: 'cd-pager-count', text: `${shown.length}건 중 ${start + 1}–${Math.min(start + PER_PAGE, shown.length)}` }),
+          tablePagination({ page, pages, controls: 'cd-mine-rows', label: '내 콜링 페이지', onPage: value => { page = value; draw(); } })) : null);
     }
     function openTask(index) {
       const x = shown[index];
@@ -158,16 +174,20 @@ export async function mount(ctx) {
       const hourSelect = select(Array.from({ length: 24 }, (_, i) => { const v = String(i).padStart(2, '0'); return [v, `${v}시`]; }), hour(), { 'aria-label': '통화 시각' });
       const resultSelect = select([['', '결과 선택'], ...resultOptions.map(v => [v, v])], '', { 'aria-label': '통화 결과' });
       const message = h('p', { class: 'cd-message', role: 'status' });
-      const dialog = h('dialog', { class: 'panel cd-dialog', onclose: () => dialog.remove() },
-        h('header', { class: 'cd-dialog-head' }, h('div', {}, h('h3', { text: row.targetName }),
-          h('small', { text: `${label(code)} · ${districtName(row)} · ${index + 1}/${shown.length}` })),
-          btn('닫기', () => dialog.close(), 'btn small')),
-        h('dl', { class: 'cd-info' }, [['연락처', row.phone || (row.phoneLast4 ? `끝 ${row.phoneLast4}` : '')], ['인도자', row.introducerName], ['찾기일', row.foundDate], ['나이', row.ageText], ['거주지', row.residence],
+      const dialog = h('dialog', { class: 'panel cd-dialog cd-peek', onclose: () => dialog.remove() },
+        h('header', { class: 'cd-dialog-head' }, h('div', { class: 'cd-peek-title' },
+          h('div', { class: 'cd-peek-meta' }, h('span', { class: 'cd-round', text: label(code) }),
+            h('span', { class: `cd-tag ${x.task.done ? 'cd-tag-done' : 'cd-tag-todo'}`, text: x.task.done ? '완료' : '미진행' }),
+            h('small', { text: `${index + 1} / ${shown.length}` })),
+          h('h3', { text: row.targetName })),
+          btn('닫기', () => dialog.close(), 'btn small cd-close')),
+        h('dl', { class: 'cd-info' }, [['구역', districtName(row)], ['연락처', row.phone || (row.phoneLast4 ? `끝 ${row.phoneLast4}` : '')], ['인도자', row.introducerName], ['찾기일', row.foundDate], ['나이', row.ageText], ['거주지', row.residence],
           ['선호 장소', row.preferredPlace], ['비고', row.applicationRemarks], ['특이사항', row.notes], ['현재 결과', row.callResult]]
           .filter(([, v]) => v).flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })])),
         history.length ? h('details', { class: 'cd-history' }, h('summary', { text: `이전 통화 ${history.length}건` }),
           h('ul', {}, history.map(r => h('li', { text: `${r.date} ${r.time || ''} · ${r.roundLabel} · ${r.caller} · ${r.result}${r.notes ? ` · ${r.notes}` : ''}` })))) : null,
         x.task.done ? notice('info', `이미 결과(${x.task.result?.result || row.callResult})가 있습니다. 다시 통화했다면 결과를 한 번 더 저장하세요. 기존 기록은 남습니다.`) : null,
+        h('h4', { class: 'cd-section', text: '이번 통화' }),
         h('div', { class: 'cd-form-row' },
           h('label', { class: 'field' }, h('span', { class: 'field-label', text: '통화 결과' }), resultSelect),
           h('label', { class: 'field' }, h('span', { class: 'field-label', text: '통화 시각' }), hourSelect)),
@@ -219,7 +239,7 @@ export async function mount(ctx) {
       root.append(dialog);
       dialog.showModal();
     }
-    renderWho();
+    renderHead();
     await render();
   }
 
