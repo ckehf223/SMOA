@@ -99,3 +99,48 @@
   .calling-assign .ca-actions { width: 100%; }
   .calling-assign .ca-actions .btn { flex: 1 1 auto; }
 }
+
+/* 내 콜링: 기간·이름 조회, 누르면 걸러지는 현황 칸, 표 목록 */
+.calling-distribute .cd-search { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-end; margin-bottom: 8px; }
+.calling-distribute .cd-search .field { margin: 0; }
+.calling-distribute .cd-search .cd-grow { flex: 1 1 160px; }
+.calling-distribute .cd-range { display: flex; align-items: center; gap: 6px; }
+.calling-distribute .cd-range input { min-width: 0; width: 140px; }
+.calling-distribute .cd-quick { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; }
+.calling-distribute .cd-kpis > .cd-kpi { display: grid; gap: 2px; padding: 10px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); font: inherit; text-align: center; }
+.calling-distribute button.cd-kpi { cursor: pointer; }
+.calling-distribute button.cd-kpi[aria-pressed="true"] { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+.calling-distribute button.cd-kpi[aria-pressed="true"] small { color: var(--primary); font-weight: 700; }
+.calling-distribute .cd-kpi-rate .cd-bar-wide { margin: 4px 0 0; }
+.calling-distribute .cd-table-wrap { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); overflow-x: auto; }
+.calling-distribute .cd-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.calling-distribute .cd-table th, .calling-distribute .cd-table td { padding: 8px 10px; border-top: 1px solid var(--line); text-align: left; vertical-align: middle; }
+.calling-distribute .cd-table thead th { border-top: 0; background: var(--surface-2, var(--bg)); color: var(--muted); font-size: 12px; font-weight: 700; white-space: nowrap; }
+.calling-distribute .cd-table tbody tr { cursor: pointer; }
+.calling-distribute .cd-table tbody tr:hover, .calling-distribute .cd-table tbody tr:focus-visible { background: color-mix(in srgb, var(--primary) 7%, transparent); outline: none; }
+.calling-distribute .cd-table tbody tr.is-done { background: color-mix(in srgb, var(--ok-bg) 55%, transparent); }
+.calling-distribute .cd-table .cd-col-0, .calling-distribute .cd-table .cd-col-2, .calling-distribute .cd-table .cd-col-5 { white-space: nowrap; width: 1%; }
+.calling-distribute .cd-table .cd-col-4 { color: var(--muted); overflow-wrap: anywhere; }
+.calling-distribute .cd-name { border: 0; background: none; padding: 0; color: var(--text); font: inherit; font-weight: 700; text-align: left; cursor: pointer; min-height: 32px; }
+.calling-distribute .cd-form-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-top: 10px; }
+.calling-distribute .cd-form-row .field, .calling-distribute .cd-dialog .field { margin: 0 0 8px; }
+.calling-distribute .cd-form-row select { width: 100%; min-height: 44px; }
+@media (max-width: 520px) {
+  .calling-distribute .cd-range { flex: 1 1 100%; }
+  .calling-distribute .cd-range input { flex: 1 1 0; width: auto; }
+  .calling-distribute .cd-search .field { flex: 1 1 100%; }
+  .calling-distribute .cd-search > .btn { flex: 1 1 100%; }
+  .calling-distribute .cd-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .calling-distribute .cd-kpis .cd-kpi-rate { grid-column: 1 / -1; }
+  .calling-distribute .cd-table th, .calling-distribute .cd-table td { padding: 8px 6px; }
+  .calling-distribute .cd-table .cd-col-3 { display: none; }
+}
+@media (max-width: 360px) { .calling-distribute .cd-table .cd-col-5 { display: none; } }
+
+/* 콜링 배분하기: 표·목록의 선택 칸 */
+.calling-assign .calling-sheet-pick-cell { width: 44px; min-width: 44px; text-align: center; }
+.calling-assign .calling-sheet-pick { width: 18px; height: 18px; cursor: pointer; }
+.calling-assign .calling-work-pickable { display: flex; align-items: stretch; }
+.calling-assign .calling-work-pickable > .calling-work-row { flex: 1; min-width: 0; }
+.calling-assign .calling-work-pick { display: flex; align-items: center; padding: 0 10px; }
+.calling-assign .calling-work-pick-all { display: flex; align-items: center; gap: 8px; padding: 8px 10px; font-size: 13px; }

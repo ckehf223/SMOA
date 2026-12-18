@@ -99,8 +99,12 @@ function sheetTable(columns, rows, emptyText, sortKeys, applied, sort, headerFil
   h('table', { class: 'data calling-sheet-grid', 'data-grid-pin-first': '4', 'data-grid-last-key': 'management' }, head, body));
 }
 
-/** onWorksheet: 다른 메뉴가 같은 화면을 쓸 때 조회 조건·건수를 받는다(콜링시트는 쓰지 않는다). */
-export async function mount(ctx, { notion = false, onWorksheet = null } = {}) {
+/**
+ * 다른 메뉴가 같은 화면을 쓸 때만 넘기는 선택 사항(콜링시트는 쓰지 않는다).
+ * onWorksheet: 조회 조건·건수·현재 페이지 행을 받는다. selection: {has(id), set(rows, checked)}로 행 선택 칸을 붙인다.
+ * allowCreate: false면 새로 만들기 버튼을 두지 않는다.
+ */
+export async function mount(ctx, { notion = false, onWorksheet = null, selection = null, allowCreate = true } = {}) {
   const BASE=callingSheetApiBase(ctx.programId);
   const root = ctx.container;
   const showSheetPopup = notion ? showCallingPopover : undefined;
@@ -639,7 +643,7 @@ export async function mount(ctx, { notion = false, onWorksheet = null } = {}) {
     updateActions();
     mobileWorkspace?.refreshRow(row);
   }
-  const register = opts.canWrite ? button('대상자 등록', async (event) => {
+  const register = opts.canWrite && allowCreate ? button('대상자 등록', async (event) => {
       editorTrigger = event.currentTarget;
       if(autosave?.pending && !await finishEdits())return;
       if (notion || assignmentOnly || attempts) showNewSheet(); else showEditor(null);
@@ -712,7 +716,7 @@ export async function mount(ctx, { notion = false, onWorksheet = null } = {}) {
         return await loadWorksheet(focusTarget, scroll, saved);
       } else {
         renderList(result, focusTarget, scroll);
-        onWorksheet?.({ query: { ...applied }, total: Number(result.total) || 0 });
+        onWorksheet?.({ query: { ...applied }, total: Number(result.total) || 0, items: result.items || [] });
       }
       if (token === request && exportResults) exportResults.disabled = false;
       return true;
@@ -1014,11 +1018,14 @@ export async function mount(ctx, { notion = false, onWorksheet = null } = {}) {
       page = 1;
       void load('sort', gridPosition());
     }, headerFilters);
+    if (selection) decorateSelection(grid, result.items, summary);
     if (!summary && notion) grid.dataset.tableKey = 'calling-sheet-notion-grid-v5-' + encodeURIComponent(activeView.key)
       + (activeView.columnLayout ? '-layout-' + activeView.columnLayout.join(',') : '');
     // Keep the user's normal column widths/order intact; compact view has its
     // own saved sizing so an old wide column cannot defeat the smaller view.
     if (!summary && density === 'compact') grid.dataset.tableKey += '-compact';
+    // 선택 칸이 붙은 표는 열 수가 달라 콜링시트의 저장된 열 너비·순서와 섞이지 않게 따로 저장한다.
+    if (!summary && selection) grid.dataset.tableKey += '-pick';
     grid.id = ctx.programId + '-sheet-rows';
     const pinControl = summary ? null : pinSettings(grid.querySelector('table'), columns);
     const layoutControl = h('div', { class:'calling-sheet-layout-settings', role:'group', 'aria-label':'목록 표시 방식' },
@@ -1077,6 +1084,35 @@ export async function mount(ctx, { notion = false, onWorksheet = null } = {}) {
     }
   }
 
+  /** 선택 칸: 표는 맨 앞 열, 목록(모바일)은 카드 앞에 붙인다. 표시만 덧붙이고 행·열 설정은 바꾸지 않는다. */
+  function decorateSelection(grid, rows, summary) {
+    const boxes = [];
+    const byId = new Map(rows.map(row => [String(row.id), row]));
+    const box = row => {
+      const control = h('input', { type: 'checkbox', class: 'calling-sheet-pick', checked: selection.has(row.id),
+        'aria-label': (row.targetName || '대상') + ' 선택', onchange: event => { selection.set([row], event.currentTarget.checked); syncAll(); } });
+      boxes.push(control);
+      return control;
+    };
+    const all = h('input', { type: 'checkbox', class: 'calling-sheet-pick', 'aria-label': '이 페이지 모두 선택',
+      onchange: event => { selection.set(rows, event.currentTarget.checked); boxes.forEach(b => { b.checked = event.currentTarget.checked; }); syncAll(); } });
+    function syncAll() { all.checked = rows.length > 0 && rows.every(row => selection.has(row.id)); }
+    if (summary) {
+      for (const item of grid.querySelectorAll('.calling-work-item')) {
+        const row = byId.get(item.querySelector('[data-mobile-target-id]')?.dataset.mobileTargetId);
+        if (row) { item.classList.add('calling-work-pickable'); item.prepend(h('label', { class: 'calling-work-pick' }, box(row))); }
+      }
+      if (rows.length) grid.prepend(h('label', { class: 'calling-work-pick-all' }, all, ' 이 페이지 모두 선택'));
+    } else {
+      const table = grid.querySelector('table');
+      table.querySelector('thead tr')?.prepend(h('th', { scope: 'col', class: 'calling-sheet-pick-cell', 'data-grid-no-sort': 'true' }, all));
+      for (const tr of table.querySelectorAll('tbody tr')) {
+        const row = byId.get(tr.dataset.sheetRowId);
+        tr.prepend(h('td', { class: 'calling-sheet-pick-cell' }, row ? box(row) : null));
+      }
+    }
+    syncAll();
+  }
   function pinSettings(table, columns) {
     const labels = new Map(columns.map(column => [column.key, column.label]));
     if (pinThrough && !labels.has(pinThrough)) pinThrough = notion ? '' : 'callResult';
