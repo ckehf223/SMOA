@@ -16,16 +16,16 @@
 .calling-filters { padding: 0; }
 .calling-filter-fields {
   display: grid;
-  grid-template-columns: minmax(175px, 1.2fr) minmax(250px, 1.22fr) repeat(2, minmax(105px, .65fr)) auto;
+  grid-template-columns: minmax(175px, 1.2fr) minmax(280px, 1.22fr) repeat(2, minmax(105px, .65fr)) auto;
   align-items: end;
   gap: 10px 12px;
   padding: 12px var(--calling-inset);
 }
 .calling-filter-fields:has(> :nth-child(6)) {
-  grid-template-columns: minmax(160px, 1.2fr) minmax(250px, 1.22fr) repeat(3, minmax(100px, .62fr)) auto;
+  grid-template-columns: minmax(160px, 1.2fr) minmax(280px, 1.22fr) repeat(3, minmax(100px, .62fr)) auto;
 }
 .calling-filter-fields:has(> :nth-child(7)) {
-  grid-template-columns: minmax(140px, 1fr) minmax(230px, 1.4fr) repeat(4, minmax(95px, .7fr)) auto;
+  grid-template-columns: minmax(140px, 1fr) minmax(280px, 1.4fr) repeat(4, minmax(95px, .7fr)) auto;
 }
 .calling-result-picker { position: relative; min-width: 0; }
 .calling-result-picker > summary {
@@ -274,7 +274,7 @@ html .shell-body .calling-report-grid > section > .table-view-heading-row { min-
 .calling-rate-cell progress { width: min(9cqi, 100%, 100px); height: 6px; accent-color: var(--calling-accent); }
 .calling-copy-source { position: fixed; width: 1px; height: 1px; left: -100vw; }
 
-@container calling-module (max-width: 940px) {
+@container calling-module (max-width: 1020px) {
   .calling-result-popup { inset-inline-start: 0; inset-inline-end: auto; }
   .calling-filter-fields,
   .calling-filter-fields:has(> :nth-child(6)),

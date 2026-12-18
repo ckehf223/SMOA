@@ -77,7 +77,7 @@ html .shell-body table.data :is(button,input,select,textarea) { max-inline-size:
 html .shell-body .calling-report-head > .actions { justify-content: flex-end; }
 html .shell-body .calling-report-head .btn { white-space: normal; }
 html .shell-body :is(.record-list-head,.calling-panel-head,.daily-report-heading) { gap: 10px 14px; }
-html .shell-body .daily-report-export { align-items: end; grid-template-columns: repeat(auto-fit,minmax(min(100%,10rem),1fr)); }
+html .shell-body .daily-report-export { align-items: end; }
 html .shell-body .daily-report-export .field { margin: 0; }
 
 @media (min-width: 761px) {

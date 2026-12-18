@@ -177,6 +177,8 @@ table.data tbody tr:hover { background: var(--design-table-hover); }
   align-items: start;
 }
 .package-list, .package-editor { min-width: 0; }
+.package-list thead th:first-child { --grid-default-width: 132; }
+.package-editor .perm-grid thead th:first-child { --grid-default-width: 150; }
 .package-section-header, .package-picker-actions {
   display: flex;
   justify-content: space-between;

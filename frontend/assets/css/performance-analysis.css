@@ -197,7 +197,8 @@
 .member-history-weekday > .muted { margin: 5px 6px 12px; }
 
 @media (max-width: 1120px) {
-  .performance-analysis .performance-filters { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .performance-analysis .performance-filters { grid-template-columns: minmax(0, 1fr); }
+  .performance-analysis .performance-scope-filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr)); }
   .performance-analysis .report-filter-actions { grid-column: 1 / -1; justify-content: flex-end; }
 }
 
@@ -231,7 +232,7 @@
 }
 
 @media (min-width: 1121px) {
-  .performance-analysis .performance-overview-filters { grid-template-columns: minmax(260px, 1.65fr) minmax(0, 4fr); gap: 12px; }
+  .performance-analysis .performance-overview-filters { grid-template-columns: minmax(290px, 1.65fr) minmax(0, 4fr); gap: 12px; }
   .performance-overview-filters .performance-scope-filters { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .performance-overview-filters .performance-scope-filters:has(> :nth-child(5)) { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .performance-overview-filters .report-period { align-self: end; }
@@ -241,8 +242,13 @@
 .finding-detail-filters .finding-detail-lookup { grid-column: 2; grid-row: 1; }
 .finding-detail-lookup .btn { min-height: 42px; }
 .finding-detail-filters .performance-scope-filters { grid-column: 1 / -1; }
+@media (max-width: 420px) {
+  .performance-analysis .finding-detail-filters { grid-template-columns: minmax(0, 1fr); }
+  .finding-detail-filters .finding-detail-lookup { grid-area: auto; }
+  .finding-detail-lookup .btn { width: 100%; }
+}
 @media (min-width: 1121px) {
-  .performance-analysis .finding-detail-filters { grid-template-columns: minmax(230px, 1.5fr) minmax(0, 4fr) auto; }
+  .performance-analysis .finding-detail-filters { grid-template-columns: minmax(290px, 1.5fr) minmax(0, 4fr) auto; }
   .finding-detail-filters .performance-scope-filters { grid-column: 2; grid-row: 1; }
   .finding-detail-filters .finding-detail-lookup { grid-column: 3; }
 }

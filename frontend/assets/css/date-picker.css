@@ -135,8 +135,8 @@ html .shell-body .smoa-date-control > input.smoa-date-text:focus-visible { outli
   .smoa-calendar .smoa-calendar-week > button { min-block-size: 40px; }
 }
 
-/* 320-360px phones: give the typed date the room it needs (two dates share one row). */
-@media (max-width: 360px) {
+/* Keep both typed dates visible when the calendar buttons share a narrow row. */
+@media (max-width: 420px) {
   .smoa-date-control { grid-template-columns: minmax(0, 1fr) 32px; }
   html .shell-body .smoa-date-control > input.smoa-date-text { padding-inline: 8px 0; letter-spacing: -.045em; }
 }

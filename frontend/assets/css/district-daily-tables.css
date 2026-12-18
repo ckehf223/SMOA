@@ -66,6 +66,7 @@
 
 .district-table-scroll:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .district-table-sheet table.data :is(th, td) { padding: 4px 3px; vertical-align: middle; font-size: 12px; }
+.district-table-sheet thead .district-table-district { --grid-default-width: 84; }
 .district-table-sheet table.data th { text-align: center; white-space: normal; word-break: keep-all; }
 .district-table-sheet table.data thead { position: sticky; inset-block-start: 0; z-index: 3; }
 .district-table-sheet table.data tfoot { position: sticky; inset-block-end: 0; z-index: 2; }

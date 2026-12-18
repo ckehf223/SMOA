@@ -54,3 +54,6 @@
   .district-report-image-card { scroll-margin-block-start: 4.5rem; }
   .district-report-image-scroll .district-report-image { min-inline-size: 48rem; }
 }
+@media (max-width: 380px) {
+  .district-report-filters { grid-template-columns: minmax(0, 1fr); }
+}

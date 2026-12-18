@@ -110,6 +110,7 @@
   border: 1px solid var(--line);
   border-radius: var(--radius);
 }
+.identity-admin .identity-list thead th { --grid-default-width: 124; }
 .identity-admin .identity-list td .actions { flex-wrap: wrap; margin: 0; }
 .identity-admin .identity-help > p { margin-block-end: 0; color: var(--muted); }
 .identity-admin .identity-help > summary { cursor: pointer; }
@@ -137,6 +138,8 @@
   .menu-edit-back.btn { display: inline-flex; margin-block-end: 12px; }
   .menu-edit-form-fields { grid-template-columns: minmax(0, 1fr); }
   .menu-edit-form-fields :is(input, select) { font-size: 16px; }
+}
+@media (max-width: 900px) {
   .identity-admin .identity-search,
   .identity-admin .identity-search:not(:has(select[aria-label="패키지 필터"])) {
     grid-template-columns: repeat(2, minmax(0, 1fr));

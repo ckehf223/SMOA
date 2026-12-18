@@ -149,6 +149,7 @@
 .dashboard-wb-panel .panel-head { align-items: start; justify-content: space-between; gap: 8px 14px; }
 .dashboard-wb-panel .panel-head h2 { margin: 0; }
 .dashboard-wb-panel .panel-head p { color: var(--muted); font-size: .85rem; margin: 4px 0 0; }
+.dashboard-wb-panel .table-wrap:has(.dashboard-analysis-link) thead th:first-child { --grid-default-width: 124; }
 .dashboard-wb-panel .table-wrap { max-inline-size: 100%; overflow-x: auto; font-variant-numeric: tabular-nums; }
 .dashboard-wb-grid, .dashboard-wb-goals { display: grid; gap: 9px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); }
 .dashboard-wb-goals { grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr)); }

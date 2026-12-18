@@ -260,9 +260,6 @@
 .settings-display .top-status { margin-inline-start: 0; justify-content: flex-start; }
 .settings-menu { text-decoration: none; }
 @media (max-width: 900px) {
-  .directory-layout { grid-template-columns: minmax(155px, 22%) minmax(0, 1fr); gap: 12px; }
-}
-@media (max-width: 650px) {
   .directory-layout { grid-template-columns: minmax(0, 1fr); }
   .directory-tree { max-height: 13rem; }
   .directory-choice, .directory-tree summary { min-height: 44px; }
@@ -314,6 +311,11 @@
   min-inline-size: min(8rem, 100%);
   max-inline-size: 16rem;
   margin: 0;
+}
+
+.program-body form.dashboard-reading-filters > .field:has(> .smoa-date-control) {
+  flex-basis: 11rem;
+  min-inline-size: min(11rem, 100%);
 }
 
 .program-body form.dashboard-reading-filters > .field:has(input[type="search"]) {

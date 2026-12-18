@@ -24,7 +24,7 @@ html .shell-body .region-analysis .detail-switch > .btn[aria-pressed="true"]:not
 @container region-overview (min-width: 760px) {
   .region-analysis .business-filters form.dashboard-reading-filters {
     display: grid;
-    grid-template-columns: minmax(250px, 1.65fr) minmax(110px, 1fr) minmax(78px, .65fr) minmax(90px, .8fr) minmax(88px, .72fr);
+    grid-template-columns: minmax(280px, 1.65fr) minmax(110px, 1fr) minmax(78px, .65fr) minmax(90px, .8fr) minmax(88px, .72fr);
     gap: 12px;
   }
   .region-analysis .business-filters .report-presets { grid-column: 1 / -1; align-items: center; }

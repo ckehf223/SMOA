@@ -2,6 +2,7 @@
   padding: var(--display-panel-pad, 16px);
 }
 .after-report .after-report-date-range { border:0; margin:0; padding:0; min-width:0; }
+.program-body form.after-report-filters .after-report-date-range { inline-size: min(100%, 21rem); }
 .after-report-date-range > legend { margin-bottom:5px; font-weight:700; font-size:12px; }
 .after-report-date-range .report-date-pair { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
 .after-report-date-range .field { margin:0; }

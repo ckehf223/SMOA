@@ -442,6 +442,13 @@
   .calling-distribute .cd-table-wrap { overflow: visible; }
   .calling-distribute .cd-table tbody tr { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "round name status" "meta meta meta" "notes notes notes" "result result result"; column-gap: 8px; row-gap: 3px; }
   .calling-distribute .cd-table tbody tr > * { padding: 0; border: 0; width: auto; max-width: none; }
+  .calling-distribute .cd-table tbody tr > :is(.cd-c-round, .cd-c-status) {
+    width: auto;
+    max-width: 7em;
+    white-space: normal;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
   .calling-distribute .cd-table .cd-c-round { grid-area: round; align-self: center; font-size: 12px; }
   .calling-distribute .cd-table .cd-c-name { grid-area: name; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .calling-distribute .cd-table .cd-c-status { grid-area: status; align-self: center; }

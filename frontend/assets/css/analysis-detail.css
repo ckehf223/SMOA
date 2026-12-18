@@ -1,3 +1,5 @@
+.detail-analysis .smoa-grid thead th { --grid-default-width: 96; }
+.detail-analysis .smoa-grid tbody td { word-break: keep-all; }
 .detail-analysis .detail-scope {
   display: flex;
   flex-wrap: wrap;
@@ -237,6 +239,7 @@ table.diagnostic-matrix td { padding: 3px; }
 @media (max-width: 1080px) {
   .detail-analysis .finding-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .detail-analysis .finding-filters :is(.detail-presets, .detail-actions) { grid-area: auto; }
+  .detail-analysis .finding-filters .detail-date-fields { grid-column: 1 / -1; }
 }
 
 @media (max-width: 760px) {
@@ -244,7 +247,9 @@ table.diagnostic-matrix td { padding: 3px; }
   .finding-chart .finding-chart-small { display: block; }
   .finding-analysis .detail-switch { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .diagnostic-period-group, .diagnostic-period-scope { width: 100%; }
-  .diagnostic-period-group > .field, .diagnostic-period-scope > .field { min-width: 0; flex: 1; }
+  .diagnostic-period-group > .field, .diagnostic-period-scope > .field { min-width: 0; flex: 1 1 10rem; }
+  .diagnostic-period-scope .detail-actions { flex: 1 1 17rem; flex-wrap: wrap; }
+  .detail-analysis .diagnostic-period-scope .detail-actions > .btn { flex: 1 0 auto; padding-inline: 8px; }
   .diagnostic-period-group .detail-presets { width: 100%; }
   .detail-analysis :is(.finding-filters, .diagnostics-filters.detail-filters) { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 11px; }
   .detail-analysis .diagnostics-filters .detail-select-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }

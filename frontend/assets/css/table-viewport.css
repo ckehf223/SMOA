@@ -73,20 +73,21 @@
 /* Shared by automatically paged tables and headers with server-side paging. */
 html .shell-body .table-view-heading-row,
 html .shell-body .table-view-controls:not(.table-view-heading-row > .table-view-controls) {
-  display: flex; align-items: center; flex-wrap: nowrap; justify-content: space-between;
+  display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between;
   gap: 8px 12px; min-inline-size: 0;
 }
 html .shell-body .table-view-heading-row > :first-child,
 html .shell-body .table-view-controls > .table-section-title {
-  flex: 1 1 0; min-inline-size: 0; overflow-wrap: anywhere;
+  /* Allow the controls to move below a title before it shrinks to single letters. */
+  flex: 1 1 9rem; min-inline-size: 0; word-break: keep-all; overflow-wrap: anywhere;
 }
 html .shell-body .table-view-heading-row > :is(h2,h3,h4) { margin: 0; }
 html .shell-body .table-view-heading-row > .table-view-controls {
-  flex: 0 0 auto; min-block-size: 0; margin: 0; padding: 0;
+  flex: 0 1 auto; max-inline-size: 100%; min-block-size: 0; margin: 0 0 0 auto; padding: 0;
 }
 html .shell-body .table-view-heading-row.table-view-heading-row > :is(.actions,.calling-sheet-list-actions,.table-page-size),
 html .shell-body .table-view-controls > .table-view-actions {
-  flex: 0 0 auto; inline-size: auto; margin-inline-start: auto;
+  flex: 0 1 auto; inline-size: auto; max-inline-size: 100%; margin-inline-start: auto;
 }
 html .shell-body .table-view-heading-row .table-page-size,
 html .shell-body .table-view-controls .table-page-size {
@@ -130,6 +131,14 @@ html .shell-body .table-view-controls[hidden] { display: none; }
 }
 
 .table-scroll-viewport tr[data-table-page-hidden] { display: none !important; }
+
+/* Record headers are often shorter than the dates and actions in their rows.
+   Supply initial widths to the grid so resizing, pinning and saved widths still work. */
+.mobile-record-list thead th { --grid-default-width: 104; }
+.mobile-record-list thead th[data-label="관리"] { --grid-default-width: 154; }
+.mobile-record-list thead th:is([data-label="활동 메모"], [data-label="특이사항"]) { --grid-default-width: 180; }
+.mobile-record-list .actions > .btn { flex: none; word-break: keep-all; }
+.mobile-record-list tbody :is(td, th) { word-break: keep-all; }
 
 /* Column widths belong to the colgroup. Feature-specific cell widths must not
    move a data value away from the center of its own header. */

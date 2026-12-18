@@ -63,8 +63,19 @@ html .shell-body .program-page .status-tabs > button:focus-visible { outline: 2p
 .status-query-host, .status-filter-panel { min-width: 0; }
 @media (max-width: 760px) {
   html .shell-body .program-page .status-tabs > button { min-height: 44px; gap: 4px; padding-inline: 5px; }
-  html .shell-body .program-page .performance-history-tabs.status-tabs-count-3 > button { min-height: 56px; }
   html .shell-body .program-page .status-tabs > button > svg { width: 14px; height: 14px; }
+}
+/* The fixed sidebar also leaves a narrow content area in landscape orientation. */
+@media (max-width: 1050px) {
   html .shell-body .program-page :is(.status-tabs-count-4, .status-tabs-count-5, .status-tabs-count-6, .status-tabs-count-7) { grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   html .shell-body .program-page :is(.status-tabs-count-5, .status-tabs-count-7) > button:last-child { grid-column: 1 / -1; }
+}
+
+@media (max-width: 420px) {
+  html .shell-body .program-page :is(.performance-history-tabs, .finding-efficiency-tabs, .region-analysis-views).status-tabs-count-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  html .shell-body .program-page :is(.performance-history-tabs, .finding-efficiency-tabs, .region-analysis-views).status-tabs-count-3 > button:last-child {
+    grid-column: 1 / -1;
+  }
 }

@@ -3,7 +3,7 @@
 .daily-evangelism .field :is(input, select, textarea) { width: 100%; min-width: 0; }
 .daily-report-scope { display: grid; grid-template-columns: minmax(9rem, 13rem) minmax(10rem, 22rem) max-content; gap: 9px 12px; align-items: end; }
 .daily-report-export { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: start; }
-.daily-report-export > .field { flex: 1 1 140px; max-width: 230px; }
+.daily-report-export > .field { flex: 1 1 180px; max-width: 230px; }
 .daily-report-export .btn { flex: 0 0 auto; }
 .daily-report-export > .btn { min-height: 44px; margin-block-start: 21px; }
 .daily-report-export .field > :is(input, select) { min-height: 44px; }
@@ -122,7 +122,7 @@
   .daily-report-filter-actions { grid-column: 1; grid-row: 3; justify-content:flex-end; }
   .daily-report-filter-actions .btn { min-height: 44px; padding-inline: 9px; }
   .daily-report-scope :is(input, select) { min-height: 44px; }
-  .daily-report-export { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .daily-report-export { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); gap: 10px; }
   .daily-report-export > .field { max-width: none; }
   .daily-report-export > :is(.daily-report-template, .btn) { grid-column: 1/-1; }
   .daily-report-export .btn { justify-self: end; min-height: 44px; margin-block-start: 0; }
