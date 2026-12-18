@@ -65,7 +65,9 @@ export async function mount(ctx) {
   async function mineTab(host) {
     let me = load().me || null;
     const stored = load();
-    const PER_PAGE = 10;
+    const COLUMNS = [['status', '상태'], ['round', '차수'], ['name', '대상자'], ['age', '나이'], ['residence', '거주지'], ['notes', '콜링 특이사항'],
+  ['district', '구역'], ['introducer', '인도자'], ['result', '결과']];
+const PER_PAGE = 10;
     const from = h('input', { type: 'date', value: stored.mineFrom || koreaDay(new Date(), -6), 'aria-label': '배분일 시작' });
     const to = h('input', { type: 'date', value: stored.mineTo || today, 'aria-label': '배분일 끝' });
     const name = h('input', { type: 'search', maxlength: 100, placeholder: '대상자 이름 검색', autocomplete: 'off', 'aria-label': '대상자 이름 검색' });
@@ -149,16 +151,20 @@ export async function mount(ctx) {
       const rows = shown.slice(start, start + PER_PAGE);
       const result = x => x.task.done ? (x.task.result?.result || x.row.callResult || '') : x.row.callResult ? `이전 ${x.row.callResult}` : '';
       clear(box).append(...[rows.length ? h('div', { class: 'cd-table-wrap' }, h('table', { class: 'cd-table', id: 'cd-mine-rows' },
-          h('thead', {}, h('tr', {}, ['상태', '대상자', '차수', '구역', '결과', '배분일'].map((t, i) => h('th', { scope: 'col', class: `cd-col-${i}`, text: t })))),
-          h('tbody', {}, rows.map((x, offset) => { const index = start + offset; return h('tr', { class: x.task.done ? 'is-done' : '', tabindex: 0,
+          h('thead', {}, h('tr', {}, COLUMNS.map(([key, title]) => h('th', { scope: 'col', class: `cd-c-${key}`, text: title })))),
+          h('tbody', {}, rows.map((x, offset) => { const index = start + offset; return h('tr', { tabindex: 0,
             onclick: () => openTask(index), onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTask(index); } } },
-            h('td', { class: 'cd-col-0' }, h('span', { class: `cd-tag ${x.task.done ? 'cd-tag-done' : 'cd-tag-todo'}`, text: x.task.done ? '완료' : '미진행' })),
-            h('th', { scope: 'row', class: 'cd-col-1' }, h('button', { type: 'button', class: 'cd-name', text: x.row.targetName || '(이름 없음)',
+            h('td', { class: `cd-c-status ${x.task.done ? 'is-done' : 'is-todo'}`, text: x.task.done ? '완료' : '미진행' }),
+            h('td', { class: 'cd-c-round', text: label(x.task.roundCode) }),
+            h('th', { scope: 'row', class: 'cd-c-name' }, h('button', { type: 'button', class: 'cd-name', text: x.row.targetName || '(이름 없음)',
               'aria-label': `${x.row.targetName} 결과 입력`, onclick: e => { e.stopPropagation(); openTask(index); } })),
-            h('td', { class: 'cd-col-2' }, h('span', { class: 'cd-round', text: label(x.task.roundCode) })),
-            h('td', { class: 'cd-col-3', text: districtName(x.row) }),
-            h('td', { class: 'cd-col-4', text: result(x) }),
-            h('td', { class: 'cd-col-5', text: assignedDay(x).slice(5).replace('-', '.') })); }))))
+            h('td', { class: 'cd-c-age', text: x.row.ageText || '' }),
+            h('td', { class: 'cd-c-residence', text: x.row.residence || '' }),
+            h('td', { class: 'cd-c-notes', text: x.row.notes || '', title: x.row.notes || '' }),
+            h('td', { class: 'cd-c-district', text: districtName(x.row) }),
+            h('td', { class: 'cd-c-introducer', text: x.row.introducerName || '' }),
+            h('td', { class: 'cd-c-result', text: result(x) }),
+            h('td', { class: 'cd-meta-line', 'aria-hidden': 'true', text: [x.row.ageText, x.row.residence, districtName(x.row), x.row.introducerName].filter(Boolean).join(' · ') })); }))))
           : h('div', { class: 'cd-empty', text: term ? '이름이 맞는 대상이 없습니다.' : view === 'all' ? '이 기간에 나에게 배분된 콜링이 없습니다.' : '해당하는 건이 없습니다.' }),
         shown.length ? h('div', { class: 'cd-pager' },
           h('small', { class: 'cd-pager-count', text: `${shown.length}건 중 ${start + 1}–${Math.min(start + PER_PAGE, shown.length)}` }),
@@ -177,7 +183,7 @@ export async function mount(ctx) {
       const dialog = h('dialog', { class: 'panel cd-dialog cd-peek', onclose: () => dialog.remove() },
         h('header', { class: 'cd-dialog-head' }, h('div', { class: 'cd-peek-title' },
           h('div', { class: 'cd-peek-meta' }, h('span', { class: 'cd-round', text: label(code) }),
-            h('span', { class: `cd-tag ${x.task.done ? 'cd-tag-done' : 'cd-tag-todo'}`, text: x.task.done ? '완료' : '미진행' }),
+            h('span', { class: `cd-state ${x.task.done ? 'is-done' : 'is-todo'}`, text: x.task.done ? '완료' : '미진행' }),
             h('small', { text: `${index + 1} / ${shown.length}` })),
           h('h3', { text: row.targetName })),
           btn('닫기', () => dialog.close(), 'btn small cd-close')),
