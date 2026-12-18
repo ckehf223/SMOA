@@ -31,7 +31,8 @@ function assignedRounds(row) {
  * 다만 더 높은 차수가 이미 배분된 이전 차수는 끝난 것으로 본다(예전 노션 기록).
  */
 export function roundDone(row, code) {
-  if (row.roundResults?.[code]) return true;
+  // roundMigrated: 노션에서 옮긴 차수 결과(통화 기록 없음). 실제 기록과 같이 끝난 차수로 본다.
+  if (row.roundResults?.[code] || row.roundMigrated?.[code]) return true;
   const highest = Math.max(0, ...assignedRounds(row).map(round => Number(round.code)));
   return Number(code) < highest;
 }
@@ -68,8 +69,9 @@ export function myTask(row, memberId, memberName) {
     || (!round.callerEmployeeId && name && caller(round) === name));
   const round = mine.at(-1);
   if (!round) return null;
-  const result = row.roundResults?.[round.code];
-  return { roundCode: String(round.code), done: roundDone(row, String(round.code)), result: result || null };
+  const migrated = row.roundMigrated?.[round.code];
+  const result = row.roundResults?.[round.code] || (migrated ? { result: migrated, migrated: true } : null);
+  return { roundCode: String(round.code), done: roundDone(row, String(round.code)), result };
 }
 
 /**

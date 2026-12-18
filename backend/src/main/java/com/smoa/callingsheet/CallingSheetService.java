@@ -1152,6 +1152,8 @@ public class CallingSheetService {
             rm.put("callerName", x.callerName());
             return rm;
         }).toList());
+        var migrated = MigratedRoundResults.read(r.sourceEnc());
+        if (!migrated.isEmpty()) m.put("roundMigrated", migrated);
         m.put("rowVersion", r.rowVersion());
         m.put("deleted", r.deleted());
         m.put("createdAt", r.createdAt());

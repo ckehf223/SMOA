@@ -70,3 +70,14 @@ test('보조 함수', () => {
   assert.equal(koreaDay(new Date('2026-12-17T16:00:00Z')), '2026-12-18');
   assert.equal(koreaDay(new Date('2026-12-17T16:00:00Z'), -1), '2026-12-17');
 });
+
+test('노션에서 옮긴 차수 결과는 끝난 차수로 본다', () => {
+  const r = (code, id) => ({ code, callerName: '콜' + id, callerEmployeeId: id });
+  const row = { rounds: [r('1', '1'), r('2', '2')], roundMigrated: { '1': '부재', '2': '부재' }, callResult: '부재' };
+  assert.equal(roundDone(row, '2'), true);
+  assert.deepEqual(myTask(row, '2', '콜2'), { roundCode: '2', done: true, result: { result: '부재', migrated: true } });
+  assert.equal(classifyCandidate(row).reason, 'next');
+  const pending = { rounds: [r('1', '1'), r('2', '2')], roundMigrated: { '1': '부재' } };
+  assert.equal(classifyCandidate(pending).reason, 'pending');
+  assert.equal(classifyCandidate(pending).roundCode, '2');
+});

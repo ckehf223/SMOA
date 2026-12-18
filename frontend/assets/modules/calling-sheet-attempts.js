@@ -450,10 +450,12 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
       trigger);
   }
 
+  /** 노션에서 옮긴 차수 결과: 콜링 기록이 없어 표시만 하고, 누르면 새 결과로 입력한다. */
+  const migratedText = (row, code) => !row.roundResults?.[code] && row.roundMigrated?.[code] ? row.roundMigrated[code] + ' (노션)' : '';
   function roundCell(row, round, assignment) {
     const saved = row.roundResults?.[round.code];
     const canRecord = opts.canRecordAttempts && !row.deleted;
-    const result = button(saved?.result || '결과 입력', event => canRecord
+    const result = button(saved?.result || migratedText(row, round.code) || '결과 입력', event => canRecord
       ? input(row, round.code, event.currentTarget) : history(row, event.currentTarget, round.code),
     'btn small calling-sheet-round-outcome');
     result.setAttribute('aria-label', `${row.targetName} ${round.label} ${canRecord ? '결과 입력' : '결과 이력'}${saved ? ': ' + saved.result : ''}`);
@@ -464,15 +466,15 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
     if (assignment instanceof HTMLElement) assignment.classList.add('calling-sheet-round-owner');
     return h('div', { class: 'calling-sheet-round-result' },
       assignment || h('span', { class: 'muted', text: '미배정' }),
-      canRecord || saved ? result : h('span', { class: 'muted', text: '결과 미입력' }));
+      canRecord || saved ? result : h('span', { class: 'muted', text: migratedText(row, round.code) || '결과 미입력' }));
   }
   function paint(button,row,code) {
     const pending = getDraft(row,code), saved=row.roundResults?.[code];
-    const text = pending ? pending.action==='reset'?'초기화 예정':pending.result+' · 미저장' : saved?.result || '결과 입력';
+    const text = pending ? pending.action==='reset'?'초기화 예정':pending.result+' · 미저장' : saved?.result || migratedText(row,code) || '결과 입력';
     if(button.textContent!==text)button.textContent=text;
     button.classList.toggle('calling-sheet-outcome-pending',Boolean(pending));
     button.title=pending ? saveImmediately() === true ? '미저장 · 결과 입력 창에서 다시 저장해 주세요.' : '미저장 · 상단 저장을 누르면 반영됩니다.'
-      : saved?`${saved.result} · ${stamp(saved)} · ${saved.caller}`:'이 차수 결과 입력';
+      : saved?`${saved.result} · ${stamp(saved)} · ${saved.caller}`:migratedText(row,code)?'노션에서 옮긴 결과(통화 기록 없음) · 눌러서 새 결과 입력':'이 차수 결과 입력';
     const label = rounds.find(([value])=>value===code)?.[1] || code;
     const action = opts.canRecordAttempts && !row.deleted ? '결과 입력' : '결과 이력';
     button.setAttribute('aria-label',`${row.targetName} ${label} ${action}${pending?' · 미저장':saved?': '+saved.result:''}`);
