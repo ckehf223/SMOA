@@ -38,6 +38,18 @@ class CallingSheetSqlContractTest {
         }
     }
 
+    @Test void simpleCountsKeepScopeAndOnlyJoinHistoryForDependentFilters(){
+        var p=new java.util.HashMap<String,Object>();
+        p.put("scopeUnassigned",true);p.put("districts",List.of());
+        p.put("f",Map.of("notion",true,"assignmentActive",true,"callerEmployeeId","42"));
+        assertThat(normalized(sql("countSheets",p))).contains("CALLING_ASSIGN M","_dailyDeletion","duplicateOf","PDEL1_")
+                .doesNotContain("JOIN CALLING A","JOIN USERMSTR","NR ON");
+        for(String key:List.of("qLike","callResultLike","callStatus")){
+            p.put("f",Map.of("notion",true,key,"NEW"));
+            assertThat(normalized(sql("countSheets",p))).contains("JOIN CALLING A","JOIN USERMSTR","NR ON");
+        }
+    }
+
     @Test
     void linkedAndVerifiedUnlinkedHeldSheetsAreExcludedFromEverySheetReadPath() {
         var params=new HashMap<String,Object>();

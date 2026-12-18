@@ -74,13 +74,15 @@ function choice(values, empty, current = '') {
 function sheetTable(columns, rows, emptyText, sortKeys, applied, sort, headerFilters) {
   const head = h('thead', {}, h('tr', {}, columns.map(({ key, label, width, pixels, action }) => {
     const active = applied.sort === key && key;
-    return h('th', { scope: 'col', 'data-grid-column-key': key, style: pixels ? '--grid-default-width:' + pixels : null,
+    const header = h('th', { scope: 'col', 'data-grid-column-key': key,
       'data-width': width, 'data-calling-target': key === 'targetName' ? '' : null, 'data-grid-no-sort': action,
       'aria-sort': active ? (applied.dir === 'desc' ? 'descending' : 'ascending') : null },
       h('div', { class:'calling-sheet-column-head' },
         !action && sortKeys.includes(key) ? h('button', { type: 'button', class: 'grid-sort-button', 'data-sort-key': key,
           text: label, title:label, 'aria-label': label + ' 정렬', onclick: () => sort(key) }) : h('span',{text:label,title:label}),
         !action && headerFilters.button(key,label)));
+    if (pixels) header.style.setProperty('--grid-default-width', String(pixels));
+    return header;
   })));
   const body = h('tbody');
   for (const row of rows) {
@@ -104,7 +106,7 @@ function sheetTable(columns, rows, emptyText, sortKeys, applied, sort, headerFil
  * onWorksheet: 조회 조건·건수·현재 페이지 행을 받는다. selection: {has(id), set(rows, checked)}로 행 선택 칸을 붙인다.
  * allowCreate: false면 새로 만들기 버튼을 두지 않는다.
  */
-export async function mount(ctx, { notion = false, onWorksheet = null, selection = null, allowCreate = true, allowExport = true } = {}) {
+export async function mount(ctx, { notion = false, initialOptions = null, onWorksheet = null, selection = null, allowCreate = true, allowExport = true } = {}) {
   const BASE=callingSheetApiBase(ctx.programId);
   const root = ctx.container;
   const showSheetPopup = notion ? showCallingPopover : undefined;
@@ -117,7 +119,7 @@ export async function mount(ctx, { notion = false, onWorksheet = null, selection
     document.head.append(h('link', { rel: 'stylesheet', href: '/assets/css/calling-sheet.css' }));
   }
   root.append(notice('info', '콜링시트 설정을 불러오는 중입니다.'));
-  const [opts,calendar] = await Promise.all([ctx.api.get(`${BASE}/options`),ctx.api.get('/api/auth/calendar').catch(()=>({}))]);
+  const [opts,calendar] = await Promise.all([initialOptions ?? ctx.api.get(`${BASE}/options`),ctx.api.get('/api/auth/calendar').catch(()=>({}))]);
   const [viewLibrary,resultOptions] = notion ? await Promise.all([
     loadNotionViewLibrary({api:ctx.api,columnKeys:NOTION_COLUMN_KEYS,endpoint:BASE+'/notion/views'}),
     createResultOptions({api:ctx.api,initial:opts.results,base:BASE+'/notion/result-options'}),

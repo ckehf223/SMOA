@@ -21,7 +21,7 @@ export async function openDeletion(ctx,id,refresh) {
   try {
     const detail=await ctx.api.get(`${BASE}/deletion-requests/${encodeURIComponent(id)}`);
     const r=detail.request;
-    const note=h('textarea',{name:'note',rows:3,maxlength:500,'aria-label':'검토 의견 또는 반려 사유',style:'resize:none'});
+    const note=h('textarea',{name:'note',rows:3,maxlength:500,'aria-label':'검토 의견 또는 반려 사유'});
     const feedback=h('div',{role:'alert'});
     const buttons=[];
     let busy=false;

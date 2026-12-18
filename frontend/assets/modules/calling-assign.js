@@ -347,9 +347,9 @@ export async function mount(ctx) {
   }
 
   renderBar();
-  refreshStatus();
+  // Load the worksheet before starting per-caller status requests on narrow connections.
   // 콜링시트와 같은 헤더·보기·필터·표를 이 메뉴의 권한으로 띄운다. 조회할 때마다 조건과 건수를 받아 배분에 쓴다.
-  sheet = await mountSheet({ ...ctx, container: sheetHost }, { notion: true, allowCreate: false, allowExport: false,
+  sheet = await mountSheet({ ...ctx, container: sheetHost }, { notion: true, initialOptions: opts, allowCreate: false, allowExport: false,
     selection: {
       has: id => picked.has(String(id)),
       set: (rows, checked) => { for (const row of rows) checked ? picked.set(String(row.id), row) : picked.delete(String(row.id)); renderBar(); },
@@ -362,4 +362,5 @@ export async function mount(ctx) {
       for (const row of info.items) if (picked.has(String(row.id))) picked.set(String(row.id), row);
       current = info; renderBar();
     } });
+  if (root.isConnected) void refreshStatus();
 }

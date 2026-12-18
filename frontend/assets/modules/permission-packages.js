@@ -96,7 +96,7 @@ export async function mountPackages(ctx) {
     const active = h('input', { type: 'checkbox', checked: pkg?.active ?? true });
     const scope = scopePicker(reference, pkg?.dataScope);
     const grid = programPermissions(ctx.container, programs, pkg?.permissions ?? {});
-    const original = {
+    let original = {
       name: pkg?.name ?? '', active: pkg?.active ?? true, permissions: pkg?.permissions ?? {},
       dataScope: pkg?.dataScope ?? { type: 'ORG', districts: [] },
     };
@@ -133,7 +133,17 @@ export async function mountPackages(ctx) {
           name: name.value.trim(), active: active.checked, permissions: grid.value(), dataScope: scope.value(),
         });
         packages = pkg ? packages.map((item) => item.packageId === saved.packageId ? saved : item) : [...packages, saved];
-        show(saved, true);
+        // Keep the actual grid (including unchecked rows) and its scroll container
+        // when the server accepted what is on screen. Never focus the title on save.
+        if (pkg && samePermissions(saved.permissions, grid.value()) && sameScope(saved.dataScope, scope.value())) {
+          selected = pkg = saved;
+          original = saved;
+          name.value = saved.name;
+          active.checked = saved.active;
+          title.textContent = saved.name + ' 편집';
+        } else {
+          show(saved);
+        }
       }, '패키지를 저장했습니다.');
     } }, controls));
   }
@@ -190,7 +200,7 @@ function programPermissions(host, programs, stored) {
   const node = h('section', { class: 'package-editor-section' },
     h('div', { class: 'package-section-header' }, h('h4', { text: '프로그램별 권한' }), add),
     h('p', { class: 'muted package-hint', text: '접근을 켜면 메뉴와 조회 권한이 함께 열립니다.' }),
-    h('div', { class: 'table-wrap' }, h('table', { class: 'data perm-grid' },
+    h('div', { class: 'table-wrap', 'data-scroll-key': 'package-permissions' }, h('table', { class: 'data perm-grid' },
       h('thead', {}, h('tr', {},
         h('th', { scope: 'col', text: '프로그램' }),
         Object.values(ACTIONS).map((text) => h('th', { scope: 'col', text })),

@@ -379,7 +379,17 @@
     <sql id="multiDirection"><choose><when test="sortEntry.desc">DESC</when><otherwise>ASC</otherwise></choose></sql>
 
     <select id="countSheets" resultType="long">
-        SELECT COUNT(*) <include refid="fromSheets"/> <include refid="filters"/>
+        SELECT COUNT(*)
+        <!-- Simple paging and caller filters use only S. Complex filters can reference U/A/NR. -->
+        <choose>
+            <when test="f.qLike == null and f.callStatus == null and f.callResultLike == null
+                       and (f.columns == null or f.columns.isEmpty())
+                       and (f.rules == null or f.rules.conditions.isEmpty())">
+                FROM CALLING_SHEET S
+            </when>
+            <otherwise><include refid="fromSheets"/></otherwise>
+        </choose>
+        <include refid="filters"/>
     </select>
 
     <select id="selectColumnValues" resultType="map">

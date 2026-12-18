@@ -11,4 +11,42 @@
  <select id="consentVersion" resultType="string">
   SELECT SOURCE_VERSION FROM CONSENTDOC WHERE DOC_CODE='YEOBEAK_APPLICATION' AND SOURCE_VERSION IS NOT NULL ORDER BY DOC_ID DESC LIMIT 1
  </select>
+ <!-- Resolve only the receipt's own pair, or its latest resubmission. No name or phone matching. -->
+ <select id="business" resultType="map">
+   SELECT B.cycleId, CAST(B.targetId AS CHAR) AS targetId, CAST(P.PERSON_ID AS CHAR) AS personId,
+          P.STATUS_CODE AS stage, NULLIF(P.FAIL_DATE,'') AS failDate,
+          S.SHEET_ID AS sheetId, S.ROW_VERSION AS sheetVersion, CAST(S.PERSON_ID AS CHAR) AS sheetPerson,
+          JSON_VALUE(S.SOURCE_ENC,'$.f._dailyDeletion.status') AS sheetDeletion,
+          JSON_VALUE(D.CONFIG_VALUE,'$.state') AS personDeletion,
+          JSON_VALUE(D.CONFIG_VALUE,'$.revision') AS personRevision,
+          JSON_VALUE(H.CONFIG_VALUE,'$.state') AS holdState,
+          JSON_VALUE(Q.CONFIG_VALUE,'$.status') AS qualification,
+          B.consentInd, B.cycleRevision
+   FROM (SELECT COALESCE(JSON_VALUE(W.CONFIG_VALUE,'$.latestCycleId'),#{id}) AS cycleId,
+                COALESCE(CAST(JSON_VALUE(W.CONFIG_VALUE,'$.latestPersonId') AS UNSIGNED),A.PERSON_ID) AS targetId,
+                JSON_VALUE(W.CONFIG_VALUE,'$.revision') AS cycleRevision, A.CONSENT_IND AS consentInd
+         FROM (SELECT 1 AS seed) I
+         LEFT JOIN YEOBEAK_APPLICATION A ON A.APPLICATION_ID=#{id}
+         LEFT JOIN SYSCFG W ON W.LIB_ID=#{libraryId} AND W.CONFIG_CODE=CONCAT('YRS1_',#{id})) B
+   LEFT JOIN PERSON_MSTR P ON P.PERSON_ID=B.targetId
+   LEFT JOIN CALLING_SHEET S ON S.APPLICATION_ID=CONVERT(B.cycleId USING ascii)
+   LEFT JOIN SYSCFG D ON D.LIB_ID=#{libraryId} AND D.CONFIG_CODE=CONCAT('PDEL1_',B.targetId)
+   LEFT JOIN SYSCFG H ON H.LIB_ID=#{libraryId} AND H.CONFIG_CODE=CONCAT('HLD1_',B.targetId)
+   LEFT JOIN SYSCFG Q ON Q.LIB_ID=#{libraryId} AND Q.CONFIG_CODE=CONCAT('QAPP_',B.cycleId)
+ </select>
+ <!-- Same application ID keeps the original encryption context and consent. -->
+ <insert id="addSheet">
+   INSERT INTO CALLING_SHEET
+    (APPLICATION_ID,PERSON_ID,APPLIED_DTTM,PERSON_NAME,SEX_CODE,BIRTH_DATE,AGE,RESIDENCE,
+     REFERRAL_CODE,PREFERRED_PLACE,SHEET_MEMO,CONSULT_TOPIC,PHONE_ENC,PHONE_LAST4,APPLICATION_DETAIL_ENC,
+     CONSENT_IND,CONSENT_VERSION,CONSENT_DTTM,CALL_STATUS,EMPL_ID,EMPL_NAME_HAN,ORG_MSTR_CODE,ORG_CODE,FIND_DATE,
+     SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
+   SELECT A.APPLICATION_ID,P.PERSON_ID,A.APPLIED_DTTM,P.NAME,A.SEX_CODE,A.BIRTH_DATE,P.AGE,P.RESIDENCE,
+     #{referral},A.PREFERRED_PLACE,#{notes},#{topic},A.PHONE_ENC,#{last4},A.APPLICATION_DETAIL_ENC,
+     A.CONSENT_IND,A.CONSENT_VERSION,A.CONSENT_DTTM,'NEW',P.EMPL_ID,P.INTRO_EMPL_NAME,P.INTRO_ORG_MSTR_CODE,
+     P.INTRO_ORG_CODE,P.FIND_DATE,'YEOBEAK',#{stamp.ip},#{stamp.utcNow},#{stamp.userId},#{stamp.ip},#{stamp.utcNow}
+   FROM YEOBEAK_APPLICATION A JOIN PERSON_MSTR P ON P.PERSON_ID=A.PERSON_ID
+   WHERE A.APPLICATION_ID=#{id} AND A.PERSON_ID=#{personId} AND A.CONSENT_IND='Y'
+     AND NOT EXISTS(SELECT 1 FROM CALLING_SHEET S WHERE S.APPLICATION_ID=A.APPLICATION_ID)
+ </insert>
 </mapper>

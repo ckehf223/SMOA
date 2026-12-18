@@ -246,7 +246,7 @@
 .calling-distribute .cd-peek-meta { display: flex; align-items: center; gap: 6px; }
 .calling-distribute .cd-peek-meta small { color: var(--cn-faint); font-size: 12px; }
 .calling-distribute .cd-dialog-head h3 { font-size: 24px; font-weight: 700; letter-spacing: -.02em; overflow-wrap: anywhere; }
-.calling-distribute .cd-close { border: 0; background: none; color: var(--cn-muted); box-shadow: none; }
+.calling-distribute .cd-close { flex:none; white-space:nowrap; border: 0; background: none; color: var(--cn-muted); box-shadow: none; }
 .calling-distribute .cd-close:hover { background: var(--cn-hover); color: var(--cn-text); }
 .calling-distribute .cd-info { grid-template-columns: 96px 1fr; gap: 0; margin: 8px 0 4px; font-size: 14px; }
 .calling-distribute .cd-info dt, .calling-distribute .cd-info dd { padding: 6px 0; min-height: 32px; }
@@ -270,8 +270,8 @@
   .calling-distribute .cd-range { flex: 1 1 100%; }
   .calling-distribute .cd-range input { flex: 1 1 0; width: auto; }
   .calling-distribute .cd-name-search { flex: 1 1 100%; max-width: none; }
-  .calling-distribute .cd-quick { flex-wrap: nowrap; overflow-x: auto; width: 100%; }
-  .calling-distribute .cd-quick-btn { flex: none; }
+  .calling-distribute .cd-quick { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); width:100%; }
+  .calling-distribute .cd-quick-btn { min-width:0; min-height:36px; padding-inline:2px; }
   /* 휴대폰: 표 행을 두 줄 목록으로 */
   .calling-distribute .cd-table thead { display: none; }
   .calling-distribute .cd-table, .calling-distribute .cd-table tbody { display: block; }
@@ -470,3 +470,16 @@
 @media (max-width: 640px) { .calling-distribute .cd-message-btn { margin-left: 0; width: 100%; } .calling-distribute .cd-message-text { font-size: 16px; } }
 .calling-distribute .cd-message-head strong { color: var(--cn-text); font-size: 15px; }
 .calling-distribute .cd-message-text { max-height: 320px; }
+
+@media (max-width: 600px) {
+  .calling-distribute .cd-dialog-head > div { min-width: 0; overflow-wrap: anywhere; }
+  .calling-distribute .cd-sticky-actions { flex-wrap: wrap; max-width: 100%; }
+  .calling-assign .ca-selection { bottom: calc(12px + env(safe-area-inset-bottom)); flex-wrap: wrap; }
+  .calling-assign .ca-selection button { padding-inline: 8px; min-height: 40px; }
+  .calling-assign .ca-selection-count { padding-inline: 6px; }
+  .calling-assign .ca-person { max-width: 100%; min-width: 0; }
+  .calling-assign .ca-person strong { min-width: 0; overflow-wrap: anywhere; }
+  .calling-assign .ca-person :is(input,button,.cd-avatar) { flex: none; }
+  .calling-assign .ca-person input { font-size: 16px; min-height: 34px; width: 58px; }
+  .calling-assign .ca-person input::placeholder { font-size: 13px; }
+}

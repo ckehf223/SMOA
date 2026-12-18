@@ -87,6 +87,18 @@ class YeobeakIntakeServiceTest {
         verify(mapper).insertFinding(anyMap());verify(mapper,never()).members(anyString());
     }
 
+    @Test void onlyAuthorizedStandAloneReceiptCanLinkNewDailyFindingToExistingSheet(){
+        allowWrites();when(mapper.archiveDailyApplication(anyMap())).thenReturn(1);when(mapper.attachPersonPhone(anyMap())).thenReturn(1);
+        var employee=Map.<String,Object>of("memberId",88L,"assignable","Y","regionCode","R1","districtCode","D1");
+        var date=LocalDate.of(2026,12,2);
+        assertThatThrownBy(()->service.attachDaily(request(VERSION),"127.0.0.1",employee,date)).isInstanceOf(ApiException.class);
+        when(mapper.callingOnly(ID)).thenReturn(true);when(mapper.findApplication(ID)).thenReturn(ID);
+        service.attachDaily(request(VERSION),"127.0.0.1",employee,date);
+        verify(mapper,never()).insertSheet(anyMap());verify(mapper).linkPerson(anyMap());
+        verify(mapper).insertFinding(anyMap());verify(mapper).archiveDailyApplication(anyMap());
+        verify(mapper).attachPersonPhone(anyMap());verify(mapper).insertConsent(anyMap());
+    }
+
     @Test void sheetAloneNeverCreatesAPersonOrFinding(){
         allowWrites();
         var employee=Map.<String,Object>of("memberId",88L,"assignable","Y","regionCode","R1","districtCode","D1");

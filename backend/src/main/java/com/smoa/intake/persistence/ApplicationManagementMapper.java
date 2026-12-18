@@ -10,4 +10,6 @@ public interface ApplicationManagementMapper {
     int save(@Param("libraryId") String library,@Param("code") String code,@Param("value") String value,@Param("stamp") AuditStamp stamp);
     String archivedPerson(@Param("id") String id);
     String consentVersion();
+    java.util.Map<String,Object> business(@Param("libraryId") String library,@Param("id") String id);
+    int addSheet(java.util.Map<String,Object> values);
 }

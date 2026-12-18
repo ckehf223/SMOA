@@ -84,18 +84,26 @@ class YeobeakIntakeService {
     }
 
     private Accepted save(YeobeakIntakeRequest request, String applicationId, String remoteAddress) {
-        return save(request,applicationId,remoteAddress,null,null,false,Destination.ALL);
+        return save(request,applicationId,remoteAddress,null,null,false,Destination.ALL,false);
     }
 
     Accepted publishManual(YeobeakIntakeRequest request,String remoteAddress,Map<String,Object> employee,LocalDate day,Destination destination) {
         String id=validate(request);
         if(destination==null||!assignable(employee))throw invalid();
-        return save(request,id,remoteAddress,employee,day,true,destination);
+        return save(request,id,remoteAddress,employee,day,true,destination,false);
+    }
+
+    // Only the locked management flow may extend a stand-alone sheet. Public intake stays idempotent.
+    Accepted attachDaily(YeobeakIntakeRequest request,String remoteAddress,Map<String,Object> employee,LocalDate day) {
+        String id=validate(request);
+        if(!assignable(employee) || !mapper.callingOnly(id) || mapper.findApplication(id)==null
+                || mapper.findDeletedApplication(id)!=null || mapper.findArchivedApplication(id)!=null) throw invalid();
+        return save(request,id,remoteAddress,employee,day,true,Destination.DAILY,true);
     }
 
     private Accepted save(YeobeakIntakeRequest request,String applicationId,String remoteAddress,
-            Map<String,Object> selectedEmployee,LocalDate selectedDay,boolean manual,Destination destination) {
-        if (alreadyAccepted(applicationId)) return new Accepted(applicationId, false);
+            Map<String,Object> selectedEmployee,LocalDate selectedDay,boolean manual,Destination destination,boolean attach) {
+        if (!attach && alreadyAccepted(applicationId)) return new Accepted(applicationId, false);
 
         Long documentId = mapper.findConsentDocument(request.privacyConsent().version());
         if (documentId == null || documentId < 1) {
@@ -166,6 +174,7 @@ class YeobeakIntakeService {
         if (destination==Destination.DAILY) {
             row.put("personPhoneEnvelope",vault.sealText(answers.phone(),"SMOA:v1:PERSON_MSTR:"+id+":PHONE_ENC"));
             saved(mapper.attachPersonPhone(row));
+            if (attach) saved(mapper.linkPerson(row));
         } else saved(mapper.linkPerson(row));
         if (Boolean.TRUE.equals(row.get("autoAssigned"))) saved(mapper.insertFinding(row));
         saved(mapper.insertConsent(row));

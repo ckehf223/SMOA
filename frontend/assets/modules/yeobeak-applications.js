@@ -6,7 +6,7 @@ import { badge, clear, errorMessage, field, h, notice, select, table } from '../
 import { icon } from '../js/icons.js';
 import { mobileRecordList } from './mobile-record-list.js';
 import { seedQueryPeriod, calendarPeriod, weekNavigation } from './report-view.js';
-import { openApplicationEntry, mountApplicationActions } from './application-management.js';
+import { canManageApplications, openApplicationEntry, mountApplicationActions } from './application-management.js';
 
 
 const PLACES = ['잠실', '건대', '군자', '천호'];
@@ -155,7 +155,7 @@ export async function mount(ctx) {
 
   root.append(form, status, h('section', { class: 'panel ya-list', 'aria-labelledby': heading.id },
     h('header', { class: 'ya-list-head' }, h('div',{class:'ya-list-heading'},heading,resultCount), h('div',{class:'ya-list-actions'},
-      ctx.programId==='yeobeakApplications'&&ctx.permissions?.write?button('신청서 신규 등록',event=>void openApplicationEntry(ctx,BASE,event.currentTarget,async saved=>{
+      canManageApplications(ctx)?button('신청서 신규 등록',event=>void openApplicationEntry(ctx,BASE,event.currentTarget,async saved=>{
         await load(1,activeCriteria||queryValues());openDetail({applicationId:saved.applicationId},heading);
       })):null,sizeControl)), criteriaLabel, results));
   await load(1, queryValues());

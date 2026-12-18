@@ -31,13 +31,15 @@ class ApplicationManagementServiceTest {
     final ReferenceRepository reference=mock(ReferenceRepository.class);
     final RecordsMapper locks=mock(RecordsMapper.class);
     final DailyEvangelismService daily=mock(DailyEvangelismService.class);
+    final com.smoa.callingsheet.CallingSheetService sheets=mock(com.smoa.callingsheet.CallingSheetService.class);
+    final com.smoa.dailyevangelism.PersonDeletionService people=mock(com.smoa.dailyevangelism.PersonDeletionService.class);
     final Map<String,String> configs=new HashMap<>();
     final AtomicReference<String> person=new AtomicReference<>();
     final ObjectMapper json=new ObjectMapper().findAndRegisterModules();
     ApplicationManagementService service;ContactVault vault;
     final Instant submitted=Instant.parse("2026-12-01T01:00:00Z");
     final Map<String,Object> member=Map.of("memberId",8L,"assignable","Y","regionCode","R1","districtCode","D1","name","가상 인도자");
-    AccessGrant grant(boolean write,DataScope scope){return new AccessGrant(null,"test","test",true,false,
+    AccessGrant grant(boolean write,DataScope scope){return new AccessGrant(null,"test","test",true,true,
         Map.of(PROGRAM,new ActionPermission(true,true,write,false)),Map.of(),scope);}
     AccessGrant grant(){return grant(true,DataScope.all());}
     YeobeakIntakeRequest.Answers answers(String name){return new YeobeakIntakeRequest.Answers("커리어",
@@ -48,9 +50,10 @@ class ApplicationManagementServiceTest {
         var env=new MockEnvironment();env.setActiveProfiles("local-memory");
         vault=new ContactVault(new SmoaProperties(null,null,null,null,new SmoaProperties.Contact("")),env);
         var library=mock(LibraryContext.class);when(library.id()).thenReturn("SYSTEM");
-        service=new ApplicationManagementService(store,applications,intake,roster,reference,locks,daily,vault,json,new MemoryUnitOfWork(),library);
+        service=new ApplicationManagementService(store,applications,intake,roster,reference,locks,daily,vault,json,new MemoryUnitOfWork(),library,sheets,people);
         when(store.read(eq("SYSTEM"),anyString())).thenAnswer(c->configs.get(c.getArgument(1)));
         when(store.save(eq("SYSTEM"),anyString(),anyString(),any())).thenAnswer(c->{configs.put(c.getArgument(1),c.getArgument(2));return 1;});
+        when(store.business("SYSTEM",ID)).thenReturn(Map.of("cycleId",ID,"consentInd","Y","personId","77","sheetPerson","77","sheetId",42L,"sheetVersion",3L));
         when(store.archivedPerson(ID)).thenAnswer(c->person.get());
         when(reference.activeDistricts()).thenReturn(Set.of(new DistrictKey("R1","D1")));
         when(roster.members("20261202")).thenReturn(List.of(member));
@@ -60,6 +63,86 @@ class ApplicationManagementServiceTest {
             assertThat(body.answers().referral()).isEqualTo("다른 추천인");person.set("77");return new YeobeakIntakeService.Accepted(ID,true);
         });
     }
+    @Test void fullWriteAndScopeDoNotConferSuperAdminEntryRights(){
+        var writer=new AccessGrant(null,"regular","관리자",true,false,grant().permissions(),Map.of(),DataScope.all());
+        assertThatThrownBy(()->service.options(writer,PROGRAM,null,null,null)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(()->service.create(writer,PROGRAM,request(true))).isInstanceOf(ApiException.class);
+        assertThatThrownBy(()->service.publish(writer,PROGRAM,ID,publish("archive:"+ID))).isInstanceOf(ApiException.class);
+        verifyNoInteractions(store,locks,roster,intake,people,sheets);
+        assertThat(service.state(writer,PROGRAM,ID).canApply()).isFalse();
+    }
+
+    @Test void restoresBothSoftDeletionsOnWebsiteReceiptWithoutRecreatingHistory(){
+        person.set("77");
+        var business=new HashMap<>(store.business("SYSTEM",ID));
+        business.put("personDeletion","DELETED");business.put("sheetDeletion","TRASHED");
+        when(store.business("SYSTEM",ID)).thenReturn(business);
+        when(people.preview(any(),eq("77"))).thenReturn(new com.smoa.dailyevangelism.PersonDeletionService.View(true,"v1",Map.of(),0));
+        var old=service.state(grant(),PROGRAM,ID);
+        assertThat(old.manual()).isFalse();assertThat(old.canApply()).isTrue();
+        assertThatThrownBy(()->service.publish(grant(),PROGRAM,ID,new ApplicationManagementService.Publish(old.revision(),null,null,null,null,"CALLING"))).isInstanceOf(ApiException.class);
+        verifyNoInteractions(sheets);
+        service.publish(grant(),PROGRAM,ID,new ApplicationManagementService.Publish(old.revision(),null,null,null,null,"ALL"));
+        var ordered=inOrder(people,sheets);
+        ordered.verify(people).change(any(),eq("77"),argThat(r->"v1".equals(r.revision())),eq(true));
+        ordered.verify(sheets).undelete(any(),eq(42L),eq(3L));
+        business.put("sheetVersion",4L);
+        assertThatThrownBy(()->service.publish(grant(),PROGRAM,ID,publish(old.revision()))).isInstanceOf(ApiException.class);
+        verifyNoInteractions(intake,daily,roster);verify(store,never()).addSheet(any());
+    }
+
+    @Test void repairsOnlyRequestedSideAndUsesLatestCycle(){
+        var business=new HashMap<>(store.business("SYSTEM",ID));
+        business.put("cycleId",UUID.randomUUID().toString());business.put("sheetDeletion","TRASHED");
+        when(store.business("SYSTEM",ID)).thenReturn(business);
+        var old=service.state(grant(),PROGRAM,ID);
+        service.publish(grant(),PROGRAM,ID,new ApplicationManagementService.Publish(old.revision(),null,null,null,null,"CALLING"));
+        verify(sheets).undelete(any(),eq(42L),eq(3L));
+        verifyNoInteractions(people,intake,daily,roster);
+    }
+
+    @Test void preventsReactivatingDroppedHeldCancelledOrMismatchedRecords(){
+        for(var pair:Map.of("failDate","20261201","holdState","HELD","qualification","PENDING","sheetPerson","99",
+                "sheetDeletion","APPROVED","consentInd","N").entrySet()){
+            var business=new HashMap<>(Map.<String,Object>of("cycleId",ID,"personId","77","sheetPerson","77","sheetId",1,"consentInd","Y"));
+            business.put(pair.getKey(),pair.getValue());
+            when(store.business("SYSTEM",ID)).thenReturn(business);
+            var state=service.state(grant(),PROGRAM,ID);
+            assertThat(state.canApply()).isFalse();
+            assertThatThrownBy(()->service.publish(grant(),PROGRAM,ID,publish(state.revision()))).isInstanceOf(ApiException.class);
+        }
+        verifyNoInteractions(people,sheets,intake,daily);
+    }
+
+    @Test void dailyOnlyAddsASheetUsingExistingPersonAndNoExtraFinding(){
+        var draft=service.create(grant(),PROGRAM,request(true));
+        when(store.business("SYSTEM",ID)).thenReturn(Map.of("cycleId",ID,"personId","77","consentInd","Y"));
+        var dailyOnly=service.publish(grant(),PROGRAM,ID,new ApplicationManagementService.Publish(draft.revision(),"2026-12-02","R1","D1","8","DAILY"));
+        assertThat(dailyOnly.repair().calling()).isEqualTo("MISSING");
+        var detail=mock(YeobeakApplicationService.Detail.class,RETURNS_DEEP_STUBS);
+        when(applications.detail(any(),eq(PROGRAM),eq(ID))).thenReturn(detail);
+        when(store.addSheet(anyMap())).thenReturn(1);
+        clearInvocations(daily,roster,intake);
+        service.publish(grant(),PROGRAM,ID,new ApplicationManagementService.Publish(dailyOnly.revision(),null,null,null,null,"ALL"));
+        verify(store).addSheet(argThat(v->"77".equals(v.get("personId"))&&ID.equals(v.get("id"))));
+        verifyNoInteractions(daily,intake,people,roster);
+    }
+
+    @Test void addsDailyToExistingStandaloneSheetOnEditableDayOnly(){
+        var draft=service.create(grant(),PROGRAM,request(true));
+        when(store.business("SYSTEM",ID)).thenReturn(Map.of("cycleId",ID,"sheetId",42L,"sheetVersion",1L));
+        var only=service.publish(grant(),PROGRAM,ID,new ApplicationManagementService.Publish(draft.revision(),"2026-12-02","R1","D1","8","CALLING"));
+        assertThat(only.repair().daily()).isEqualTo("MISSING");
+        when(daily.lockUnconfirmedDay(any(),any(),any())).thenReturn(false,true);
+        assertThatThrownBy(()->service.publish(grant(),PROGRAM,ID,publish(only.revision()))).isInstanceOf(ApiException.class);
+        verify(intake,never()).attachDaily(any(),any(),any(),any());
+        when(intake.attachDaily(any(),any(),any(),any())).thenReturn(new YeobeakIntakeService.Accepted(ID,true));
+        var result=service.publish(grant(),PROGRAM,ID,publish(only.revision()));
+        assertThat(result.destination()).isEqualTo("ALL");
+        verify(intake).attachDaily(any(),any(),eq(member),eq(LocalDate.parse("2026-12-02")));
+        verify(store,never()).addSheet(any());
+    }
+
     @Test void reviewWritersCannotCreateOrPublishEvenByDirectRequest(){
         var writer=new AccessGrant(null,"test","test",true,false,Map.of("applicationReview",new ActionPermission(true,true,true,false)),Map.of(),DataScope.all());
         assertThatThrownBy(()->service.create(writer,"applicationReview",request(true))).isInstanceOf(ApiException.class);
@@ -70,6 +153,7 @@ class ApplicationManagementServiceTest {
         var first=service.create(grant(),PROGRAM,request(true));
         when(daily.lockUnconfirmedDay(any(),any(),any())).thenReturn(false);
         var input=new ApplicationManagementService.Publish(first.revision(),"2026-12-02","R1","D1","8","CALLING");
+        when(store.business("SYSTEM",ID)).thenReturn(Map.of("cycleId",ID,"sheetId",42L,"sheetVersion",1L));
         var applied=service.publish(grant(),PROGRAM,ID,input);
         assertThat(applied.personId()).isNull();
         assertThat(applied.destination()).isEqualTo("CALLING");
@@ -102,11 +186,12 @@ class ApplicationManagementServiceTest {
     @Test void explicitPublishingCreatesTheThreeBusinessRecordsOnlyOnceAndDropsTheDuplicateDraftCiphertext(){
         var initial=service.create(grant(),PROGRAM,request(true));var input=publish(initial.revision());
         var result=service.publish(grant(),PROGRAM,ID,input);
-        assertThat(result.applied()).isTrue();assertThat(result.personId()).isEqualTo("77");assertThat(result.canApply()).isFalse();
+        assertThat(result.applied()).isTrue();assertThat(result.personId()).isEqualTo("77");assertThat(result.canApply()).isTrue();
         assertThat(service.publish(grant(),PROGRAM,ID,input)).isEqualTo(result);
         verify(intake,times(1)).publishManual(any(),anyString(),eq(member),eq(LocalDate.parse("2026-12-02")),eq(ApplicationManagementService.Destination.ALL));
         assertThat(configs.get("YAM1_"+ID)).doesNotContain("phoneEnvelope","applicationDetail");
-        assertThatThrownBy(()->service.publish(grant(),PROGRAM,ID,new ApplicationManagementService.Publish(result.revision(),"2026-12-02","R1","D1","8","ALL"))).isInstanceOf(ApiException.class);
+        assertThat(service.publish(grant(),PROGRAM,ID,publish(result.revision()))).isEqualTo(result);
+        verifyNoInteractions(people,sheets);verify(store,never()).addSheet(any());
     }
     @Test void invalidOrMissingDestinationCannotImplicitlyCreateEveryRecord(){
         var first=service.create(grant(),PROGRAM,request(true));
@@ -142,7 +227,7 @@ class ApplicationManagementServiceTest {
         var first=service.create(grant(),PROGRAM,request(true));var applied=service.publish(grant(),PROGRAM,ID,publish(first.revision()));
         assertThatThrownBy(()->service.delete(grant(),PROGRAM,ID,new ApplicationManagementService.Delete(first.revision()))).isInstanceOf(ApiException.class);
         clearInvocations(intake,daily,roster);
-        service.delete(grant(),PROGRAM,ID,new ApplicationManagementService.Delete(applied.revision()));
+        service.delete(grant(),PROGRAM,ID,new ApplicationManagementService.Delete(service.state(grant(),PROGRAM,ID).revision()));
         service.delete(grant(),PROGRAM,ID,new ApplicationManagementService.Delete(applied.revision()));
         assertThat(person.get()).isEqualTo("77");verifyNoInteractions(intake,daily,roster);
         assertThatThrownBy(()->service.create(grant(),PROGRAM,request(true))).isInstanceOf(ApiException.class);

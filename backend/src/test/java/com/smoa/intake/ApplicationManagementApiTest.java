@@ -35,7 +35,7 @@ class ApplicationManagementApiTest {
     @AfterEach void cleanup(){SecurityContextHolder.clearContext();}
     @Test void registrationAndPublishingUseTheirDedicatedRoutesAndReceiveTheSubmittedForm()throws Exception{
         var input=new ApplicationManagementServiceTest().request(true);
-        var result=new ApplicationManagementService.State(id,"draft",true,false,true,null,null);
+        var result=new ApplicationManagementService.State(id,"draft",true,false,true,null,null,null);
         when(service.create(any(),eq("yeobeakApplications"),any())).thenReturn(result);
         mvc.perform(post("/api/programs/yeobeakApplications/items").contentType(MediaType.APPLICATION_JSON).content(json.writeValueAsBytes(input)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.applied").value(false));

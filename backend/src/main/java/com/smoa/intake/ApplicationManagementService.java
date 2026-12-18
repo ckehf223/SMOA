@@ -13,6 +13,8 @@ import com.smoa.access.AccessGrant;
 import com.smoa.account.UnitOfWork;
 import com.smoa.audit.AuditStamp;
 import com.smoa.callingsheet.PhoneMasker;
+import com.smoa.callingsheet.CallingSheetService;
+import com.smoa.dailyevangelism.PersonDeletionService;
 import com.smoa.callingsheet.ScopeSpec;
 import com.smoa.common.ApiException;
 import com.smoa.config.LibraryContext;
@@ -39,10 +41,13 @@ public class ApplicationManagementService {
     private final ObjectMapper json;
     private final UnitOfWork tx;
     private final String library;
+    private final CallingSheetService sheets;
+    private final PersonDeletionService people;
 
     public ApplicationManagementService(ApplicationManagementMapper store,YeobeakApplicationService applications,
             YeobeakIntakeService intake,YeobeakIntakeMapper roster,ReferenceRepository reference,RecordsMapper locks,
-            DailyEvangelismService daily,ContactVault vault,ObjectMapper json,UnitOfWork tx,LibraryContext library){
+            DailyEvangelismService daily,ContactVault vault,ObjectMapper json,UnitOfWork tx,LibraryContext library,CallingSheetService sheets,PersonDeletionService people){
+        this.sheets=sheets;this.people=people;
         this.store=store;this.applications=applications;this.intake=intake;this.roster=roster;this.reference=reference;
         this.locks=locks;this.daily=daily;this.vault=vault;this.json=json;this.tx=tx;this.library=library.id();
     }
@@ -53,13 +58,14 @@ public class ApplicationManagementService {
     public enum Destination { CALLING, DAILY, ALL }
     public record Publish(String revision,String date,String regionCode,String districtCode,String employeeId,String destination){}
     public record Delete(String revision){}
-    public record State(String applicationId,String revision,boolean manual,boolean applied,boolean canApply,String personId,String destination){}
+    public record State(String applicationId,String revision,boolean manual,boolean applied,boolean canApply,String personId,String destination,Repair repair){}
+    public record Repair(String calling,String daily,String blocked){}
     public record District(String regionCode,String districtCode,String name){}
     public record Employee(String id,String name,String className){}
     public record Options(List<District> districts,List<Employee> employees,boolean unassignedAllowed,String consentVersion){}
 
     public Options options(AccessGrant grant,String program,String rawDate,String region,String district){
-        require(grant,program);var scope=ScopeSpec.of(grant.forProgram(program,ProgramAction.WRITE),reference);
+        requireEntry(grant,program);var scope=ScopeSpec.of(grant.forProgram(program,ProgramAction.WRITE),reference);
         var choices=reference.districts().stream().filter(d->scope.covers(d.key().regionCode(),d.key().districtCode()))
                 .map(d->new District(d.key().regionCode(),d.key().districtCode(),d.name())).toList();
         List<Employee> employees=List.of();
@@ -83,7 +89,7 @@ public class ApplicationManagementService {
             lock();if(store.read(library,"YAD1_"+id)!=null)throw deleted();
             var prior=manual(id);if(prior!=null){
                 if(!fingerprint.equals(text(prior,"fingerprint")))throw stale();
-                applications.detail(grant,program,id);return state(id,prior);
+                applications.detail(grant,program,id);return managed(grant,program,id,prior);
             }
             if(store.archivedPerson(id)!=null)throw stale();
             var answers=input.answers();var original=json.valueToTree(answers);
@@ -103,19 +109,63 @@ public class ApplicationManagementService {
         });
     }
     public State state(AccessGrant grant,String program,String rawId){
-        require(grant,program);String id=uuid(rawId);applications.detail(grant,program,id);return state(id,manual(id));
+        require(grant,program);String id=uuid(rawId);applications.detail(grant,program,id);
+        return managed(grant,program,id,manual(id));
     }
     public State publish(AccessGrant grant,String program,String rawId,Publish input){
         requireEntry(grant,program);String id=uuid(rawId);if(input==null||input.destination()==null)throw invalid();
         Destination destination;
         try{destination=Destination.valueOf(input.destination());}catch(IllegalArgumentException error){throw invalid();}
-        boolean withDaily=destination!=Destination.CALLING;
-        LocalDate date=day(input.date());var scope=ScopeSpec.of(grant.forProgram(program,ProgramAction.WRITE),reference);allowed(scope,input.regionCode(),input.districtCode(),false);
         String fingerprint=digest(encode(input));
         return tx.execute(()->{
-            lock();applications.detail(grant,program,id);var row=manual(id);if(row==null)throw invalid();
-            if("APPLIED".equals(text(row,"state"))){if(!fingerprint.equals(text(row,"publishFingerprint")))throw alreadyApplied();return state(id,row);}
+            lock();
+            var detail=applications.detail(grant,program,id);
+            var row=manual(id);
+            if(row==null||"APPLIED".equals(text(row,"state"))){
+                if(row!=null&&fingerprint.equals(text(row,"publishFingerprint")))return managed(grant,program,id,row);
+                var business=store.business(library,id);
+                var current=existing(id,row,business);
+                if(!current.revision().equals(input.revision()))throw stale();
+                if(!current.canApply())throw ApiException.conflict("APPLICATION_BLOCKED",current.repair().blocked());
+                boolean calling=destination!=Destination.DAILY;
+                boolean dailyRequested=destination!=Destination.CALLING;
+                var plan=current.repair();
+                if(!dailyRequested&&"TRASHED".equals(plan.daily()))
+                    throw ApiException.conflict("PERSON_DELETED","대상자 삭제로 연결된 시트도 숨겨져 있습니다. 전체 배정을 선택해 주세요.");
+                if(dailyRequested&&"TRASHED".equals(plan.daily())){
+                    var version=people.preview(grant,current.personId()).revision();
+                    people.change(grant,current.personId(),new PersonDeletionService.Request(version,"신청서 업무배정에서 삭제한 대상자 복구"),true);
+                }
+                if(calling&&"TRASHED".equals(plan.calling())){
+                    sheets.undelete(grant,((Number)business.get("sheetId")).longValue(),((Number)business.get("sheetVersion")).longValue());
+                }
+                if(calling&&"MISSING".equals(plan.calling())){
+                    var values=new HashMap<String,Object>();
+                    values.put("id",id);values.put("personId",current.personId());values.put("stamp",AuditStamp.current());
+                    values.put("referral",detail.referral());values.put("topic",detail.directing());values.put("notes",detail.notes());
+                    values.put("last4",detail.summary().phoneLast4());
+                    if(store.addSheet(values)!=1)throw stale();
+                    if(row!=null){
+                        row.put("destination","ALL");row.put("revision",UUID.randomUUID().toString());row.put("publishFingerprint",fingerprint);
+                        save("YAM1_"+id,row);
+                    }
+                }
+                if(dailyRequested&&"MISSING".equals(plan.daily())) {
+                    return register(grant,id,row,input,Destination.DAILY,fingerprint,true);
+                }
+                return managed(grant,program,id,row);
+            }
             if(!"DRAFT".equals(text(row,"state"))||!Objects.equals(input.revision(),text(row,"revision")))throw stale();
+            return register(grant,id,row,input,destination,fingerprint,false);
+        });
+    }
+
+    private State register(AccessGrant grant,String id,Map<String,Object> row,Publish input,Destination destination,
+            String fingerprint,boolean attach){
+            boolean withDaily=destination!=Destination.CALLING;
+            LocalDate date=day(input.date());
+            var scope=ScopeSpec.of(grant.forProgram("yeobeakApplications",ProgramAction.WRITE),reference);
+            allowed(scope,input.regionCode(),input.districtCode(),false);
             if(!Boolean.TRUE.equals(row.get("consented")))throw ApiException.conflict("APPLICATION_CONSENT_REQUIRED","동의가 확인된 신청서만 업무에 반영할 수 있습니다.");
             LocalDate submittedDay=LocalDate.ofInstant(Instant.parse(text(row,"submittedAt")),KOREA);if(date.isBefore(submittedDay))throw invalid();
             var employee=roster.members(date.format(DateTimeFormatter.BASIC_ISO_DATE)).stream()
@@ -128,7 +178,9 @@ public class ApplicationManagementService {
                 original.put("phone",vault.openText(text(row,"phoneEnvelope"),YeobeakIntakeService.aad(id,"PHONE_ENC")));
                 var answers=json.readerFor(YeobeakIntakeRequest.Answers.class).without(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES).<YeobeakIntakeRequest.Answers>readValue(original);
                 var request=new YeobeakIntakeRequest(id,Instant.parse(text(row,"submittedAt")),new YeobeakIntakeRequest.Consent(text(row,"consentVersion"),Instant.parse(text(row,"consentedAt"))),answers);
-                if(!intake.publishManual(request,AuditStamp.current().ip(),employee,date,destination).created())throw alreadyApplied();
+                var accepted=attach?intake.attachDaily(request,AuditStamp.current().ip(),employee,date)
+                        :intake.publishManual(request,AuditStamp.current().ip(),employee,date,destination);
+                if(!accepted.created())throw alreadyApplied();
             }catch(java.io.IOException error){throw unavailable();}
             String person=withDaily?store.archivedPerson(id):null;
             if(withDaily&&person==null)throw unavailable();
@@ -138,28 +190,59 @@ public class ApplicationManagementService {
             if(!withDaily)applied.putAll(row);
             else for(String key:List.of("applicationId","fingerprint","submittedAt","phoneLast4"))applied.put(key,row.get(key));
             applied.put("regionCode",pair.regionCode());applied.put("districtCode",pair.districtCode());
-            applied.put("state","APPLIED");applied.put("destination",destination.name());
+            applied.put("state","APPLIED");applied.put("destination",attach?"ALL":destination.name());
             applied.put("revision",UUID.randomUUID().toString());applied.put("personId",person);applied.put("publishFingerprint",fingerprint);
             save("YAM1_"+id,applied);
             if(withDaily)daily.refreshConfirmed(grant,pair,date);
-            return state(id,applied);
-        });
+            return managed(grant,"yeobeakApplications",id,applied);
     }
     public void delete(AccessGrant grant,String program,String rawId,Delete input){
         require(grant,program);String id=uuid(rawId);if(input==null)throw invalid();
         tx.execute(()->{
             lock();if(store.read(library,"YAD1_"+id)!=null)return null;
-            applications.detail(grant,program,id);var row=manual(id);var current=state(id,row);
+            applications.detail(grant,program,id);var row=manual(id);var current=managed(grant,program,id,row);
             if(!Objects.equals(input.revision(),current.revision()))throw stale();
             save("YAD1_"+id,Map.of("deletedAt",Instant.now().toString(),"actor",AuditStamp.current().userId()));
             if(row!=null)save("YAM1_"+id,Map.of("applicationId",id,"state","DELETED","revision",UUID.randomUUID().toString()));
             return null;
         });
     }
+    private State managed(AccessGrant grant,String program,String id,Map<String,Object> row){
+        if(grant.superAdmin()&&"yeobeakApplications".equals(program)&&(row==null||"APPLIED".equals(text(row,"state"))))
+            return existing(id,row,store.business(library,id));
+        var base=state(id,row);
+        if(!grant.superAdmin()||!"yeobeakApplications".equals(program))
+            return new State(id,base.revision(),base.manual(),base.applied(),false,base.personId(),base.destination(),null);
+        return base;
+    }
+
+    private State existing(String id,Map<String,Object> row,Map<String,Object> data){
+        if(data==null||data.get("cycleId")==null)throw stale();
+        boolean standalone=row!=null&&"CALLING".equals(text(row,"destination"));
+        boolean sheet=data.get("sheetId")!=null;
+        String person=text(data,"personId");
+        String blocked=null;
+        if(!(standalone?Boolean.TRUE.equals(row.get("consented")):"Y".equals(text(data,"consentInd"))))
+            blocked="개인정보 동의를 확인할 수 없습니다.";
+        else if("APPROVED".equals(text(data,"sheetDeletion")) || (!standalone&&person==null)
+                || List.of("CANCELLED","PENDING","HELD").contains(Objects.toString(data.get("qualification"),""))
+                || List.of("HELD","DELETED","RESUBMITTED").contains(Objects.toString(data.get("holdState"),""))
+                || "NEW".equals(text(data,"stage")))
+            blocked="검토·보류·신규 취소 건은 기존 검토 또는 재상신 절차를 이용해 주세요.";
+        else if(data.get("failDate")!=null)blocked="탈락한 대상자는 같은 ID로 다시 배정할 수 없습니다.";
+        else if((standalone&&(!sheet||person!=null||data.get("targetId")!=null))
+                ||(sheet&&!Objects.equals(person,text(data,"sheetPerson")))||(!sheet&&!id.equals(text(data,"cycleId"))))
+            blocked="신청서와 업무 자료의 연결을 확인해 주세요.";
+        var plan=new Repair(!sheet?"MISSING":"TRASHED".equals(text(data,"sheetDeletion"))?"TRASHED":"ACTIVE",
+                person==null?"MISSING":"DELETED".equals(text(data,"personDeletion"))?"TRASHED":"ACTIVE",blocked);
+        String version=digest(encode(new TreeMap<>(data))+(row==null?id:text(row,"revision")));
+        return new State(id,version,row!=null,true,blocked==null,person,row==null?null:text(row,"destination"),plan);
+    }
+
     private State state(String id,Map<String,Object> row){
         boolean manual=row!=null,applied=!manual||"APPLIED".equals(text(row,"state"));
         return new State(id,manual?text(row,"revision"):"archive:"+id,manual,applied,manual&&"DRAFT".equals(text(row,"state"))&&Boolean.TRUE.equals(row.get("consented")),manual?text(row,"personId"):store.archivedPerson(id),
-                manual&&applied?Objects.toString(row.get("destination"),"ALL"):null);
+                manual&&applied?Objects.toString(row.get("destination"),"ALL"):null,null);
     }
     private Map<String,Object> manual(String id){String raw=store.read(library,"YAM1_"+id);try{return raw==null?null:json.readValue(raw,new com.fasterxml.jackson.core.type.TypeReference<LinkedHashMap<String,Object>>(){});}catch(java.io.IOException e){throw unavailable();}}
     private void save(String code,Object row){if(store.save(library,code,encode(row),AuditStamp.current())<1)throw unavailable();}
@@ -174,7 +257,7 @@ public class ApplicationManagementService {
     }
     private static void requireEntry(AccessGrant grant,String program){
         require(grant,program);
-        if(!"yeobeakApplications".equals(program))throw ApiException.forbidden("APPLICATION_ENTRY_DENIED","신청서 메뉴에서만 등록과 업무 반영을 할 수 있습니다.");
+        if(!grant.superAdmin()||!"yeobeakApplications".equals(program))throw ApiException.forbidden("APPLICATION_ENTRY_DENIED","총관리자만 신청서 메뉴에서 신규 등록과 업무배정을 할 수 있습니다.");
     }
     private static void require(AccessGrant grant,String program){if(!Set.of("yeobeakApplications","applicationReview").contains(program)||!grant.canAll(program,ProgramAction.ACCESS,ProgramAction.READ,ProgramAction.WRITE))throw ApiException.forbidden("APPLICATION_WRITE_DENIED","신청서 수정 권한이 필요합니다.");}
     private static LocalDate day(String raw){try{var day=LocalDate.parse(raw);if(day.getYear()<1900||day.isAfter(LocalDate.now(KOREA)))throw invalid();return day;}catch(java.time.DateTimeException|NullPointerException e){throw invalid();}}
