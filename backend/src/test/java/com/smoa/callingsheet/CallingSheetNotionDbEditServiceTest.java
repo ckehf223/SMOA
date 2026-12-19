@@ -59,7 +59,7 @@ class CallingSheetNotionDbEditServiceTest {
         assertThat(saved.targetName()).isEqualTo("가상 표시 이름");
         assertThat(saved.callStatus()).isEqualTo("0차");
         assertThat(saved.manpikInfo()).isEqualTo("가상 첫 일정\n가상 둘째 일정");
-        assertThat(saved.notes()).isEqualTo("기존 메모\n가상 추가 특이사항");
+        assertThat(saved.notes()).isEqualTo("기존 메모  가상 추가 특이사항");
         assertThat(saved.targetId()).isEqualTo(99L);
         assertThat(saved.introducerId()).isEqualTo("E-VIRT-1");
         assertThat(saved.foundDate()).isEqualTo("2026-12-10");
@@ -71,7 +71,7 @@ class CallingSheetNotionDbEditServiceTest {
         var marker = new ObjectMapper().readTree(update.getValue().sourceEnc()).path("f");
         assertThat(marker.path("_notionEdits").path("values").path("consultTopic").asText()).isEmpty();
         assertThat(marker.path("_notionEdits").path("values").path("assignedUserName").asText()).isEqualTo("가상 담당");
-        assertThat(marker.path("_notionEdits").path("values").path("notes").asText()).isEqualTo("기존 메모\n가상 추가 특이사항");
+        assertThat(marker.path("_notionEdits").path("values").path("notes").asText()).isEqualTo("기존 메모  가상 추가 특이사항");
         assertThat(marker.path("_notionImport").path("source").asText()).isEqualTo("sealed-original-page");
         assertThat(marker.path("notes").get(0).asText()).isEqualTo("sealed-old-note");
         verify(repository, never()).appendAudit(any(), any());

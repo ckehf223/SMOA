@@ -1,5 +1,7 @@
 package com.smoa.callingsheet;
 
+import static com.smoa.callingsheet.SheetRow.inlineNotes;
+
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
@@ -454,7 +456,7 @@ public class CallingSheetService {
         // 현재 값과 같은 값은 변경이 아니다(마스킹된 값을 그대로 다시 보내도 봉인 보존본을 지우지 않는다).
         Map<SheetField, Object> changes = new EnumMap<>(SheetField.class);
         for (Map.Entry<SheetField, Object> e : p.fields.entrySet()) {
-            if (!Objects.equals(current.value(e.getKey()), e.getValue())) {
+            if (!Objects.equals(visibleValue(current, e.getKey()), e.getValue())) {
                 changes.put(e.getKey(), e.getValue());
             }
         }
@@ -495,7 +497,7 @@ public class CallingSheetService {
         // A client can re-enter only the masked display of an unchanged value.
         // Keep its existing encrypted numbers while still recording an explicit
         // sheet override/manual result decision. Newly supplied raw numbers replace it.
-        sealedFields.removeIf(field -> field.personalText() && Objects.equals(current.value(field), changes.get(field))
+        sealedFields.removeIf(field -> field.personalText() && Objects.equals(visibleValue(current, field), changes.get(field))
                 && p.numbers.getOrDefault(field, List.of()).isEmpty() && !(p.appendNotes && field == SheetField.NOTES));
         Secrets secrets = sealAll(id, effective, current, sealedFields);
         boolean phoneChange = p.phonePresent;
@@ -584,10 +586,15 @@ public class CallingSheetService {
         values.put(SheetField.ASSIGNED_USER_NAME, PhoneMasker.mask(name).text());
     }
 
+    private static Object visibleValue(SheetRow row, SheetField field) {
+        return field == SheetField.NOTES ? inlineNotes(row.notes()) : row.value(field);
+    }
+
     private static void appendNotes(Parsed parsed, String existing) {
         if (parsed.notesAppend.isBlank()) return;
         var appended = PhoneMasker.maskMultiline(parsed.notesAppend);
-        parsed.fields.put(SheetField.NOTES, existing == null || existing.isEmpty() ? appended.text() : existing + "\n" + appended.text());
+        parsed.fields.put(SheetField.NOTES, existing == null || existing.isEmpty()
+                ? appended.text() : inlineNotes(existing) + "  " + appended.text());
         parsed.numbers.put(SheetField.NOTES, appended.numbers());
         parsed.appendNotes = true;
     }
@@ -833,6 +840,7 @@ public class CallingSheetService {
             throw invalid(f);
         }
         String t = f.kind() == SheetField.Kind.TEXT ? s.replace("\r\n", "\n").replace('\r', '\n').strip() : s.strip();
+        if (f == SheetField.NOTES) t = inlineNotes(t);
         if (t.length() > f.max()) {
             throw ApiException.badRequest("INVALID_FIELD", f.label() + " 값이 너무 깁니다(" + f.max() + "자 이내).");
         }
@@ -1137,7 +1145,7 @@ public class CallingSheetService {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", Long.toString(r.id()));
         for (SheetField f : SheetField.values()) {
-            Object v = r.value(f);
+            Object v = visibleValue(r, f);
             m.put(f.key(), v instanceof Long l ? Long.toString(l) : v);
         }
         m.put("phoneLast4", r.phoneLast4());

@@ -176,14 +176,17 @@ class CallingSheetApiTest extends ApiTestBase {
     }
 
     @Test
-    void 비고는_수정하지_않고_여러_줄_콜링_특이사항만_저장한다() throws Exception {
+    void 비고는_수정하지_않고_콜링_특이사항의_줄바꿈마다_공백_두_칸을_저장한다() throws Exception {
         TestClient admin = loggedInAdmin();
         String id = create(admin, "R1", "가상 비고 검증").path("id").asText();
         String url = ITEMS + "/" + id;
         admin.patch(url, Map.of("rowVersion", 1, "applicationRemarks", "기존 비고 수정"))
                 .andExpect(status().isBadRequest());
-        admin.patch(url, Map.of("rowVersion", 1, "notes", "첫 줄\n둘째 줄 010-0000-\n2468"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.notes").value("첫 줄\n둘째 줄 ***-****-\n2468"));
+        admin.patch(url, Map.of("rowVersion", 1, "notes", "첫 줄\r\n둘째 줄\r셋째\n\n넷째 010-0000-\n2468"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.notes").value("첫 줄  둘째 줄  셋째    넷째 ***-****-  2468"));
+        assertThat(sheets.raw(Long.parseLong(id)).orElseThrow().notes()).isEqualTo("첫 줄  둘째 줄  셋째    넷째 ***-****-  2468");
+        admin.patch(url, Map.of("rowVersion", 2, "notes", "가".repeat(1998) + "\n끝"))
+                .andExpect(status().isBadRequest());
         assertThat(sheets.raw(Long.parseLong(id)).orElseThrow().sourceEnc()).contains("notes").doesNotContain("010-0000");
     }
 

@@ -1,4 +1,20 @@
 const text = value => value == null ? '' : String(value);
+
+export const inlineSheetNotes = value => text(value).replace(/\r\n|[\r\n\u2028\u2029]/g, '  ');
+
+// Keep the caret after the inserted spaces when pasting into the middle of a note.
+export function flattenNoteInput(event) {
+  if (event.isComposing) return;
+  const control = event.currentTarget;
+  const value = control.value;
+  const next = inlineSheetNotes(value);
+  if (value === next) return;
+  const offset = position => inlineSheetNotes(value.slice(0, position)).length;
+  const { selectionStart, selectionEnd, selectionDirection } = control;
+  control.value = next;
+  control.setSelectionRange?.(offset(selectionStart), offset(selectionEnd), selectionDirection);
+}
+
 const owns = (value, key) => Object.prototype.hasOwnProperty.call(value || {}, key);
 const changes = value => value instanceof Map ? [...value] : [];
 const roundCode = value => text(value?.roundCode ?? value?.code);

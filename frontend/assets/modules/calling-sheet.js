@@ -12,6 +12,7 @@ import { createNotionToolbar } from './calling-notion-toolbar.js';
 import { createResultOptions, createResultSelect } from './calling-result-select.js';
 import { showCallingPopover } from './calling-popover.js';
 import { callingSheetApiBase } from './calling-sheet-api.js';
+import { flattenNoteInput, inlineSheetNotes } from './calling-sheet-state.js';
 import { createNotionEditors, createNotionPropertySelect, notionEditableFields } from './calling-notion-editors.js';
 import { createNotionAutosave, replaceWorksheetRow, callsChanged } from './calling-notion-autosave.js';
 import { createSaveStatus } from './calling-autosave-status.js';
@@ -44,7 +45,8 @@ const phoneCell = (row) => {
   return h('span', { class: 'calling-sheet-phone-list' }, value.split(' / ').map(phone =>
     h('span', { class: 'calling-sheet-phone', text: phone })));
 };
-const notesInput = (value = '') => h('textarea', { class: 'calling-sheet-notes-input', rows: 2, maxlength: 2000, value });
+const notesInput = (value = '') => h('textarea', { class: 'calling-sheet-notes-input', rows: 2, maxlength: 2000,
+  value: inlineSheetNotes(value), oninput: flattenNoteInput });
 const readonlyRemarks = (value) => h('div', { class: 'field calling-sheet-remarks' },
   h('span', { class: 'field-label', text: REMARKS_LABEL }), h('div', { text: value || '—' }));
 const displayName = (round) => round?.callerName || '';
@@ -884,7 +886,8 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
     const date = key === 'manpikConfirmedAt';
     const status = key === 'callStatus';
     const list = key === 'callResult' ? 'calling-sheet-results' : null;
-    const display = value => date ? (value || '').slice(0, 10) : (status ? statusLabel(value) : value) || '';
+    const display = value => key === 'notes' ? inlineSheetNotes(value)
+      : date ? (value || '').slice(0, 10) : (status ? statusLabel(value) : value) || '';
     return { key, label, width, render: (row, gridCell = false) => {
       if (!opts.canWrite || row.deleted) return display(row[key]);
       const controlValue = value => status ? statusValue(value) || 'NEW' : display(value);
@@ -1387,7 +1390,7 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
       if (owner.value !== (row.assignedUserId || '')) patch.assignedUserId = owner.value || null;
       if (!attempts && status.value !== (statusValue(row.callStatus) || 'NEW')) patch.callStatus = status.value;
       if (result.value !== (row.callResult || '')) patch.callResult = result.value;
-      if (notes.value !== (row.notes || '')) patch.notes = notes.value;
+      if (notes.value !== inlineSheetNotes(row.notes)) patch.notes = notes.value;
       if (confirmed.value !== (row.manpikConfirmedAt || '').slice(0, 10)) {
         patch.manpikConfirmedAt = confirmed.value ? confirmed.value + 'T00:00:00' : null;
       }

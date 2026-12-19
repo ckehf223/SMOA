@@ -61,6 +61,10 @@ class SheetAdvancedFilterTest {
         assertThat(rules("and",condition("round-2","empty","")).matches(row)).isTrue();
         assertThat(rules("and",condition("notes","contains","원본")).matches(row)).isTrue();
         assertThat(rules("and",condition("notes","contains","웹 메모")).matches(row)).isTrue();
+        var legacy = row.with(Map.of(SheetField.NOTES, "웹\r\n메모\n두줄"), null, false, null, false, null, 2, null);
+        assertThat(rules("and",condition("notes","is","원본 메모  웹  메모  두줄")).matches(legacy)).isTrue();
+        var search = new SheetQuery("메모  웹  메모",null,null,null,null,null,null,null,null,null,null,null,null,null,false,"foundDate",true,0,25);
+        assertThat(SheetMatcher.matches(legacy,search,ALL)).isTrue();
         assertThat(rules("and",condition("manpikInfo","startsWith","가상")).matches(row)).isTrue();
     }
 
@@ -129,7 +133,8 @@ class SheetAdvancedFilterTest {
     }
 
     @Test void sqlBindsAllRulesInsideScopeForListStatsValuesAndCount() {
-        var advanced=rules("or",condition("round-1","contains","가상%_!")+","+condition("callResult","is","부재"));
+        var advanced=rules("or",condition("round-1","contains","가상%_!")+","+condition("callResult","is","부재")
+                +","+condition("notes","is","메모  내용"));
         var params=new HashMap<String,Object>();
         params.put("scopeUnassigned",false);params.put("districts",List.of(Map.of("regionCode","R1","districtCode","D1")));
         params.put("offset",0);params.put("limit",25);params.put("column",SheetColumnFilter.column("round-1").sql());
@@ -138,7 +143,8 @@ class SheetAdvancedFilterTest {
             BoundSql bound=CONFIG.getMappedStatement(CallingSheetMapper.class.getName()+"."+name).getBoundSql(params);
             String sql=bound.getSql().replaceAll("\\s+"," ");
             assertThat(sql).as(name).contains("OR (S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?)","AND (", "SELECT R.CALL_USER_NAME", "LOWER(?)", " OR (", "A.CALL_RESULT_RAW")
-                    .doesNotContain("가상", "부재");
+                    .contains("CONCAT_WS(SPACE(2)", "CHAR(13,10), SPACE(2)")
+                    .doesNotContain("가상", "부재", "메모  내용");
         }
         String ordered=CONFIG.getMappedStatement(CallingSheetMapper.class.getName()+".selectSheets").getBoundSql(params).getSql().replaceAll("\\s+"," ");
         assertThat(ordered).contains("_notionEdits.values.regionCode", "ELSE S.ORG_MSTR_CODE END) ASC",

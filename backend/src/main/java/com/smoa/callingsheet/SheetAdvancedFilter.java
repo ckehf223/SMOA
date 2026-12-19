@@ -21,7 +21,7 @@ public record SheetAdvancedFilter(String mode, List<Condition> conditions) {
 
     public record Condition(String key, String roundCode, String operator, String value, String valueTo) {
         String actual(SheetRow row) {
-            if (key.equals("notes")) return visibleNotes(row);
+            if (key.equals("notes")) return row.visibleNotes();
             if (key.equals("manpikInfo")) return row.manpikInfo() == null ? "" : row.manpikInfo();
             return SheetColumnFilter.column(key).value(row);
         }
@@ -97,11 +97,6 @@ public record SheetAdvancedFilter(String mode, List<Condition> conditions) {
     }
     public Map<String,Object> sql() { return Map.of("mode", mode, "conditions", conditions.stream().map(Condition::sql).toList()); }
     private static String lower(String value) { return value.toLowerCase(Locale.ROOT); }
-    private static String visibleNotes(SheetRow row) {
-        String source = row.applicationRemarks() == null ? "" : row.applicationRemarks().trim();
-        String notes = row.notes() == null ? "" : row.notes();
-        return source.isEmpty() || source.equals(notes.trim()) ? notes : source + (notes.isEmpty() ? "" : "\n"+notes);
-    }
     private static String date(String value) {
         try { LocalDate parsed = LocalDate.parse(value); if (parsed.getYear()<1900 || parsed.getYear()>2100) throw invalid(); return parsed.toString(); }
         catch (DateTimeParseException error) { throw invalid(); }

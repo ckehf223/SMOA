@@ -425,9 +425,13 @@ html .shell-body .calling-sheet-notion .calling-sheet-grid .smoa-date-control > 
 .calling-sheet-notion .notion-cell-form > .field { margin:0; }
 .calling-sheet-notion .notion-cell-footer { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:6px; margin-top:8px; }
 .calling-sheet-notion .notion-cell-footer > :first-child:not(:last-child) { margin-inline-end:auto; }
-.calling-sheet-notion .notion-notes-append, .calling-sheet-notion .notion-original-notes { display:grid; min-width:0; max-width:100%; gap:4px; }
-.calling-sheet-notion .notion-original-notes > div {
-  white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; line-height:1.5;
+.calling-sheet-notion .notion-notes-append { display:grid; min-width:0; max-width:100%; gap:4px; }
+.calling-sheet-notion .notion-original-notes {
+  min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; line-height:1.5;
+}
+.calling-sheet-notion .notion-original-notes:empty { display:none; }
+.calling-sheet-notion .calling-sheet-grid .notion-original-notes {
+  max-block-size:4.5em; overflow:auto;
 }
 .calling-sheet-module.calling-sheet-notion textarea.notion-cell-textarea {
   display:block; box-sizing:border-box; width:100%; max-width:100%; min-width:0; min-height:42px;
@@ -437,6 +441,9 @@ html .shell-body .calling-sheet-notion .calling-sheet-grid .smoa-date-control > 
 }
 .calling-sheet-module.calling-sheet-notion .calling-sheet-grid textarea.notion-cell-textarea {
   min-height:42px; font-size:12px; border-color:transparent; padding:3px 2px;
+}
+.calling-sheet-module.calling-sheet-notion .calling-sheet-grid textarea.notion-note-add {
+  max-block-size:calc(4.5em + 8px); overflow:auto;
 }
 .calling-sheet-module.calling-sheet-notion textarea.notion-cell-textarea:is(:hover,:focus) { border-color:var(--notion-control-line); background:var(--panel); }
 .calling-sheet-notion textarea.notion-note-add::placeholder { color:var(--muted); opacity:.85; }

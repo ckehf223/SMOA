@@ -3,7 +3,7 @@ import { icon } from '../js/icons.js';
 import { notionColor } from './calling-notion-views.js';
 import { createResultSelect } from './calling-result-select.js';
 import { showCallingPopover } from './calling-popover.js';
-import { notionCallingStatus } from './calling-sheet-state.js';
+import { flattenNoteInput, inlineSheetNotes, notionCallingStatus } from './calling-sheet-state.js';
 
 export const notionEditableFields = [
   ['targetName','대상자',100],['phone','연락처',40],
@@ -33,7 +33,7 @@ export function createNotionPropertySelect({root,opts,key,value='',label,gridCel
 /** Patch only the selected sheet property. Relationships and source notes are never rewritten. */
 export function notionCellPatch(row,key,value) {
   if(!fields.has(key))throw Error('수정할 수 없는 속성입니다.');
-  if(key==='notes')return {notesAppend:text(value)};
+  if(key==='notes')return {notesAppend:inlineSheetNotes(value)};
   if(key==='district'){
     const [regionCode,districtCode]=text(value).split('\u001f');
     return {regionCode:regionCode||null,districtCode:districtCode||null};
@@ -161,13 +161,15 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
     const original=h('div',{class:'notion-original-notes'});
     let previous;
     const wrapper=h('div',{class:'notion-notes-append'},watch(row,original,()=>{
-      const originals=[row.applicationRemarks,row.notes].filter((item,index,all)=>item&&all.indexOf(item)===index);
-      if(previous&&previous.length===originals.length&&originals.every((item,index)=>previous[index]===item))return;
-      previous=originals;
-      original.replaceChildren(...originals.map(item=>h('div',{text:item,title:item})));
+      const source=inlineSheetNotes(row.applicationRemarks).trim(),memo=inlineSheetNotes(row.notes);
+      const content=!source||source===memo.trim()?memo:[source,memo].filter(Boolean).join('  ');
+      if(previous===content)return;
+      previous=content;
+      original.textContent=content;
+      original.title=content;
     }));
     if(canEdit(row,'notes')){
-      const append=h('textarea',{class:'notion-cell-textarea notion-note-add',rows:1,maxlength:2000,wrap:'soft',
+      const append=h('textarea',{class:'notion-cell-textarea notion-note-add',rows:1,maxlength:2000,wrap:'soft',oninput:flattenNoteInput,
         placeholder:'메모 추가',value:value(row,'notes'),'aria-label':row.targetName+' 메모 추가','data-notion-field':'notesAppend'});
       bindInline(row,'notes',append);
       wrapper.append(watch(row,append,()=>{

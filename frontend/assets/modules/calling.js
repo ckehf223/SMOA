@@ -4,6 +4,7 @@ import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/t
 import { preserveScrollPosition } from '../js/scroll-position.js';
 import { mobileRecordList } from './mobile-record-list.js';
 import { seedQueryPeriod, calendarPeriod, weekNavigation } from './report-view.js';
+import { callingReportText, initialReportDay, reportQuery } from './calling-report.js';
 import { icon } from '../js/icons.js';
 
 const manage = '/api/programs/callingManage';
@@ -69,19 +70,6 @@ function run(ctx, task) {
     try { await task(); }
     catch (error) { ctx.toast(errorMessage(error), 'error'); }
   };
-}
-
-async function copyText(value) {
-  if (navigator.clipboard && window.isSecureContext) {
-    await navigator.clipboard.writeText(value);
-    return;
-  }
-  const area = h('textarea', { class: 'calling-copy-source', 'aria-label': '복사할 텍스트', text: value });
-  document.body.append(area);
-  area.select();
-  const copied = document.execCommand('copy');
-  area.remove();
-  if (!copied) throw new Error('복사를 완료하지 못했습니다.');
 }
 
 function presetDates(key, options) {
@@ -247,7 +235,74 @@ function pageCount(offset, limit, total) {
   return '전체 ' + number(total) + '건' + (total ? ' · ' + number(first) + '–' + number(last) : '');
 }
 
-function reportPanel(ctx, summary, usedQuery) {
+function reportDialog(ctx, host, usedQuery, summary, today) {
+  const modes = { daily: '일일 결과', weekly: '주간 결과', range: '조회 기간' };
+  let mode = 'daily', request = 0;
+  const date = h('input', { type: 'date', required: true, min: '1000-01-01', max: '9999-12-31',
+    value: initialReportDay(usedQuery, today), oninput: update });
+  const dateField = field('기준일', date);
+  const status = h('div', { class: 'muted', role: 'status' });
+  const preview = h('textarea', { class: 'calling-report-preview', 'aria-label': '복사할 보고 내용', readonly: true, rows: 13 });
+  const copy = button('', async () => {
+    try {
+      await navigator.clipboard.writeText(preview.value);
+    } catch {
+      preview.focus();
+      preview.select();
+      let copied = false;
+      try { copied = document.execCommand?.('copy'); } catch { /* The preview remains selected. */ }
+      if (!copied) {
+        status.textContent = '자동 복사가 되지 않아 내용을 선택했습니다. 직접 복사해 주세요.';
+        return;
+      }
+    }
+    status.textContent = '보고 내용을 복사했습니다.';
+  }, 'primary');
+  const choices = Object.entries(modes).map(([key, label]) => button(label, () => {
+    mode = key;
+    update();
+  }, 'small', { 'data-mode': key }));
+  const form = h('div', { class: 'calling-editor calling-report-editor' },
+    h('div', { class: 'calling-report-modes', role: 'group', 'aria-label': '보고 종류' }, choices),
+    dateField, status, preview, h('div', { class: 'actions calling-dialog-foot' }, copy));
+  openEditor(host, '콜링 결과 보고 복사', form, choices[0]);
+  update();
+
+  async function update() {
+    const id = ++request;
+    for (const choice of choices) {
+      const active = choice.dataset.mode === mode;
+      choice.classList.toggle('primary', active);
+      choice.setAttribute('aria-pressed', String(active));
+    }
+    dateField.hidden = mode === 'range';
+    copy.textContent = modes[mode] + ' 복사';
+    copy.disabled = true;
+    preview.value = '';
+    if (mode !== 'range' && !date.validity.valid) {
+      status.textContent = '기준일을 선택해 주세요.';
+      return;
+    }
+    status.textContent = '콜링 결과를 조회하고 있습니다.';
+    try {
+      const params = mode === 'range' ? usedQuery : reportQuery(usedQuery, date.value, mode === 'weekly');
+      const sameDates = ['from', 'to'].every(key => usedQuery.get(key) === params.get(key));
+      const data = sameDates ? summary : await ctx.api.get(manage + '/summary?' + params);
+      if (request !== id || !form.isConnected) return;
+      preview.value = mode === 'range' ? data.report : callingReportText(data, params);
+      preview.scrollTop = 0;
+      const hint = { daily: '연결 명단은 콜링자/인도자/대상자 순입니다.', weekly: '토요일부터 금요일까지의 누적 결과입니다.',
+        range: '현재 조회 기간의 결과입니다.' };
+      const filtered = ['caller', 'search', 'districtCode', 'result'].some(key => params.has(key));
+      status.textContent = (filtered ? '현재 조회 조건 적용 · ' : '') + hint[mode];
+      copy.disabled = false;
+    } catch (error) {
+      if (request === id) status.textContent = errorMessage(error);
+    }
+  }
+}
+
+function reportPanel(ctx, summary, usedQuery, host, today) {
   const { totals, connected } = summary;
   const pairBox = h('div');
   const range = h('span', { class: 'muted', role: 'status' });
@@ -281,10 +336,7 @@ function reportPanel(ctx, summary, usedQuery) {
       h('div', { class: 'actions' },
         h('strong', { class: 'calling-report-total', text: '총 ' + number(totals.count) + '건 중 ' + number(totals.successes) +
           '건 연결 (' + rate(totals.rate ?? 0, 0) + ')' }),
-        button('결과 보고 복사', run(ctx, async () => {
-          await copyText(summary.report);
-          ctx.toast('콜링 결과 보고를 복사했습니다.', 'ok');
-        }), 'small'),
+        button('결과 보고 복사', () => reportDialog(ctx, host, usedQuery, summary, today), 'small', { 'aria-haspopup': 'dialog' }),
         ctx.permissions.export ? button('결과 보고 엑셀', run(ctx, () =>
           ctx.api.download(manage + '/export/report.xlsx?' + usedQuery, 'SMOA-콜링-결과보고.xlsx')), 'small') : null)),
     h('div', { class: 'calling-report-grid' },
@@ -714,7 +766,7 @@ export async function mount(ctx) {
       });
       const pager = tablePagination({ page: Math.floor(page.offset / page.limit) + 1, pages: Math.ceil(page.total / page.limit),
         label: '콜링 기록 페이지', controls: grid.id, onPage: (next) => load((next - 1) * page.limit, true) });
-      clear(results).append(reportPanel(ctx, page.summary, params),
+      clear(results).append(reportPanel(ctx, page.summary, params, formHost, options.today || seoulDay()),
         h('section', { class: 'panel calling-panel calling-history' },
           h('div', { class: 'calling-panel-head calling-report-head' },h('div',{class:'table-section-title'}, h('h2', { text: '콜링 기록' }),
             h('span', { class: 'table-title-count', role: 'status', text: number(page.total)+'건', 'aria-label':pageCount(page.offset,page.limit,page.total) })),

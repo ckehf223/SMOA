@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 
 import com.smoa.permission.DistrictKey;
 
@@ -45,6 +46,20 @@ public record SheetRow(
     public SheetRow {
         rounds = rounds == null ? List.of()
                 : rounds.stream().sorted((a, b) -> RoundEntry.compareCodes(a.code(), b.code())).toList();
+    }
+
+    private static final Pattern NOTE_BREAK = Pattern.compile("\\r\\n|[\\r\\n\\u2028\\u2029]");
+
+    // Older sheets can contain line breaks. Leave the stored source intact on read.
+    static String inlineNotes(String notes) {
+        return notes == null ? null : NOTE_BREAK.matcher(notes).replaceAll("  ");
+    }
+
+    String visibleNotes() {
+        String source = applicationRemarks == null ? "" : inlineNotes(applicationRemarks).trim();
+        String memo = notes == null ? "" : inlineNotes(notes);
+        if (source.isEmpty() || source.equals(memo.trim())) return memo;
+        return memo.isEmpty() ? source : source + "  " + memo;
     }
 
     /** 노션 수식은 1~5차 중 마지막으로 담당자가 지정된 회차를 표시한다. */

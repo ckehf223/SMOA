@@ -141,7 +141,7 @@ class CallingSheetNotionEditTest extends ApiTestBase {
         var first = writer.json(writer.post(path + "/autosave", body).andExpect(status().isOk())
                 .andExpect(jsonPath("$.replayed").value(false)).andExpect(jsonPath("$.item.rowVersion").value(2))
                 .andExpect(jsonPath("$.item.callStatus").value("1차")).andExpect(jsonPath("$.item.phone").value("010-0000-7777"))
-                .andExpect(jsonPath("$.item.notes").value("기존 특이사항\n추가 특이사항")));
+                .andExpect(jsonPath("$.item.notes").value("기존 특이사항  추가 특이사항")));
         assertThat(first.has("sourceEnc")).isFalse();
         assertThat(first.path("item").has("sourceEnc")).isFalse();
         assertThat(sheets.raw(Long.parseLong(id)).orElseThrow().sourceEnc()).doesNotContain("010-0000-7777");
@@ -152,7 +152,7 @@ class CallingSheetNotionEditTest extends ApiTestBase {
                 .andExpect(status().isOk());
         writer.post(path + "/autosave", body).andExpect(status().isOk()).andExpect(jsonPath("$.replayed").value(true))
                 .andExpect(jsonPath("$.item.rowVersion").value(3)).andExpect(jsonPath("$.item.manpikInfo").value("다른 사용자 변경"))
-                .andExpect(jsonPath("$.item.notes").value("기존 특이사항\n추가 특이사항"));
+                .andExpect(jsonPath("$.item.notes").value("기존 특이사항  추가 특이사항"));
         admin.post(path + "/autosave", body).andExpect(status().isConflict());
         var changed = new LinkedHashMap<>(body);
         changed.put("rowVersion", 3);
@@ -177,7 +177,7 @@ class CallingSheetNotionEditTest extends ApiTestBase {
                     .containsExactlyInAnyOrder(200, 409);
         }
         var item = admin.json(admin.get(path + "/worksheet").andExpect(status().isOk())).path("item");
-        assertThat(item.path("notes").asText()).isIn("기존 특이사항\n첫 번째", "기존 특이사항\n두 번째");
+        assertThat(item.path("notes").asText()).isIn("기존 특이사항  첫 번째", "기존 특이사항  두 번째");
         assertThat(item.path("rowVersion").asLong()).isEqualTo(2);
     }
 
@@ -304,9 +304,9 @@ class CallingSheetNotionEditTest extends ApiTestBase {
         String added = "추가 첫 줄\n추가 연락 010-0000-2222";
         var saved = writer.json(writer.patch(NOTION + "/items/" + id, Map.of("rowVersion", 2, "notesAppend", added))
                 .andExpect(status().isOk()));
-        assertThat(saved.path("notes").asText()).isEqualTo("원래 첫 줄\n원래 연락 ***-****-1111\n추가 첫 줄\n추가 연락 ***-****-2222");
+        assertThat(saved.path("notes").asText()).isEqualTo("원래 첫 줄  원래 연락 ***-****-1111  추가 첫 줄  추가 연락 ***-****-2222");
         var after = TestClient.mapper().readTree(sheets.raw(numericId).orElseThrow().sourceEnc());
-        assertThat(sheets.raw(numericId).orElseThrow().notes()).isEqualTo("원래 첫 줄\n원래 연락 ***-****-1111");
+        assertThat(sheets.raw(numericId).orElseThrow().notes()).isEqualTo("원래 첫 줄  원래 연락 ***-****-1111");
         assertThat(after.path("f").path("_notionEdits").path("values").path("notes").asText()).isEqualTo(saved.path("notes").asText());
         assertThat(after.path("f").path("_notionImport")).isEqualTo(source.path("f").path("_notionImport"));
         assertThat(after.path("f").path("notes")).hasSize(oldEnvelopes.size() + 1);
@@ -326,12 +326,15 @@ class CallingSheetNotionEditTest extends ApiTestBase {
 
     @Test void appendingDoesNotTruncateOrRejectLegacyNotesAlreadyLongerThanTheNewEntryLimit() throws Exception {
         var admin = loggedInAdmin(); String id = create(admin, "가상 긴 원본 특이사항");
-        String original = "원본".repeat(1500);
+        String original = "첫 줄\r\n" + "원본".repeat(1500);
+        String visible = "첫 줄  " + "원본".repeat(1500);
         sheets.update(Long.parseLong(id), new Update(Map.of(com.smoa.callingsheet.SheetField.NOTES, original),
                 List.of(), List.of(), false, null, false, null), 1,
                 new ScopeSpec(true, java.util.Set.of(new com.smoa.permission.DistrictKey("R1", "D1"))), AuditStamp.system());
+        admin.get(SOURCE + "/items/" + id).andExpect(jsonPath("$.notes").value(visible));
         notionWriter().patch(NOTION + "/items/" + id, Map.of("rowVersion", 2, "notesAppend", "추가".repeat(1000)))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.notes").value(original + "\n" + "추가".repeat(1000)));
+                .andExpect(status().isOk()).andExpect(jsonPath("$.notes").value(visible + "  " + "추가".repeat(1000)));
+        assertThat(sheets.raw(Long.parseLong(id)).orElseThrow().notes()).isEqualTo(original);
     }
 
     @Test void multilineManpikInfoIsMaskedAndCanBeClearedWithoutDroppingOtherFields() throws Exception {

@@ -103,7 +103,7 @@ public final class SheetMatcher {
                 || contains(r.ageText(), needle) || contains(SheetColumnFilter.normalize("sexCode", r.sexCode()), needle))) {
             return true;
         }
-        for (String s : new String[] {r.applicationRemarks(), r.targetName(), r.introducerName(), r.residence(), r.preferredPlace(), r.notes(),
+        for (String s : new String[] {r.visibleNotes(), r.targetName(), r.introducerName(), r.residence(), r.preferredPlace(),
                 r.consultTopic(), r.callStatus(), r.callResult(), r.assignedUserName(), r.manpikInfo()}) {
             if (s != null && s.toLowerCase(Locale.ROOT).contains(needle)) {
                 return true;

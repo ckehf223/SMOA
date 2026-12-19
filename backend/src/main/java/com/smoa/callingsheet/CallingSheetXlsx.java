@@ -53,7 +53,7 @@ public class CallingSheetXlsx {
                 put(line, c++, row.ageText(), null);
                 put(line, c++, row.residence(), null);
                 put(line, c++, row.preferredPlace(), null);
-                put(line, c++, row.notes(), wrap);
+                put(line, c++, SheetRow.inlineNotes(row.notes()), null);
                 put(line, c++, row.consultTopic(), null);
                 put(line, c++, row.manpikConfirmedAt(), null);
                 put(line, c++, row.manpikInfo(), wrap);

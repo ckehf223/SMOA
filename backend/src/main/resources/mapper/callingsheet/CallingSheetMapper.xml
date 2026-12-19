@@ -177,6 +177,19 @@
         )
     </sql>
 
+    <!-- Match SheetRow.visibleNotes without rewriting the stored source or application remarks. -->
+    <sql id="inlineRemarks">
+        TRIM(REPLACE(REPLACE(REPLACE(<include refid="remarks"/>, CHAR(13,10), SPACE(2)), CHAR(13), SPACE(2)), CHAR(10), SPACE(2)))
+    </sql>
+    <sql id="inlineNotes">
+        REPLACE(REPLACE(REPLACE(<include refid="displayNotes"/>, CHAR(13,10), SPACE(2)), CHAR(13), SPACE(2)), CHAR(10), SPACE(2))
+    </sql>
+    <sql id="visibleNotes">
+        CONCAT_WS(SPACE(2), NULLIF(<include refid="inlineRemarks"/>, ''),
+            CASE WHEN COALESCE(<include refid="inlineRemarks"/>, '') = TRIM(<include refid="inlineNotes"/>)
+                THEN NULL ELSE NULLIF(<include refid="inlineNotes"/>, '') END)
+    </sql>
+
     <!-- Column keys are an allow-list; all selected values and round codes are bound parameters. -->
     <sql id="columnValue">
         COALESCE(<choose>
@@ -194,9 +207,7 @@
             <when test="column.key == 'residence'"><include refid="displayResidence"/></when>
             <when test="column.key == 'preferredPlace'"><include refid="displayPreferredPlace"/></when>
             <when test="column.key == 'consultTopic'"><include refid="displayConsultTopic"/></when>
-            <when test="column.key == 'notes'">CONCAT_WS(CHAR(10), NULLIF(TRIM(<include refid="remarks"/>), ''),
-                CASE WHEN COALESCE(TRIM(<include refid="remarks"/>),'') = TRIM(<include refid="displayNotes"/>)
-                    THEN NULL ELSE NULLIF(<include refid="displayNotes"/>,'') END)</when>
+            <when test="column.key == 'notes'"><include refid="visibleNotes"/></when>
             <when test="column.key == 'manpikInfo'"><include refid="displayManpikInfo"/></when>
             <when test="column.roundCode != null">(SELECT R.CALL_USER_NAME FROM CALLING_ASSIGN R WHERE R.SHEET_ID=S.SHEET_ID AND R.CALL_SEQ=#{column.roundCode} LIMIT 1)</when>
             <otherwise>NULL</otherwise>
@@ -275,8 +286,7 @@
                 OR <include refid="displayIntroducerName"/> LIKE #{f.qLike} ESCAPE '!'
                 OR <include refid="displayResidence"/> LIKE #{f.qLike} ESCAPE '!'
                 OR <include refid="displayPreferredPlace"/> LIKE #{f.qLike} ESCAPE '!'
-                OR <include refid="displayNotes"/> LIKE #{f.qLike} ESCAPE '!'
-                OR (<include refid="remarks"/>) LIKE #{f.qLike} ESCAPE '!'
+                OR <include refid="visibleNotes"/> LIKE #{f.qLike} ESCAPE '!'
                 OR <include refid="displayConsultTopic"/> LIKE #{f.qLike} ESCAPE '!'
                 OR <include refid="currentStatus"/> LIKE #{f.qLike} ESCAPE '!'
                 OR <include refid="currentResult"/> LIKE #{f.qLike} ESCAPE '!'

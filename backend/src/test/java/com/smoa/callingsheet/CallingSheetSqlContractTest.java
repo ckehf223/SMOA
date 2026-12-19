@@ -241,7 +241,8 @@ class CallingSheetSqlContractTest {
         String listSql = normalized(sql("selectSheets", params));
         assertThat(listSql).contains("AND S.SHEET_MEMO IS NULL THEN '' ELSE S.CALLING_NOTE END",
                 "AND S.SHEET_MEMO IS NULL THEN S.CALLING_NOTE ELSE S.SHEET_MEMO END AS applicationRemarks",
-                "OR ( CASE WHEN S.APPLICATION_ID IS NULL");
+                "OR CONCAT_WS(SPACE(2)", "TRIM(REPLACE(REPLACE(REPLACE( CASE WHEN S.APPLICATION_ID IS NULL",
+                "CHAR(13,10), SPACE(2)");
         String updateSql = normalized(sql("updateSheet", params));
         assertThat(updateSql).contains("AND S.SHEET_MEMO IS NULL THEN COALESCE(S.CALLING_NOTE, '') ELSE S.SHEET_MEMO END",
                 "CALLING_NOTE = ?", "ROW_VERSION = ROW_VERSION + 1");

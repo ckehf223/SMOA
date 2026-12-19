@@ -188,9 +188,21 @@ test('legacy long notes and application remarks stay immutable while additions s
   assert.equal(append.value,'');assert.equal(append.getAttribute('maxlength'),'2000');
   assert.ok(first.textContent.includes(row.notes));assert.ok(first.textContent.includes(row.applicationRemarks));
   append.value='새 줄\n추가 내용';await append.dispatch('input');
-  assert.deepEqual(h.drafts.get('42').fields,{notesAppend:'새 줄\n추가 내용'});
-  assert.equal(second.querySelector('textarea').value,'새 줄\n추가 내용');assert.deepEqual(row,before);
+  assert.deepEqual(h.drafts.get('42').fields,{notesAppend:'새 줄  추가 내용'});
+  assert.equal(append.value,'새 줄  추가 내용');
+  assert.equal(second.querySelector('textarea').value,'새 줄  추가 내용');assert.deepEqual(row,before);
   append.value='';await append.dispatch('input');assert.equal(h.drafts.size,0);
+});
+
+test('notes join the source and edits with two spaces per break without modifying the source',()=>{
+  const row={...fixture(),applicationRemarks:'가\r\n나\r다',notes:'라\n\n마\u2028바\u2029사'};
+  const h=harness({row}),grid=h.render('notes',true);
+  const original=grid.querySelector('.notion-original-notes');
+  assert.equal(original.textContent,'가  나  다  라    마  바  사');
+  assert.equal(original.title,original.textContent);
+  assert.equal(row.applicationRemarks,'가\r\n나\r다');
+  row.notes='가  나  다';h.editors.refresh(row);
+  assert.equal(original.textContent,'가  나  다');
 });
 
 test('append-only notes hold every intermediate value and clear all inputs only after one submission',async()=>{
