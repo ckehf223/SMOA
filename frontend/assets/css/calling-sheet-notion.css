@@ -426,6 +426,11 @@ html .shell-body .calling-sheet-notion .calling-sheet-grid .smoa-date-control > 
 .calling-sheet-notion .notion-cell-footer { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:6px; margin-top:8px; }
 .calling-sheet-notion .notion-cell-footer > :first-child:not(:last-child) { margin-inline-end:auto; }
 .calling-sheet-notion .notion-notes-append { display:grid; min-width:0; max-width:100%; gap:4px; }
+.calling-sheet-notion .calling-sheet-grid .notion-notes-append {
+  gap: 2px;
+  min-block-size: var(--sheet-control-height);
+  align-content: center;
+}
 .calling-sheet-notion .notion-original-notes {
   min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; line-height:1.5;
 }
@@ -440,15 +445,16 @@ html .shell-body .calling-sheet-notion .calling-sheet-grid .smoa-date-control > 
   white-space:pre-wrap; overflow-wrap:anywhere; word-break:break-word; overflow:hidden; resize:none; field-sizing:content;
 }
 .calling-sheet-module.calling-sheet-notion .calling-sheet-grid textarea.notion-cell-textarea {
-  min-height:42px; font-size:12px; border-color:transparent; padding:3px 2px;
+  min-height:26px; font-size:12px; border-color:transparent; padding:3px 2px;
 }
 .calling-sheet-module.calling-sheet-notion .calling-sheet-grid textarea.notion-note-add {
   max-block-size:calc(4.5em + 8px); overflow:auto;
 }
 .calling-sheet-module.calling-sheet-notion textarea.notion-cell-textarea:is(:hover,:focus) { border-color:var(--notion-control-line); background:var(--panel); }
 .calling-sheet-notion textarea.notion-note-add::placeholder { color:var(--muted); opacity:.85; }
-.calling-sheet-notion .calling-sheet-grid [data-label="만픽 정보"] { vertical-align:top; }
-.calling-sheet-notion .calling-sheet-grid [data-label="만픽 정보"] .calling-sheet-cell { width:100%; height:100%; }
+.calling-sheet-notion .calling-sheet-grid [data-label="만픽 정보"] .calling-sheet-cell {
+  display:grid; align-content:center; min-block-size:var(--sheet-control-height);
+}
 .calling-sheet-notion .notion-all-fields-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .calling-sheet-notion .notion-all-fields-grid > .field { min-width:0; margin:0; }
 .calling-sheet-notion .notion-all-fields-grid > .field:has(.notion-notes-append,textarea) { grid-column:1 / -1; }
@@ -632,6 +638,7 @@ html .shell-body .calling-sheet-module.calling-sheet-notion dialog.calling-ancho
   .calling-sheet-notion .notion-periods { flex-wrap: wrap; }
   .calling-sheet-notion .calling-sheet-scroll { max-block-size: 72dvh; }
   .calling-sheet-module.calling-sheet-notion .calling-sheet-grid tbody .btn { min-height: 32px; }
+  .calling-sheet-module.calling-sheet-notion .calling-sheet-grid textarea.notion-cell-textarea { min-height:36px; }
   .calling-sheet-module.calling-sheet-notion .calling-sheet-grid .btn[data-calling-round],
   .calling-sheet-module.calling-sheet-notion .calling-sheet-grid .calling-sheet-round-result > .btn,
   .calling-sheet-module.calling-sheet-notion .calling-sheet-grid .notion-result-history { min-height:36px; height:36px; }

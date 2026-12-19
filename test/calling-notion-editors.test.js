@@ -233,6 +233,8 @@ test('an IME completion following blur releases only the final note',async()=>{
 
 test('manpik information is a multiline textarea with a live hover preview and no replacement of notes',async()=>{
   const h=harness(),control=h.render('manpikInfo',true);
+  assert.equal(control.getAttribute('rows'),'1');
+  assert.equal(h.render('manpikInfo').getAttribute('rows'),'2');
   assert.equal(control.tagName,'TEXTAREA');assert.equal(control.value,'첫째 줄\n둘째 줄');assert.equal(control.title,control.value);
   control.value='수정 첫째 줄\n수정 둘째 줄\n추가 줄';await control.dispatch('input');
   assert.deepEqual(h.drafts.get('42').fields,{manpikInfo:control.value});assert.equal(control.title,control.value);

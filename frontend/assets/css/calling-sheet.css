@@ -1,4 +1,23 @@
-.calling-sheet-module { min-width: 0; }
+/* Screen density controls row spacing. The sheet's own size setting still controls column widths. */
+.calling-sheet-module {
+  min-width: 0;
+  --sheet-row-pad: 3px;
+  --sheet-control-height: 34px;
+  --sheet-list-pad: 9px;
+  --sheet-list-gap: 4px;
+}
+:root[data-density="compact"] .calling-sheet-module {
+  --sheet-row-pad: 1px;
+  --sheet-control-height: 30px;
+  --sheet-list-pad: 6px;
+  --sheet-list-gap: 2px;
+}
+:root[data-density="spacious"] .calling-sheet-module {
+  --sheet-row-pad: 4px;
+  --sheet-control-height: 38px;
+  --sheet-list-pad: 11px;
+  --sheet-list-gap: 5px;
+}
 .calling-sheet-views .calling-sheet-view-tabs { flex-wrap:wrap; overflow:visible; }
 .calling-sheet-module .calling-sheet-filters { display:flex; flex-direction:column; align-items:stretch; gap:12px; }
 .calling-sheet-filter-options { display:flex; flex-direction:column; gap:12px; min-width:0; }
@@ -138,6 +157,15 @@
   padding: 5px 6px;
   background-color: var(--panel);
 }
+:root .calling-sheet-module .calling-sheet-grid > tbody > tr[data-sheet-row-id] > :is(th,td) {
+  padding-block: var(--sheet-row-pad);
+}
+.calling-sheet-module:not(.calling-sheet-notion) .calling-sheet-grid .smoa-date-control {
+  --display-control-height: var(--sheet-control-height);
+}
+html .shell-body .calling-sheet-module .calling-sheet-grid .smoa-date-control > input.smoa-date-text {
+  padding-block: 3px;
+}
 .calling-sheet-module .calling-sheet-scroll > .calling-sheet-grid > tbody > tr { background-color: var(--panel); }
 .calling-sheet-module .calling-sheet-grid > :is(thead, tbody) > tr > [data-grid-sticky] {
   position: sticky !important;
@@ -178,8 +206,12 @@
 .calling-sheet-module .calling-sheet-notes-input { resize: none; }
 .calling-sheet-grid textarea.calling-sheet-inline-input {
   display: block;
-  min-block-size: 42px;
+  min-block-size: var(--sheet-control-height);
   max-block-size: 9rem;
+}
+.calling-sheet-grid textarea.calling-sheet-notes-input:not(:focus) {
+  block-size: var(--sheet-control-height);
+  overflow: auto;
 }
 .calling-sheet-grid .calling-sheet-inline-input:focus { outline: 2px solid var(--primary); outline-offset: -2px; }
 .calling-sheet-grid td[data-width="round"] .btn.small { padding: 3px 6px; }
@@ -318,8 +350,14 @@
   .calling-sheet-module :is(input, select, textarea) { font-size: 16px; }
   .calling-sheet-target-button { min-height: 44px; }
   .calling-sheet-module .calling-sheet-scroll { max-block-size: min(79.5dvh, 42rem); }
-  .calling-sheet-module .calling-sheet-grid > tbody > tr > :is(th, td) { padding-block: 3px; }
   .calling-sheet-grid .calling-sheet-inline-input { min-height: 44px; }
+}
+
+@media (max-width:760px) {
+  .calling-sheet-module:not(.calling-sheet-notion) .calling-sheet-grid { --sheet-control-height: 44px; }
+  :root .calling-sheet-module .calling-sheet-grid > tbody > tr[data-sheet-row-id] > :is(th,td) {
+    padding-block: max(1px, calc(var(--sheet-row-pad) - 1px));
+  }
 }
 
 .calling-sheet-scroll-hint { display: none; }
@@ -411,10 +449,22 @@
   .calling-sheet-grid-actions .btn { min-height: 44px; }
 }
 /* Latest result and its history action stay inside even a resized worksheet column. */
-.calling-sheet-grid .calling-sheet-latest-result { display:grid; grid-template-columns:minmax(0,1fr); gap:4px; justify-items:center; inline-size:100%; min-width:0; max-inline-size:100%; box-sizing:border-box; text-align:center; }
-.calling-sheet-grid .calling-sheet-latest-result > strong { display:block; inline-size:100%; min-width:0; max-inline-size:100%; white-space:pre-wrap; overflow-wrap:anywhere; }
+.calling-sheet-grid .calling-sheet-latest-result {
+  grid-template-columns: minmax(0,1fr) fit-content(55%);
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  text-align: center;
+}
+.calling-sheet-grid .calling-sheet-latest-result > strong { min-width:0; word-break:keep-all; }
 .calling-sheet-grid .calling-sheet-latest-result > small { display:none; }
-.calling-sheet-module .calling-sheet-grid tbody .calling-sheet-latest-result > .btn { justify-self:center; min-width:0; max-inline-size:100%; box-sizing:border-box; margin:0; white-space:normal; overflow-wrap:anywhere; }
+.calling-sheet-module .calling-sheet-grid tbody .calling-sheet-latest-result > .btn {
+  min-width:0; max-inline-size:100%; box-sizing:border-box; margin:0;
+  white-space:normal; overflow-wrap:anywhere; word-break:keep-all;
+}
+.calling-sheet-module[data-calling-density="compact"] .calling-sheet-grid .calling-sheet-latest-result > .btn {
+  padding:2px 4px; line-height:1.25;
+}
 /* Assignment and the per-round outcome retain their compact row layout. */
 .calling-sheet-grid .calling-sheet-round-result { display: flex; flex-wrap: nowrap; align-items: center; gap: 6px; text-align: center; }
 .calling-sheet-grid .calling-sheet-round-result > .btn { flex: 1 1 0; display: inline-flex; justify-content: center; width: auto; min-width: 0; margin: 0; white-space: nowrap; }
@@ -453,7 +503,7 @@
 /* Mobile calling is a work list. Fields belong to the selected person's workspace. */
 .calling-work-list { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr)); }
 .calling-work-item { min-width:0; border-top:1px solid var(--line); }
-.calling-work-row { display:grid; gap:6px; width:100%; padding:14px 16px; border:0; border-radius:0; background:transparent; color:var(--text); font:inherit; text-align:left; cursor:pointer; }
+.calling-work-row { display:grid; gap:var(--sheet-list-gap); width:100%; padding:var(--sheet-list-pad) 16px; border:0; border-radius:0; background:transparent; color:var(--text); font:inherit; text-align:left; cursor:pointer; }
 .calling-work-row:hover { background:var(--design-rate-tint); }
 .calling-work-row:focus-visible { outline:2px solid var(--primary); outline-offset:-3px; }
 .calling-work-row.is-dirty { box-shadow:inset 3px 0 var(--primary); }
@@ -551,7 +601,7 @@
   .calling-sheet-list-summary h3 { font-size:13px; }
   .calling-sheet-list-summary .table-title-count { padding:0; font-size:12px; background:transparent; }
   .calling-sheet-list-summary .calling-sheet-list-actions { margin:0 0 0 auto; }
-  .calling-work-row { padding:12px; gap:5px; }
+  .calling-work-row { padding-inline:12px; }
   .calling-work-list { grid-template-columns:minmax(0,1fr); }
   .calling-sheet-mobile-savebar:not([hidden]) { position:fixed; z-index:8; inset-inline:12px; bottom:calc(12px + env(safe-area-inset-bottom)); display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 12px; border:1px solid var(--primary); border-radius:12px; background:var(--panel); box-shadow:0 6px 24px #0002; }
   .calling-sheet-mobile-savebar small { font-size:12px; font-weight:650; color:var(--primary); }

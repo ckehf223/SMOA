@@ -92,7 +92,7 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
     }
     changed(row,draft,{mode,keys});refresh(row);return true;
   }
-  function makeControl(row,key){
+  function makeControl(row,key,gridCell=false){
     const {label,max}=fields.get(key),current=value(row,key);
     let control;
     if(key==='district'){
@@ -108,7 +108,7 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
       control=select(choices,selected);
       for(const option of control.options||[])if(option.value==='__existing__'||id&&option.value===id&&!(opts.accounts||[]).some(account=>account.id===id))option.disabled=true;
     }else control=h(key==='manpikInfo'?'textarea':'input',{type:key==='phone'?'tel':key==='manpikConfirmedAt'?'date':'text',
-      class:key==='manpikInfo'?'notion-cell-textarea':'',rows:key==='manpikInfo'?2:null,maxlength:max,
+      class:key==='manpikInfo'?'notion-cell-textarea':'',rows:key==='manpikInfo'?(gridCell?1:2):null,maxlength:max,
       value:key==='manpikConfirmedAt'?text(current).slice(0,10):text(current),autocomplete:'off',
       required:key==='targetName',wrap:key==='manpikInfo'?'soft':null});
     control.setAttribute('aria-label',row.targetName+' '+label);
@@ -260,7 +260,7 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
       });
     }
     if(!gridCell||key==='manpikInfo'){
-      const control=makeControl(row,key);
+      const control=makeControl(row,key,gridCell);
       bindInline(row,key,control);
       if(key==='manpikInfo'){control.title=control.value;requestAnimationFrame(()=>grow(control));}
       return watch(row,control,()=>{
