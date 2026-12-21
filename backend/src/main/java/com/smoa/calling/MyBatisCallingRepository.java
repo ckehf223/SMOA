@@ -48,8 +48,7 @@ class MyBatisCallingRepository implements CallingRepository {
         if (ids.isEmpty()) return List.of();
         var params = scope(dataScope);
         params.put("sheetIds", ids);
-        return mapper.selectSheetCalls(params).stream().map(r -> new SheetCall(((Number)r.get("sheetId")).longValue(),
-                row(r), value(r, "actorId"), value(r, "callerEmployeeId"))).toList();
+        return mapper.selectSheetCalls(params).stream().map(r -> new SheetCall(((Number)r.get("sheetId")).longValue(), row(r))).toList();
     }
 
     @Override public Optional<SheetLink> requestReceipt(String requestId) {

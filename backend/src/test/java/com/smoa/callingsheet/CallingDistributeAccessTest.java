@@ -75,16 +75,17 @@ class CallingDistributeAccessTest extends ApiTestBase {
         assertThat(caller.json(caller.get(BASE + "/worksheet?q=" + tag)).path("items").get(0).path("attemptCount").asInt()).isEqualTo(1);
     }
 
-    @Test void callerCanCorrectTheirResultWithoutReplacingTheAssignmentOrAnotherAccountsRecord() throws Exception {
+    @Test void writersCanCorrectAnotherAccountsResultAndResetOnlyTheLatestCallInScope() throws Exception {
         var admin = loggedInAdmin();
         var pkg = createPackage("가상 배분 정정", perms("callingDistribute", rw()), org("R1", "D1"));
         var caller = loggedIn(createAccount(pkg));
         var other = loggedIn(createAccount(pkg));
         var viewer = loggedIn(createAccount(createPackage("가상 배분 읽기", perms("callingDistribute", ro()), org("R1","D1"))));
+        var outside = loggedIn(createAccount(createPackage("가상 다른 구역 정정", perms("callingDistribute", rw()), org("R2","D1"))));
         var mine = create(admin, "가상 정정 대상", "R1");
         var assigned = admin.json(admin.post(NOTION + "/items/batch", assignment(mine))).path("items").get(0);
         var attempt = attempt("create");
-        attempt.put("caller", assigned.at("/rounds/0/callerName").asText());
+        attempt.put("caller", "가상 원래 통화자");
         attempt.put("details", Map.of("preferredPlace","가상역","schoolWork","학교","mbti","ISFP","meetingDate","2026-12-24","meetingTime","17:30"));
         String query = BASE + "/worksheet?q=" + tag, path = BASE + "/results/change";
         caller.post(BASE + "/results", Map.of("items",List.of(Map.of("id",assigned.get("id"),"rowVersion",assigned.get("rowVersion"),
@@ -93,7 +94,8 @@ class CallingDistributeAccessTest extends ApiTestBase {
         assertThat(row.at("/roundResults/1/details/meetingTime").asText()).isEqualTo("17:30");
         assertThat(row.at("/roundResults/1/details/meetingDate").asText()).isEqualTo("2026-12-24");
         assertThat(row.at("/correctableRounds/0").asText()).isEqualTo("1");
-        assertThat(other.json(other.get(query)).at("/items/0/correctableRounds")).isEmpty();
+        assertThat(other.json(other.get(query)).at("/items/0/correctableRounds/0").asText()).isEqualTo("1");
+        assertThat(viewer.json(viewer.get(query)).at("/items/0").has("correctableRounds")).isFalse();
         var change = new LinkedHashMap<String,Object>();
         change.put("id",row.get("id")); change.put("rowVersion",row.get("rowVersion")); change.put("roundCode","1");
         change.put("action","edit"); change.put("callerEmployeeId","E-VIRT-1");
@@ -105,17 +107,18 @@ class CallingDistributeAccessTest extends ApiTestBase {
         caller.post(path,change).andExpect(status().isBadRequest());
         change.put("details",Map.of("preferredPlace","정문","schoolWork","대학원","mbti","INTP",
                 "meetingDate","2026-12-25","meetingTime","14:05"));
-        other.post(path,change).andExpect(status().isForbidden());
+        outside.post(path,change).andExpect(status().isNotFound());
         viewer.post(path,change).andExpect(status().isForbidden());
         change.put("callerEmployeeId","E-VIRT-2");
-        caller.post(path,change).andExpect(status().isForbidden());
+        other.post(path,change).andExpect(status().isConflict());
         change.put("callerEmployeeId","E-VIRT-1");
-        caller.post(path,change).andExpect(status().isOk());
+        other.post(path,change).andExpect(status().isOk());
         change.put("action","reset");
         caller.post(path,change).andExpect(status().isConflict());
         var after = caller.json(caller.get(query)).at("/items/0");
         assertThat(after.path("attemptCount").asInt()).isEqualTo(1);
         assertThat(after.at("/roundResults/1/id")).isEqualTo(row.at("/roundResults/1/id"));
+        assertThat(after.at("/roundResults/1/caller").asText()).isEqualTo("가상 원래 통화자");
         assertThat(after.at("/roundResults/1/date").asText()).isEqualTo("2026-12-17");
         assertThat(after.at("/roundResults/1/time").asText()).isEqualTo("15:00");
         assertThat(after.at("/roundResults/1/details/meetingTime").asText()).isEqualTo("14:05");
@@ -125,8 +128,9 @@ class CallingDistributeAccessTest extends ApiTestBase {
         change.put("rowVersion",after.get("rowVersion"));
         caller.post(path,change).andExpect(status().isConflict());
         change.put("callingVersion",after.at("/roundResults/1/rowVersion"));
-        other.post(path,change).andExpect(status().isForbidden());
-        caller.post(path,change).andExpect(status().isOk()).andExpect(jsonPath("$.resetCount").value(1));
+        viewer.post(path,change).andExpect(status().isForbidden());
+        outside.post(path,change).andExpect(status().isNotFound());
+        other.post(path,change).andExpect(status().isOk()).andExpect(jsonPath("$.resetCount").value(1));
         var reset = caller.json(caller.get(query)).at("/items/0");
         assertThat(reset.path("rounds")).isEqualTo(row.path("rounds"));
         assertThat(reset.path("roundResults")).isEmpty();

@@ -40,8 +40,7 @@
     </select>
 
     <select id="selectSheetCalls" resultType="map">
-        SELECT L.SHEET_ID AS sheetId, L.ACTOR_ID AS actorId, CAST(c.CALL_EMPL_ID AS CHAR) AS callerEmployeeId,
-               <include refid="recordColumns"/>
+        SELECT L.SHEET_ID AS sheetId, <include refid="recordColumns"/>
           FROM CALLING_SHEET_CALL L JOIN CALLING c ON c.CALL_ID = L.CALL_ID
           JOIN CALLING_SHEET S ON S.SHEET_ID = L.SHEET_ID
          WHERE L.SHEET_ID IN <foreach collection="sheetIds" item="id" open="(" separator="," close=")">#{id}</foreach>

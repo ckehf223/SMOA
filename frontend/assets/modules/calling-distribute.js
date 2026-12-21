@@ -63,7 +63,7 @@ export async function mount(ctx) {
     return { items, total: items.length, truncated: true };
   }
   // ---------------- 내 콜링 ----------------
-  // 노션 데이터베이스처럼: 위에 내 이름·진행률, 보기 탭(전체·미진행·완료), 기간·이름 도구, 표, 아래 페이지 번호.
+  // 노션 데이터베이스처럼: 위에 콜링자·진행률, 보기 탭(전체·미진행·완료), 기간·이름 도구, 표, 아래 페이지 번호.
   async function mineTab(host) {
     let me = load().me || null;
     const stored = load();
@@ -89,7 +89,7 @@ const PER_PAGE = 10;
       h('label', { class: 'cd-name-search' }, h('span', { class: 'cd-search-icon', 'aria-hidden': 'true', text: '⌕' }), name),
       quickBar,
       h('button', { type: 'button', class: 'btn small cd-message-btn', text: '문자로 내려받기', onclick: () => {
-        if (!me) return toast('내 이름을 먼저 골라 주세요.', 'error');
+        if (!me) return toast('콜링자를 먼저 골라 주세요.', 'error');
         const list = [...tasks].sort((a, b) => String(a.row.foundDate || '').localeCompare(String(b.row.foundDate || '')));
         const text = list.length ? callingMessage({ callerName: me.name, withResults: true, entries: list.map(x => ({ roundCode: x.task.roundCode,
           district: districtName(x.row), introducer: x.row.introducerName, target: x.row.targetName,
@@ -123,12 +123,12 @@ const PER_PAGE = 10;
     from.addEventListener('change', search);
     to.addEventListener('change', search);
     function renderHead(pct = null, done = 0, total = 0) {
-      const who = h('button', { type: 'button', class: 'cd-me-name', 'aria-label': me ? `${me.name} · 내 이름 바꾸기` : '내 이름 선택',
-        onclick: e => pickMember({ title: '내 이름 선택', trigger: e.currentTarget, selected: me?.id || '', onSelect: row => {
+      const who = h('button', { type: 'button', class: 'cd-me-name', 'aria-label': me ? `${me.name} · 콜링자 바꾸기` : '콜링자 선택',
+        onclick: e => pickMember({ title: '콜링자 선택', trigger: e.currentTarget, selected: me?.id || '', onSelect: row => {
           if (!row?.id) return; me = { id: row.id, name: row.name }; save({ me }); page = 1; renderHead(); render();
         } }) },
         h('span', { class: 'cd-avatar', 'aria-hidden': 'true', text: me ? me.name.slice(0, 1) : '?' }),
-        h('span', { text: me ? me.name : '내 이름 선택' }), h('span', { class: 'cd-caret', 'aria-hidden': 'true', text: '▾' }));
+        h('span', { text: me ? me.name : '콜링자 선택' }), h('span', { class: 'cd-caret', 'aria-hidden': 'true', text: '▾' }));
       clear(head).append(...[who, pct == null ? null : h('div', { class: 'cd-rate' },
         h('span', { class: 'cd-rate-text' }, h('strong', { text: `${pct}%` }), h('small', { text: ` 완료 ${done} / ${total}` })),
         progressBar(pct, true))].filter(Boolean));
@@ -138,7 +138,7 @@ const PER_PAGE = 10;
     async function render() {
       const token = ++request;
       markQuick();
-      if (!me) { renderHead(); clear(tabs); clear(box).append(h('div', { class: 'cd-empty' }, h('strong', { text: '내 이름을 먼저 골라 주세요' }), h('span', { text: '나에게 배분된 콜링이 보입니다. 이 기기에 기억됩니다.' }))); return; }
+      if (!me) { renderHead(); clear(tabs); clear(box).append(h('div', { class: 'cd-empty' }, h('strong', { text: '콜링자를 먼저 골라 주세요' }), h('span', { text: '선택한 콜링자의 배분 내역이 보입니다. 선택한 이름은 이 기기에 저장됩니다.' }))); return; }
       tasks = []; shown = [];
       clear(box).append(h('div', { class: 'cd-empty', text: '내 콜링을 불러오는 중입니다.' }));
       let data;
@@ -186,7 +186,7 @@ const PER_PAGE = 10;
             h('td', { class: 'cd-c-introducer', text: x.row.introducerName || '' }),
             h('td', { class: 'cd-c-result' }, result(x), canCorrect(x) ? h('span', { class: 'cd-edit-result', text: '결과 수정' }) : null),
             h('td', { class: 'cd-meta-line', 'aria-hidden': 'true', text: [x.row.ageText, x.row.residence, districtName(x.row), x.row.introducerName].filter(Boolean).join(' · ') })); }))))
-          : h('div', { class: 'cd-empty', text: term ? '이름이 맞는 대상이 없습니다.' : view === 'all' ? '이 기간에 나에게 배분된 콜링이 없습니다.' : '해당하는 건이 없습니다.' }),
+          : h('div', { class: 'cd-empty', text: term ? '이름이 맞는 대상이 없습니다.' : view === 'all' ? '이 기간에 선택한 콜링자에게 배분된 건이 없습니다.' : '해당하는 건이 없습니다.' }),
         shown.length ? h('div', { class: 'cd-pager' },
           h('small', { class: 'cd-pager-count', text: `${shown.length}건 중 ${start + 1}–${Math.min(start + PER_PAGE, shown.length)}` }),
           tablePagination({ page, pages, controls: 'cd-mine-rows', label: '내 콜링 페이지', onPage: value => { page = value; draw(); } })) : null].filter(Boolean));
@@ -221,7 +221,9 @@ const PER_PAGE = 10;
           .filter(([, v]) => v).flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })])),
         history.length ? h('details', { class: 'cd-history' }, h('summary', { text: `이전 통화 ${history.length}건` }),
           h('ul', {}, history.map(r => h('li', { text: `${r.date} ${r.time || ''} · ${r.roundLabel} · ${r.caller} · ${r.result}${r.details?.meetingDate || r.details?.meetingTime ? ' · ' + ['만남', r.details.meetingDate, r.details.meetingTime].filter(Boolean).join(' ') : ''}${r.notes ? ` · ${r.notes}` : ''}` })))) : null,
-        readOnly && canRecord ? notice('info', '현재 계정으로 입력한 본인 배분 결과만 수정하거나 초기화할 수 있습니다.') : null,
+        readOnly && canRecord ? notice('info', existing?.migrated
+          ? '이관한 결과에는 연결된 통화 기록이 없습니다.'
+          : '이 차수에 수정할 통화 기록이 없습니다.') : null,
         h('h4', { class: 'cd-section' }, h('strong', { text: editing ? '결과 수정' : readOnly ? '통화 결과' : '이번 통화' }),
           existing ? [existing.date, existing.caller].filter(Boolean).join(' · ') : null),
         h('div', { class: 'cd-form-row' },
@@ -259,7 +261,8 @@ const PER_PAGE = 10;
         message.textContent = reset ? '초기화 중입니다…' : '저장 중입니다…';
         try {
           if (editing) {
-            await ctx.api.post(SHEET + '/results/change', { ...change, roundCode: code, callerEmployeeId: me.id,
+            const assignment = row.rounds.find(r => String(r.code) === code);
+            await ctx.api.post(SHEET + '/results/change', { ...change, roundCode: code, callerEmployeeId: assignment.callerEmployeeId,
               callingId: existing.id, callingVersion: existing.rowVersion, action: reset ? 'reset' : 'edit',
               ...(!reset && fields) });
           } else {

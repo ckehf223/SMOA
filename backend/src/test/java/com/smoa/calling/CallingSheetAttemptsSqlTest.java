@@ -33,7 +33,8 @@ class CallingSheetAttemptsSqlTest {
         statements.put("filteredSheets",statement(config,"com.smoa.callingsheet.persistence.CallingSheetMapper.selectSheets",filtered));
         String sql=((Map<?,?>)statements.get("selectSheetCalls")).get("sql").toString();
         assertThat(sql).contains("CALLING_SHEET_CALL","S.ORG_MSTR_CODE = ?","c.ORG_MSTR_CODE = ?",
-                "L.ACTOR_ID AS actorId", "c.CALL_EMPL_ID AS CHAR) AS callerEmployeeId");
+                "c.ORG_CODE <=> S.ORG_CODE", "c.CALL_EMPL_NAME_HAN AS caller")
+                .doesNotContain("L.ACTOR_ID", "AS callerEmployeeId");
         assertThat(((Map<?,?>)statements.get("selectSheets")).get("sql").toString())
                 .contains("RPAD(NULLIF(C.CALL_TIME, ''), 6, '0') DESC", "C.CALL_ID DESC",
                         "$.f._manualCallResult.v", "$.f._manualCallResult.calls.\"", "A.ROW_VERSION AS CHAR");

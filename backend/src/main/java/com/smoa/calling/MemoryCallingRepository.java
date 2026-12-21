@@ -40,7 +40,7 @@ class MemoryCallingRepository implements CallingRepository {
     @Override
     public List<SheetCall> sheetCalls(DataScope scope, List<Long> ids) {
         return sheetLinks.values().stream().filter(link -> ids.contains(link.sheetId()))
-                .flatMap(link -> find(scope, link.callingId()).stream().map(row -> new SheetCall(link.sheetId(), row, link.actorId(), null))).toList();
+                .flatMap(link -> find(scope, link.callingId()).stream().map(row -> new SheetCall(link.sheetId(), row))).toList();
     }
 
     @Override public Optional<SheetLink> requestReceipt(String id) { return Optional.ofNullable(receipts.get(id)); }
