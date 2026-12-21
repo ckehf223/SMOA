@@ -4,12 +4,12 @@ import { showCallingPopover } from './calling-popover.js';
 import { callingSheetApiBase } from './calling-sheet-api.js';
 
 const KEYS = new Set(['targetName','phone','callStatus','callResult','district','introducerName','foundDate',
-  'manpikConfirmedAt','assignedUserName','sexCode','ageText','residence','preferredPlace']);
+  'manpikConfirmedAt','sexCode','ageText','residence','preferredPlace']);
 const btn = (text, action, cls='btn small') => h('button',{type:'button',class:cls,text,onclick:action});
 const propertyIcons = {
   callStatus:'sum', foundDate:'calendar', callResult:'enumChoice', targetName:'file', district:'sum',
   sexCode:'enumChoice', ageText:'number', preferredPlace:'enumChoice', consultTopic:'enumChoice',
-  manpikConfirmedAt:'calendar', assignedUserName:'people',
+  manpikConfirmedAt:'calendar',
 };
 
 export function createColumnFilters({ctx,root,getQuery,onChange,labelValue,initial,notion=false,defaultSearch=()=>''}) {

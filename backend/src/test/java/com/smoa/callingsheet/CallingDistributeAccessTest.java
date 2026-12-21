@@ -128,11 +128,58 @@ class CallingDistributeAccessTest extends ApiTestBase {
                 "rowVersion", assigned.path("rowVersion").asLong(), "attempts", List.of(attempt("create")))))).andExpect(status().isOk());
     }
 
+    private static Map<String,Object> change(JsonNode row, String code, String member) {
+        var item = new LinkedHashMap<String,Object>();
+        item.put("id", row.path("id").asText()); item.put("rowVersion", row.path("rowVersion").asLong());
+        item.put("code", code); item.put("roundRevisions", row.has("roundRevisions") ? row.get("roundRevisions") : Map.of());
+        if (member == null) item.put("remove", true); else item.put("callerEmployeeId", member);
+        return item;
+    }
+
+    @Test void assignmentManagementRetainsHistoryAndProtectsCompletedRoundsAndOtherDistricts() throws Exception {
+        var admin = loggedInAdmin();
+        var lead = loggedIn(createAccount(createPackage("가상 내역", perms("callingAssign", rw()), org("R1","D1"))));
+        String path = ASSIGN + "/assignments";
+        var target = create(admin, "가상 내역 확인", "R1");
+        var other = create(admin, "가상 다른 구역", "R2");
+        String id = target.path("id").asText(), item = ASSIGN + "/items/" + id + "/worksheet";
+        lead.post(path, Map.of("items", List.of(change(target,"1","E-VIRT-1"), change(other,"1","E-VIRT-1"))))
+                .andExpect(status().isNotFound());
+        lead.post(path, Map.of("items", List.of(change(target,"1","E-VIRT-1")))).andExpect(status().isOk());
+        var row = lead.json(lead.get(item)).path("item");
+        assertThat(row.path("rounds").get(0).path("assignedAt").asText()).endsWith("Z");
+        var call = attempt("create"); call.put("result","거절"); call.put("notes","첫 통화 메모");
+        lead.post(ASSIGN + "/items/with-results", Map.of("items", List.of(Map.of("id",id,
+                "rowVersion",row.path("rowVersion").asLong(),"attempts",List.of(call))))).andExpect(status().isOk());
+        lead.post(path, Map.of("items", List.of(change(row,"1",null)))).andExpect(status().isConflict());
+        row = lead.json(lead.get(item)).path("item");
+        assertThat(row.path("roundNotes").get(0).path("notes").asText()).isEqualTo("첫 통화 메모");
+        lead.post(path, Map.of("items", List.of(change(row,"1","E-VIRT-1")))).andExpect(status().isConflict());
+        admin.patch(NOTION + "/items/" + id, Map.of("rowVersion",row.path("rowVersion").asLong(),"callResult","부재"))
+                .andExpect(status().isOk());
+        row = lead.json(lead.get(item)).path("item");
+        assertThat(row.path("callResult").asText()).isEqualTo("부재");
+        assertThat(row.at("/roundResults/1/result").asText()).isEqualTo("거절");
+        lead.post(path, Map.of("items", List.of(change(row,"2","E-VIRT-1")))).andExpect(status().isOk());
+        row = lead.json(lead.get(item)).path("item");
+        var stale = change(row,"2",null); stale.put("roundRevisions", Map.of());
+        lead.post(path, Map.of("items", List.of(stale))).andExpect(status().isConflict());
+        lead.post(path, Map.of("items", List.of(change(row,"2",null)))).andExpect(status().isOk());
+        String today = lead.json(lead.get(ASSIGN + "/options")).path("today").asText();
+        var rows = lead.json(lead.get(path + "?assignedFrom=" + today + "&assignedTo=" + today).andExpect(status().isOk())).path("items");
+        var saved = java.util.stream.StreamSupport.stream(rows.spliterator(),false).filter(r -> id.equals(r.path("id").asText())).findFirst().orElseThrow();
+        assertThat(saved.path("rounds")).hasSize(1);
+        assertThat(saved.at("/archived/0/code").asText()).isEqualTo("2");
+        assertThat(saved.has("phone")).isFalse();
+        assertThat(lead.json(lead.get(item)).at("/item/roundResults/1/notes").asText()).isEqualTo("첫 통화 메모");
+    }
+
     @Test void readOnlyAssignMenuCannotAssign() throws Exception {
         var admin = loggedInAdmin();
         var viewer = loggedIn(createAccount(createPackage("가상 팀장 조회", perms("callingAssign", ro()), org("R1", "D1"))));
         var row = create(admin, "가상 팀장 조회 대상", "R1");
         viewer.get(ASSIGN + "/options").andExpect(jsonPath("$.canWrite").value(false));
+        viewer.post(ASSIGN + "/assignments", Map.of("items", List.of(change(row,"1","E-VIRT-1")))).andExpect(status().isForbidden());
         viewer.post(ASSIGN + "/items/batch", assignment(row)).andExpect(status().isForbidden());
         viewer.put(ASSIGN + "/notion/views", Map.of()).andExpect(status().isForbidden());
     }

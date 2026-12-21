@@ -306,6 +306,20 @@ class CallingSheetSqlContractTest {
             assertThat(normalized(sql(statement,params))).contains("CASE WHEN S.APPLICATION_ID IS NOT NULL", "YEAR(COALESCE(S.APPLIED_DTTM, UTC_TIMESTAMP()) + INTERVAL 9 HOUR) - CAST(LEFT(S.BIRTH_DATE, 4) AS UNSIGNED) + 1", "ELSE TIMESTAMPDIFF");
     }
 
+    @Test void onlyAssignmentHistoryAlsoMatchesArchivedPeriodsWithinTheScopedQuery() {
+        var params = new HashMap<String,Object>();
+        params.put("scopeUnassigned", true); params.put("districts", List.of());
+        params.put("offset", 0); params.put("limit", 200);
+        for (String id : List.of("selectSheets", "countSheets")) {
+            params.put("f", Map.of("assignmentActive", true, "assignmentHistory", true, "assignedFrom", "2026-12-19T15:00:00",
+                    "assignedUntil", "2026-12-20T15:00:00", "historyFrom", "2026-12-19T15:00:00Z", "historyUntil", "2026-12-20T15:00:00Z"));
+            assertThat(normalized(sql(id,params))).contains("CALLING_ASSIGN M", "_assignmentHistory[*]",
+                    "PREV_ASSIGN.started >= ?", "PREV_ASSIGN.ended < ?", "_dailyDeletion");
+            params.put("f", Map.of("assignmentActive", true, "callerEmployeeId", "77"));
+            assertThat(normalized(sql(id,params))).doesNotContain("_assignmentHistory");
+        }
+    }
+
     @Test void assignmentAndIndependentNamesApplyToAllResultShapes() {
         var params=new HashMap<String,Object>();params.put("scopeUnassigned",true);params.put("districts",List.of());
         params.put("limit",25);params.put("offset",0);params.put("column",Map.of("key","targetName"));

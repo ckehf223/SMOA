@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  candidatePriority, chunk, classifyCandidate, countByPerson, distribute, isFinalResult, koreaDay, myTask, roundDone,
+  assignmentChange, assignmentEntries, previousNotes, candidatePriority, chunk, classifyCandidate, countByPerson, distribute, isFinalResult, koreaDay, myTask, roundDone,
 } from '../frontend/assets/modules/calling-distribute-model.js';
 
 const round = (code, name, id) => ({ code, callerName: name, callerEmployeeId: id });
@@ -98,4 +98,33 @@ test('배분 문자는 차수·구역별로 묶고 콜링자 문자에는 결과
   const withResults = callingMessage({ callerName: '가상콜러', entries, withResults: true });
   assert.match(withResults, /\n가상인도C\/가상대상3\/19\/부재\n가상인도C\/가상대상4\n/);
   assert.match(withResults, /\n가상인도B\/가상대상2\/20\/만픽\/만픽일 정보\n/);
+});
+
+test('종결 통화 이력은 보존하고 현재 결과가 부재이면 재배분한다. 5차 완료는 제외한다', () => {
+  for (const result of ['거절','다른 번호','차단']) {
+    const row = {callResult:result, rounds:[round('1','A','11')], roundResults:{1:{result}}};
+    assert.equal(classifyCandidate(row).reason,'excluded');
+    row.callResult = '부재'; assert.equal(classifyCandidate(row).roundCode,'2');
+    assert.equal(row.roundResults[1].result,result);
+    row.rounds.push(round('5','B','12')); row.roundMigrated={5:result};
+    assert.equal(classifyCandidate(row).reason,'excluded');
+  }
+});
+
+test('배분 후보 메모는 같은 차수의 여러 메모와 줄바꿈을 살리고 빈 값은 생략한다', () => {
+  const row = {roundNotes:[{code:'3',notes:'세 번째'}, {code:'2',notes:' '}, {code:'1',notes:'가\n나'}, {code:'1',notes:'앞선 기록'}]};
+  assert.deepEqual(previousNotes(row),[{label:'1차',notes:'가\n나'},{label:'1차',notes:'앞선 기록'},{label:'3차',notes:'세 번째'}]);
+  assert.deepEqual(previousNotes({roundResults:{'1':{notes:'기록'}}}),[{label:'1차',notes:'기록'}]);
+  assert.deepEqual(previousNotes({}),[]);
+});
+
+test('배분 내역은 콜링자가 같아도 한국 날짜와 차수별로 나누고, 회수 시 해당 차수만 보낸다', () => {
+  const assignedAt='2026-12-20T15:00:00Z', before='2026-12-20T14:59:59Z';
+  const row={id:'9',rowVersion:7,roundRevisions:{1:'rev'},rounds:[{...round('1','A','11'),assignedAt:before},
+    {...round('2','A','11'),assignedAt}],archived:[{code:'2',callerName:'B',assignedAt:before,endedAt:assignedAt,nextCaller:'A'},
+      {code:'2',callerName:'C',assignedAt:before,endedAt:assignedAt}],roundResults:{1:{result:'부재'}}};
+  assert.deepEqual(assignmentEntries([row],'2026-12-21','2026-12-21').map(x=>x.state),['pending','changed','reset']);
+  assert.equal(assignmentEntries([row],'2026-12-20','2026-12-20')[0].state,'done');
+  assert.deepEqual(assignmentChange(row,'2',null),{id:'9',rowVersion:7,roundRevisions:{1:'rev'},code:'2',remove:true});
+  assert.deepEqual(assignmentChange(row,'2','12'),{id:'9',rowVersion:7,roundRevisions:{1:'rev'},code:'2',callerEmployeeId:'12'});
 });

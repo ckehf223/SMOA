@@ -62,13 +62,13 @@ function harness({row=fixture(),canWrite=true,contactKeyAvailable=true}={}){
   return {root,row,drafts,editors,anchors,changes,pending,render:(key,gridCell=false)=>{const node=editors.render(row,key,{gridCell});root.append(node);return node;}};
 }
 
-test('cell patches preserve relationships and only append notes; found date and history are never writable',()=>{
+test('cell patches preserve relationships and replace sheet notes; found date and history are never writable',()=>{
   const row=fixture(),before=structuredClone(row);
   assert.deepEqual(notionCellPatch(row,'introducerName','수정 인도자'),{introducerName:'수정 인도자'});
   assert.deepEqual(notionCellPatch(row,'targetName','수정 대상자'),{targetName:'수정 대상자'});
-  assert.deepEqual(notionCellPatch(row,'notes','추가 메모'),{notesAppend:'추가 메모'});
+  assert.deepEqual(notionCellPatch(row,'notes','추가 메모'),{notes:'추가 메모'});
   assert.deepEqual(notionCellPatch(row,'district','R1\u001fD2'),{regionCode:'R1',districtCode:'D2'});
-  for(const key of ['callStatus','foundDate','history','applicationRemarks','targetId','introducerId'])assert.throws(()=>notionCellPatch(row,key,'수정'),/수정할 수 없는/);
+  for(const key of ['callStatus','foundDate','history','assignedUserName','applicationRemarks','targetId','introducerId'])assert.throws(()=>notionCellPatch(row,key,'수정'),/수정할 수 없는/);
   assert.deepEqual(row,before);
 });
 
@@ -88,17 +88,17 @@ test('every editable property has a cell editor and short cells keep the origina
   assert.equal(h.render('foundDate').tagName,'TIME');assert.equal(h.editors.commit(h.row,'foundDate','2026-01-01'),false);
 });
 
-test('status is read-only and follows assignments while owner and district edits preserve linked people',async()=>{
-  const h=harness(),status=h.render('callStatus'),owner=h.render('assignedUserName'),district=h.render('district');
+test('status is read-only and follows assignments while district edits preserve linked people',async()=>{
+  const h=harness(),status=h.render('callStatus'),district=h.render('district');
   assert.equal(status.tagName,'SPAN');assert.equal(status.textContent,'0차');
   assert.equal(h.editors.commit(h.row,'callStatus','5차'),false);
   assert.equal(notionEditableFields.some(([key])=>key==='callStatus'),false);
-  owner.value='A2';await owner.dispatch('change');
+  assert.equal(h.editors.commit(h.row,'assignedUserName','A2'),false);
   district.value='R1\u001fD2';await district.dispatch('change');
-  assert.deepEqual(h.drafts.get('42').fields,{assignedUserId:'A2',regionCode:'R1',districtCode:'D2'});
-  assert.equal(h.editors.display(h.row,'assignedUserName'),'새 담당');assert.equal(h.row.targetId,'T1');assert.equal(h.row.introducerId,'M1');
+  assert.deepEqual(h.drafts.get('42').fields,{regionCode:'R1',districtCode:'D2'});
+  assert.equal(h.row.assignedUserId,'A1');assert.equal(h.row.targetId,'T1');assert.equal(h.row.introducerId,'M1');
   assert.ok(!Object.hasOwn(h.drafts.get('42').fields,'assignedUserName'));
-  assert.deepEqual(h.changes,[{mode:'now',keys:['assignedUserId']},{mode:'now',keys:['regionCode','districtCode']}]);
+  assert.deepEqual(h.changes,[{mode:'now',keys:['regionCode','districtCode']}]);
   h.drafts.get('42').rounds.set('3',{code:'3',callerName:'3차 가상 담당'});
   h.editors.refresh(h.row);
   assert.equal(status.textContent,'3차');
@@ -127,24 +127,13 @@ test('gender, preferred place and topic use fixed option controls and acknowledg
   }
 });
 
-test('anchored owner and date commit on selection and retain a revert while an acknowledgement is outstanding',async()=>{
-  const h=harness(),trigger=h.render('assignedUserName',true);
-  await trigger.dispatch('click');
-  const owner=h.root.querySelector('select');
-  owner.value='A2';await owner.dispatch('change');
-  assert.equal(h.root.querySelector('dialog'),null);
-  assert.deepEqual(h.drafts.get('42').fields,{assignedUserId:'A2'});
-  h.pending.add('assignedUserId');
-  await trigger.dispatch('click');
-  const reverted=h.root.querySelector('select');
-  reverted.value='A1';await reverted.dispatch('change');
-  assert.deepEqual(h.drafts.get('42').fields,{assignedUserId:'A1'});
-  const date=h.render('manpikConfirmedAt',true);
+test('anchored date commits on selection',async()=>{
+  const h=harness(),date=h.render('manpikConfirmedAt',true);
   await date.dispatch('click');
   const input=h.root.querySelector('input');
   input.value='2026-12-18';await input.dispatch('input');await input.dispatch('change');
   assert.equal(h.drafts.get('42').fields.manpikConfirmedAt,'2026-12-18T00:00:00');
-  assert.deepEqual(h.changes,[{mode:'now',keys:['assignedUserId']},{mode:'now',keys:['assignedUserId']},{mode:'now',keys:['manpikConfirmedAt']}]);
+  assert.deepEqual(h.changes,[{mode:'now',keys:['manpikConfirmedAt']}]);
 });
 
 test('text holds Korean IME input, debounces after composition, and flushes once on blur',async()=>{
@@ -175,50 +164,35 @@ test('a popup edits through the queue, drops cancel after transmission, and does
   assert.match(trigger.textContent,/변경된 이름/);
 });
 
-test('opening and applying an unlinked existing owner does not silently clear it',async()=>{
-  const h=harness({row:{...fixture(),assignedUserId:null,assignedUserName:'이전 회차 담당'}});
-  const trigger=h.render('assignedUserName',true);await trigger.dispatch('click');
-  await h.root.querySelector('form').dispatch('submit');assert.equal(h.drafts.size,0);
-  h.editors.commit(h.row,'assignedUserName','');assert.deepEqual(h.drafts.get('42').fields,{assignedUserId:null});
-});
-
-test('legacy long notes and application remarks stay immutable while additions survive view changes',async()=>{
+test('long notes can be edited, cleared and reverted without rewriting the source',async()=>{
   const row={...fixture(),notes:'긴 원문'.repeat(800)},h=harness({row}),before=structuredClone(row);
-  const first=h.render('notes',true),second=h.render('notes'),append=first.querySelector('textarea');
-  assert.equal(append.value,'');assert.equal(append.getAttribute('maxlength'),'2000');
-  assert.ok(first.textContent.includes(row.notes));assert.ok(first.textContent.includes(row.applicationRemarks));
-  append.value='새 줄\n추가 내용';await append.dispatch('input');
-  assert.deepEqual(h.drafts.get('42').fields,{notesAppend:'새 줄  추가 내용'});
-  assert.equal(append.value,'새 줄  추가 내용');
-  assert.equal(second.querySelector('textarea').value,'새 줄  추가 내용');assert.deepEqual(row,before);
-  append.value='';await append.dispatch('input');assert.equal(h.drafts.size,0);
+  const first=h.render('notes',true),second=h.render('notes'),control=first.querySelector('textarea');
+  assert.equal(control.value,row.notes);assert.ok(control.maxLength>row.notes.length);
+  assert.equal(first.querySelector('.notion-original-notes').textContent,row.applicationRemarks);
+  control.value='새 줄\n수정 내용';await control.dispatch('input');
+  assert.deepEqual(h.drafts.get('42').fields,{notes:'새 줄  수정 내용'});
+  assert.equal(second.querySelector('textarea').value,'새 줄  수정 내용');assert.deepEqual(row,before);
+  control.value='';await control.dispatch('input');assert.deepEqual(h.drafts.get('42').fields,{notes:''});
+  control.value=row.notes;await control.dispatch('input');assert.equal(h.drafts.size,0);
 });
 
-test('notes join the source and edits with two spaces per break without modifying the source',()=>{
+test('read-only notes include source and memo with two spaces per break',()=>{
   const row={...fixture(),applicationRemarks:'가\r\n나\r다',notes:'라\n\n마\u2028바\u2029사'};
-  const h=harness({row}),grid=h.render('notes',true);
-  const original=grid.querySelector('.notion-original-notes');
-  assert.equal(original.textContent,'가  나  다  라    마  바  사');
-  assert.equal(original.title,original.textContent);
-  assert.equal(row.applicationRemarks,'가\r\n나\r다');
-  row.notes='가  나  다';h.editors.refresh(row);
-  assert.equal(original.textContent,'가  나  다');
+  const h=harness({row,canWrite:false}),grid=h.render('notes',true);
+  assert.equal(grid.querySelector('textarea'),null);
+  assert.equal(grid.querySelector('.notion-original-notes').textContent,'가  나  다  라    마  바  사');
 });
 
-test('append-only notes hold every intermediate value and clear all inputs only after one submission',async()=>{
+test('notes remain editable after submission and accept corrections during a save',async()=>{
   const h=harness(),grid=h.render('notes',true),details=h.render('notes'),control=grid.querySelector('textarea');
-  control.focus();control.value='추가';await control.dispatch('input');
-  control.value='추가 메모';await control.dispatch('input');
-  control.dispatchEvent({type:'keydown',key:'Enter',ctrlKey:true,preventDefault(){}});
-  await control.dispatch('blur');
-  assert.deepEqual(h.changes.map(item=>item.mode),['hold','hold','now']);
-  assert.deepEqual(h.changes.at(-1).keys,['notesAppend']);
-  h.pending.add('notesAppend');h.editors.refresh(h.row);
-  assert.ok(control.disabled);assert.ok(details.querySelector('textarea').disabled);
-  h.pending.clear();h.drafts.clear();h.row.notes+='\n추가 메모';h.editors.refresh(h.row);
-  assert.equal(control.disabled,false);assert.equal(control.value,'');
-  assert.equal(details.querySelector('textarea').value,'');
-  assert.match(grid.textContent,/원래 메모/);assert.match(details.textContent,/추가 메모/);
+  control.focus();control.value='첫 저장';await control.dispatch('input');await control.dispatch('blur');
+  assert.deepEqual(h.changes.map(item=>item.mode),['debounce','now']);
+  assert.deepEqual(h.changes.at(-1).keys,['notes']);
+  h.pending.add('notes');h.editors.refresh(h.row);assert.ok(!control.disabled);
+  control.value='재수정';await control.dispatch('input');h.row.notes='첫 저장';h.pending.clear();h.editors.refresh(h.row);
+  assert.equal(details.querySelector('textarea').value,'재수정');
+  h.drafts.clear();h.row.notes='재수정';h.editors.refresh(h.row);
+  assert.equal(control.value,'재수정');assert.equal(details.querySelector('textarea').value,'재수정');
 });
 
 test('an IME completion following blur releases only the final note',async()=>{
@@ -228,7 +202,7 @@ test('an IME completion following blur releases only the final note',async()=>{
   control.value='한글';await control.dispatch('compositionend');
   assert.equal(h.changes.at(-1).mode,'now');
   assert.equal(h.changes.filter(item=>item.mode==='now').length,1);
-  assert.equal(h.drafts.get('42').fields.notesAppend,'한글');
+  assert.equal(h.drafts.get('42').fields.notes,'한글');
 });
 
 test('manpik information is a multiline textarea with a live hover preview and no replacement of notes',async()=>{
@@ -267,15 +241,16 @@ test('phone clearing is explicit and sheet-local, and a draft can be restored to
   h.editors.commit(h.row,'introducerName','다른 이름');assert.equal(h.row.introducerId,'M1');
 });
 
-test('Notion mobile workspace exposes owner, status, protected date, and all normally hidden editable fields',()=>{
+test('Notion mobile workspace exposes status, protected date, and all normally hidden editable fields',()=>{
   const h=harness(),requested=[];
   const mobile=createCallingMobile({root:h.root,opts:{canWrite:true},rounds:[],districtName:()=> '1구역',notion:true,
     getDisplayRow:h.editors.displayRow,getDraft:row=>h.drafts.get(row.id),draftCount:()=>h.drafts.size,isSaving:()=>false,
     narrowScreen:{matches:true},getQuery:()=>({}),isFresh:()=>true,refresh:async()=>true,
     renderField:(key,row)=>{requested.push(key);return h.editors.render(row,key);},renderAssignment:()=>new ElementDouble('span'),saveRow:async()=>false});
   mobile.setRows([h.row]);mobile.show(h.row);
-  for(const key of ['callStatus','assignedUserName','targetName','phone','introducerName','district','foundDate','sexCode','ageText',
+  for(const key of ['callStatus','targetName','phone','introducerName','district','foundDate','sexCode','ageText',
     'residence','preferredPlace','consultTopic','manpikInfo','manpikConfirmedAt','notes'])assert.ok(requested.includes(key),key);
   const dialog=h.root.querySelector('dialog');assert.equal(dialog.querySelector('[data-notion-field="foundDate"]'),null);
-  assert.ok(dialog.querySelector('time'));assert.equal(dialog.querySelector('[data-notion-field="notesAppend"]').value,'');
+  assert.ok(!requested.includes("assignedUserName"));
+  assert.ok(dialog.querySelector('time'));assert.equal(dialog.querySelector('[data-notion-field="notes"]').value,'원래 메모  둘째 줄');
 });

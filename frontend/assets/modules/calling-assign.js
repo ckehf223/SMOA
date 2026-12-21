@@ -2,8 +2,9 @@ import { clear, errorMessage, h, notice, select, toast } from '../js/ui.js';
 import { mount as mountSheet } from './calling-sheet.js';
 import { openMemberPicker } from './member-picker.js';
 import {
-  callingMessage, candidatePriority, chunk, classifyCandidate, countByPerson, distribute, koreaDay, myTask,
+  assignmentChange, previousNotes, callingMessage, candidatePriority, chunk, classifyCandidate, countByPerson, distribute, koreaDay, myTask,
 } from './calling-distribute-model.js';
+import { openAssignmentHistory } from './calling-assignment-history.js';
 import { openMessageDialog } from './calling-message-dialog.js';
 
 // 콜링 배분하기(팀장): 콜링시트와 같은 보기·필터 화면에서 배분할 대상을 체크한 뒤,
@@ -26,7 +27,6 @@ const save = patch => { try { localStorage.setItem(STORE, JSON.stringify({ ...lo
 const btn = (text, onclick, cls = 'btn') => h('button', { type: 'button', class: cls, text, onclick });
 const params = values => new URLSearchParams(Object.entries(values).filter(([, v]) => v !== '' && v != null && v !== false));
 const label = code => `${code}차`;
-const statusText = value => !value || value === 'NEW' || value === '0차' ? '신규' : value;
 function progressBar(pct) {
   const fill = h('span');
   fill.style.width = `${pct}%`;
@@ -78,7 +78,7 @@ export async function mount(ctx) {
   async function saveRounds(changes) {
     let done = 0;
     try {
-      for (const part of chunk(changes, 100)) { await ctx.api.post(`${BASE}/items/batch`, { items: part }); done += part.length; }
+      for (const part of chunk(changes, 100)) { await ctx.api.post(`${BASE}/assignments`, { items: part }); done += part.length; }
     } catch (error) { error.saved = done; throw error; }
     return done;
   }
@@ -136,6 +136,7 @@ export async function mount(ctx) {
         h('span', { class: 'ca-title' }, h('strong', { text: '오늘 콜링자' }),
           h('small', { class: 'muted', text: '표에서 배분할 대상을 체크하세요. 상한을 비우면 남은 건이 적은 사람부터 고르게 나눕니다.' })),
         h('span', { class: 'ca-actions' },
+          btn('배분 내역', openHistory, 'btn small'),
           btn('진행 현황', openProgress, 'btn small'),
           h('button', { type: 'button', class: 'btn primary', disabled: !ready, onclick: openAssign,
             text: picked.size ? `선택한 ${picked.size}건 배분` : '표에서 대상을 체크하세요' }))),
@@ -149,7 +150,15 @@ export async function mount(ctx) {
   }
 
   // ---------------- 배분 (현재 보기·필터 결과) ----------------
+  async function openHistory() {
+    if (sheet && !await sheet.finishEdits()) return;
+    openAssignmentHistory({ root, today, members, canAssign, districtName, saveRounds,
+      fetchPage: query => ctx.api.get(BASE + '/assignments?' + params(query)),
+      refresh: () => { picked.clear(); sheet.reload(); refreshStatus(); } });
+  }
+
   async function openAssign() {
+    if (sheet && !await sheet.finishEdits()) return;
     if (!team().length) return toast('오늘 참여하는 콜링자를 먼저 추가하세요.', 'error');
     const state = { rows: [], selected: new Set(), showExcluded: false, reasonFilter: '', preview: null };
     const chips = h('div', { class: 'cd-chips' });
@@ -158,7 +167,7 @@ export async function mount(ctx) {
     const foot = h('div', { class: 'cd-sticky' });
     const dialog = h('dialog', { class: 'panel cd-dialog ca-dialog', onclose: () => dialog.remove() },
       h('header', { class: 'cd-dialog-head' }, h('div', {}, h('h3', { text: '배분하기' }),
-        h('small', { text: '표에서 체크한 대상을 나눕니다. 담당은 콜링시트의 해당 차수에 기록됩니다.' })),
+        h('small', { text: '표에서 체크한 대상을 나눕니다. 배분 후에는 배분 내역에서 변경하거나 초기화할 수 있습니다.' })),
         btn('닫기', () => dialog.close(), 'btn small cd-close')),
       chips, list, previewBox, foot);
     root.append(dialog);
@@ -168,7 +177,7 @@ export async function mount(ctx) {
       if (!status) status = await loadTeamStatus(team(), koreaDay(new Date(), -6)).catch(() => null);
       state.rows = [...picked.values()].map(row => { const info = classifyCandidate(row); return { row, info, priority: candidatePriority(row, info) }; })
         .sort((a, b) => a.priority - b.priority);
-      // 팀장이 직접 체크한 대상이므로 제외(5차 완료)만 빼고 모두 선택해 둔다.
+      // 종결 결과와 5차 완료 건은 표시하더라도 배분할 수 없다.
       state.selected = new Set(state.rows.filter(x => x.info.reason !== 'excluded').map(x => x.row.id));
       renderList();
     } catch (error) { clear(list).append(notice('error', errorMessage(error))); return; }
@@ -208,7 +217,9 @@ export async function mount(ctx) {
             h('span', { class: 'cd-row-text' },
               h('strong', { text: x.row.targetName || '(이름 없음)' }),
               h('small', { text: [districtName(x.row), x.row.introducerName && `인도 ${x.row.introducerName}`, x.row.foundDate && `찾기 ${x.row.foundDate}`].filter(Boolean).join(' · ') }),
-              h('small', { text: [statusText(x.row.callStatus), x.row.callResult && `결과 ${x.row.callResult}`, x.info.why || x.info.previousCaller && `이전 ${x.info.previousCaller}`].filter(Boolean).join(' · ') })),
+              previousNotes(x.row).map(entry => h('small', { class: 'ca-previous-note' },
+                h('b', { text: entry.label }), h('span', { text: entry.notes }))),
+              disabled ? h('small', { text: x.info.why }) : null),
             h('span', { class: `cd-tag cd-tag-${x.info.reason}`, text: x.info.callback && !disabled ? '재콜링' : REASONS[x.info.reason] }),
             x.info.roundCode ? h('span', { class: 'cd-round', text: label(x.info.roundCode) }) : null));
       })));
@@ -253,8 +264,8 @@ export async function mount(ctx) {
     async function confirm() {
       const people = new Map(team().map(p => [p.id, p]));
       const byId = new Map(state.rows.map(x => [x.row.id, x]));
-      const changes = [...state.preview.assignments.entries()].map(([id, personId]) => ({ id, rowVersion: byId.get(id).row.rowVersion,
-        rounds: [{ code: byId.get(id).info.roundCode, callerEmployeeId: people.get(personId).id }] }));
+      const changes = [...state.preview.assignments].map(([id, personId]) =>
+        assignmentChange(byId.get(id).row, byId.get(id).info.roundCode, people.get(personId).id));
       if (!changes.length) return;
       if (!window.confirm(`${changes.length}건의 차수 담당을 지정할까요?`)) return;
       foot.querySelectorAll('button').forEach(b => { b.disabled = true; });
@@ -270,7 +281,7 @@ export async function mount(ctx) {
       } catch (error) {
         const message = error.status === 409 ? '다른 사람이 그 사이 일부 행을 바꿨습니다. 다시 열어 확인해 주세요.' : errorMessage(error);
         toast(error.saved ? `${error.saved}건은 저장됐고 나머지는 저장하지 못했습니다. ${message}` : message, 'error');
-        if (error.saved) dialog.close();
+        if (error.saved || error.status === 409) { picked.clear(); dialog.close(); }
         else foot.querySelectorAll('button').forEach(b => { b.disabled = false; });
       }
       sheet?.reload();
@@ -324,8 +335,8 @@ export async function mount(ctx) {
         const apply = btn('적용', async () => {
           if (!pick.size || !moveTo.value) return toast('옮길 건과 대상을 고르세요.', 'error');
           const target = people.find(p => p.id === moveTo.value);
-          const changes = s.pending.filter(x => pick.has(x.row.id)).map(x => ({ id: x.row.id, rowVersion: x.row.rowVersion,
-            rounds: [moveTo.value === '__remove' ? { code: x.task.roundCode, remove: true } : { code: x.task.roundCode, callerEmployeeId: target.id }] }));
+          const changes = s.pending.filter(x => pick.has(x.row.id)).map(x =>
+            assignmentChange(x.row, x.task.roundCode, target?.id));
           if (!window.confirm(`${changes.length}건을 ${target ? `${target.name}에게 이관` : '회수'}할까요? 완료한 건은 그대로 둡니다.`)) return;
           try { await saveRounds(changes); toast('반영했습니다.', 'ok'); render(); sheet?.reload(); refreshStatus(); }
           catch (error) { toast(error.status === 409 ? '그 사이 결과가 저장되었거나 행이 바뀌었습니다. 새로고침 후 다시 시도하세요.' : errorMessage(error), 'error'); }

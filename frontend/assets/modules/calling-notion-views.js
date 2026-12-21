@@ -4,7 +4,7 @@ const main = {
   callStatus: 100, foundDate: 100, callResult: 100, targetName: 137, introducerName: 103,
   phone: 139, district: 100, sexCode: 100, ageText: 106, residence: 113, preferredPlace: 106,
   notes: 222, consultTopic: 100, manpikConfirmedAt: 100, manpikInfo: 106,
-  'round-1': 123, 'round-2': 128, 'round-3': 123, 'round-4': 200, 'round-5': 200, assignedUserName: 110,
+  'round-1': 123, 'round-2': 128, 'round-3': 123, 'round-4': 200, 'round-5': 200,
 };
 const districtWidths = [
   [177, 432], [158, 534], [147, 111], [136, 341], [147, 364],
@@ -12,11 +12,11 @@ const districtWidths = [
 ];
 const roundWidths = [
   { callResult: 106, targetName: 166, phone: 125, district: 200, residence: 127, notes: 121, manpikConfirmedAt: 135,
-    manpikInfo: 111, 'round-1': 200, assignedUserName: 107 },
+    manpikInfo: 111, 'round-1': 200 },
   { callResult: 110, targetName: 178, phone: 117, residence: 147, notes: 800, manpikConfirmedAt: 133,
-    manpikInfo: 156, assignedUserName: 200, 'round-2': 125, 'round-3': 129 },
+    manpikInfo: 156, 'round-2': 125, 'round-3': 129 },
   { callResult: 101, targetName: 166, phone: 119, residence: 110, notes: 200, manpikConfirmedAt: 137,
-    manpikInfo: 186, assignedUserName: 200, 'round-1': 200, 'round-2': 200, 'round-3': 200, 'round-4': 200 },
+    manpikInfo: 186, 'round-1': 200, 'round-2': 200, 'round-3': 200, 'round-4': 200 },
 ];
 
 function layout(view) {
@@ -39,10 +39,9 @@ function layout(view) {
     before('ageText', 'district');
     delete widths['round-4'];
     return { ...widths, targetName: 178, residence: 141, notes: 170, manpikConfirmedAt: 128,
-      manpikInfo: 138, assignedUserName: 101 };
+      manpikInfo: 138 };
   }
   if (view.key === 'unassigned') {
-    before('assignedUserName', 'callStatus');
     before('callResult', 'notes');
     delete widths.preferredPlace;
     before('district', 'targetName');
@@ -56,7 +55,7 @@ function layout(view) {
     if (round === 4) before('ageText', 'sexCode');
     else before('ageText', 'phone');
     if (round !== 1) delete widths.district;
-    for (const name of Object.keys(widths)) if (name.startsWith('round-') || name === 'assignedUserName') delete widths[name];
+    for (const name of Object.keys(widths)) if (name.startsWith('round-')) delete widths[name];
     return { ...widths, ageText: 100, preferredPlace: 200, ...roundWidths[Math.min(3, round) - 1] };
   }
   const district = Number(/^(\d+)\s*구역/.exec(view.label)?.[1]);
@@ -66,14 +65,13 @@ function layout(view) {
     before('consultTopic', 'manpikConfirmedAt');
   }
   if (district === 4 || district >= 6) before('phone', 'introducerName');
-  if (district >= 5) before('assignedUserName', 'district');
   if (district === 4) widths.introducerName = 100;
   [widths.targetName, widths.notes] = districtWidths[district - 1];
   return widths;
 }
 
 export function notionColumnsFor(view, columns) {
-  const available = new Map(columns.map(column => [column.key, column]));
+  const available = new Map(columns.filter(column => column.key !== 'assignedUserName').map(column => [column.key, column]));
   const withHistory = keys => {
     const ordered=[...keys];
     const result=ordered.indexOf('callResult');

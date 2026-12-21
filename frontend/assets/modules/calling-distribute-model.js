@@ -161,3 +161,36 @@ export function callingMessage({ callerName, entries, withResults = false }) {
   }
   return lines.join('\n');
 }
+
+// Keep each call's own note and round, even when a later call in the same round has no memo.
+export function previousNotes(row) {
+  const entries = row.roundNotes ?? Object.entries(row.roundResults || {}).map(([code, value]) =>
+    ({ code, label: value?.roundLabel, notes: value?.notes }));
+  const order = code => code === '001' ? -1 : Number(code) || 0;
+  return entries.filter(entry => entry.notes?.trim()).sort((a, b) => order(a.code) - order(b.code))
+    .map(entry => ({ label: entry.label || (entry.code === '001' ? '당일콜링' : entry.code + '차'), notes: entry.notes }));
+}
+
+export function assignmentChange(row, code, employeeId) {
+  return { id: row.id, rowVersion: row.rowVersion, roundRevisions: row.roundRevisions || {}, code: String(code),
+    ...(employeeId == null ? { remove: true } : { callerEmployeeId: String(employeeId) }) };
+}
+
+// A sheet can have several different callers and days. Apply the period to each round separately.
+export function assignmentEntries(rows, from, to) {
+  const items = [];
+  const within = time => time && koreaDay(new Date(time)) >= from && koreaDay(new Date(time)) <= to;
+  for (const row of rows) {
+    for (const round of assignedRounds(row)) {
+      if (!within(round.assignedAt)) continue;
+      const result = row.roundResults?.[round.code]?.result || row.roundMigrated?.[round.code] || '';
+      items.push({ row, round, time: round.assignedAt, result, state: roundDone(row, round.code) ? 'done' : 'pending' });
+    }
+    for (const round of row.archived || []) {
+      if (!within(round.endedAt) && !within(round.assignedAt)) continue;
+      items.push({ row, round, time: within(round.endedAt) ? round.endedAt : round.assignedAt,
+        state: round.nextCaller ? 'changed' : 'reset' });
+    }
+  }
+  return items.sort((a, b) => b.time.localeCompare(a.time));
+}

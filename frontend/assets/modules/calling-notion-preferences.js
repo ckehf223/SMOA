@@ -2,7 +2,7 @@
 export const notionRuleFields = [
   ['targetName','대상자'], ['phone','연락처 끝 4자리'], ['callStatus','콜링 상태'], ['callResult','콜링 결과'],
   ['district','구역'], ['introducerName','인도자'], ['foundDate','찾기일','date'],
-  ['manpikConfirmedAt','만픽 확정 날짜','date'], ['assignedUserName','콜링 담당'], ['sexCode','성별'],
+  ['manpikConfirmedAt','만픽 확정 날짜','date'], ['sexCode','성별'],
   ['ageText','나이'], ['residence','거주지'], ['preferredPlace','선호 장소'], ['consultTopic','컨설팅 주제'],
   ['notes','콜링 특이사항'], ['manpikInfo','만픽 정보'],
   ...[1,2,3,4,5].map(n => [`round-${n}`,`${n}차 담당자`]),
@@ -35,8 +35,8 @@ export function readNotionSorts(value, allowed) {
   return result;
 }
 const queryKeys = new Set(['q','targetName','introducerName','callerEmployeeId','district','callStatus','callResult',
-  'foundFrom','foundTo','createdFrom','assigned','manpik','roundCode','roundState','phoneLast4','sort','dir','trash','rules','sortBy']);
-const sortKeys = ['id','foundDate','callStatus','callResult','targetName','introducerName','district','assignedUserName',
+  'foundFrom','foundTo','createdFrom','manpik','roundCode','roundState','phoneLast4','sort','dir','trash','rules','sortBy']);
+const sortKeys = ['id','foundDate','callStatus','callResult','targetName','introducerName','district',
   'manpikConfirmedAt','createdAt','updatedAt'];
 const clone = value => JSON.parse(JSON.stringify(value));
 const cleanName = value => {
@@ -50,6 +50,7 @@ function cleanSnapshot(input, columnKeys) {
     if (key === 'trash') query[key] = value === true;
     else if (typeof value === 'string' && value.length <= (key === 'rules' ? 12000 : 4000)) query[key] = value;
   }
+  if (query.sort && !sortKeys.includes(query.sort)) { delete query.sort; delete query.dir; }
   if (query.rules) query.rules = JSON.stringify(readNotionRules(query.rules));
   if (query.sortBy) query.sortBy = JSON.stringify(readNotionSorts(query.sortBy,sortKeys));
   const columns = {};

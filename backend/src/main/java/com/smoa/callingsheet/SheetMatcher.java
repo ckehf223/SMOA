@@ -67,7 +67,9 @@ public final class SheetMatcher {
             return false;
         }
         var assignment = f.assignment();
-        if (assignment.active() && r.rounds().stream().noneMatch(round -> {
+        boolean archived = assignment.history() && AssignmentHistory.entries(r.sourceEnc()).stream()
+                .anyMatch(e -> assignment.contains(e.assignedAt()) || assignment.contains(e.endedAt()));
+        if (assignment.active() && !archived && r.rounds().stream().noneMatch(round -> {
             if (f.roundCode() != null && !f.roundCode().equals(round.code())) return false;
             if ((assignment.employeeId() != null || assignment.userId() != null)
                     && !(assignment.employeeId() != null && assignment.employeeId().equals(round.callerEmployeeId()))

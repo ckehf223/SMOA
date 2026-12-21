@@ -18,15 +18,11 @@ export function createCallingMobile({ root, opts, rounds, districtName, getDraft
   function paintRow(node, row) {
     const shown=getDisplayRow(row);
     const value = state(row), latest = value.latest;
-    const selected = preferredCallingRound(row, getDraft(row), rounds, getQuery());
-    const owner = value.assignments.find(round => round.code === selected);
-    const ownerName=notion?shown.assignedUserName:owner?.callerName;
     node.classList.toggle('is-dirty', value.dirty);
     clear(node).append(h('div', { class: 'calling-work-row-head' },
       h('strong', { text: shown.targetName }),
       h('span', { class: 'calling-work-status', text: value.dirty && !notion ? '미저장' : value.status === 'NEW' ? '신규' : value.status || '신규' })),
-    h('div', { class: 'calling-work-row-meta', text: [districtName(shown), shown.introducerName || '인도자 미지정',
-      ownerName ? '담당 ' + ownerName : '담당 미지정'].join(' · ') }),
+    h('div', { class: 'calling-work-row-meta', text: [districtName(shown), shown.introducerName || '인도자 미지정'].join(' · ') }),
     h('div', { class: 'calling-work-row-bottom' },
       h('span', { class: value.result ? 'calling-work-result' : 'muted', text: value.result || '아직 콜링 결과가 없습니다.' }),
       h('small', { class: 'muted', text: latest?.date ? latest.date.slice(5).replace('-', '.') : row.foundDate ? '찾기 ' + row.foundDate.slice(5).replace('-', '.') : '' }),
@@ -138,7 +134,7 @@ export function createCallingMobile({ root, opts, rounds, districtName, getDraft
           row.introducerName ? h('span', { text: '인도자 ' + row.introducerName }) : null,
           row.foundDate ? h('span', { class:'calling-work-contact-date', text: '찾기 ' + row.foundDate }) : null)));
     const record = h('section', { class: 'calling-work-record' });
-    if(notion)record.append(field('콜링 상태',renderField('callStatus',row)),field('콜링 담당',renderField('assignedUserName',row)));
+    if(notion)record.append(field('콜링 상태',renderField('callStatus',row)));
     if (attempts) {
       const round = h('select', { 'aria-label': '기록할 콜링 차수' }, rounds.map(option =>
         h('option', { value: option.code, text: option.label })));

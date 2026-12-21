@@ -425,8 +425,8 @@ html .shell-body .calling-sheet-notion .calling-sheet-grid .smoa-date-control > 
 .calling-sheet-notion .notion-cell-form > .field { margin:0; }
 .calling-sheet-notion .notion-cell-footer { display:flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:6px; margin-top:8px; }
 .calling-sheet-notion .notion-cell-footer > :first-child:not(:last-child) { margin-inline-end:auto; }
-.calling-sheet-notion .notion-notes-append { display:grid; min-width:0; max-width:100%; gap:4px; }
-.calling-sheet-notion .calling-sheet-grid .notion-notes-append {
+.calling-sheet-notion .notion-notes { display:grid; min-width:0; max-width:100%; gap:4px; }
+.calling-sheet-notion .calling-sheet-grid .notion-notes {
   gap: 2px;
   min-block-size: var(--sheet-control-height);
   align-content: center;
@@ -447,17 +447,17 @@ html .shell-body .calling-sheet-notion .calling-sheet-grid .smoa-date-control > 
 .calling-sheet-module.calling-sheet-notion .calling-sheet-grid textarea.notion-cell-textarea {
   min-height:26px; font-size:12px; border-color:transparent; padding:3px 2px;
 }
-.calling-sheet-module.calling-sheet-notion .calling-sheet-grid textarea.notion-note-add {
+.calling-sheet-module.calling-sheet-notion .calling-sheet-grid textarea.notion-note-edit {
   max-block-size:calc(4.5em + 8px); overflow:auto;
 }
 .calling-sheet-module.calling-sheet-notion textarea.notion-cell-textarea:is(:hover,:focus) { border-color:var(--notion-control-line); background:var(--panel); }
-.calling-sheet-notion textarea.notion-note-add::placeholder { color:var(--muted); opacity:.85; }
+.calling-sheet-notion textarea.notion-note-edit::placeholder { color:var(--muted); opacity:.85; }
 .calling-sheet-notion .calling-sheet-grid [data-label="만픽 정보"] .calling-sheet-cell {
   display:grid; align-content:center; min-block-size:var(--sheet-control-height);
 }
 .calling-sheet-notion .notion-all-fields-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
 .calling-sheet-notion .notion-all-fields-grid > .field { min-width:0; margin:0; }
-.calling-sheet-notion .notion-all-fields-grid > .field:has(.notion-notes-append,textarea) { grid-column:1 / -1; }
+.calling-sheet-notion .notion-all-fields-grid > .field:has(.notion-notes,textarea) { grid-column:1 / -1; }
 .calling-sheet-notion .calling-sheet-dialog:has(.notion-all-fields) { width:min(680px,calc(100vw - 16px)); }
 .calling-sheet-notion .notion-mobile-contact-fields, .calling-sheet-notion .notion-mobile-details { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; }
 @media (max-width:760px) {

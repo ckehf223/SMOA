@@ -73,17 +73,17 @@ test('보기마다 열 순서·너비·공개 속성 분리, 원본 색상', () 
     'sexCode', 'ageText', 'residence', 'preferredPlace', 'notes', 'consultTopic', 'manpikConfirmedAt',
     'manpikInfo', 'round-1', 'round-2', 'round-3', 'round-4', 'round-5', 'assignedUserName'].map(key => ({key}));
   const list = label => notionColumnsFor(find(label), columns);
-  assert.equal(list('콜링시트').length, 21);
+  assert.equal(list('콜링시트').length, 20);
   assert.equal(list('콜링시트')[4].key, 'phone');
   assert.deepEqual(list('신규건').map(c=>c.key), [
     'callStatus','foundDate','callResult','introducerName','targetName','phone','ageText','district','sexCode',
-    'residence','preferredPlace','notes','manpikConfirmedAt','manpikInfo','round-1','round-2','round-3','assignedUserName',
+    'residence','preferredPlace','notes','manpikConfirmedAt','manpikInfo','round-1','round-2','round-3',
   ]);
   assert.deepEqual(list('4차콜링').map(c=>c.key), [
     'callStatus','foundDate','callResult','introducerName','targetName','phone','ageText','sexCode','residence',
-    'preferredPlace','notes','manpikConfirmedAt','manpikInfo','assignedUserName','round-1','round-2','round-3','round-4',
+    'preferredPlace','notes','manpikConfirmedAt','manpikInfo','round-1','round-2','round-3','round-4',
   ]);
-  assert.equal(list('미지정건')[0].key, 'assignedUserName');
+  for(const view of views)assert.ok(!notionColumnsFor(view,columns).some(c=>c.key==='assignedUserName'));
   assert.equal(list('2구역 재콜링세팅')[4].key, 'introducerName');
   assert.equal(list('2차콜링').find(column => column.key === 'notes').pixels, 800);
   assert.equal(list('만픽건').length, 13);

@@ -74,7 +74,7 @@ public class CallingSheetService {
             "regionCode", "districtCode", "notes", "consultTopic", "manpikInfo", "manpikConfirmedAt", "assignedUserId", "rounds");
     private static final Set<String> NOTION_FIELDS = Set.of("rowVersion", "targetName", "phone", "callResult",
             "introducerName", "regionCode", "districtCode", "sexCode", "ageText", "residence", "preferredPlace", "consultTopic",
-            "manpikInfo", "manpikConfirmedAt", "assignedUserId", "rounds", "notesAppend");
+            "manpikInfo", "manpikConfirmedAt", "assignedUserId", "rounds", "notes", "notesAppend");
     private static final LocalDate MIN_DATE = LocalDate.of(1900, 1, 1);
     private static final LocalDate MAX_DATE = LocalDate.of(2100, 12, 31);
 
@@ -176,6 +176,16 @@ public class CallingSheetService {
         Page page = repository.search(query, ScopeSpec.of(grant, reference));
         return new SheetPage(page.rows(), page.total(), query.offset() / Math.max(1, query.size()) + 1, query.size(),
                 query.sort(), query.desc());
+    }
+
+    Page assignmentPage(AccessGrant grant, Map<String,String> params) {
+        requireAction(grant, ProgramAction.READ);
+        SheetQuery query = parseQuery(grant, params, true);
+        var period = query.assignment();
+        if (period.from() == null || period.to() == null)
+            throw ApiException.badRequest("INVALID_QUERY", "배분 시작일과 종료일을 선택하세요.");
+        return repository.search(query.withAssignment(new SheetAssignmentQuery(null, null, period.from(), period.to(), true)),
+                ScopeSpec.of(grant, reference));
     }
 
     public record SheetPage(List<SheetRow> items, long total, int page, int size, String sort, boolean desc) {
@@ -296,7 +306,7 @@ public class CallingSheetService {
         boolean notion = CallingSheetAccess.notion(grant);
         validateEditPolicy(body, notion, true);
         if (notion) NotionPropertyOptions.validate(body, null);
-        Parsed p = parse(body, true);
+        Parsed p = parse(body, true, SheetField.NOTES.max());
         if (notion && p.fields.get(SheetField.SEX_CODE) instanceof String sex) p.fields.put(SheetField.SEX_CODE, SheetColumnFilter.normalize("sexCode", sex));
         if (p.notesAppend != null) appendNotes(p, "");
         if (repository.assignmentOnly()) {
@@ -438,16 +448,16 @@ public class CallingSheetService {
     private Prepared prepare(AccessGrant grant, ScopeSpec scope, long id, Map<String, Object> body) {
         boolean notion = CallingSheetAccess.notion(grant);
         validateEditPolicy(body, notion, false);
-        Parsed p = parse(body, false);
-        if (notion && p.fields.get(SheetField.SEX_CODE) instanceof String sex) p.fields.put(SheetField.SEX_CODE, SheetColumnFilter.normalize("sexCode", sex));
-        if (repository.assignmentOnly() && !notion) validateAssignmentPatch(body, p);
-        if (p.rowVersion == null) {
-            throw ApiException.badRequest("ROW_VERSION_REQUIRED", "rowVersion 이 필요합니다.");
-        }
         var calculator = resultProjection == null ? null : resultProjection.getIfAvailable();
-        if (p.fields.containsKey(SheetField.CALL_RESULT) && calculator != null) calculator.lockForManualWrite();
+        if (body.containsKey("callResult") && calculator != null) calculator.lockForManualWrite();
         SheetRow current = repository.find(id, scope, false)
                 .orElseThrow(() -> ApiException.notFound("자료를 찾을 수 없습니다."));
+        // Legacy cells can contain several appended entries. Allow editing the entire existing memo.
+        String previous = notion && body.containsKey("notes") ? inlineNotes(current.notes()) : null;
+        Parsed p = parse(body, false, SheetField.NOTES.max() + (previous == null ? 0 : previous.length()));
+        if (notion && p.fields.get(SheetField.SEX_CODE) instanceof String sex) p.fields.put(SheetField.SEX_CODE, SheetColumnFilter.normalize("sexCode", sex));
+        if (repository.assignmentOnly() && !notion) validateAssignmentPatch(body, p);
+        if (p.rowVersion == null) throw ApiException.badRequest("ROW_VERSION_REQUIRED", "rowVersion 이 필요합니다.");
         if (current.rowVersion() != p.rowVersion) {
             throw versionConflict();
         }
@@ -481,6 +491,9 @@ public class CallingSheetService {
         if (notion || SheetLocalEdits.has(current.sourceEnc(), "assignedUserId")) fillOwnerName(changes, p.fields.keySet());
         Set<SheetField> touched = changes.keySet();
         Parsed effective = p.restrictedTo(touched);
+        // Preserve the sealed numbers when the user edits prose around masked digits.
+        if (previous != null && previous.contains("***") && changes.get(SheetField.NOTES) instanceof String memo
+                && memo.contains("***")) effective.appendNotes = true;
         boolean noop = changes.isEmpty() && upserts.isEmpty() && removals.isEmpty() && !p.phonePresent;
         List<String> changed = new ArrayList<>();
         changes.keySet().forEach(f -> changed.add(f.key()));
@@ -532,7 +545,8 @@ public class CallingSheetService {
         if (p.noop()) {
             return project(grant, p.current());
         }
-        Result r = repository.update(p.id(), p.update(), p.expectedVersion(), scope, stamp);
+        Update update = AssignmentHistory.archive(p.current(), p.update(), stamp);
+        Result r = repository.update(p.id(), update, p.expectedVersion(), scope, stamp);
         if (r.outcome() == Outcome.NOT_FOUND) {
             throw ApiException.notFound("자료를 찾을 수 없습니다.");
         }
@@ -571,7 +585,7 @@ public class CallingSheetService {
     private static void validateEditPolicy(Map<String,Object> body, boolean notion, boolean create) {
         if (body == null) throw ApiException.badRequest("INVALID_BODY", "요청 본문이 필요합니다.");
         if (notion && body.keySet().stream().anyMatch(key -> !NOTION_FIELDS.contains(key)
-                    && !(create && Set.of("foundDate", "notes").contains(key)))
+                    && !(create && "foundDate".equals(key)))
                 || !notion && body.containsKey("notesAppend") || body.containsKey("notes") && body.containsKey("notesAppend"))
             throw ApiException.badRequest("INVALID_FIELD", "이 메뉴에서 수정할 수 없는 항목입니다.");
         if (!notion && body.get("manpikInfo") instanceof String text && text.chars().anyMatch(Character::isISOControl))
@@ -640,7 +654,7 @@ public class CallingSheetService {
         }
     }
 
-    private Parsed parse(Map<String, Object> body, boolean create) {
+    private Parsed parse(Map<String, Object> body, boolean create, int notesLimit) {
         if (body == null) {
             throw ApiException.badRequest("INVALID_BODY", "요청 본문이 필요합니다.");
         }
@@ -652,13 +666,13 @@ public class CallingSheetService {
         Parsed p = new Parsed();
         if (body.containsKey("notesAppend")) {
             if (!(body.get("notesAppend") instanceof String)) throw invalid(SheetField.NOTES);
-            p.notesAppend = (String) normalize(SheetField.NOTES, body.get("notesAppend"));
+            p.notesAppend = (String) normalize(SheetField.NOTES, body.get("notesAppend"), SheetField.NOTES.max());
         }
         for (SheetField f : SheetField.values()) {
             if (!body.containsKey(f.key())) {
                 continue;
             }
-            Object value = normalize(f, body.get(f.key()));
+            Object value = normalize(f, body.get(f.key()), f == SheetField.NOTES ? notesLimit : f.max());
             if (f.personalText() && value instanceof String s && !s.isEmpty()) {
                 PhoneMasker.Masked masked = f.kind() == SheetField.Kind.TEXT ? PhoneMasker.maskMultiline(s) : PhoneMasker.mask(s);
                 if (masked.found()) {
@@ -820,7 +834,7 @@ public class CallingSheetService {
         return new ArrayList<>(byCode.values());
     }
 
-    private Object normalize(SheetField f, Object raw) {
+    private Object normalize(SheetField f, Object raw, int max) {
         if (raw == null) {
             return f.nullable() ? null : "";
         }
@@ -841,8 +855,8 @@ public class CallingSheetService {
         }
         String t = f.kind() == SheetField.Kind.TEXT ? s.replace("\r\n", "\n").replace('\r', '\n').strip() : s.strip();
         if (f == SheetField.NOTES) t = inlineNotes(t);
-        if (t.length() > f.max()) {
-            throw ApiException.badRequest("INVALID_FIELD", f.label() + " 값이 너무 깁니다(" + f.max() + "자 이내).");
+        if (t.length() > max) {
+            throw ApiException.badRequest("INVALID_FIELD", f.label() + " 값이 너무 깁니다(" + max + "자 이내).");
         }
         for (int i = 0; i < t.length(); i++) {
             char c = t.charAt(i);
@@ -1158,6 +1172,7 @@ public class CallingSheetService {
             rm.put("callerUserId", x.callerUserId());
             rm.put("callerEmployeeId", x.callerEmployeeId());
             rm.put("callerName", x.callerName());
+            rm.put("assignedAt", x.assignedAt());
             return rm;
         }).toList());
         var migrated = MigratedRoundResults.read(r.sourceEnc());

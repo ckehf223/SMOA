@@ -14,8 +14,6 @@ export function createSaveStatus({root,queue,opts,rounds,districtName,reload,onR
     for(const [key,value] of Object.entries(draft.fields)) {
       if(key==='regionCode')continue;
       if(key==='districtCode')edits.push(['구역',districtName(draft.fields),latest&&districtName(latest)]);
-      else if(key==='assignedUserId')edits.push(['콜링 담당',opts.accounts?.find(a=>a.id===value)?.name,latest?.assignedUserName]);
-      else if(key==='notesAppend')edits.push(['특이사항 추가',value,latest?.notes]);
       else edits.push([labels.get(key)||key,value,latest?.[key]]);
     }
     for(const [code,value] of draft.rounds)edits.push([roundName(code)+' 담당',value.callerName,

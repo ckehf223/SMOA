@@ -80,7 +80,7 @@ class CallingSheetNotionDbEditServiceTest {
     @Test void protectedNotionCellsAndExistingOriginalMenuRestrictionsStillFailBeforeAnyDbWrite() {
         when(repository.assignmentOnly()).thenReturn(true);
         when(repository.find(eq(77L), any(), eq(false))).thenReturn(Optional.of(row()));
-        for (var invalid : Map.<String,Object>of("callStatus", "5차", "foundDate", "2026-12-16", "notes", "교체 금지",
+        for (var invalid : Map.<String,Object>of("callStatus", "5차", "foundDate", "2026-12-16", "notes", List.of("잘못된 입력"),
                 "applicationRemarks", "비고 금지", "targetId", 2, "introducerId", "E-VIRT-2", "history", List.of()).entrySet())
             assertThatThrownBy(() -> service.update(grant(true), 77, Map.of("rowVersion", 1, invalid.getKey(), invalid.getValue())))
                     .isInstanceOf(ApiException.class);

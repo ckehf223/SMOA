@@ -490,3 +490,31 @@
   .calling-assign .ca-person input { font-size: 16px; min-height: 34px; width: 58px; }
   .calling-assign .ca-person input::placeholder { font-size: 13px; }
 }
+
+/* 배분 미리보기와 내역은 메모를 자르지 않고 행 높이를 늘린다. */
+.calling-assign .ca-dialog .cd-row-text { grid-template-columns:minmax(0,1fr); overflow-wrap:anywhere; }
+.calling-assign .ca-previous-note { display:flex; gap:7px; line-height:1.55; margin-top:3px; }
+.calling-assign .ca-previous-note b { flex:none; color:var(--primary); }
+.calling-assign .ca-previous-note span { color:var(--cn-text); white-space:pre-wrap; min-width:0; }
+.calling-assign .ca-history { width:min(720px,calc(100vw - 16px)); }
+.calling-assign .ca-history-filters { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) auto auto; align-items:end; gap:8px; margin:14px 0; }
+.calling-assign .ca-history-filters :is(.field,input,select,button) { margin:0; min-width:0; width:100%; }
+.calling-assign .ca-history-filters input[type=search] { grid-column:span 2; }
+.calling-assign .ca-history-summary { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:4px; margin:8px 0; }
+.calling-assign .ca-history-actions[hidden] { display:none; }
+.calling-assign .ca-history-actions strong { margin-right:auto; }
+.calling-assign .ca-history-actions .danger { color:var(--danger); }
+.calling-assign .ca-history .cd-tag-changed,.calling-assign .ca-history .cd-tag-reset { color:var(--cn-muted); background:var(--cn-soft); }
+@media (max-width:580px) {
+  .calling-assign .ca-history-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .calling-assign .ca-history-filters :is(input,select,button) { min-height:40px; font-size:14px; padding-inline:5px; }
+  .calling-assign .ca-history-actions { padding:8px 6px; gap:5px; }
+  .calling-assign .ca-history .smoa-date-control { grid-template-columns:minmax(0,1fr) 26px; }
+  html .shell-body .calling-assign .ca-history .smoa-date-control > input.smoa-date-text { padding-inline:4px 0; font-size:13px; }
+  .calling-assign .ca-history-actions .btn { min-height:40px; flex:1 1 auto; padding-inline:6px; }
+  .calling-assign .ca-dialog .cd-list .cd-row-main { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:4px 7px; }
+  .calling-assign .ca-dialog .cd-list .cd-row-main .cd-row-text { grid-row:1 / span 2; grid-column:2; }
+  .calling-assign .ca-dialog .cd-list .cd-row-main input { grid-row:1 / span 2; }
+  .calling-assign .ca-dialog .cd-list :is(.cd-tag,.cd-round) { grid-column:3; justify-self:end; align-self:end; }
+  .calling-assign .ca-dialog .cd-list .cd-round { align-self:start; }
+}

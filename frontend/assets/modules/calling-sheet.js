@@ -23,10 +23,10 @@ const LAYOUT_STORAGE_KEY = 'smoa.calling-sheet.layout.v1';
 const DENSITY_STORAGE_KEY = 'smoa.calling-sheet.density.v1';
 const NOTION_COLUMN_KEYS = ['callStatus','foundDate','callResult','history','targetName','phone','introducerName','district',
   'sexCode','ageText','residence','preferredPlace','notes','consultTopic','manpikConfirmedAt','manpikInfo',
-  'round-1','round-2','round-3','round-4','round-5','assignedUserName'];
+  'round-1','round-2','round-3','round-4','round-5'];
 const SORT_LABELS = {
   id: '번호', foundDate: '찾기일', callStatus: '콜링 상태', callResult: '콜링 결과', targetName: '대상자',
-  introducerName: '인도자', district: '구역', assignedUserName: '콜링 담당',
+  introducerName: '인도자', district: '구역',
   manpikConfirmedAt: '만픽 확정 날짜', createdAt: '등록일', updatedAt: '수정일',
 };
 const DISTRICT_SEPARATOR = '\u001f';
@@ -126,7 +126,8 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
     loadNotionViewLibrary({api:ctx.api,columnKeys:NOTION_COLUMN_KEYS,endpoint:BASE+'/notion/views'}),
     createResultOptions({api:ctx.api,initial:opts.results,base:BASE+'/notion/result-options'}),
   ]) : [null,null];
-  opts.sortKeys = opts.sortKeys.filter(key => notion || key !== 'assignedUserName');
+  opts.sortKeys = opts.sortKeys.filter(key => key !== 'assignedUserName');
+  opts.fields = opts.fields.filter(({key}) => key !== 'assignedUserId' && key !== 'assignedUserName');
   const sameDayFirst = rounds => [...rounds].sort((a,b) => Number(b.code === '001') - Number(a.code === '001'));
   opts.defaultRounds = sameDayFirst(opts.defaultRounds);
   if (opts.rounds) opts.rounds = sameDayFirst(opts.rounds);
@@ -177,9 +178,6 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
     nameCounts.get(d.name) > 1 ? `${d.name} (${d.regionCode})` : d.name]);
   const districtNames = new Map(districts);
   const districtName = (r) => r.districtCode ? districtNames.get(pair(r.regionCode, r.districtCode)) ?? r.districtCode : '미지정';
-  const accounts = (opts.accounts || []).map(({ id, name }) => [id, name]);
-  const accountChoices = (current, empty = '미연결') => choice(
-    current && !accounts.some(([id]) => id === current) ? [...accounts, [current, '기존 연결']] : accounts, empty, current);
   const listHost = h('div', notion ? { id: `${ctx.programId}-sheet-panel`, role: 'tabpanel', 'aria-label': '콜링시트 보기 결과' } : {});
   const notionViewsHost = notion ? h('div', {class:'notion-view-host'}) : null;
   const editorHost = h('div', {class:'calling-sheet-editor-host'});
@@ -195,7 +193,6 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
     callStatus: choice([...STATUSES, ...otherStatuses], '전체'),
     callResult: input('text', { maxlength: 100, autocomplete: 'off', placeholder: '결과 내용 일부로 검색' }),
     foundFrom: input('date', { value: notion ? '' : today }), foundTo: input('date', { value: notion ? '' : today }), createdFrom: input('date'),
-    assigned: choice([['none', '미지정'], ['any', '지정됨']], '전체'),
     manpik: choice([['any', '있음'], ['none', '없음']], '전체'),
     roundCode: choice(roundOptions.map(({ code, label }) => [code, roundHeading({ code, label })]), '전체'),
     roundState: select([['has', '담당 있음'], ['none', '담당 없음']], 'has'),
@@ -236,7 +233,7 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
   let request = 0;
   let applied = {};
   const savedColumns = Object.fromEntries(Object.entries(ctx.viewState?.get('sheet-columns',{}) || {})
-    .filter(([key]) => notion || key !== 'assignedUserName'));
+    .filter(([key]) => key !== 'assignedUserName'));
   if (savedColumns['round-6']) {
     savedColumns['round-001'] ??= savedColumns['round-6'];
     delete savedColumns['round-6'];
@@ -411,7 +408,6 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
   const advancedFields = [
     ['인도자명','introducerName'],['콜링 결과','callResult'],
     ['등록일 시작', 'createdFrom'],
-    ['콜링 담당', 'assigned'],
     ['만픽 확정', 'manpik'], ['회차', 'roundCode'], ['회차 담당', 'roundState'], ['연락처 끝 4자리', 'phoneLast4'],
     ['정렬 기준', 'sort'], ['정렬 방향', 'dir'],
   ];
@@ -451,14 +447,12 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
   function scheduleReconcile(body) {
     if(!visibleResult)return;
     const keys=new Set([...Object.keys(body.fields),'updatedAt']);
-    if(keys.has('notesAppend'))keys.add('notes');
-    if(keys.has('assignedUserId'))keys.add('assignedUserName').add('assigned');
     if(keys.has('districtCode'))keys.add('district');
     if(keys.has('phone'))keys.add('phoneLast4');
     if(keys.has('manpikConfirmedAt'))keys.add('manpik');
     if(body.attempts.length)keys.add('callResult').add('history');
     if(body.rounds.length || body.attempts.length) {
-      keys.add('callerEmployeeId').add('roundCode').add('callStatus').add('assigned');
+      keys.add('callerEmployeeId').add('roundCode').add('callStatus');
       for(const item of [...body.rounds,...body.attempts])keys.add('round-'+(item.code||item.roundCode));
     }
     const filters=[applied.sortBy,applied.rules,applied.columns].join(' ');
@@ -758,7 +752,7 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
       ['콜링 결과', stats.byResult.map(({ key, count }) => [key || '미기재', count])],
       ['구역', stats.byDistrict.map((d) => [districtName(d), d.count])],
     ];
-    clear(listHost).append(h('p', { text: `전체 ${stats.total}건 · 담당 미지정 ${stats.unassigned}건 · 만픽 확정 ${stats.manpik}건` }),
+    clear(listHost).append(h('p', { text: `전체 ${stats.total}건 · 만픽 확정 ${stats.manpik}건` }),
       h('div', { class: 'grid2' }, panels.map(([title, rows]) => {
         const chartRows = rows.map(([label, count]) => ({ label, count }));
         return h('section', { class: 'panel' }, h('h3', { text: title }), table([
@@ -816,7 +810,6 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
     baseColumns.get('preferredPlace'),{...baseColumns.get('notes'),label:'특이사항'},baseColumns.get('consultTopic'),
     baseColumns.get('manpikConfirmedAt'), baseColumns.get('manpikInfo'),
     ...notionRounds.map(round => ({ key: `round-${round.code}`, label: `${round.label} 콜링자`, width: 'round', render: row => roundCell(row, round) })),
-    { key: 'assignedUserName', label: '콜링 담당', width: 'owner', render: row => row.assignedUserName || '' },
   ].map(column=>column.key==='callStatus'||notionEditableFields.some(([key])=>key===column.key)
     ? {...column,render:row=>notionEditors.render(row,column.key,{gridCell:true})}:column) : null;
 
@@ -1375,7 +1368,6 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
 
   function showAssignments(row) {
     if(notion){showNotionDetails(row);return;}
-    const owner = accountChoices(row.assignedUserId, '미배정');
     const status = statusSelect(row.callStatus);
     const resultPicker = notion ? createResultSelect({root,store:resultOptions,value:row.callResult || '',label:'콜링 결과 직접 입력'}) : null;
     const result = resultPicker?.control || input('text', { maxlength: 100, list: 'calling-sheet-results', value: row.callResult || '' });
@@ -1384,10 +1376,9 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
     const info = input('text', { maxlength: 1000, value: row.manpikInfo || '' });
     assignmentForm(`${row.targetName} 상세 수정`, [...(attempts ? [] : [field('콜링 상태', status)]),
       field('콜링 결과 직접 입력',resultPicker?.element || result,'구역자체콜링 등 일반 결과를 선택합니다.'),
-      field('콜링 담당', owner), readonlyRemarks(row.applicationRemarks), field('콜링 특이사항', notes),
+      readonlyRemarks(row.applicationRemarks), field('콜링 특이사항', notes),
       field('만픽 확정 날짜', confirmed), field('만픽 정보', info)], async () => {
       const patch = { rowVersion: row.rowVersion };
-      if (owner.value !== (row.assignedUserId || '')) patch.assignedUserId = owner.value || null;
       if (!attempts && status.value !== (statusValue(row.callStatus) || 'NEW')) patch.callStatus = status.value;
       if (result.value !== (row.callResult || '')) patch.callResult = result.value;
       if (notes.value !== inlineSheetNotes(row.notes)) patch.notes = notes.value;
@@ -1500,12 +1491,6 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
     const district = choice(districts, opts.unassignedAllowed ? '미지정' : '구역 선택',
       previous.districtCode ? pair(previous.regionCode, previous.districtCode) : '');
     district.required = !opts.unassignedAllowed;
-    const assignee = accountChoices(previous.assignedUserId);
-    assignee.addEventListener('change', () => {
-      if (assignee.value && !fields.get('assignedUserName').value.trim()) {
-        fields.get('assignedUserName').value = accounts.find(([id]) => id === assignee.value)?.[1] || '';
-      }
-    });
     const phone = input('tel', { maxlength: 40, autocomplete: 'off', disabled: !opts.contactKeyAvailable });
     const erasePhone = input('checkbox');
     erasePhone.addEventListener('change', () => { phone.disabled = erasePhone.checked || !opts.contactKeyAvailable; });
@@ -1531,7 +1516,6 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
             [key, named(control.value)])),
           regionCode: regionCode || null, districtCode: districtCode || null,
           targetId: target.results.value || null, introducerId: introducer.results.value || null,
-          assignedUserId: assignee.value || null,
         };
         if (editing) {
           for (const key of Object.keys(body)) {
@@ -1565,7 +1549,6 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
       field('구역', district), ...opts.fields.filter(({ key }) => fields.has(key)).map(({ key, label }) =>
         field(label, key === 'callResult' && resultPicker ? resultPicker.element : fields.get(key))),
       editing ? readonlyRemarks(previous.applicationRemarks) : null,
-      field('콜링 담당 계정 연결', assignee),
       field('새 연락처', phone, opts.contactKeyAvailable ? (displayPhone(previous) || '암호화해 저장합니다.') : '연락처 암호화 키가 필요합니다.'),
       editing && previous.hasPhone ? field('저장한 연락처 삭제', erasePhone) : null),
     h('details', {}, h('summary', { text: '대상자·인도자 연결' }),
@@ -1586,5 +1569,5 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
   });
   layoutObserver.observe(root);
   apply();
-  if (onWorksheet) return { reload: () => load('save', gridPosition(), true) };
+  if (onWorksheet) return { finishEdits, reload: () => load('save', gridPosition(), true) };
 }

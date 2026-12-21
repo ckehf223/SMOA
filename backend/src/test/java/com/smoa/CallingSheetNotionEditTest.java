@@ -195,14 +195,14 @@ class CallingSheetNotionEditTest extends ApiTestBase {
         other.get(path + "/worksheet").andExpect(status().isNotFound());
         other.post(path + "/autosave", body).andExpect(status().isNotFound());
         admin.postWithoutCsrf(path + "/autosave", body).andExpect(status().isForbidden());
-        for (String field : List.of("callStatus", "notes", "foundDate", "history", "rounds", "sourceEnc", "rowVersion")) {
+        for (String field : List.of("callStatus", "applicationRemarks", "foundDate", "history", "rounds", "sourceEnc", "rowVersion")) {
             admin.post(path + "/autosave", Map.of("operationId", UUID.randomUUID().toString(), "rowVersion", 1,
                     "fields", Map.of(field, "수정"))).andExpect(status().isBadRequest());
         }
         admin.get(path).andExpect(jsonPath("$.rowVersion").value(1));
     }
 
-    @Test void newNotionRowsAcceptInitialDateAndNotesButThoseValuesBecomeProtectedAfterCreation() throws Exception {
+    @Test void newNotionRowsKeepTheirDateButAllowRepeatedNoteCorrectionsAndClearing() throws Exception {
         var writer = notionWriter();
         var created = writer.json(writer.post(NOTION + "/items", fixture("가상 노션 신규 기록"))
                 .andExpect(status().isCreated()));
@@ -210,10 +210,18 @@ class CallingSheetNotionEditTest extends ApiTestBase {
         assertThat(created.path("foundDate").asText()).isEqualTo("2026-12-10");
         assertThat(created.path("notes").asText()).isEqualTo("기존 특이사항");
         writer.patch(path, Map.of("rowVersion", 1, "foundDate", "2026-12-16")).andExpect(status().isBadRequest());
-        writer.patch(path, Map.of("rowVersion", 1, "notes", "기존 기록 교체")).andExpect(status().isBadRequest());
+        writer.patch(path, Map.of("rowVersion", 1, "notes", "기존 기록 교체")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.notes").value("기존 기록 교체"));
+        writer.post(path + "/autosave", Map.of("operationId", UUID.randomUUID().toString(), "rowVersion", 2,
+                "fields", Map.of("notes", "다시\n수정 010-0000-9876"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.item.notes").value("다시  수정 ***-****-9876"));
+        writer.patch(path, Map.of("rowVersion", 2, "notes", "충돌")).andExpect(status().isConflict());
+        writer.patch(path, Map.of("rowVersion", 3, "notes", "", "notesAppend", "추가")).andExpect(status().isBadRequest());
+        writer.patch(path, Map.of("rowVersion", 3, "notes", "")).andExpect(status().isOk());
         var mixedNotes = fixture("가상 잘못된 신규 기록"); mixedNotes.put("notesAppend", "혼합 추가");
         writer.post(NOTION + "/items", mixedNotes).andExpect(status().isBadRequest());
-        writer.get(path).andExpect(jsonPath("$.rowVersion").value(1));
+        writer.get(path).andExpect(jsonPath("$.rowVersion").value(4)).andExpect(jsonPath("$.notes").value(""))
+                .andExpect(jsonPath("$.foundDate").value("2026-12-10"));
     }
 
     @Test void editableCellsSaveWithoutChangingLinkedPeopleOrSourceIdentifiers() throws Exception {
@@ -269,7 +277,7 @@ class CallingSheetNotionEditTest extends ApiTestBase {
         String first = create(admin, "가상 보호 대상"), second = create(admin, "가상 일괄 보존");
         var writer = notionWriter();
         var forbidden = Map.<String,Object>of("foundDate", "2026-12-16", "history", List.of(),
-                "notes", "기존 내용 덮어쓰기", "applicationRemarks", "비고 덮어쓰기", "targetId", 99,
+                "applicationRemarks", "비고 덮어쓰기", "targetId", 99,
                 "introducerId", "E-VIRT-2", "assignedUserName", "임의 담당", "sourceEnc", "{}",
                 "callStatus", "임의 상태");
         for (var field : forbidden.entrySet()) {
@@ -288,7 +296,7 @@ class CallingSheetNotionEditTest extends ApiTestBase {
                 .andExpect(jsonPath("$.targetName").value("가상 일괄 보존"));
     }
 
-    @Test void appendOnlyNotesPreserveOldTextAndSealedNumbersAndRejectStaleOrInvalidAppends() throws Exception {
+    @Test void legacyNoteAppendsPreserveOldTextAndSealedNumbersAndRejectStaleOrInvalidAppends() throws Exception {
         var admin = loggedInAdmin();
         var initial = fixture("가상 특이사항 추가"); initial.put("notes", "원래 첫 줄\n원래 연락 010-0000-1111");
         var sheet = admin.json(admin.post(SOURCE + "/items", initial).andExpect(status().isCreated()));
@@ -334,6 +342,8 @@ class CallingSheetNotionEditTest extends ApiTestBase {
         admin.get(SOURCE + "/items/" + id).andExpect(jsonPath("$.notes").value(visible));
         notionWriter().patch(NOTION + "/items/" + id, Map.of("rowVersion", 2, "notesAppend", "추가".repeat(1000)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.notes").value(visible + "  " + "추가".repeat(1000)));
+        notionWriter().patch(NOTION + "/items/" + id, Map.of("rowVersion", 3, "notes", visible + " 수정"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.notes").value(visible + " 수정"));
         assertThat(sheets.raw(Long.parseLong(id)).orElseThrow().notes()).isEqualTo(original);
     }
 

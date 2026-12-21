@@ -62,7 +62,6 @@ const filterKeys = {
   introducerName: ['인도자', 'introducerName'],
   targetName: ['대상자', 'targetName'],
   callResultText: ['콜링 결과 포함', 'callResult'],
-  assigned: ['콜링 담당 지정 여부', 'assigned'],
   manpik: ['만픽 확정 여부', 'manpik'],
   round: ['회차별 담당', 'roundCode', 'roundState'],
   member: ['콜링자', 'callerEmployeeId'],

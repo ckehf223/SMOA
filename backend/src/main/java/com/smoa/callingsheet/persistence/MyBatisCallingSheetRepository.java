@@ -305,6 +305,11 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
         filters.put("trash", q.trash());
         var assignment = q.assignment();
         filters.put("assignmentActive", assignment.active());
+        filters.put("assignmentHistory", assignment.history());
+        if (assignment.history()) {
+            filters.put("historyFrom", assignment.fromIso());
+            filters.put("historyUntil", assignment.untilIso());
+        }
         filters.put("callerEmployeeId", assignment.employeeId());
         filters.put("mineUserId", assignment.userId());
         filters.put("assignedFrom", assignment.fromUtc());

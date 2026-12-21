@@ -201,6 +201,14 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
     }
 
     public Map<String, Object> enrich(AccessGrant grant, Map<String, Object> page) {
+        return enrich(grant, page, false);
+    }
+
+    public void assignmentResults(AccessGrant grant, List<Map<String,Object>> items) {
+        enrich(grant, Map.of("items", items), true);
+    }
+
+    private Map<String,Object> enrich(AccessGrant grant, Map<String,Object> page, boolean summary) {
         if (!(page.get("items") instanceof List<?> list) || list.isEmpty()) return page;
         var scope = enforcer.effectiveScope(grant);
         var ids = list.stream().map(raw -> Long.parseLong(((Map<?, ?>)raw).get("id").toString())).toList();
@@ -210,14 +218,22 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
             long id = Long.parseLong(item.get("id").toString());
             var history = grouped.getOrDefault(id, List.of()).stream().map(CallingRepository.SheetCall::record).sorted(NEWEST).toList();
             Map<String, Object> perRound = new LinkedHashMap<>();
-            history.forEach(row -> perRound.putIfAbsent(code(row), view(row)));
+            history.forEach(row -> perRound.computeIfAbsent(code(row), key -> summary
+                    ? Map.of("result", CallingRules.mask(row.outcome().display())) : view(row)));
             item.put("roundResults", perRound);
+            var program = grant.programs().get(CallingSheetService.PROGRAM_ID);
+            if (!summary && program != null && CallingSheetAccess.ASSIGN_PROGRAM.equals(program.programId())) {
+                item.put("roundNotes", history.stream().filter(r -> r.notes() != null && !r.notes().isBlank())
+                        .map(r -> Map.of("code", code(r), "label", r.round().label(), "notes", CallingRules.mask(r.notes()))).toList());
+            }
             Map<String,Object> revisions = new LinkedHashMap<>(), counts = new LinkedHashMap<>();
             perRound.keySet().forEach(code -> {
                 var records = history.stream().filter(row -> code.equals(code(row))).toList();
                 revisions.put(code, revision(records)); counts.put(code, records.size());
             });
-            item.put("roundRevisions", revisions); item.put("roundAttemptCounts", counts);
+            item.put("roundRevisions", revisions);
+            if (summary) continue;
+            item.put("roundAttemptCounts", counts);
             item.put("attemptCount", history.size());
             if (!history.isEmpty()) item.put("latestAttempt", view(history.getFirst()));
         }

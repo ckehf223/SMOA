@@ -238,7 +238,7 @@
         <if test="f.createdFrom != null"> AND COALESCE(S.APPLIED_DTTM, S.SYS_RUSR_DTTM) &gt;= #{f.createdFrom} </if>
         <if test="f.assignedUserId != null"> AND <include refid="displayAssignedUserId"/> = #{f.assignedUserId} </if>
         <if test="f.assignmentActive">
-            AND EXISTS (SELECT 1 FROM CALLING_ASSIGN M WHERE M.SHEET_ID=S.SHEET_ID
+            AND (EXISTS (SELECT 1 FROM CALLING_ASSIGN M WHERE M.SHEET_ID=S.SHEET_ID
                 <if test="f.roundCode != null">AND M.CALL_SEQ=#{f.roundCode}</if>
                 <if test="f.mineUserId != null or f.callerEmployeeId != null">
                     AND (1=0
@@ -247,6 +247,16 @@
                 </if>
                 <if test="f.assignedFrom != null">AND M.SYS_MUSR_DTTM &gt;= #{f.assignedFrom}</if>
                 <if test="f.assignedUntil != null">AND M.SYS_MUSR_DTTM &lt; #{f.assignedUntil}</if>
+            )
+            <if test="f.assignmentHistory">
+                OR (S.SYS_MUSR_DTTM &gt;= #{f.assignedFrom} AND EXISTS (
+                    SELECT 1 FROM JSON_TABLE(IF(JSON_VALID(S.SOURCE_ENC),S.SOURCE_ENC,'{}'),
+                        '$.f._assignmentHistory[*]' COLUMNS(
+                            started VARCHAR(20) PATH '$.assignedAt', ended VARCHAR(20) PATH '$.endedAt')) PREV_ASSIGN
+                    WHERE (PREV_ASSIGN.started &gt;= #{f.historyFrom} AND PREV_ASSIGN.started &lt; #{f.historyUntil})
+                       OR (PREV_ASSIGN.ended &gt;= #{f.historyFrom} AND PREV_ASSIGN.ended &lt; #{f.historyUntil})
+                ))
+            </if>
             )
         </if>
         <choose>

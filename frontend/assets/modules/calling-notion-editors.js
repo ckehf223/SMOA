@@ -9,7 +9,7 @@ export const notionEditableFields = [
   ['targetName','대상자',100],['phone','연락처',40],
   ['introducerName','인도자',100],['district','구역'],['sexCode','성별',20],['ageText','나이',60],
   ['residence','거주지',200],['preferredPlace','선호 장소',200],['consultTopic','컨설팅 주제',200],
-  ['assignedUserName','콜링 담당'],['callResult','콜링 결과',100],['manpikConfirmedAt','만픽 확정 날짜'],
+  ['callResult','콜링 결과',100],['manpikConfirmedAt','만픽 확정 날짜'],
   ['manpikInfo','만픽 정보',1000],['notes','특이사항',2000],
 ];
 const fields=new Map(notionEditableFields.map(([key,label,max])=>[key,{label,max}]));
@@ -33,12 +33,11 @@ export function createNotionPropertySelect({root,opts,key,value='',label,gridCel
 /** Patch only the selected sheet property. Relationships and source notes are never rewritten. */
 export function notionCellPatch(row,key,value) {
   if(!fields.has(key))throw Error('수정할 수 없는 속성입니다.');
-  if(key==='notes')return {notesAppend:inlineSheetNotes(value)};
+  if(key==='notes')return {notes:inlineSheetNotes(value)};
   if(key==='district'){
     const [regionCode,districtCode]=text(value).split('\u001f');
     return {regionCode:regionCode||null,districtCode:districtCode||null};
   }
-  if(key==='assignedUserName')return {assignedUserId:value||null};
   if(key==='manpikConfirmedAt')return {manpikConfirmedAt:value?value.slice(0,10)+'T00:00:00':null};
   return {[key]:key==='phone'&&!value?null:text(value)};
 }
@@ -50,10 +49,8 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
   const value=(row,key)=>{
     const draft=getDraft(row)?.fields||{};
     if(key==='callStatus')return notionCallingStatus(row,getDraft(row));
-    if(key==='notes')return text(draft.notesAppend);
+    if(key==='notes')return inlineSheetNotes(own(draft,key)?draft.notes:row.notes);
     if(key==='district')return pair({...row,...draft});
-    if(key==='assignedUserName')return own(draft,'assignedUserId')
-      ? (opts.accounts||[]).find(account=>account.id===draft.assignedUserId)?.name||'' : text(row.assignedUserName);
     return own(draft,key)?draft[key]:row[key];
   };
   const display=(row,key)=>key==='district'?districts.find(([id])=>id===value(row,key))?.[1]||text(value(row,key)).replace('\u001f',' · ')
@@ -81,12 +78,10 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
       if(text(next)===pair(row)&&!keys.some(name=>isPendingField(row,name))){delete draft.fields.regionCode;delete draft.fields.districtCode;}
       else Object.assign(draft.fields,patch);
     }else for(const [name,item]of Object.entries(patch)){
-      const original=key==='notes'?''
+      const original=key==='notes'?inlineSheetNotes(row.notes)
         :key==='manpikConfirmedAt'?text(row[name]).slice(0,10):row[name]??'';
       const compared=key==='manpikConfirmedAt'?text(item).slice(0,10):item;
-      // An explicit empty owner clears an unlinked historical name.
-      const explicit=(key==='assignedUserName'&&!next&&row.assignedUserName)
-        ||(key==='phone'&&next===null&&row.phoneLast4);
+      const explicit=key==='phone'&&next===null&&row.phoneLast4;
       if(!explicit&&!isPendingField(row,name)&&(compared===original||(compared==null&&original==='')))delete draft.fields[name];
       else draft.fields[name]=item;
     }
@@ -99,14 +94,6 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
       const choices=[['',opts.unassignedAllowed?'미지정':'구역 선택'],...districts];
       if(current&&!choices.some(([id])=>id===current))choices.push([current,display(row,key)]);
       control=select(choices,current);control.required=!opts.unassignedAllowed;
-    }else if(key==='assignedUserName'){
-      const draft=getDraft(row)?.fields||{},id=own(draft,'assignedUserId')?draft.assignedUserId:row.assignedUserId;
-      const choices=[['','미배정'],...(opts.accounts||[]).map(account=>[account.id,account.name])];
-      let selected=id||'';
-      if(id&&!choices.some(([value])=>value===id))choices.push([id,row.assignedUserName||'기존 담당']);
-      if(!id&&display(row,key)){selected='__existing__';choices.push([selected,display(row,key)+' (기존 담당)']);}
-      control=select(choices,selected);
-      for(const option of control.options||[])if(option.value==='__existing__'||id&&option.value===id&&!(opts.accounts||[]).some(account=>account.id===id))option.disabled=true;
     }else control=h(key==='manpikInfo'?'textarea':'input',{type:key==='phone'?'tel':key==='manpikConfirmedAt'?'date':'text',
       class:key==='manpikInfo'?'notion-cell-textarea':'',rows:key==='manpikInfo'?(gridCell?1:2):null,maxlength:max,
       value:key==='manpikConfirmedAt'?text(current).slice(0,10):text(current),autocomplete:'off',
@@ -120,19 +107,18 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
   function bindInline(row,key,control,shouldBlur=()=>true){
     if(discrete(control,key)){
       control.addEventListener('change',()=>{
-        if(control.value!=='__existing__'&&control.reportValidity())commit(row,key,read(control,key));
+        if(control.reportValidity())commit(row,key,read(control,key));
       });
       return;
     }
-    const append=key==='notes',name=append?'notesAppend':key;
     let composing=false,dirty=false,flushOnEnd=false;
     const update=event=>{
       if(control.disabled)return;
       dirty=true;
-      const hold=append||composing||event.isComposing;
+      const hold=composing||event.isComposing;
       commit(row,key,control.value,hold?'hold':'debounce');
       if(key==='manpikInfo')control.title=control.value;
-      if(append||key==='manpikInfo')grow(control);
+      if(key==='notes'||key==='manpikInfo')grow(control);
     };
     const flush=()=>{
       if(composing){flushOnEnd=true;return;}
@@ -140,7 +126,7 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
       dirty=false;
       const draft=getDraft(row);
       // A completed autosave may have already normalised the value on the server.
-      if(own(draft?.fields,name))changed(row,draft,{mode:'now',keys:[name]});
+      if(own(draft?.fields,key))changed(row,draft,{mode:'now',keys:[key]});
       else refresh(row);
     };
     control.addEventListener('compositionstart',event=>{composing=true;update(event);});
@@ -159,27 +145,24 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
   }
   function notes(row){
     const original=h('div',{class:'notion-original-notes'});
-    let previous;
-    const wrapper=h('div',{class:'notion-notes-append'},watch(row,original,()=>{
-      const source=inlineSheetNotes(row.applicationRemarks).trim(),memo=inlineSheetNotes(row.notes);
-      const content=!source||source===memo.trim()?memo:[source,memo].filter(Boolean).join('  ');
-      if(previous===content)return;
-      previous=content;
-      original.textContent=content;
-      original.title=content;
+    const wrapper=h('div',{class:'notion-notes'},watch(row,original,()=>{
+      const source=inlineSheetNotes(row.applicationRemarks).trim(),memo=value(row,'notes');
+      const remarks=source===memo.trim()?'':source;
+      original.textContent=canEdit(row,'notes')?remarks:[remarks,memo].filter(Boolean).join('  ');
+      original.title=original.textContent;
     }));
-    if(canEdit(row,'notes')){
-      const append=h('textarea',{class:'notion-cell-textarea notion-note-add',rows:1,maxlength:2000,wrap:'soft',oninput:flattenNoteInput,
-        placeholder:'메모 추가',value:value(row,'notes'),'aria-label':row.targetName+' 메모 추가','data-notion-field':'notesAppend'});
-      bindInline(row,'notes',append);
-      wrapper.append(watch(row,append,()=>{
-        const pending=isPendingField(row,'notesAppend'),current=value(row,'notes');
-        append.setAttribute('aria-label',text(value(row,'targetName'))+' 메모 추가');
-        if((append.disabled||append!==document.activeElement)&&append.value!==current){append.value=current;grow(append);}
-        append.disabled=pending;
-      }));
-      requestAnimationFrame(()=>grow(append));
-    }
+    if(!canEdit(row,'notes'))return wrapper;
+    const control=h('textarea',{class:'notion-cell-textarea notion-note-edit',rows:1,wrap:'soft',oninput:flattenNoteInput,
+      placeholder:'특이사항 입력',value:value(row,'notes'),'data-notion-field':'notes'});
+    bindInline(row,'notes',control);
+    wrapper.append(watch(row,control,()=>{
+      control.setAttribute('aria-label',text(value(row,'targetName'))+' 특이사항');
+      control.maxLength=inlineSheetNotes(row.notes).length+fields.get('notes').max;
+      if(control===document.activeElement)return;
+      const current=value(row,'notes');
+      if(control.value!==current){control.value=current;grow(control);}
+    }));
+    requestAnimationFrame(()=>grow(control));
     return wrapper;
   }
   function grow(control){if(control.isConnected){control.style.height='auto';control.style.height=control.scrollHeight+'px';}}
@@ -197,7 +180,7 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
     function finish(){
       if(!dialog.open)return false;
       if(immediate){
-        if(control.value!==initial&&control.value!=='__existing__'&&(!form.reportValidity()||!commit(row,key,read(control,key))))return false;
+        if(control.value!==initial&&(!form.reportValidity()||!commit(row,key,read(control,key))))return false;
       }else flush();
       close();return true;
     }
@@ -268,10 +251,7 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
         if(!discrete(control,key)&&control===document.activeElement)return;
         if(key==='manpikConfirmedAt'&&control.closest?.('.smoa-date-control')?.contains(document.activeElement))return;
         let current=value(row,key);
-        if(key==='assignedUserName'){
-          const draft=getDraft(row)?.fields||{},id=own(draft,'assignedUserId')?draft.assignedUserId:row.assignedUserId;
-          current=id||display(row,key)&&'__existing__'||'';
-        }else if(key==='manpikConfirmedAt')current=text(current).slice(0,10);
+        if(key==='manpikConfirmedAt')current=text(current).slice(0,10);
         if(control.value===text(current))return;
         control.value=text(current);
         if(key==='manpikInfo'){control.title=control.value;grow(control);}
@@ -291,5 +271,5 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
     });
   }
   return {render,commit,refresh,value,display,displayRow:row=>({...row,...getDraft(row)?.fields,
-    callStatus:value(row,'callStatus'),assignedUserName:value(row,'assignedUserName')})};
+    callStatus:value(row,'callStatus')})};
 }
