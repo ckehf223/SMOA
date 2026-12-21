@@ -30,6 +30,11 @@ class AfterTelegramController {
         return service.status(CurrentAccount.require());
     }
 
+    @PostMapping("/test-send")
+    AfterTelegramService.TestResult sendTest(@RequestBody AfterTelegramService.TestSend request) {
+        return service.sendTest(CurrentAccount.require(), request);
+    }
+
     @PostMapping
     ObjectNode change(@RequestBody AfterTelegramService.Change input) {
         return service.change(CurrentAccount.require(), input);

@@ -18,6 +18,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.smoa.access.AccessService;
 import com.smoa.afterreport.AfterTelegramService.Change;
+import com.smoa.afterreport.AfterTelegramService.TestSend;
 import com.smoa.callingsheet.memory.MemoryNotionPreferenceRepository;
 import com.smoa.common.ApiException;
 import com.smoa.config.LibraryContext;
@@ -45,7 +46,10 @@ class AfterTelegramTest extends ApiTestBase {
                 .andExpect(jsonPath("$.sendTime").value("23:29")).andExpect(jsonPath("$.commentLimit").value(5));
         admin.get(path + "/preview?commentLimit=-1").andExpect(status().isBadRequest());
         admin.postWithoutCsrf(path, Map.of("action","register")).andExpect(status().isForbidden());
+        reader.post(path + "/test-send", Map.of("day","2026-12-20")).andExpect(status().isForbidden());
+        admin.postWithoutCsrf(path + "/test-send", Map.of("day","2026-12-20")).andExpect(status().isForbidden());
         admin.get(path + "/preview?day=2026-12-21").andExpect(status().isOk())
+                .andExpect(jsonPath("$.previewKey").isString())
                 .andExpect(jsonPath("$.day").value("2026-12-21"));
         var schedule = AfterTelegramService.class.getMethod("scheduled").getAnnotation(Scheduled.class);
         assertThat(schedule.zone()).isEqualTo("Asia/Seoul");
@@ -203,6 +207,52 @@ class AfterTelegramTest extends ApiTestBase {
         assertThat(reset.path("sendTime").asText()).isEqualTo("23:29");
         restarted.deliver(date.plusDays(1).atTime(23, 29));
         verify(bot, times(2)).send(any(), any(), any());
+    }
+
+    @Test void manualSendUsesTheReviewedDateAndLeavesScheduledDeliveryUntouched() {
+        enableProgramDuringTest("afterAll");
+        var owner = access.resolve(createSuperAdmin());
+        var other = access.resolve(createSuperAdmin());
+        var preferences = new MemoryNotionPreferenceRepository();
+        var storage = spy(vault);
+        doReturn(false).when(storage).ephemeralKey();
+        var bot = mock(TelegramBot.class);
+        when(bot.identify(TOKEN)).thenReturn(new TelegramBot.Identity("123456", "smoa_test_bot", "SMOA 알림봇", true));
+        var reports = new AfterReportService(rows, reference, enforcer);
+        var service = new AfterTelegramService(preferences, storage, library, bot, reports, accounts, access);
+        var ready = service.change(owner, new Change("register", null, TOKEN, null, null, null));
+        String start = ready.path("startUrl").asText().split("=")[1];
+        when(bot.updates(TOKEN, 0)).thenReturn(json.createArrayNode().add(event(1, 10, 10, "private", "/start " + start)));
+        var linked = service.change(owner, change(ready, "poll", null));
+        var date = LocalDate.of(2026, 12, 19);
+        var version = linked.path("version").asText();
+        var limit = json.getNodeFactory().numberNode(0);
+        clearInvocations(bot);
+        var empty = new TestSend(version, date, "10", limit, "");
+        assertThatThrownBy(() -> service.sendTest(owner, empty)).hasMessageContaining("제출된 사후가 없어");
+        assertThatThrownBy(() -> service.sendTest(other, empty)).isInstanceOf(ApiException.class);
+        submit(date, Role.PARTICIPANT);
+        var first = service.preview(owner, date, 0);
+        submit(date, Role.ORGANIZER);
+        var stale = new TestSend(version, date, "10", limit, first.getPreviewKey());
+        assertThatThrownBy(() -> service.sendTest(owner, stale)).hasMessageContaining("변경");
+        verifyNoInteractions(bot);
+        var preview = service.preview(owner, date, 0);
+        var wrongRoom = new TestSend(version, date, "-555", limit, preview.getPreviewKey());
+        assertThatThrownBy(() -> service.sendTest(owner, wrongRoom)).isInstanceOf(ApiException.class);
+        verify(bot, never()).send(any(), any(), any());
+        var request = new TestSend(version, date, "10", limit, preview.getPreviewKey());
+        var prior = preferences.read("AFTER_BOT_V1");
+        assertThat(service.sendTest(owner, request).day()).isEqualTo(date);
+        assertThat(preferences.read("AFTER_BOT_V1")).isEqualTo(prior);
+        verify(bot).send(TOKEN, "10", preview.text());
+        assertThat(preview.text()).startsWith("[ 26.12.19(토)").doesNotContain("랜덤 사후");
+        var active = service.change(owner, change(linked, "enable", "10"));
+        service.sendTest(owner, new TestSend(active.path("version").asText(), date, "10", limit, preview.getPreviewKey()));
+        assertThat(service.status(owner).has("lastDay")).isFalse();
+        service.deliver(date.atTime(23, 29));
+        verify(bot, times(3)).send(eq(TOKEN),eq("10"),any());
+        verify(bot).send(eq(TOKEN),eq("10"),contains("랜덤 사후"));
     }
 
     @Test void botApiSafetyAndFormattingUseOnlyTheDedicatedBot() {

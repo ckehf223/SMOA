@@ -1,6 +1,10 @@
 package com.smoa.afterreport;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
@@ -25,6 +29,16 @@ final class DailyActivity {
     private static final List<String> SLOTS = List.of("1타임", "2타임", "3타임");
 
     record Summary(LocalDate day, int people, String text) {
+        // A test send must reflect the exact preview, even if reports have since been edited.
+        public String getPreviewKey() {
+            try {
+                return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                        .digest(text.getBytes(StandardCharsets.UTF_8)));
+            } catch (NoSuchAlgorithmException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+
         @Override public String toString() { return "DailyActivity[" + day + "]"; }
     }
     private record Name(DistrictKey district, String name) {}

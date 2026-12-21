@@ -308,6 +308,9 @@ dialog.after-telegram { width:min(880px,calc(100% - 24px)); max-width:none; max-
 .after-telegram .tg-schedule { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:10px; align-items:end; }
 .after-telegram .tg-schedule input { box-sizing:border-box; min-height:42px; }
 @media(max-width:370px) { .after-telegram .tg-schedule { grid-template-columns:1fr; } }
+.after-telegram .tg-test:not([hidden]),.after-telegram .tg-test-feedback:not(:empty) { display:grid; gap:10px; }
+.after-telegram .tg-test-feedback:not(:empty) { padding:12px; border-radius:10px; background:#f1f6fb; }
+.after-telegram .tg-test-feedback:empty { display:none; }
 .after-telegram .tg-divider { border-top:1px solid #dce6ee; padding-top:14px; }
 .after-telegram .tg-controls ol { margin:0; padding-left:22px; }
 .after-telegram .tg-controls li+li { margin-top:6px; }

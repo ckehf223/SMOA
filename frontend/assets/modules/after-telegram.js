@@ -25,13 +25,30 @@ export function openTelegram(ctx) {
       copied.textContent = '선택한 내용을 복사해 주세요.';
     }
   }, 'small');
+  const date = h('input', { type: 'date', required: true });
+  const refreshPreview = action('다시 조회', () => preview(currentLimit), 'small');
+  const today = action('오늘', () => {
+    date.value = state.today;
+    preview(currentLimit);
+  }, 'small');
+  const testRoom = h('select');
+  const testFeedback = h('div', { class: 'tg-test-feedback', 'aria-live': 'polite' });
+  const test = action('테스트 발송', confirmTest, 'primary');
+  const testArea = h('div', { class: 'tg-test', hidden: true },
+    field('테스트 발송 대화방', testRoom),
+    hint('선택한 날짜의 미리보기를 한 번 보냅니다. 자동 발송 설정과 발송 기록은 그대로 유지됩니다.'),
+    buttons(test), testFeedback);
+  let currentLimit = 5, reviewed = null;
+  test.disabled = true;
+  testRoom.addEventListener('change', () => clear(testFeedback));
+  date.addEventListener('input', () => preview(currentLimit, 180));
   copy.disabled = true;
   const dialog = h('dialog', { class: 'after-telegram', 'aria-labelledby': 'tg-heading' },
     h('header', {}, h('h2', { id: 'tg-heading', text: '텔레그램 연동' }), action('닫기', () => dialog.close(), 'small')),
     h('div', { class: 'tg-grid' },
       h('section', {}, h('div', { class: 'tg-line' }, schedule, badge), feedback, panel),
-      h('section', {}, h('div', { class: 'tg-line' }, h('h3', { text: '오늘 발송문 미리보기' }), copy),
-        copied, sample, hint('참여 인원은 중복을 빼고, 시간과 본인 찾기는 두 역할의 제출분을 합산합니다. 랜덤 사후는 당일 작성자 중 한 사람당 한 건씩 뽑습니다.'))));
+      h('section', {}, h('div', { class: 'tg-line' }, h('h3', { text: '사후 미리보기 · 테스트' }), copy),
+        field('사후 날짜', date), buttons(today, refreshPreview), copied, sample, testArea, hint('참여 인원은 중복을 빼고, 시간과 본인 찾기는 두 역할의 제출분을 합산합니다. 랜덤 사후는 당일 작성자 중 한 사람당 한 건씩 뽑습니다.'))));
   let state = {}, pollTimer, expiryTimer, busy = false, waiting = false;
   let previewTimer, previewId = 0;
   const onReturn = () => {
@@ -57,22 +74,81 @@ export function openTelegram(ctx) {
   ctx.container.append(dialog);
   dialog.showModal();
   function preview(limit, delay = 0) {
+    currentLimit = limit;
     clearTimeout(previewTimer);
     const id = ++previewId;
-    copy.disabled = true;
+    reviewed = null;
+    copy.disabled = test.disabled = true;
+    clear(testFeedback);
     copied.textContent = '';
+    const day = date.value;
+    if (!date.validity.valid || !day) {
+      sample.textContent = '미리 볼 날짜를 선택해 주세요.';
+      return;
+    }
+    if (!Number.isInteger(limit) || limit < 0) {
+      sample.textContent = '랜덤 사후 최대 인원에 0 이상의 정수를 입력해 주세요.';
+      return;
+    }
+    sample.textContent = '사후를 집계하고 있습니다.';
     previewTimer = setTimeout(async () => {
       try {
-        const data = await ctx.api.get(path + '/preview?commentLimit=' + limit);
+        const data = await ctx.api.get(path + '/preview?' + new URLSearchParams({ day, commentLimit: limit }));
         if (id !== previewId) return;
-        sample.textContent = data.people === 0
-          ? '오늘 제출된 사후가 없습니다. 예약 시각에도 주관자·활동자 사후가 모두 없으면 발송을 건너뜁니다.'
-          : data.text;
-        copy.disabled = data.people === 0;
+        if (data.day !== day) throw new Error('선택한 날짜를 확인하고 다시 조회해 주세요.');
+        if (data.people === 0) {
+          sample.textContent = day + '에 제출된 사후가 없어 발송하지 않습니다.';
+          return;
+        }
+        sample.textContent = data.text;
+        reviewed = { day, commentLimit: limit, previewKey: data.previewKey, version: state.version };
+        copy.disabled = false;
+        test.disabled = !state.userId || !data.previewKey;
       } catch (error) {
         if (id === previewId) sample.textContent = errorMessage(error);
       }
     }, delay);
+  }
+
+  function renderTest() {
+    if (!date.value) date.value = state.today;
+    testArea.hidden = !state.userId;
+    const previous = testRoom.value;
+    clear(testRoom);
+    if (state.userId) {
+      testRoom.append(h('option', { value: state.userId, text: `내 텔레그램 (${state.userId})` }));
+      if (state.groupId) testRoom.append(h('option', { value: state.groupId, text: `${state.groupTitle} (${state.groupId})` }));
+      if (previous && previous === state.groupId) testRoom.value = previous;
+    }
+    preview(state.commentLimit);
+  }
+
+  function confirmTest() {
+    if (busy || !reviewed || !testRoom.value) return;
+    stopWaiting();
+    const request = { ...reviewed, target: testRoom.value };
+    const title = testRoom.selectedOptions[0].textContent;
+    const confirm = action('지금 보내기', () => sendTest(request), 'primary');
+    clear(testFeedback).append(h('p', { text: `${request.day} 사후를 ‘${title}’에 실제로 전송합니다.${request.target === state.groupId ? ' 그룹 멤버 모두에게 보입니다.' : ''}` }),
+      buttons(confirm, action('취소', () => { clear(testFeedback); test.focus(); })));
+    confirm.focus();
+  }
+
+  async function sendTest(request) {
+    if (busy || !reviewed || request.previewKey !== reviewed.previewKey || request.target !== testRoom.value) return;
+    busy = true;
+    const grid = dialog.querySelector('.tg-grid');
+    grid.inert = true;
+    clear(testFeedback).append(hint('텔레그램으로 보내고 있습니다…'));
+    try {
+      const result = await ctx.api.post(path + '/test-send', request);
+      clear(testFeedback).append(notice('success', `${result.day} 사후를 ‘${result.destination}’에 보냈습니다.`));
+    } catch (error) {
+      clear(testFeedback).append(notice('error', errorMessage(error)));
+    } finally {
+      busy = false;
+      grid.inert = false;
+    }
   }
 
   function stopWaiting() {
@@ -159,7 +235,7 @@ export function openTelegram(ctx) {
   function render() {
     clearTimeout(expiryTimer);
     clear(panel);
-    preview(state.commentLimit);
+    renderTest();
     schedule.textContent = '매일 ' + state.sendTime + ' · 한국 시간';
     badge.textContent = state.enabled ? '자동 발송 중' : '발송 꺼짐';
     badge.classList.toggle('on', Boolean(state.enabled));
@@ -224,7 +300,7 @@ export function openTelegram(ctx) {
     list.addEventListener('change', mark);
     limit.addEventListener('input', () => {
       mark();
-      if (limit.validity.valid) preview(limit.valueAsNumber, 220);
+      preview(limit.validity.valid ? limit.valueAsNumber : null, 220);
     });
     time.addEventListener('input', mark);
     time.addEventListener('change', mark);
@@ -235,7 +311,7 @@ export function openTelegram(ctx) {
         field('랜덤 사후 최대 인원', limit)),
       buttons(soon, action('기본값 23:29', () => setTime('23:29'), 'small')),
       hint('최대 인원을 0으로 설정하면 랜덤 사후를 제외합니다. 사후가 없는 날은 발송하지 않습니다.'),
-      hint('‘2분 뒤’도 매일 적용되니 테스트 후 원래 시간을 다시 저장해 주세요.'));
+      hint('‘2분 뒤’는 매일 발송 시간을 바꿉니다. 한 번만 보내려면 테스트 발송을 이용하세요.'));
     if (state.processedToday) panel.append(hint('오늘은 이미 발송을 시도했습니다. 시간을 바꿔도 다음 발송은 내일입니다.'));
     panel.append(buttons(submit));
   }

@@ -151,6 +151,7 @@ class AfterTelegramService {
         view.put("sendTime", sendTime).put("commentLimit", commentLimit(state));
         LocalDateTime now = LocalDateTime.now(SEOUL);
         LocalDate day = now.toLocalDate();
+        view.put("today", day.toString());
         boolean processed = claimed(state, day.toString());
         view.put("processedToday", processed);
         if (state.path("enabled").asBoolean()) {
@@ -217,6 +218,28 @@ class AfterTelegramService {
             default -> throw ApiException.badRequest("TELEGRAM_ACTION", "연동 상태를 확인해 주세요.");
         }
         return status(grant);
+    }
+
+    record TestSend(String version, LocalDate day, String target, JsonNode commentLimit, String previewKey) {
+        @Override public String toString() { return "TelegramTestSend"; }
+    }
+
+    record TestResult(LocalDate day, String destination) {}
+
+    synchronized TestResult sendTest(AccessGrant grant, TestSend request) {
+        var reader = permitted(grant);
+        var state = owned(reader.accountId());
+        checkVersion(state, request.version());
+        if (!state.has("token") || !state.has("userId")) throw TelegramBot.issue("먼저 텔레그램을 연동해 주세요.");
+        if (request.day() == null) throw ApiException.badRequest("TELEGRAM_DATE", "테스트할 사후 날짜를 선택해 주세요.");
+        var summary = reports.daily(reader, request.day(), requestedLimit(state, request.commentLimit()));
+        if (summary.people() == 0) throw TelegramBot.issue("선택한 날짜에 제출된 사후가 없어 발송하지 않았습니다.");
+        if (!summary.getPreviewKey().equals(request.previewKey())) {
+            throw TelegramBot.issue("사후 내용이 변경되었습니다. 미리보기를 갱신한 뒤 다시 확인해 주세요.");
+        }
+        String title = checkTarget(state, request.target());
+        bot.send(state.path("token").asText(), request.target(), summary.text());
+        return new TestResult(summary.day(), title);
     }
 
     private static void clearTarget(ObjectNode state) {
