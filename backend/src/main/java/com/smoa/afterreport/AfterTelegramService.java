@@ -3,7 +3,9 @@ package com.smoa.afterreport;
 import java.security.SecureRandom;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.List;
 import java.util.function.Consumer;
@@ -33,6 +35,7 @@ import com.smoa.program.ProgramAction;
 class AfterTelegramService {
     static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final Logger LOG = LoggerFactory.getLogger(AfterTelegramService.class);
+    private static final String DEFAULT_TIME = "23:29";
     private static final String CODE = "AFTER_BOT_V1";
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final SecureRandom RANDOM = new SecureRandom();
@@ -70,8 +73,25 @@ class AfterTelegramService {
         return grant.forProgram(AfterReportService.ALL, ProgramAction.READ);
     }
 
-    DailyActivity.Summary preview(AccessGrant grant, LocalDate day) {
-        return reports.daily(permitted(grant), day);
+    DailyActivity.Summary preview(AccessGrant grant, LocalDate day, Integer requested) {
+        var reader = permitted(grant);
+        int limit = requested == null ? commentLimit(load()) : requested;
+        if (limit < 0) throw invalidLimit();
+        return reports.daily(reader, day, limit);
+    }
+
+    private static int commentLimit(ObjectNode state) {
+        return state.path("commentLimit").asInt(DailyActivity.DEFAULT_COMMENT_LIMIT);
+    }
+
+    private static int requestedLimit(ObjectNode state, JsonNode requested) {
+        if (requested == null || requested.isNull()) return commentLimit(state);
+        if (!requested.isIntegralNumber() || !requested.canConvertToInt() || requested.asInt() < 0) throw invalidLimit();
+        return requested.asInt();
+    }
+
+    private static ApiException invalidLimit() {
+        return ApiException.badRequest("TELEGRAM_LIMIT", "랜덤 사후 최대 인원은 0 이상의 정수로 입력해 주세요.");
     }
 
     private ObjectNode load() {
@@ -124,8 +144,18 @@ class AfterTelegramService {
         var state = owned(permitted(grant).accountId());
         ObjectNode view = JSON.createObjectNode();
         for (String key : List.of("username", "name", "groups", "userId", "groupId", "groupTitle", "target", "title",
-                "enabled", "lastDay", "lastResult", "version")) {
+                "enabled", "lastDay", "lastTime", "lastResult", "version")) {
             if (state.has(key)) view.set(key, state.get(key));
+        }
+        String sendTime = sendTime(state);
+        view.put("sendTime", sendTime).put("commentLimit", commentLimit(state));
+        LocalDateTime now = LocalDateTime.now(SEOUL);
+        LocalDate day = now.toLocalDate();
+        boolean processed = claimed(state, day.toString());
+        view.put("processedToday", processed);
+        if (state.path("enabled").asBoolean()) {
+            boolean tomorrow = processed || minute(now).compareTo(sendTime) >= 0;
+            view.put("nextCheck", (tomorrow ? day.plusDays(1) : day).toString() + " " + sendTime);
         }
         view.put("available", vault.available() && !vault.ephemeralKey());
         if (state.has("token")) {
@@ -143,7 +173,7 @@ class AfterTelegramService {
         return view;
     }
 
-    record Change(String action, String version, String token, String target) {
+    record Change(String action, String version, String token, String target, String sendTime, JsonNode commentLimit) {
         @Override public String toString() { return "TelegramBotChange"; }
     }
 
@@ -170,12 +200,18 @@ class AfterTelegramService {
                 clearTarget(current);
                 current.remove(List.of("userId", "groupId", "groupTitle"));
                 if ("remove".equals(action)) {
-                    current.remove(List.of("owner", "token", "botId", "name", "username", "groups"));
+                    current.remove(List.of("owner", "token", "botId", "name", "username", "groups", "sendTime", "commentLimit"));
                 }
             });
             case "enable" -> {
+                String time = input.sendTime() == null ? sendTime(state) : input.sendTime();
+                if (!time.matches("(?:[01][0-9]|2[0-3]):[0-5][0-9]")) {
+                    throw ApiException.badRequest("TELEGRAM_TIME", "발송 시간을 00:00부터 23:59 사이로 입력해 주세요.");
+                }
+                int maxComments = requestedLimit(state, input.commentLimit());
                 String title = checkTarget(state, input.target());
-                update(owner, version, current -> current.put("enabled", true).put("target", input.target()).put("title", title));
+                update(owner, version, current -> current.put("enabled", true).put("target", input.target())
+                        .put("title", title).put("sendTime", time).put("commentLimit", maxComments));
             }
             case "pause" -> update(owner, version, current -> current.put("enabled", false));
             default -> throw ApiException.badRequest("TELEGRAM_ACTION", "연동 상태를 확인해 주세요.");
@@ -242,31 +278,55 @@ class AfterTelegramService {
         }
     }
 
-    @Scheduled(cron = "0 29 23 * * *", zone = "Asia/Seoul")
+    private static String sendTime(ObjectNode state) {
+        return state.path("sendTime").asText(DEFAULT_TIME);
+    }
+
+    private static String minute(LocalDateTime now) {
+        return now.toLocalTime().truncatedTo(ChronoUnit.MINUTES).toString();
+    }
+
+    // Older settings have no skipped flag. Their lastDay already represents a delivery attempt.
+    private static boolean claimed(ObjectNode state, String date) {
+        return date.equals(state.path("lastDay").asText()) && !state.path("skipped").asBoolean();
+    }
+
+    private static boolean due(ObjectNode state, String date, String time) {
+        return state.path("enabled").asBoolean() && sendTime(state).equals(time) && !claimed(state, date)
+                && !(date.equals(state.path("lastDay").asText()) && time.equals(state.path("lastTime").asText()));
+    }
+
+    @Scheduled(cron = "0 * * * * *", zone = "Asia/Seoul")
     public void scheduled() {
         try {
-            deliver(LocalDate.now(SEOUL));
+            deliver(LocalDateTime.now(SEOUL));
         } catch (RuntimeException e) {
             LOG.warn("활동사후 예약 발송 처리 실패. 설정과 발송 상태를 확인하세요.");
         }
     }
 
-    synchronized void deliver(LocalDate day) {
+    synchronized void deliver(LocalDateTime tick) {
+        LocalDate day = tick.toLocalDate();
         String date = day.toString();
-        if (!load().path("enabled").asBoolean()) return;
-        // Persist the claim before calling Telegram, including across restarts and network timeouts.
+        String time = minute(tick);
+        var settings = load();
+        if (!due(settings, date, time)) return;
+        var account = accounts.findById(settings.path("owner").asText()).orElseThrow();
+        var summary = reports.daily(permitted(access.resolve(account)), day, commentLimit(settings));
+        boolean empty = summary.people() == 0;
+        // Recheck the destination and schedule after aggregation, before any Telegram request.
+        // Skipping an empty day leaves a later rescheduled time available for new submissions.
         ObjectNode state = preferences.serialized(() -> {
             var current = load();
-            if (!current.path("enabled").asBoolean() || date.equals(current.path("lastDay").asText())) return null;
-            current.put("lastDay", date).put("lastResult", "발송 확인 중");
+            if (!due(current, date, time) || !current.path("version").equals(settings.path("version"))) return null;
+            current.put("lastDay", date).put("lastTime", time).put("skipped", empty)
+                    .put("lastResult", empty ? "사후 없음 · 발송 건너뜀" : "발송 확인 중");
             save(current);
-            return current;
+            return empty ? null : current;
         });
         if (state == null) return;
         String result;
         try {
-            var account = accounts.findById(state.path("owner").asText()).orElseThrow();
-            var summary = preview(access.resolve(account), day);
             String target = state.path("target").asText();
             checkTarget(state, target);
             bot.send(state.path("token").asText(), target, summary.text());

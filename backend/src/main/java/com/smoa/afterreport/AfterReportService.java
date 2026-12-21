@@ -111,11 +111,11 @@ public class AfterReportService {
         return totals.result();
     }
 
-    DailyActivity.Summary daily(AccessGrant grant, LocalDate day) {
+    DailyActivity.Summary daily(AccessGrant grant, LocalDate day, int commentLimit) {
         permit(grant, ALL, false);
         String date = day.toString();
         var rows = repository.find(filter(grant, date, date, null, null, null, null, 1, Integer.MAX_VALUE));
-        return DailyActivity.summarize(day, rows.items());
+        return DailyActivity.summarize(day, rows.items(), commentLimit);
     }
 
     private Filter filter(AccessGrant grant, String from, String to, String regionCode, String districtCode,

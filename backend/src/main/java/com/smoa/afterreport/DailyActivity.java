@@ -19,6 +19,8 @@ import com.smoa.afterreport.AfterReportData.Row;
 import com.smoa.permission.DistrictKey;
 
 final class DailyActivity {
+    static final int DEFAULT_COMMENT_LIMIT = 5;
+    private static final int MESSAGE_LENGTH = 4096;
     private static final DateTimeFormatter TITLE = DateTimeFormatter.ofPattern("yy.MM.dd(E)", Locale.KOREAN);
     private static final List<String> SLOTS = List.of("1타임", "2타임", "3타임");
 
@@ -26,8 +28,9 @@ final class DailyActivity {
         @Override public String toString() { return "DailyActivity[" + day + "]"; }
     }
     private record Name(DistrictKey district, String name) {}
+    private record Comment(String label, String text) {}
 
-    static Summary summarize(LocalDate day, List<Row> source) {
+    static Summary summarize(LocalDate day, List<Row> source, int commentLimit) {
         var rows = source.stream().filter(row -> row.key().date().equals(day)).toList();
         // A legacy name can join an identified member only when the district/name match is unique.
         Map<Name, String> ids = new HashMap<>();
@@ -38,7 +41,7 @@ final class DailyActivity {
         }
         var people = new HashSet<String>();
         var hosts = new TreeMap<Integer, Map<String, String>>();
-        var comments = new TreeMap<String, List<String>>();
+        var comments = new TreeMap<String, List<Comment>>();
         var questions = AfterReportService.PARTICIPANT_CHECKS;
         long[] sums = new long[questions.size()], counts = new long[questions.size()];
         long minutes = 0, findings = 0;
@@ -72,7 +75,7 @@ final class DailyActivity {
             }
             String comment = line(organizer ? p.notes() : p.remarks());
             if (!name.isBlank() && AfterReportAnalysis.meaningful(comment)) {
-                comments.computeIfAbsent(person, ignored -> new ArrayList<>()).add("[" + name + "] " + comment);
+                comments.computeIfAbsent(person, ignored -> new ArrayList<>()).add(new Comment("[" + name + "] ", comment));
             }
         }
         String hostNames = String.join(", ", hosts.values().stream().flatMap(map -> map.values().stream()).toList());
@@ -86,26 +89,35 @@ final class DailyActivity {
                     .divide(BigDecimal.valueOf(counts[i]), 2, RoundingMode.HALF_UP).stripTrailingZeros().toPlainString() + "점";
             out.append("- ").append(questions.get(i)).append(' ').append(score).append('\n');
         }
+        if (commentLimit == 0) return new Summary(day, people.size(), out.toString().stripTrailing());
         out.append("\n랜덤 사후");
         // Stable daily draw for preview and delivery. Draw people first, then one of their reports.
         var random = new Random(day.toEpochDay() * 1000003L);
         var candidates = new ArrayList<>(comments.values());
         Collections.shuffle(candidates, random);
-        int n = Math.min(5, candidates.size());
-        if (n == 0) out.append("\n\n없음");
-        var selected = new ArrayList<String>();
-        for (var choices : candidates.subList(0, n)) selected.add(choices.get(random.nextInt(choices.size())));
-        // Reserve enough for short entries first. Only clip when all five together exceed one message.
-        int remaining = 4096 - out.length() - n * 2;
+        var selected = new ArrayList<Comment>();
+        int remaining = MESSAGE_LENGTH - out.length();
+        for (var choices : candidates.subList(0, Math.min(commentLimit, candidates.size()))) {
+            Comment entry = choices.get(random.nextInt(choices.size()));
+            int prefix = (selected.isEmpty() ? 1 : 2) + entry.label().length();
+            // Retain each name and enough room for at least one code point and an ellipsis.
+            if (remaining - prefix < (selected.size() + 1) * 3) break;
+            remaining -= prefix;
+            selected.add(entry);
+        }
+        if (selected.isEmpty()) out.append("\n없음");
         int limit = remaining;
-        int left = n;
-        for (int length : selected.stream().mapToInt(String::length).sorted().toArray()) {
+        int left = selected.size();
+        for (int length : selected.stream().mapToInt(c -> c.text().length()).sorted().toArray()) {
             limit = remaining / left;
             if (length > limit) break;
             remaining -= length;
             left--;
         }
-        for (String comment : selected) out.append("\n\n").append(clip(comment, limit));
+        for (int i = 0; i < selected.size(); i++) {
+            Comment entry = selected.get(i);
+            out.append(i == 0 ? "\n" : "\n\n").append(entry.label()).append(clip(entry.text(), limit));
+        }
         return new Summary(day, people.size(), out.toString());
     }
 

@@ -20,8 +20,9 @@ class AfterTelegramController {
     }
 
     @GetMapping("/preview")
-    DailyActivity.Summary preview(@RequestParam(required = false) LocalDate day) {
-        return service.preview(CurrentAccount.require(), day == null ? LocalDate.now(AfterTelegramService.SEOUL) : day);
+    DailyActivity.Summary preview(@RequestParam(required = false) LocalDate day,
+            @RequestParam(required = false) Integer commentLimit) {
+        return service.preview(CurrentAccount.require(), day == null ? LocalDate.now(AfterTelegramService.SEOUL) : day, commentLimit);
     }
 
     @GetMapping
