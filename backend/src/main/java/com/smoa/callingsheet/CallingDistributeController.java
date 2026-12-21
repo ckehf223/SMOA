@@ -58,7 +58,7 @@ public class CallingDistributeController {
         var grant = grant();
         var results = attempts.getIfAvailable();
         var page = results == null ? service.worksheet(grant, params)
-                : results.worksheetRead(() -> results.enrich(grant, service.worksheet(grant, params)));
+                : results.worksheetRead(() -> service.worksheet(grant, params));
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(page);
     }
 

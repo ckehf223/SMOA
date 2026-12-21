@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  assignmentChange, assignmentEntries, previousNotes, candidatePriority, chunk, classifyCandidate, countByPerson, distribute, isFinalResult, koreaDay, myTask, roundDone,
+  assignmentChange, assignmentEntries, teamStatus, previousNotes, candidatePriority, chunk, classifyCandidate, countByPerson, distribute, isFinalResult, koreaDay, myTask, roundDone,
 } from '../frontend/assets/modules/calling-distribute-model.js';
 
 const round = (code, name, id) => ({ code, callerName: name, callerEmployeeId: id });
@@ -38,7 +38,7 @@ test('재콜링 요청은 우선순위가 가장 높다', () => {
   assert.equal(isFinalResult('재콜링 요청'), false);
 });
 
-test('남은 건을 고려해 배분 후 업무량을 맞춘다', () => {
+test('오늘 배분 수를 고려해 배분 후 업무량을 맞춘다', () => {
   const items = Array.from({ length: 30 }, (_, i) => ({ id: String(i), priority: i }));
   const people = [{ id: 'A', load: 8, limit: 20 }, { id: 'B', load: 2, limit: 20 }, { id: 'C', load: 0, limit: 20 }];
   const { assignments, unassigned } = distribute(items, people);
@@ -49,12 +49,13 @@ test('남은 건을 고려해 배분 후 업무량을 맞춘다', () => {
   assert.equal(counts.get('A') + counts.get('B') + counts.get('C'), 30);
 });
 
-test('상한을 넘는 건은 남기고 고정 배분과 이전 담당자를 존중한다', () => {
+test('과거 상한 설정을 무시하고 고정 배분과 이전 담당자를 존중한다', () => {
   const items = [{ id: '1', priority: 0, previousId: 'B' }, { id: '2', priority: 1 }, { id: '3', priority: 2 }];
   const { assignments, unassigned } = distribute(items, [{ id: 'A', limit: 1, fixed: ['3'] }, { id: 'B', limit: 1 }], { useLoad: false });
   assert.equal(assignments.get('3'), 'A');
   assert.equal(assignments.get('1'), 'B');
-  assert.deepEqual(unassigned, ['2']);
+  assert.deepEqual(unassigned, []);
+  assert.equal(assignments.size, 3);
 });
 
 test('콜링자 본인의 최신 담당 차수와 완료 여부', () => {
@@ -127,4 +128,17 @@ test('배분 내역은 콜링자가 같아도 한국 날짜와 차수별로 나�
   assert.equal(assignmentEntries([row],'2026-12-20','2026-12-20')[0].state,'done');
   assert.deepEqual(assignmentChange(row,'2',null),{id:'9',rowVersion:7,roundRevisions:{1:'rev'},code:'2',remove:true});
   assert.deepEqual(assignmentChange(row,'2','12'),{id:'9',rowVersion:7,roundRevisions:{1:'rev'},code:'2',callerEmployeeId:'12'});
+});
+
+test('오늘 배분은 차수별 완료·미완료를 합산하고 어제와 변경·취소 기록을 제외한다', () => {
+  const today = '2026-12-21', assignedAt = '2026-12-20T15:00:00Z';
+  const rows = [{ id:'1', rounds:[{...round('1','A','1'), assignedAt}, {...round('2','A','1'), assignedAt}],
+    roundResults:{1:{result:'부재'}}, archived:[{...round('2','B','2'),assignedAt,endedAt:assignedAt,nextCaller:'A'}] },
+    { id:'2', rounds:[{...round('1','B','2'),assignedAt:'2026-12-20T14:59:59Z'}],
+      archived:[{...round('2','A','1'),assignedAt,endedAt:assignedAt}] }];
+  const status = teamStatus([{id:'1',name:'A'},{id:'2',name:'B'}], assignmentEntries(rows,today,today));
+  assert.equal(status.get('1').count,2);
+  assert.equal(status.get('1').done.length,1);
+  assert.equal(status.get('1').pending.length,1);
+  assert.equal(status.get('2').count,0);
 });

@@ -1,15 +1,18 @@
 package com.smoa.callingsheet;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
 import com.smoa.access.AccessGrant;
+import com.smoa.audit.AuditStamp;
 import com.smoa.calling.CallingSheetAttemptsService;
 import com.smoa.common.ApiException;
 import com.smoa.program.ProgramAction;
@@ -22,9 +25,39 @@ public class CallingAssignmentService {
     private final CallingSheetService sheets;
     private final ObjectProvider<CallingSheetAttemptsService> attempts;
 
-    public CallingAssignmentService(CallingSheetService sheets, ObjectProvider<CallingSheetAttemptsService> attempts) {
+    private final NotionPreferenceRepository preferences;
+
+    public CallingAssignmentService(CallingSheetService sheets, ObjectProvider<CallingSheetAttemptsService> attempts,
+            NotionPreferenceRepository preferences) {
+        this.preferences = preferences;
         this.sheets = sheets;
         this.attempts = attempts;
+    }
+
+    private static String teamKey(AccessGrant grant) {
+        return "CALLING_TEAM_" + UUID.nameUUIDFromBytes(grant.accountId().getBytes(StandardCharsets.UTF_8));
+    }
+
+    public Map<String,Object> defaults(AccessGrant grant) {
+        String value = preferences.read(teamKey(grant));
+        var ids = value == null || value.isEmpty() ? List.<String>of() : List.of(value.split(","));
+        var members = sheets.teamMembers(grant, ids);
+        return Map.of("configured", value != null, "members", members, "unavailable", ids.size() - members.size());
+    }
+
+    public Map<String,Object> saveDefaults(AccessGrant grant, List<String> ids) {
+        if (!grant.canAll(CallingSheetAccess.ASSIGN_PROGRAM, ProgramAction.ACCESS, ProgramAction.READ, ProgramAction.WRITE))
+            throw ApiException.forbidden("ACCESS_DENIED", "콜링 배분하기 쓰기 권한이 필요합니다.");
+        if (ids == null || ids.size() > 500 || ids.stream().anyMatch(id -> id == null || !id.matches("[a-zA-Z0-9_.-]{1,60}"))
+                || ids.stream().distinct().count() != ids.size())
+            throw ApiException.badRequest("INVALID_TEAM", "기본 콜링자 명단을 확인하세요.");
+        return preferences.serialized(() -> {
+            var members = sheets.teamMembers(grant, ids);
+            if (!members.stream().map(CallingSheetRepository.Lookup::id).toList().equals(ids))
+                throw ApiException.badRequest("INVALID_TEAM", "현재 선택할 수 없는 콜링자가 있습니다. 명단을 다시 확인하세요.");
+            preferences.save(teamKey(grant), String.join(",", ids), AuditStamp.current());
+            return Map.of("configured", true, "members", members, "unavailable", 0);
+        });
     }
 
     private CallingSheetAttemptsService calls() {
@@ -41,8 +74,9 @@ public class CallingAssignmentService {
                     "sort", "id", "page", Integer.toString(page), "size", "200"));
             var items = rows.rows().stream().map(row -> {
                 var item = CallingSheetService.view(row);
-                item.keySet().retainAll(Set.of("id", "rowVersion", "targetName", "introducerName", "regionCode",
+                item.keySet().retainAll(Set.of("id", "rowVersion", "foundDate", "targetName", "introducerName", "regionCode",
                         "districtCode", "rounds", "roundMigrated"));
+                if (CallingSheetService.isManpik(row.callResult())) item.put("manpik", true);
                 item.put("archived", AssignmentHistory.entries(row.sourceEnc()));
                 return item;
             }).toList();

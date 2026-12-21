@@ -209,9 +209,13 @@ public class CallingSheetService {
     }
 
     List<Map<String,Object>> worksheetItems(AccessGrant grant, List<SheetRow> rows) {
+        return worksheetItems(grant, rows, true);
+    }
+
+    private List<Map<String,Object>> worksheetItems(AccessGrant grant, List<SheetRow> rows, boolean contacts) {
         requireAction(grant, ProgramAction.READ);
         var secrets = repository.worksheetSecrets(rows.stream().map(SheetRow::id).toList(), ScopeSpec.of(grant, reference));
-        return rows.stream().map(row -> {
+        var items = rows.stream().map(row -> {
             var item = view(row);
             var secret = secrets.get(row.id());
             if (secret != null && vault.available()) {
@@ -219,15 +223,15 @@ public class CallingSheetService {
                 String prefix = application == null ? null : "SMOA:v1:CALLING_SHEET:application:" + application + ":";
                 boolean localPhone = SheetLocalEdits.phoneEdited(row.sourceEnc());
                 String phoneEnvelope = localPhone ? SheetLocalEdits.phoneEnvelope(row.sourceEnc()) : secret.phoneEnc();
-                if (phoneEnvelope != null) {
+                if (contacts && phoneEnvelope != null) {
                     String aad = prefix == null || localPhone ? CallingSheetAad.phone(repository.libraryId(), row.id()) : prefix + "PHONE_ENC";
                     try { item.put("phone", vault.openText(phoneEnvelope, aad)); }
                     catch (ContactCryptoException ex) { item.put("phoneUnavailable", true); }
-                } else if (!localPhone && prefix == null && secret.notionSourceEnc() != null) {
+                } else if (contacts && !localPhone && prefix == null && secret.notionSourceEnc() != null) {
                     try {
                         String original = vault.openText(secret.notionSourceEnc(), CallingSheetAad.notionSource(repository.libraryId(), row.id()));
-                        String contacts = importedContacts(original);
-                        if (!contacts.isEmpty()) item.put("phone", contacts);
+                        String phones = importedContacts(original);
+                        if (!phones.isEmpty()) item.put("phone", phones);
                     } catch (ContactCryptoException | JsonProcessingException ex) {
                         item.put("phoneUnavailable", true);
                     }
@@ -243,6 +247,9 @@ public class CallingSheetService {
             }
             return item;
         }).toList();
+        var calls = resultProjection == null ? null : resultProjection.getIfAvailable();
+        if (calls != null) calls.enrich(grant, items, rows);
+        return items;
     }
 
     private static String importedContacts(String original) throws JsonProcessingException {
@@ -288,9 +295,39 @@ public class CallingSheetService {
         return rows;
     }
 
+    public static boolean isManpik(String result) {
+        return result != null && Set.of("만픽", "만남픽스").contains(result.replace(" ", ""));
+    }
+
+    /** Match the effective latest result, including manual corrections. Never export contacts or older attempts. */
+    List<Map<String,Object>> manpik(AccessGrant grant, Map<String,String> params, Map<String,String> selection) {
+        var rows = exportRows(grant, params).stream().filter(r -> !r.deleted() && isManpik(r.callResult()))
+                .filter(r -> selection == null || selection.containsKey(Long.toString(r.id()))).toList();
+        var result = new java.util.ArrayList<Map<String,Object>>();
+        for (int i = 0; i < rows.size(); i += 200) {
+            var batch = rows.subList(i, Math.min(i + 200, rows.size()));
+            for (var item : worksheetItems(grant, batch, false)) {
+                item.keySet().retainAll(Set.of("id", "targetName", "introducerName", "foundDate", "sexCode", "ageText",
+                        "residence", "consultTopic", "latestAttempt"));
+                if (item.get("latestAttempt") instanceof Map<?,?> call && !isManpik((String) call.get("result")))
+                    item.remove("latestAttempt");
+                if (selection != null && (!(item.get("latestAttempt") instanceof Map<?,?> latest)
+                        || !latest.get("roundCode").equals(selection.get(item.get("id"))))) continue;
+                result.add(item);
+            }
+        }
+        return result;
+    }
+
     public List<Lookup> targets(AccessGrant grant, String q, int limit) {
         requireFullWrite(grant);
         return repository.targets(trimOrNull(q, 100), ScopeSpec.of(grant, reference), clamp(limit, 1, 30, 20));
+    }
+
+    List<Lookup> teamMembers(AccessGrant grant, List<String> ids) {
+        requireAction(grant, ProgramAction.READ);
+        var scope = ScopeSpec.of(grant, reference);
+        return ids.stream().flatMap(id -> repository.member(id, scope).stream()).toList();
     }
 
     public List<Lookup> members(AccessGrant grant, String q, int limit) {

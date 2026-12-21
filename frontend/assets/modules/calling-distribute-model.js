@@ -76,15 +76,14 @@ export function myTask(row, memberId, memberName) {
 
 /**
  * 선택한 대상을 콜링자에게 나눈다.
- * people: [{id, name, load(남은 건), limit(추가 상한, 없으면 무제한), fixed: 이 사람에게 고정할 항목 id 목록}]
- * 우선순위가 높은 항목부터 '남은 건 + 이번 추가'가 가장 적은 사람에게 한 건씩 준다.
+ * people: [{id, name, load(오늘 배분 건수), fixed: 이 사람에게 고정할 항목 id 목록}]
+ * 우선순위가 높은 항목부터 '오늘 배분 건수 + 이번 추가'가 가장 적은 사람에게 한 건씩 준다.
  * 이전 담당자가 참여 중이고 같은 부담이면 그 사람을 먼저 고른다.
  * 반환: { assignments: Map(itemId -> personId), unassigned: [itemId] }
  */
 export function distribute(items, people, { useLoad = true } = {}) {
   const state = people.map((person, order) => ({ ...person, order, added: 0,
-    base: useLoad ? Math.max(0, Number(person.load) || 0) : 0,
-    limit: person.limit === '' || person.limit == null ? Infinity : Math.max(0, Number(person.limit) || 0) }));
+    base: useLoad ? Math.max(0, Number(person.load) || 0) : 0 }));
   const assignments = new Map();
   const unassigned = [];
   const byId = new Map(state.map(person => [String(person.id), person]));
@@ -96,7 +95,7 @@ export function distribute(items, people, { useLoad = true } = {}) {
   const ordered = [...items].filter(item => !assignments.has(String(item.id)))
     .sort((a, b) => (a.priority ?? 0) - (b.priority ?? 0));
   for (const item of ordered) {
-    const open = state.filter(person => person.added < person.limit);
+    const open = state;
     if (!open.length) { unassigned.push(String(item.id)); continue; }
     const load = person => person.base + person.added;
     const least = Math.min(...open.map(load));
@@ -193,4 +192,19 @@ export function assignmentEntries(rows, from, to) {
     }
   }
   return items.sort((a, b) => b.time.localeCompare(a.time));
+}
+
+// 완료 여부와 관계없이 해당 기간의 유효한 배분을 차수마다 한 번씩 센다.
+export function teamStatus(people, entries) {
+  const result = new Map(people.map(p => [p.id, { count: 0, pending: [], done: [] }]));
+  for (const { row, round, state, result: outcome } of entries) {
+    if (state !== 'done' && state !== 'pending') continue;
+    const matches = round.callerEmployeeId ? null : people.filter(p => p.name === round.callerName);
+    const id = matches ? (matches.length === 1 ? matches[0].id : null) : String(round.callerEmployeeId);
+    const info = result.get(id);
+    if (!info) continue;
+    info.count++;
+    info[state].push({ row, task: { roundCode: round.code, done: state === 'done', result: outcome ? { result: outcome } : null } });
+  }
+  return result;
 }

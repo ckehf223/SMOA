@@ -1,3 +1,4 @@
+import { callDetails } from './calling-details.js';
 import { clear, errorMessage, h, notice, select, toast } from '../js/ui.js';
 import { tablePagination } from '../js/table-viewport.js';
 import { openMemberPicker } from './member-picker.js';
@@ -186,6 +187,7 @@ const PER_PAGE = 10;
       const row = x.row, code = x.task.roundCode;
       const requestId = crypto.randomUUID();
       const history = Object.values(row.roundResults || {}).sort((a, b) => String(b.date + b.time).localeCompare(String(a.date + a.time)));
+      const details = callDetails();
       const notes = h('textarea', { rows: 3, maxlength: 2000, placeholder: '특이사항(선택)' });
       const hourSelect = select(Array.from({ length: 24 }, (_, i) => { const v = String(i).padStart(2, '0'); return [v, `${v}시`]; }), hour(), { 'aria-label': '통화 시각' });
       const resultSelect = select([['', '결과 선택'], ...resultOptions.map(v => [v, v])], '', { 'aria-label': '통화 결과' });
@@ -207,7 +209,7 @@ const PER_PAGE = 10;
         h('div', { class: 'cd-form-row' },
           h('label', { class: 'field' }, h('span', { class: 'field-label', text: '통화 결과' }), resultSelect),
           h('label', { class: 'field' }, h('span', { class: 'field-label', text: '통화 시각' }), hourSelect)),
-        h('label', { class: 'field' }, h('span', { class: 'field-label', text: '특이사항' }), notes),
+        details.element, h('label', { class: 'field' }, h('span', { class: 'field-label', text: '특이사항' }), notes),
         message,
         h('div', { class: 'cd-dialog-actions' },
           btn('저장', () => submit(false), 'btn'),
@@ -225,7 +227,7 @@ const PER_PAGE = 10;
         message.textContent = '저장 중입니다…';
         try {
           await ctx.api.post(`${SHEET}/results`, { items: [{ id: row.id, rowVersion: row.rowVersion,
-            attempts: [{ action: 'create', roundCode: code, requestId, date: today, time: `${hourSelect.value}:00`, caller: me.name, result: chosen, notes: notes.value }] }] });
+            attempts: [{ action: 'create', roundCode: code, requestId, date: today, time: `${hourSelect.value}:00`, caller: me.name, result: chosen, details: details.read(), notes: notes.value }] }] });
           dialog.close();
           toast(`${row.targetName} 결과를 저장했습니다.`, 'ok');
           await render();

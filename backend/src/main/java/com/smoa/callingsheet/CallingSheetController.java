@@ -18,6 +18,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
@@ -99,7 +100,7 @@ public class CallingSheetController {
         var access = grant();
         var preview = roundPreview.getIfAvailable();
         var page = preview == null ? service.worksheet(access, params)
-                : preview.worksheetRead(() -> preview.enrich(access, service.worksheet(access, params)));
+                : preview.worksheetRead(() -> service.worksheet(access, params));
         return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(page);
     }
 
@@ -196,6 +197,16 @@ public class CallingSheetController {
         m.put("regionCode", l.regionCode());
         m.put("districtCode", l.districtCode());
         return m;
+    }
+
+    @RequestMapping(value = "/export/manpik", method = {RequestMethod.GET, RequestMethod.POST})
+    public ResponseEntity<List<Map<String,Object>>> manpik(@RequestParam Map<String,String> params,
+            @RequestBody(required = false) Map<String,String> selection) {
+        var access = grant().restrictedTo(CallingSheetService.PROGRAM_ID, com.smoa.program.ProgramAction.READ);
+        var calls = roundPreview.getIfAvailable();
+        var rows = calls == null ? service.manpik(access, params, selection)
+                : calls.worksheetRead(() -> service.manpik(access, params, selection));
+        return ResponseEntity.ok().cacheControl(org.springframework.http.CacheControl.noStore()).body(rows);
     }
 
     /** 목록과 같은 필터 전체 행의 XLSX. 연락처는 끝 네 자리만. export 권한이 필요하다. */

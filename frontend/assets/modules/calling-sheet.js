@@ -1,3 +1,4 @@
+import { showManpik } from './calling-manpik.js';
 import { clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { calendarPeriod } from './report-view.js';
@@ -108,7 +109,7 @@ function sheetTable(columns, rows, emptyText, sortKeys, applied, sort, headerFil
  * onWorksheet: 조회 조건·건수·현재 페이지 행을 받는다. selection: {has(id), set(rows, checked)}로 행 선택 칸을 붙인다.
  * allowCreate: false면 새로 만들기 버튼을 두지 않는다.
  */
-export async function mount(ctx, { notion = false, initialOptions = null, onWorksheet = null, selection = null, allowCreate = true, allowExport = true } = {}) {
+export async function mount(ctx, { notion = false, initialOptions = null, onWorksheet = null, onRoundsSaved = null, selection = null, allowCreate = true, allowExport = true } = {}) {
   const BASE=callingSheetApiBase(ctx.programId);
   const root = ctx.container;
   const showSheetPopup = notion ? showCallingPopover : undefined;
@@ -311,7 +312,7 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
       setFilterExpanded(true);
       ++request;
       visibleResult = null;
-      if (exportResults) exportResults.disabled = true;
+      if (exportControls) exportControls.inert = true;
       clear(listHost).append(notice('info', '콜링자를 선택하면 해당 콜링 내역을 조회합니다.'));
       return;
     }
@@ -418,6 +419,12 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
     if (autosave?.pending && !await finishEdits()) return;
     await ctx.api.download(`${BASE}/export/items.xlsx?${parameters(applied)}`, '콜링시트.xlsx');
   })) : null;
+  const exportManpik = exportResults && opts.roundResultsEnabled ? button('만픽 추출', () => guarded(async () => {
+    if (autosave?.pending && !await finishEdits()) return;
+    if (!autosave && drafts.size) return ctx.toast('변경 내용을 먼저 저장하세요.', 'warn');
+    await showManpik({ ctx, root, query: parameters(applied), day: today });
+  })) : null;
+  const exportControls = exportResults ? h('div', { class: 'row calling-sheet-exports' }, exportManpik, exportResults) : null;
   const filters = h('form', { class: 'panel calling-sheet-filters', novalidate: true,
     onsubmit: (event) => { event.preventDefault(); apply(); } },
     h('div', { class: 'calling-sheet-basic-fields',id:filterBasicsId }, basicFields.map(([label, key]) => field(label, controls[key])), assigneeField),
@@ -435,7 +442,7 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
   const actions = ctx.pageActions || filters.querySelector('.calling-sheet-filter-actions');
   if (exportResults) {
     exportResults.prepend(icon('download'));
-    actions.append(exportResults);
+    actions.append(exportControls);
   }
   const drafts = new Map();
   let worksheetFresh = true;
@@ -473,7 +480,7 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
   const autosave = notion && opts.canWrite ? createNotionAutosave({
     api:ctx.api,base:BASE,drafts,paint:paintChanges,
     committed(row,body,replayed) {
-      if(body.rounds.length)rememberCallers(body.rounds);
+      if(body.rounds.length) { rememberCallers(body.rounds); onRoundsSaved?.(); }
       if(body.attempts.length) {
         if(replayed)replays.add(row);else replays.delete(row);
       }
@@ -506,6 +513,7 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
     ctx.toast('저장하지 못한 입력이 있습니다. 자동저장 상태를 확인해 주세요.','warn');
     return false;
   }
+  const historyRows = new WeakSet();
   async function beforeResult(row) {
     const current=autosave.entry(row.id);
     if(current?.problem?.kind==='invalid' && current.draft.attempts.size)return true;
@@ -515,13 +523,14 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
     const version=row.rowVersion;
     try {
       const {item}=await ctx.api.get(BASE+'/items/'+row.id+'/worksheet',{signal:AbortSignal.timeout?.(15000)});
-      if(!root.isConnected || !visibleResult?.items.includes(row) || autosave.entry(row.id) || row.rowVersion!==version)return false;
+      if(!root.isConnected || (!historyRows.has(row) && !visibleResult?.items.includes(row)) || autosave.entry(row.id) || row.rowVersion!==version)return false;
       if(item.id!==row.id || item.rowVersion==null)throw Error('최신 콜링 정보를 확인하지 못했습니다.');
       if(item.rowVersion!==version || callsChanged(row.roundRevisions,item.roundRevisions)) {
         replaceWorksheetRow(row,item);paintChanges(row);mobileWorkspace?.assignmentChanged(row);
         ctx.toast('다른 변경을 반영했습니다. 담당과 결과를 확인하고 다시 열어 주세요.','warn');
         return false;
       }
+      if(historyRows.has(row))replaceWorksheetRow(row, item);
       return true;
     } catch(error){ctx.toast(errorMessage(error),'error');return false;}
   }
@@ -689,7 +698,7 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
     const previousSummary = summary?.textContent.replace(/ · (정렬|필터 적용) 중…$/, '');
     listHost.querySelector('[data-calling-refresh-error]')?.remove();
     const query = parameters(chart ? applied : { ...applied, page, size: pageSize });
-    if (exportResults) exportResults.disabled = true;
+    if (exportControls) exportControls.inert = true;
     listHost.setAttribute('aria-busy', 'true');
     if (preserveList) {
       if (summary) summary.textContent = previousSummary + (focusTarget==='sort' ? ' · 정렬 중…' : ' · 필터 적용 중…');
@@ -703,7 +712,7 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
       if(autosave && (autosave.generation!==startVersion ||
           background && root.querySelector('dialog[open],input:focus,textarea:focus,select:focus') ||
           root.querySelector('dialog[open] .notion-autosave,.calling-sheet-attempt-dialog[open],.notion-cell-popup[open]') && visibleResult)) {
-        if(exportResults)exportResults.disabled=false;
+        if (exportControls) exportControls.inert = false;
         if(!background)ctx.toast('편집 중인 행을 유지했습니다. 편집을 마친 뒤 다시 조회해 주세요.','info');
         return false;
       }
@@ -716,12 +725,12 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
         renderList(result, focusTarget, scroll);
         onWorksheet?.({ query: { ...applied }, total: Number(result.total) || 0, items: result.items || [] });
       }
-      if (token === request && exportResults) exportResults.disabled = false;
+      if (token === request && exportControls) exportControls.inert = false;
       return true;
     } catch (err) {
       if (token === request && root.isConnected) {
         if(background) {
-          if(exportResults)exportResults.disabled=false;
+          if (exportControls) exportControls.inert = false;
           ctx.toast('최신 목록을 불러오지 못해 기존 화면을 유지합니다.','warn');return false;
         }
         worksheetFresh = false;
@@ -1052,11 +1061,11 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
       h('summary', { 'aria-label': '표 보기와 목록 도구' }, icon('settings'), '보기'),
       h('div', { class: 'calling-sheet-tools-body' }, layoutControl, sizeControl,
         densityControl ? field('표 크기', densityControl) : null, pinControl,
-        h('div', { class: 'row' }, register, exportResults, discardChanges))) : null;
-    if (!mobile && exportResults) actions.append(exportResults);
+        h('div', { class: 'row' }, register, exportControls, discardChanges))) : null;
+    if (!mobile && exportResults) actions.append(exportControls);
     if (notion) {
       notionToolbar.showList(result.total, layoutControl, sizeControl, densityControl ? field('표 크기', densityControl) : null,
-        pinControl, mobile || !ctx.pageActions ? exportResults : null);
+        pinControl, mobile || !ctx.pageActions ? exportControls : null);
       if (register) register.hidden = Boolean(applied.trash);
     }
     clear(listHost).append(h('section', { class: 'panel calling-sheet-results', 'aria-label': '콜링시트 결과' },
@@ -1569,5 +1578,14 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
   });
   layoutObserver.observe(root);
   apply();
-  if (onWorksheet) return { finishEdits, reload: () => load('save', gridPosition(), true) };
+  if (onWorksheet) return {
+    finishEdits, reload: () => load('save', gridPosition(), true),
+    async openResult(summary, code, opener) {
+      if (!attempts || !await finishEdits()) return;
+      // History may refer to another worksheet page. Refresh and compare versions before editing.
+      const row = { ...summary };
+      historyRows.add(row);
+      return attempts.input(row, code, opener);
+    },
+  };
 }

@@ -1,15 +1,17 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { openMemberPicker } from './member-picker.js';
-import { assignmentChange, assignmentEntries, koreaDay } from './calling-distribute-model.js';
+import { showManpik } from './calling-manpik.js';
+import { assignmentChange, koreaDay } from './calling-distribute-model.js';
 
-const labels = { pending: '미완료', done: '완료', changed: '변경', reset: '초기화' };
+const labels = { pending: '미완료', done: '완료', changed: '변경', reset: '취소' };
 const button = (text, onclick, cls = 'btn small') => h('button', { type: 'button', class: cls, text, onclick });
 const dateTime = time => time ? new Date(Date.parse(time) + 9 * 3600000).toISOString().slice(0, 19).replace('T', ' ') : '';
 const keyOf = x => x.row.id + '/' + x.round.code;
 const pending = x => x.state === 'pending';
 const personKey = r => r.callerEmployeeId || 'name:' + r.callerName;
 
-export function openAssignmentHistory({ root, today, members, canAssign, districtName, fetchPage, saveRounds, refresh }) {
+export function mountAssignmentHistory({ root, today, members, canAssign, districtName, entries, saveRounds, refresh,
+  ctx, canRecord, openResult, canExport }) {
   const from = h('input', { type: 'date', value: koreaDay(new Date(today), -6), required: true });
   const to = h('input', { type: 'date', value: today, required: true });
   const state = select([['', '전체 상태'], ...Object.entries(labels)], '', { 'aria-label': '배분 상태' });
@@ -21,20 +23,42 @@ export function openAssignmentHistory({ root, today, members, canAssign, distric
   const list = h('div'), message = h('div', { 'aria-live': 'polite' });
   const foot = h('div', { class: 'cd-sticky ca-history-actions', hidden: true });
   const body = h('div', {}, filters, list, foot);
-  const close = button('닫기', () => dialog.close(), 'btn small cd-close');
-  const dialog = h('dialog', { class: 'panel cd-dialog ca-dialog ca-history', 'aria-label': '배분 내역',
-    onclose: () => { generation++; dialog.remove(); }, oncancel: event => { if (saving) event.preventDefault(); } },
-    h('header', { class: 'cd-dialog-head' }, h('div', {}, h('h3', { text: '배분 내역' }),
-      h('small', { text: '배분일·변경일 기준입니다. 완료된 차수와 통화 기록은 그대로 유지됩니다.' })), close),
-    message, body);
   let items = [], visible = [], generation = 0, saving = false;
   const picked = new Set();
-  root.append(dialog);
-  dialog.showModal();
+  const exportButton = button('만픽 추출', () => exportVisible(), 'btn small primary');
+  root.append(h('header', { class: 'ca-row' }, h('span', { class: 'ca-title' },
+    h('strong', { text: '콜링 배분 내역' }),
+    h('small', { text: '배분일·변경일 기준입니다. 미완료 건은 콜링자를 변경하거나 배분을 취소할 수 있습니다.' })),
+    canExport ? exportButton : null), message, body);
+  function exportable(x) { return x.state === 'done' && x.row.manpikRound === x.round.code; }
+  async function exportVisible(one) {
+    const selection = new Map((one ? [one] : visible.filter(exportable)).map(x => [x.row.id, x.round.code]));
+    if (!selection.size || saving) return;
+    const query = new URLSearchParams({ assignedFrom: from.value, assignedTo: to.value });
+    try { await showManpik({ ctx, root, day: to.value, query, selection }); }
+    catch (error) { clear(message).append(notice('error', errorMessage(error))); }
+  }
+  async function editResult(x, opener) {
+    if (saving) return;
+    saving = true;
+    try {
+      const dialog = await openResult(x.row, x.round.code, opener);
+      if (dialog?.open) await new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+      refresh();
+    } catch (error) {
+      clear(message).append(notice('error', errorMessage(error)));
+      return;
+    } finally { saving = false; }
+    await load();
+  }
+  function changeCaller(trigger, row) {
+    openMemberPicker({ host: root, title: '새 콜링자 선택', trigger, emptyLabel: '', loadOptions: members, compact: true,
+      onSelect: member => { if (member?.id) void apply(member, row); } });
+  }
   for (const input of [from, to]) input.onchange = () => {
-    generation++; picked.clear(); foot.hidden = true; clear(message);
+    generation++; list.style.removeProperty('min-height'); picked.clear(); foot.hidden = true; clear(message);
     clear(list).append(notice('info', '조회 버튼을 눌러 선택한 기간의 내역을 확인하세요.'));
-    items = []; person.disabled = state.disabled = query.disabled = true;
+    items = []; exportButton.disabled = true; person.disabled = state.disabled = query.disabled = true;
   };
   person.onchange = state.onchange = query.oninput = () => { picked.clear(); render(); };
 
@@ -43,22 +67,16 @@ export function openAssignmentHistory({ root, today, members, canAssign, distric
     const start = from.value, end = to.value, token = ++generation;
     clear(message);
     if (feedback instanceof Node) message.append(feedback);
-    picked.clear(); items = []; foot.hidden = true;
+    picked.clear(); items = []; foot.hidden = true; exportButton.disabled = true;
     person.disabled = state.disabled = query.disabled = true;
-    clear(list);
-    if (!start || !end || start > end) return list.append(notice('warn', '시작일과 종료일을 확인하세요.'));
-    list.append(notice('info', '배분 내역을 불러오는 중입니다.'));
+    if (!start || !end || start > end) return clear(list).append(notice('warn', '시작일과 종료일을 확인하세요.'));
+    // Keep the list height stable when a result editor closes far down the page.
+    list.style.minHeight = list.offsetHeight + 'px';
+    clear(list).append(notice('info', '배분 내역을 불러오는 중입니다.'));
     try {
-      const rows = new Map();
-      for (let page = 1; ; page++) {
-        const data = await fetchPage({ assignedFrom: start, assignedTo: end, page });
-        if (token !== generation || !dialog.open) return;
-        const before = rows.size;
-        for (const row of data.items) rows.set(row.id, row);
-        if (rows.size >= data.total) break;
-        if (before === rows.size) throw Error('조회 중 배분 내역이 바뀌었습니다. 다시 조회하세요.');
-      }
-      items = assignmentEntries([...rows.values()], start, end);
+      const next = await entries(start, end);
+      if (token !== generation || !root.isConnected) return;
+      items = next;
       const callers = new Map(items.map(({ round }) => [personKey(round), round.callerName]));
       const previous = person.value;
       clear(person).append(h('option', { value: '', text: '전체 콜링자' }),
@@ -68,6 +86,8 @@ export function openAssignmentHistory({ root, today, members, canAssign, distric
       render();
     } catch (error) {
       if (token === generation) clear(list).append(notice('error', errorMessage(error)));
+    } finally {
+      if (token === generation) list.style.removeProperty('min-height');
     }
   }
 
@@ -75,6 +95,9 @@ export function openAssignmentHistory({ root, today, members, canAssign, distric
     const term = query.value.trim().toLowerCase();
     visible = items.filter(x => (!state.value || state.value === x.state) && (!person.value || person.value === personKey(x.round))
       && (!term || [x.row.targetName, x.row.introducerName].some(name => name?.toLowerCase().includes(term))));
+    const count = visible.filter(exportable).length;
+    exportButton.disabled = !count;
+    exportButton.textContent = '만픽 추출 ' + count + '건';
     const open = visible.filter(pending);
     const all = h('input', { type: 'checkbox', disabled: !open.length, onchange: () => {
       for (const x of open) all.checked ? picked.add(keyOf(x)) : picked.delete(keyOf(x));
@@ -86,9 +109,8 @@ export function openAssignmentHistory({ root, today, members, canAssign, distric
       all.indeterminate = picked.size > 0 && !all.checked;
       foot.hidden = !picked.size;
       clear(foot).append(h('strong', { text: '선택 ' + picked.size + '건' }),
-        button('콜링자 변경', e => openMemberPicker({ host: dialog, title: '새 콜링자 선택', trigger: e.currentTarget,
-          emptyLabel: '', loadOptions: members, compact: true, onSelect: member => { if (member?.id) void apply(member); } }), 'btn primary small'),
-        button('배분 초기화', () => apply(null), 'btn small danger'));
+        button('콜링자 변경', e => changeCaller(e.currentTarget), 'btn primary small'),
+        button('배분 취소', () => apply(null), 'btn small danger'));
     }
     clear(list);
     if (!visible.length) { foot.hidden = true; list.append(notice('info', '조건에 맞는 배분 내역이 없습니다.')); return; }
@@ -101,29 +123,36 @@ export function openAssignmentHistory({ root, today, members, canAssign, distric
       const action = round.callerName + (round.nextCaller ? ' → ' + round.nextCaller : '');
       const detail = [districtName(row), row.introducerName && '인도 ' + row.introducerName, x.result].filter(Boolean);
       const checkable = canAssign && pending(x);
-      return h('li', { class: 'cd-row' }, h(checkable ? 'label' : 'div', { class: 'cd-row-main' },
+      const editable = canRecord && !archived && (checkable || row.roundResults?.[round.code]);
+      return h('li', { class: 'ca-record' }, h(checkable ? 'label' : 'div', { class: 'cd-row-main' },
         checkable ? h('input', { type: 'checkbox', 'aria-label': row.targetName + ' ' + round.code + '차 선택',
           checked: picked.has(keyOf(x)), onchange: e => { e.target.checked ? picked.add(keyOf(x)) : picked.delete(keyOf(x)); actions(); } }) : null,
         h('span', { class: 'cd-row-text' },
-          h('strong', { text: row.targetName + ' · ' + round.code + '차 · ' + action }),
-          h('small', { text: detail.join(' · ') }),
-          round.assignedAt ? h('small', { text: '배분 ' + dateTime(round.assignedAt) }) : null,
-          archived ? h('small', { text: labels[x.state] + ' ' + dateTime(archived) }) : null),
-        h('span', { class: 'cd-tag cd-tag-' + x.state, text: labels[x.state] })));
+          h('strong', { text: row.targetName + ' · ' + round.code + '차' }),
+          h('small', { text: detail.join(' · ') }))),
+        h('span', { class: 'cd-row-text' }, h('strong', { text: action }),
+          round.assignedAt ? h('small', { text: '배분 ' + dateTime(round.assignedAt).slice(5,16) }) : null,
+          archived ? h('small', { text: labels[x.state] + ' ' + dateTime(archived).slice(5,16) }) : null),
+        h('span', { class: 'cd-tag cd-tag-' + x.state, text: labels[x.state] }),
+        h('div', { class: 'ca-record-actions' },
+          editable ? button(pending(x) ? '결과 입력' : '결과 수정', e => editResult(x, e.currentTarget), 'btn small primary') : null,
+          checkable ? button('콜링자 변경', e => changeCaller(e.currentTarget, x)) : null,
+          checkable ? button('배분 취소', () => apply(null, x), 'btn small danger') : null,
+          canExport && exportable(x) ? button('만픽 추출', () => exportVisible(x)) : null));
     })));
     actions();
   }
 
-  async function apply(member) {
+  async function apply(member, one) {
     if (saving || !canAssign) return;
-    const chosen = visible.filter(x => pending(x) && picked.has(keyOf(x)) && (!member || x.round.callerEmployeeId !== member.id));
-    if (!chosen.length) { clear(message).append(notice('info', '이미 같은 콜링자에게 배분되어 있습니다.')); dialog.scrollTop = 0; return; }
-    const operation = member ? '콜링자를 변경' : '배분을 초기화';
+    const chosen = visible.filter(x => pending(x) && (one ? x === one : picked.has(keyOf(x))) && (!member || x.round.callerEmployeeId !== member.id));
+    if (!chosen.length) { clear(message).append(notice('info', '이미 같은 콜링자에게 배분되어 있습니다.')); root.scrollIntoView({ block: 'start' }); return; }
+    const operation = member ? '콜링자를 변경' : '배분을 취소';
     const detail = member ? '새 콜링자 · ' + member.name + '\n' : '';
     if (!window.confirm(detail + '선택한 미완료 ' + chosen.length + '건의 ' + operation + '할까요?\n이전 차수와 통화 결과, 특이사항은 유지됩니다.')) return;
-    saving = body.inert = close.disabled = true;
+    saving = body.inert = true;
     clear(message).append(notice('info', '변경 사항을 저장하고 있습니다.'));
-    dialog.scrollTop = 0;
+    root.scrollIntoView({ block: 'start' });
     let feedback;
     try {
       const count = await saveRounds(chosen.map(x => assignmentChange(x.row, x.round.code, member?.id)));
@@ -132,10 +161,10 @@ export function openAssignmentHistory({ root, today, members, canAssign, distric
       const reason = error.status === 409 ? '그 사이 결과나 배분이 바뀌었습니다. 새 내역을 확인하세요.' : errorMessage(error);
       feedback = notice('error', (error.saved ? error.saved + '건 저장 후 중단했습니다. ' : '') + reason);
     } finally {
-      saving = body.inert = close.disabled = false;
+      saving = body.inert = false;
     }
     refresh();
     await load(feedback);
   }
-  void load();
+  return { load, busy: () => saving };
 }

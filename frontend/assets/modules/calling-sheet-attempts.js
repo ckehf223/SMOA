@@ -1,4 +1,5 @@
 import { clear, confirmAction, errorMessage, field, h, notice, select } from '../js/ui.js';
+import { callDetails } from './calling-details.js';
 import { icon } from '../js/icons.js';
 import { callingSheetApiBase } from './calling-sheet-api.js';
 
@@ -80,12 +81,13 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
     const timeValue = () => {
       const selected=hour.value.trim().padStart(2,'0');
       if(!hour.value.trim())return '';
-      if(auto && stored?.time?.split(':')[0]===selected)return stored.time;
+      if(stored?.time?.split(':')[0]===selected)return stored.time;
       return selected+':00';
     };
     const caller = h('input', { type: 'text', maxlength: 100, required: true, value: previous?.caller || assigned.callerName });
     const resultPicker = createResultControl?.(previous?.result || '', '콜링 결과');
     const result = resultPicker?.control || h('input', { type: 'text', maxlength: 100, required: true, autocomplete: 'off', value:previous?.result || '', placeholder: '예: 부재, 재통화, 만픽' });
+    const details = callDetails(previous?.details);
     const notes = h('textarea', { rows: 3, maxlength: 2000, value:previous?.notes || '', class: 'calling-sheet-attempt-notes', placeholder: '이번 콜링에서 확인한 내용을 입력하세요.' });
     const prior = h('div', { class: 'calling-sheet-attempt-prior' });
     const priorHistory = button(inlineHistory() ? '전체 이력 보기' : '이 차수 이력 보기', event => history(row, event.currentTarget, code), 'btn small');
@@ -110,7 +112,7 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
         inFlight=persist(true);
       }
     },'btn danger') : null;
-    const read = () => ({date:date.value,time:timeValue(),caller:caller.value.trim(),result:result.value.trim(),notes:notes.value});
+    const read = () => ({date:date.value,time:timeValue(),caller:caller.value.trim(),result:result.value.trim(),details:details.read(),notes:notes.value});
     const attempt = fields => ({action:stored?'edit':'create',roundCode:code,...fields,
       ...(stored ? {callingId:stored.id,callingVersion:stored.rowVersion} : {requestId})});
     async function persist(resetAll = false) {
@@ -171,8 +173,8 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
         : '입력 적용 후 상단 저장을 누르면 담당과 결과가 함께 저장됩니다. 기존 결과는 같은 콜링 기록을 수정합니다.' })),
     messages, showPopup ? resultField : null,
     h('div', { class: 'calling-sheet-attempt-fields' }, field('차수', round), field('콜링자', caller),
-      field('콜링 날짜', date), field('콜링 시간', time)), prior, showPopup ? null : resultField,
-    field('이번 콜링 특이사항', notes),
+      field('콜링 날짜', date), field('콜링 시간', time)), showPopup ? null : resultField,
+    details.element, field('이번 콜링 특이사항', notes), prior,
     h('div', { class: 'row calling-sheet-attempt-actions' }, showPopup ? null : reset,
       pending && !auto ? button('미저장 입력 되돌리기',()=>{if(setDraft(row,code,null))dialog.close();}) : null, save, cancel));
     let timer, inFlight, composing=false, queued=false, closing=false, locked='';
@@ -209,7 +211,7 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
       clearTimeout(timer);
       for (const node of form.querySelectorAll('input,select,textarea,button')) {
         if (node===cancel || node===save)continue;
-        const state=node===hour || node===notes || node===caller?'readOnly':'disabled';
+        const state=node===hour || node===notes || node===caller || details.controls.includes(node)?'readOnly':'disabled';
         if(!frozen.has(node))frozen.set(node,{state,original:node[state]});
         node[state]=true;
       }
@@ -302,7 +304,7 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
           timer=setTimeout(()=>void autosave(),1000);
         }
       };
-      for (const control of [caller,hour,notes]) {
+      for (const control of [caller,hour,notes,...details.controls]) {
         control.addEventListener('compositionstart',()=>{composing=true;clearTimeout(timer);});
         control.addEventListener('compositionend',event=>{composing=false;delay(event);});
         control.addEventListener('input',delay);
@@ -324,6 +326,7 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
     dialog.append(form);
     show();
     (resultPicker || result).focus();
+    return dialog;
   }
 
   function historyRows(body, visible, all = visible) {
@@ -331,6 +334,7 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
       h('header', {}, h('span', { class: 'badge', text: r.roundLabel }), h('strong', { text: r.result }),
         all[0].id === r.id ? h('span', { class: 'calling-sheet-attempt-latest', text: '최신' }) : null),
       h('small', { class: 'muted', text: `${stamp(r)} · ${r.caller}` }),
+      r.details ? h('small', { text: [r.details.preferredPlace, r.details.schoolWork, r.details.mbti].filter(Boolean).join(' · ') }) : null,
       r.notes ? h('p', { text: r.notes }) : null)) : [h('p', { class: 'muted', text: '저장된 콜링 기록이 없습니다.' })]));
   }
 

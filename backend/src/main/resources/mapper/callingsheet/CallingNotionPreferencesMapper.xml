@@ -7,7 +7,7 @@
     <insert id="save">
         INSERT INTO SYSCFG(LIB_ID,CONFIG_CODE,CONFIG_NAME,CONFIG_VALUE,
             SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
-        VALUES(#{libId},#{code},'콜링시트 공용 보기·결과 옵션',#{value},
+        VALUES(#{libId},#{code},CASE WHEN LEFT(#{code},13)='CALLING_TEAM_' THEN '계정별 기본 콜링자' ELSE '콜링시트 공용 보기·결과 옵션' END,#{value},
             #{stamp.userId},#{stamp.ip},#{stamp.utcNow},#{stamp.userId},#{stamp.ip},#{stamp.utcNow})
         ON DUPLICATE KEY UPDATE CONFIG_VALUE=VALUES(CONFIG_VALUE),SYS_MUSR_ID=VALUES(SYS_MUSR_ID),
             SYS_MUSR_IP=VALUES(SYS_MUSR_IP),SYS_MUSR_DTTM=VALUES(SYS_MUSR_DTTM)

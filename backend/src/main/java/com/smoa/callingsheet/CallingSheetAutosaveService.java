@@ -58,7 +58,7 @@ public class CallingSheetAutosaveService {
 
     public Response read(AccessGrant grant, long id) {
         var calls = attempts.getIfAvailable();
-        Supplier<Response> read = () -> response(grant, sheets.get(grant, id, false), calls, false);
+        Supplier<Response> read = () -> response(grant, sheets.get(grant, id, false), false);
         return calls == null ? work.execute(read) : calls.worksheetRead(read);
     }
 
@@ -84,7 +84,7 @@ public class CallingSheetAutosaveService {
         var receipt = Receipt.create(grant.accountId(), id, input);
         Supplier<Response> write = () -> {
             var current = sheets.get(grant, id, false);
-            if (receipt.matches(current.sourceEnc())) return response(grant, current, calls, true);
+            if (receipt.matches(current.sourceEnc())) return response(grant, current, true);
             if (input.rowVersion() != current.rowVersion()) throw CallingSheetService.versionConflict();
             if (input.touchesCalls()) {
                 if (calls != null) calls.checkRevisions(grant, id, input.roundRevisions());
@@ -100,7 +100,7 @@ public class CallingSheetAutosaveService {
                 calls.bundle(grant, List.of(new BundleRow(id, saved.rowVersion(), Map.of(), null, input.attempts())));
                 saved = sheets.get(grant, id, false);
             }
-            return response(grant, saved, calls, false);
+            return response(grant, saved, false);
         };
         if (input.touchesCalls() && calls != null) return calls.atomicWorksheetWrite(writesAttempts, write);
 
@@ -113,14 +113,13 @@ public class CallingSheetAutosaveService {
             return work.execute(() -> {
                 var latest = sheets.get(grant, id, false);
                 if (!receipt.matches(latest.sourceEnc())) throw conflict;
-                return response(grant, latest, calls, true);
+                return response(grant, latest, true);
             });
         }
     }
 
-    private Response response(AccessGrant grant, SheetRow row, CallingSheetAttemptsService calls, boolean replayed) {
+    private Response response(AccessGrant grant, SheetRow row, boolean replayed) {
         var items = sheets.worksheetItems(grant, List.of(row.withNotionStatus()));
-        if (calls != null) calls.enrich(grant, Map.of("items", items));
         return new Response(items.getFirst(), replayed);
     }
 

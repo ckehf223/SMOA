@@ -316,3 +316,25 @@ test('history requests use the selected sheet program permission route without f
     h.root.querySelector('dialog').close();
   }
 });
+
+test('추가 정보는 같은 통화의 재수정·비우기에도 유지되고 다른 차수에 복사되지 않는다', async () => {
+  const h=notion();
+  const {form,result,dialog}=await h.open();
+  const get=(node,name)=>node.querySelectorAll('input').find(input=>input.getAttribute('aria-label')===name);
+  get(form,'선호 장소').value='역 앞';
+  get(form,'학교/직장정보').value='대학원';
+  get(form,'MBTI').value='ENFP';
+  result.value='만픽';await result.dispatch('change');
+  assert.deepEqual(h.writes[0].details,{preferredPlace:'역 앞',schoolWork:'대학원',mbti:'ENFP'});
+  dialog.close();
+  const edit=await h.open(), place=get(edit.form,'선호 장소');
+  assert.equal(place.value,'역 앞');
+  place.value='';await place.dispatch('input');await place.dispatch('blur');
+  assert.equal(h.writes[1].action,'edit');
+  assert.deepEqual(h.writes[1].details,{preferredPlace:'',schoolWork:'대학원',mbti:'ENFP'});
+  edit.dialog.close();
+  h.row.roundResults={};
+  const next=await h.open();
+  assert.equal(get(next.form,'MBTI').value,'');
+  next.dialog.close();
+});

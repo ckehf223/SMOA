@@ -343,7 +343,10 @@
 
     <select id="selectSheets" resultType="map">
         SELECT <include refid="columns"/>,
-               CASE WHEN JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits') OR JSON_EXISTS(S.SOURCE_ENC, '$.f._notionRounds') THEN S.SOURCE_ENC END AS sourceEnc
+               CASE WHEN JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits') OR JSON_EXISTS(S.SOURCE_ENC, '$.f._notionRounds')
+                    OR JSON_EXISTS(S.SOURCE_ENC, '$.f._callDetails')
+                    <if test="f.assignmentHistory">OR JSON_EXISTS(S.SOURCE_ENC, '$.f._assignmentHistory')</if>
+                    THEN S.SOURCE_ENC END AS sourceEnc
         <include refid="fromSheets"/>
         <include refid="filters"/>
          ORDER BY

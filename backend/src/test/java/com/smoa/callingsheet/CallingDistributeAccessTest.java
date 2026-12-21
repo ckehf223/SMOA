@@ -174,11 +174,69 @@ class CallingDistributeAccessTest extends ApiTestBase {
         assertThat(lead.json(lead.get(item)).at("/item/roundResults/1/notes").asText()).isEqualTo("첫 통화 메모");
     }
 
+    @Test void savedCallersArePersonalScopedAndMayBeCleared() throws Exception {
+        String path = ASSIGN + "/assignments/defaults";
+        var pkg = createPackage("가상 기본 명단", perms("callingAssign", rw()), org("R1","D1"));
+        var lead = loggedIn(createAccount(pkg));
+        var other = loggedIn(createAccount(pkg));
+        lead.put(path, Map.of("ids",List.of("E-VIRT-1"))).andExpect(status().isOk());
+        lead.get(path).andExpect(jsonPath("$.members[0].id").value("E-VIRT-1"));
+        other.get(path).andExpect(jsonPath("$.configured").value(false));
+        lead.put(path, Map.of("ids",List.of("UNKNOWN"))).andExpect(status().isBadRequest());
+        lead.get(path).andExpect(jsonPath("$.members.length()").value(1));
+        lead.put(path, Map.of("ids",List.of())).andExpect(status().isOk());
+        lead.get(path).andExpect(jsonPath("$.members.length()").value(0));
+    }
+
+    @Test void callDetailsSurviveEditsAndAreExportedOnlyForCurrentManpik() throws Exception {
+        var admin = loggedInAdmin();
+        var lead = loggedIn(createAccount(createPackage("가상 만픽", perms("callingAssign", full()), org("R1","D1"))));
+        var row = create(admin, "가상 만픽 확인", "R1");
+        String id = row.path("id").asText(), path = ASSIGN + "/items/" + id;
+        String export = ASSIGN + "/export/manpik?q=" + tag;
+        lead.post(ASSIGN + "/assignments", Map.of("items", List.of(change(row,"1","E-VIRT-1")))).andExpect(status().isOk());
+        row = lead.json(lead.get(path + "/worksheet")).path("item");
+        var call = attempt("create");
+        call.put("result","만남픽스"); call.put("notes","약속 메모");
+        call.put("details", Map.of("preferredPlace","역 입구", "schoolWork","학교 010-1234-5678", "mbti","INFP"));
+        var body = Map.of("operationId", UUID.randomUUID().toString(), "rowVersion", row.path("rowVersion").asLong(),
+                "roundRevisions", Map.of(), "attempts", List.of(call));
+        row = lead.json(lead.post(path + "/autosave",body).andExpect(status().isOk())).path("item");
+        lead.post(path + "/autosave",body).andExpect(jsonPath("$.replayed").value(true));
+        var latest = row.at("/roundResults/1");
+        assertThat(latest.at("/details/schoolWork").asText()).contains("학교").doesNotContain("1234");
+        assertThat(latest.at("/details/mbti").asText()).isEqualTo("INFP");
+        var exported = lead.json(lead.get(export).andExpect(status().isOk()));
+        assertThat(exported.at("/0/latestAttempt/details/preferredPlace").asText()).isEqualTo("역 입구");
+        assertThat(exported.get(0).has("phone")).isFalse();
+        assertThat(exported.get(0).has("roundResults")).isFalse();
+        assertThat(lead.json(lead.post(export,Map.of(id,"1")).andExpect(status().isOk()))).hasSize(1);
+        assertThat(lead.json(lead.post(export,Map.of(id,"2")).andExpect(status().isOk()))).isEmpty();
+        call.put("action","edit"); call.put("callingId",latest.path("id").asText());
+        call.put("callingVersion",latest.path("rowVersion").asLong()); call.put("notes","변경");
+        call.put("details", Map.of("preferredPlace","학교 앞", "schoolWork","", "mbti","ENTP"));
+        lead.post(ASSIGN + "/items/with-results", Map.of("items", List.of(Map.of("id",id,
+                "rowVersion",row.path("rowVersion").asLong(),"attempts",List.of(call))))).andExpect(status().isOk());
+        row = lead.json(lead.get(path + "/worksheet")).path("item");
+        assertThat(row.at("/latestAttempt/details/mbti").asText()).isEqualTo("ENTP");
+        assertThat(row.at("/latestAttempt/notes").asText()).isEqualTo("변경");
+        admin.patch(NOTION + "/items/" + id, Map.of("rowVersion",row.path("rowVersion").asLong(),"callResult","부재"))
+                .andExpect(status().isOk());
+        assertThat(lead.json(lead.get(export))).isEmpty();
+        row = lead.json(lead.get(path + "/worksheet")).path("item");
+        var reset = Map.of("action","reset", "roundCode","1", "revision",row.at("/roundRevisions/1").asText());
+        lead.post(ASSIGN + "/items/with-results", Map.of("items", List.of(Map.of("id",id,
+                "rowVersion",row.path("rowVersion").asLong(),"attempts",List.of(reset))))).andExpect(status().isOk());
+        assertThat(lead.json(lead.get(path + "/worksheet")).at("/item/roundResults")).isEmpty();
+    }
+
     @Test void readOnlyAssignMenuCannotAssign() throws Exception {
         var admin = loggedInAdmin();
         var viewer = loggedIn(createAccount(createPackage("가상 팀장 조회", perms("callingAssign", ro()), org("R1", "D1"))));
         var row = create(admin, "가상 팀장 조회 대상", "R1");
         viewer.get(ASSIGN + "/options").andExpect(jsonPath("$.canWrite").value(false));
+        viewer.put(ASSIGN + "/assignments/defaults", Map.of("ids",List.of())).andExpect(status().isForbidden());
+        viewer.get(ASSIGN + "/export/manpik").andExpect(status().isForbidden());
         viewer.post(ASSIGN + "/assignments", Map.of("items", List.of(change(row,"1","E-VIRT-1")))).andExpect(status().isForbidden());
         viewer.post(ASSIGN + "/items/batch", assignment(row)).andExpect(status().isForbidden());
         viewer.put(ASSIGN + "/notion/views", Map.of()).andExpect(status().isForbidden());
