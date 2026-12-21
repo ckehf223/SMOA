@@ -20,7 +20,7 @@ export function manpikText(row, { availableOnly = false } = {}) {
   const header = [shortDate(row.foundDate), row.targetName, row.introducerName, sex(row.sexCode), age(row.ageText),
     row.residence, details.schoolWork, details.mbti, row.consultTopic].map(value).filter(available).join(' | ');
   const lines = [['일시', meetingDateTime(details)], ['장소', value(details.preferredPlace)],
-    ['콜링자', value(call.caller)], ['특이사항', call.notes?.trim() || '-']]
+    ['콜링자', value(row.assignedCallerName?.trim() || call.caller)], ['특이사항', call.notes?.trim() || '-']]
     .filter(([, item]) => available(item)).map(([label, item]) => 'ㅇ ' + label + ': ' + item);
   return [header, lines.join('\n')].filter(Boolean).join('\n\n');
 }
@@ -28,16 +28,17 @@ export function manpikText(row, { availableOnly = false } = {}) {
 // A manual preview always belongs to the selected assignment, even if a later call exists.
 export function assignmentText(row, round, draft) {
   const call = draft || row.roundResults?.[round.code] || {};
-  return manpikText({ ...row, latestAttempt: { ...call, caller: call.caller || round.callerName } }, { availableOnly: true });
+  return manpikText({ ...row, assignedCallerName: round.callerName, latestAttempt: call }, { availableOnly: true });
 }
 
 export function showAssignmentText(root, day, row, round, draft, ctx, useExport = false) {
   const stored = row.roundResults?.[round.code];
   const text = assignmentText(row, round, draft);
-  const message = details => assignmentText(row, round, { ...(draft || stored), details });
+  const message = (details, introducerName) => assignmentText({ ...row, introducerName }, round, { ...(draft || stored), details });
   return openMessageDialog(root, { title: '만픽 추출', day, prefix: '만픽',
     description: round.code + '차 · 입력된 정보만 표시합니다.',
-    messages: [{ name: row.targetName, text, actions: () => samdongActions(ctx, row, {
+    messages: [{ name: row.targetName, text, actions: preview => samdongActions(ctx, row, {
+      preview, caller: round.callerName?.trim() || (draft || stored)?.caller,
       roundCode: String(round.code), stored, details: (draft || stored)?.details, useExport, message
     }) }] });
 }
@@ -49,9 +50,10 @@ export async function showManpik({ ctx, root, query, day, selection }) {
   const rows = selection ? await ctx.api.post(url, Object.fromEntries(selection)) : await ctx.api.get(url);
   if (!root.isConnected) return;
   const messages = rows.map(row => ({ name: row.targetName, text: manpikText(row),
-    actions: () => samdongActions(ctx, row, {
+    actions: preview => samdongActions(ctx, row, {
+      preview, caller: row.assignedCallerName?.trim() || row.latestAttempt?.caller,
       stored: row.latestAttempt, details: row.latestAttempt?.details, useExport: true,
-      message: details => manpikText({ ...row, latestAttempt: { ...row.latestAttempt, details } })
+      message: (details, introducerName) => manpikText({ ...row, introducerName, latestAttempt: { ...row.latestAttempt, details } })
     }) }));
   if (selection && messages.length !== selection.size)
     return toast('만픽 결과 또는 조회 범위가 바뀌었습니다. 배분 내역을 다시 조회하세요.', 'warn');

@@ -1,6 +1,7 @@
 // 공통 셸: 로그인 확인 → 서버 권한 메뉴 → 프로그램 페이지(HTML 조각, 서버가 권한 검사) → 모듈 스크립트 로딩.
 // 메뉴 표시는 편의일 뿐이며 페이지(/pages/*)와 API 는 서버가 다시 검사한다.
 import { api, logout, me as fetchMe } from './api.js';
+import { openSamdongAccount } from './samdong-account.js';
 import { menuPath, menuTree } from './menu-layout.js';
 import { MODULES } from './modules.js';
 import { installProgramFinder } from './program-finder.js';
@@ -64,6 +65,12 @@ function makeViewStateStore() {
 
 document.getElementById('program-find').prepend(icon('search'));
 document.getElementById('logout').prepend(icon('logout'));
+const samdongAccount = document.getElementById('samdong-account');
+samdongAccount?.prepend(icon('send'));
+samdongAccount?.addEventListener('click', () => {
+  closeTransientNavigation();
+  openSamdongAccount(api);
+});
 
 const finder = installProgramFinder({
   navigate(id) {

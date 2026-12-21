@@ -41,8 +41,27 @@ class SamdongController {
     }
 
     record Input(String action, Long rowVersion, String roundCode, String attemptId, String attemptVersion,
-                 String districtNumber, String category, String districtLeader, String meeting, String text) {
+                 String districtNumber, String category, String introducerName, String districtLeader, String meeting, String text, String version, String requestId) {
         @Override public String toString() { return "SamdongInput"; }
+    }
+
+    record AccountInput(String action, String version, String confirm) {
+        @Override public String toString() { return "SamdongAccountInput"; }
+    }
+
+    @PostMapping("/api/auth/samdong")
+    ResponseEntity<?> account(@RequestBody AccountInput input) {
+        var user = CurrentAccount.require();
+        if (input.action() == null || !Set.of("status", "begin", "confirm", "unlink", "cancel").contains(input.action()))
+            throw invalid();
+        if ("confirm".equals(input.action()) && !nonce(input.confirm())
+                || "unlink".equals(input.action()) && !nonce(input.version())) throw invalid();
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
+                samdong.account(user.accountId(), input.action(), input.version(), input.confirm()));
+    }
+
+    private static boolean nonce(String value) {
+        return value != null && value.matches("[A-Za-z0-9_-]{32}");
     }
 
     @PostMapping({"/api/programs/{program:callingAssign|callingDistribute}/samdong/{id}",
@@ -71,8 +90,10 @@ class SamdongController {
                     || !clean(input.districtNumber()).matches("(?:[1-9]|10)?")
                     || !clean(input.meeting()).matches("(?:\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2})?")
                     || clean(row.targetName()).isBlank()) throw invalid();
-            result = samdong.prepare(new SamdongClient.Form(clean(input.districtNumber()), clean(row.targetName()),
-                    input.category(), clean(row.introducerName()), clean(input.districtLeader()), clean(input.meeting()),
+            String introducer = clean(input.introducerName());
+            if (introducer.isBlank() || introducer.contains("|")) throw invalid();
+            result = samdong.send(current.accountId(), input.version(), input.requestId(), new SamdongClient.Form(clean(input.districtNumber()), clean(row.targetName()),
+                    input.category(), introducer, clean(input.districtLeader()), clean(input.meeting()),
                     PhoneMasker.maskForDisplay(input.text())));
         }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);

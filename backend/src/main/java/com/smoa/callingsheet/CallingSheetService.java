@@ -306,13 +306,20 @@ public class CallingSheetService {
         var result = new java.util.ArrayList<Map<String,Object>>();
         for (int i = 0; i < rows.size(); i += 200) {
             var batch = rows.subList(i, Math.min(i + 200, rows.size()));
-            for (var item : worksheetItems(grant, batch, false)) {
+            var items = worksheetItems(grant, batch, false);
+            for (int j = 0; j < items.size(); j++) {
+                var item = items.get(j);
                 item.keySet().retainAll(Set.of("id", "rowVersion", "targetName", "introducerName", "foundDate", "sexCode", "ageText",
                         "residence", "consultTopic", "latestAttempt"));
                 if (item.get("latestAttempt") instanceof Map<?,?> call && !isManpik((String) call.get("result")))
                     item.remove("latestAttempt");
                 if (selection != null && (!(item.get("latestAttempt") instanceof Map<?,?> latest)
                         || !latest.get("roundCode").equals(selection.get(item.get("id"))))) continue;
+                if (item.get("latestAttempt") instanceof Map<?,?> call) {
+                    batch.get(j).rounds().stream().filter(r -> r.code().equals(call.get("roundCode")))
+                            .map(RoundEntry::callerName).filter(name -> name != null && !name.isBlank())
+                            .findFirst().ifPresent(name -> item.put("assignedCallerName", PhoneMasker.maskForDisplay(name)));
+                }
                 result.add(item);
             }
         }

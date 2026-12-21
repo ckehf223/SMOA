@@ -112,3 +112,18 @@ html .shell-body .daily-report-export .field { margin: 0; }
   html .shell-body .daily-confirmation-districts .btn { min-block-size: 40px; flex: 1 1 8rem; }
 }
 @media (prefers-reduced-motion:reduce) { html .shell-body .btn { transition: none; } }
+
+.operator-actions #samdong-account { grid-column: 1 / -1; }
+dialog.samdong-account {
+  width:min(430px,calc(100vw - 24px)); max-height:calc(100dvh - 24px); margin:auto; padding:20px;
+  color:var(--ink,#183448); background:var(--panel,#fff); border:0; border-radius:14px;
+  box-shadow:0 20px 70px #10283b33; font-size:14px; line-height:1.55; overflow-wrap:anywhere;
+}
+.samdong-account::backdrop { background:#12263770; }
+.samdong-account header,.samdong-account .actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.samdong-account header { justify-content:space-between; }
+.samdong-account h2 { margin:0; font-size:18px; }
+.samdong-account .samdong-controls,.samdong-account [role=status]:not(:empty) { display:grid; gap:12px; margin-top:16px; }
+.samdong-account .samdong-controls p { margin:0; }
+.samdong-account a.btn { display:inline-flex; align-items:center; text-decoration:none; }
+.samdong-account .btn { min-height:40px; }

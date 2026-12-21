@@ -344,6 +344,18 @@ class CallingDistributeAccessTest extends ApiTestBase {
         lead.get(path).andExpect(jsonPath("$.members.length()").value(0));
     }
 
+    @Test void personalSamdongSettingsNeverTakeADestinationOrTriggerSending() throws Exception {
+        var user = loggedIn(createAccount(createPackage("가상 삼동", perms("callingDistribute", ro()), org("R1","D1"))));
+        String path = "/api/auth/samdong";
+        user.postWithoutCsrf(path, Map.of("action","begin")).andExpect(status().isForbidden());
+        user.post(path, Map.of("action","send","telegramId","123")).andExpect(status().isBadRequest());
+        user.post(path, Map.of("action","unlink","version","")).andExpect(status().isBadRequest());
+        user.post(path, Map.of("action","confirm","confirm","bad")).andExpect(status().isBadRequest());
+        user.get("/api/admin/after-telegram").andExpect(status().isForbidden());
+        assertThat(SamdongClient.identity("A","11")).hasSize(64)
+                .isNotEqualTo(SamdongClient.identity("A","12")).isNotEqualTo(SamdongClient.identity("A1","1"));
+    }
+
     @Test void samdongHandoffRespectsAssignmentScopeAndRequiresAValidVersion() throws Exception {
         var admin = loggedInAdmin();
         var caller = loggedIn(createAccount(createPackage("가상 삼동", perms("callingDistribute", rw()), org("R1","D1"))));
@@ -369,9 +381,13 @@ class CallingDistributeAccessTest extends ApiTestBase {
         request.put("action", "prepare");
         request.put("category", "노방");
         request.put("text", "가상 양식");
+        request.put("introducerName", "별도 인도자");
         request.put("districtNumber", "11");
         caller.post(route, request).andExpect(status().isBadRequest());
         request.put("districtNumber", "3");
+        request.put("introducerName", "가상 | 오류");
+        caller.post(route, request).andExpect(status().isBadRequest());
+        request.put("introducerName", "별도 인도자");
         request.put("attemptId", "stale");
         caller.post(route, request).andExpect(status().isConflict());
     }
@@ -398,6 +414,8 @@ class CallingDistributeAccessTest extends ApiTestBase {
         assertThat(exported.at("/0/latestAttempt/details/preferredPlace").asText()).isEqualTo("역 입구");
         assertThat(exported.at("/0/latestAttempt/details/meetingDate").asText()).isEqualTo("2026-12-20");
         assertThat(exported.at("/0/latestAttempt/details/meetingTime").asText()).isEqualTo("12:30");
+        assertThat(exported.at("/0/assignedCallerName").asText()).isNotBlank()
+                .isNotEqualTo("가상 콜링자");
         assertThat(exported.get(0).has("phone")).isFalse();
         lead.post(ASSIGN + "/export/samdong/" + id, Map.of("action", "defaults",
                 "rowVersion", exported.at("/0/rowVersion").asLong(), "attemptId", latest.path("id").asText(),

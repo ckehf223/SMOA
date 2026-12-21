@@ -37,10 +37,22 @@ test('차수별 개별 추출은 만픽이 아니어도 선택한 차수에서 �
     roundResults:{1:{date:'2026-12-15', time:'09:30', result:'부재',caller:'통화자',notes:'선택 메모',
       details:{mbti:'ENFP', meetingTime:'13:05', preferredPlace:'역 앞'}}} };
   assert.equal(assignmentText(row,{code:'1',callerName:'배분자'}),
-    '12/11 | 가상대상 | 가상인도 | ENFP\n\nㅇ 일시: 13시 5분\nㅇ 장소: 역 앞\nㅇ 콜링자: 통화자\nㅇ 특이사항: 선택 메모');
+    '12/11 | 가상대상 | 가상인도 | ENFP\n\nㅇ 일시: 13시 5분\nㅇ 장소: 역 앞\nㅇ 콜링자: 배분자\nㅇ 특이사항: 선택 메모');
   assert.equal(assignmentText(row,{code:'2',callerName:'배분자'}),'12/11 | 가상대상 | 가상인도\n\nㅇ 콜링자: 배분자');
   assert.equal(assignmentText(row,{code:'1',callerName:'배분자'},{notes:'수정 중'}),
     '12/11 | 가상대상 | 가상인도\n\nㅇ 콜링자: 배분자\nㅇ 특이사항: 수정 중');
+});
+
+test('만픽 전송과 일괄 추출은 찾기 인도자와 해당 차수에 배분받은 콜링자를 구분한다', () => {
+  const row = { targetName: '대상', introducerName: '찾은 사람', assignedCallerName: '배분받은 사람',
+    latestAttempt: { caller:'결과 입력자' } };
+  const bulk = manpikText(row);
+  assert.match(bulk, /대상 \| 찾은 사람/);
+  assert.match(bulk, /ㅇ 콜링자: 배분받은 사람/);
+  assert.doesNotMatch(bulk, /결과 입력자/);
+  const single = assignmentText({ ...row, introducerName: '수정한 인도자' },
+    { code: '2', callerName:'2차 배분자' }, row.latestAttempt);
+  assert.equal(single, '대상 | 수정한 인도자\n\nㅇ 콜링자: 2차 배분자');
 });
 
 test('삼동이 전달은 선택한 차수와 조회 버전만 사용하고 배분과 내보내기의 권한 경로를 구분한다', () => {
