@@ -304,11 +304,14 @@ dialog.after-telegram { width:min(880px,calc(100% - 24px)); max-width:none; max-
 .after-telegram .tg-state { font-size:12px; font-weight:700; border-radius:20px; padding:3px 10px; background:#eaf0f5; color:#47647d; }
 .after-telegram .tg-state.on { background:#d9f3e8; color:#056547; }
 .after-telegram pre,.after-telegram .tg-target { margin:0; padding:14px; border-radius:10px; background:#f1f6fb; color:#193d58; font:inherit; font-size:13px; white-space:pre-wrap; overflow-wrap:anywhere; }
-.after-telegram .tg-controls canvas { width:min(100%,270px); height:auto; align-self:center; image-rendering:pixelated; }
+.after-telegram .tg-bot { font-weight:700; color:#285a7c; }
+.after-telegram .tg-divider { border-top:1px solid #dce6ee; padding-top:14px; }
+.after-telegram .tg-controls ol { margin:0; padding-left:22px; }
+.after-telegram .tg-controls li+li { margin-top:6px; }
+.after-telegram a.btn { display:inline-flex; align-items:center; justify-content:center; text-decoration:none; }
 .after-telegram .actions { flex-wrap:wrap; gap:8px; }
 .after-telegram .field,.after-telegram select,.after-telegram input { margin:0; width:100%; min-width:0; }
-.after-telegram select { height:auto; min-height:125px; padding:4px; background-image:none; }
-.after-telegram option { padding:6px; font-size:13px; }
+.after-telegram select { min-height:42px; text-overflow:ellipsis; }
 .after-telegram .btn { max-width:100%; white-space:normal; height:auto; min-height:38px; }
 .after-telegram .muted { font-size:13px; }
 .after-telegram [aria-live]:empty,.after-telegram [role=status]:empty { display:none; }

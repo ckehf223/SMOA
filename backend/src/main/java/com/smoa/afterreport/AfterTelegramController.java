@@ -1,7 +1,6 @@
 package com.smoa.afterreport;
 
 import java.time.LocalDate;
-import jakarta.servlet.http.HttpSession;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -26,12 +25,12 @@ class AfterTelegramController {
     }
 
     @GetMapping
-    ObjectNode status(HttpSession session) {
-        return service.status(CurrentAccount.require(), session.getId());
+    ObjectNode status() {
+        return service.status(CurrentAccount.require());
     }
 
     @PostMapping
-    ObjectNode change(HttpSession session, @RequestBody AfterTelegramService.Change input) {
-        return service.change(CurrentAccount.require(), session.getId(), input);
+    ObjectNode change(@RequestBody AfterTelegramService.Change input) {
+        return service.change(CurrentAccount.require(), input);
     }
 }

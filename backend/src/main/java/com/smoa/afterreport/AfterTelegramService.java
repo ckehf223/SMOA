@@ -1,12 +1,13 @@
 package com.smoa.afterreport;
 
+import java.security.SecureRandom;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
+import java.util.Base64;
 import java.util.List;
-import java.util.UUID;
 import java.util.function.Consumer;
 
-import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
@@ -14,6 +15,7 @@ import org.springframework.scheduling.annotation.EnableScheduling;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.smoa.access.AccessGrant;
@@ -31,30 +33,30 @@ import com.smoa.program.ProgramAction;
 class AfterTelegramService {
     static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private static final Logger LOG = LoggerFactory.getLogger(AfterTelegramService.class);
-    private static final String CODE = "AFTER_TELEGRAM_V1";
+    private static final String CODE = "AFTER_BOT_V1";
     private static final ObjectMapper JSON = new ObjectMapper();
+    private static final SecureRandom RANDOM = new SecureRandom();
     private final NotionPreferenceRepository preferences;
     private final ContactVault vault;
     private final String aad;
-    private final TelegramBridge bridge;
+    private final TelegramBot bot;
     private final AfterReportService reports;
     private final AccountRepository accounts;
     private final AccessService access;
-    private Login login;
-    private String failedSession;
-    private String failure;
-
-    private record Login(String browser, String owner, TelegramBridge.Conversation pipe, ObjectNode view) {
-        @Override public String toString() { return "TelegramLogin"; }
-    }
+    // One dedicated bot and one owning SMOA account per library. Never store chat updates.
+    private String pendingVersion;
+    private String pendingCode;
+    private Instant expires = Instant.EPOCH;
+    private long offset;
+    private Instant lastPoll = Instant.EPOCH;
 
     AfterTelegramService(NotionPreferenceRepository preferences, ContactVault vault, ObjectProvider<LibraryContext> library,
-            TelegramBridge bridge, AfterReportService reports, AccountRepository accounts, AccessService access) {
+            TelegramBot bot, AfterReportService reports, AccountRepository accounts, AccessService access) {
         this.preferences = preferences;
         this.vault = vault;
         var context = library.getIfAvailable();
-        this.aad = "SMOA:v1:after-telegram:" + (context == null ? "memory" : context.id());
-        this.bridge = bridge;
+        this.aad = "SMOA:v1:after-bot:" + (context == null ? "memory" : context.id());
+        this.bot = bot;
         this.reports = reports;
         this.accounts = accounts;
         this.access = access;
@@ -89,151 +91,155 @@ class AfterTelegramService {
     private ObjectNode owned(String owner) {
         ObjectNode state = load();
         if (state.has("owner") && !owner.equals(state.path("owner").asText())) {
-            throw ApiException.forbidden("TELEGRAM_OWNER", "연동을 설정한 SMOA 계정으로 관리해 주세요.");
+            throw ApiException.forbidden("TELEGRAM_OWNER", "봇을 등록한 SMOA 계정으로 관리해 주세요.");
         }
         return state;
     }
 
-    private void update(String owner, String version, Consumer<ObjectNode> change) {
-        preferences.serialized(() -> {
-            var state = owned(owner);
-            if (!state.path("version").asText().equals(version)) {
-                throw ApiException.conflict("TELEGRAM_CHANGED", "연동 설정이 바뀌었습니다. 다시 확인해 주세요.");
-            }
-            change.accept(state);
-            state.put("version", UUID.randomUUID().toString());
-            save(state);
-            return null;
-        });
+    private static String nonce() {
+        byte[] bytes = new byte[24];
+        RANDOM.nextBytes(bytes);
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
     }
 
-    synchronized ObjectNode status(AccessGrant grant, String browser) {
-        String owner = permitted(grant).accountId();
-        var state = owned(owner);
+    private static void checkVersion(ObjectNode state, String version) {
+        if (!state.path("version").asText().equals(version == null ? "" : version)) {
+            throw TelegramBot.issue("설정이 바뀌었습니다. 상태를 새로고침해 주세요.");
+        }
+    }
+
+    private void update(String owner, String version, Consumer<ObjectNode> change) {
+        preferences.serialized(() -> {
+            var current = owned(owner);
+            checkVersion(current, version);
+            change.accept(current);
+            current.put("version", nonce());
+            save(current);
+            return null;
+        });
+        pendingCode = null;
+    }
+
+    synchronized ObjectNode status(AccessGrant grant) {
+        var state = owned(permitted(grant).accountId());
         ObjectNode view = JSON.createObjectNode();
-        for (String key : List.of("userId", "target", "title", "enabled", "lastDay", "lastResult", "version")) {
+        for (String key : List.of("username", "name", "groups", "userId", "groupId", "groupTitle", "target", "title",
+                "enabled", "lastDay", "lastResult", "version")) {
             if (state.has(key)) view.set(key, state.get(key));
         }
-        view.put("configured", state.has("apiId"));
         view.put("available", vault.available() && !vault.ephemeralKey());
-        if (login != null && login.browser().equals(browser) && login.owner().equals(owner)) {
-            view.setAll(login.view().deepCopy());
+        if (state.has("token")) {
+            String version = state.path("version").asText();
+            if (pendingCode == null || !version.equals(pendingVersion) || !expires.isAfter(Instant.now())) {
+                pendingVersion = version;
+                pendingCode = nonce();
+                expires = Instant.now().plusSeconds(600);
+            }
+            String url = "https://t.me/" + state.path("username").asText();
+            if (!state.has("userId")) view.put("startUrl", url + "?start=" + pendingCode);
+            else if (state.path("groups").asBoolean()) view.put("groupUrl", url + "?startgroup=" + pendingCode);
+            view.put("expires", expires.toEpochMilli());
         }
-        if (browser.equals(failedSession)) view.put("error", failure);
         return view;
     }
 
-    synchronized ObjectNode change(AccessGrant grant, String browser, Change input) {
+    record Change(String action, String version, String token, String target) {
+        @Override public String toString() { return "TelegramBotChange"; }
+    }
+
+    synchronized ObjectNode change(AccessGrant grant, Change input) {
         String owner = permitted(grant).accountId();
         var state = owned(owner);
-        String version = state.path("version").asText();
-        if (!version.equals(input.version() == null ? "" : input.version())) {
-            throw ApiException.conflict("TELEGRAM_CHANGED", "연동 설정이 바뀌었습니다. 다시 확인해 주세요.");
-        }
+        String version = input.version();
+        checkVersion(state, version);
         String action = input.action() == null ? "" : input.action();
-        failedSession = null;
-        if (action.equals("cancel") || action.equals("password")) {
-            if (login == null || !login.browser().equals(browser) || !login.owner().equals(owner)) {
-                throw TelegramBridge.failure("expired");
-            }
-            if ("cancel".equals(action)) cancel();
-            else {
-                if (!"password".equals(login.view().path("stage").asText())
-                        || input.password() == null || input.password().isEmpty() || input.password().length() > 512) {
-                    throw TelegramBridge.failure("password");
-                }
-                login.view().put("stage", "linking");
-                login.pipe().write(JSON.createObjectNode().put("password", input.password()));
-            }
-            return status(grant, browser);
+        if (!state.has("token")) {
+            if (!"register".equals(action)) throw TelegramBot.issue("먼저 SMOA 알림봇을 등록해 주세요.");
+            if (!vault.available() || vault.ephemeralKey()) throw TelegramBot.issue("영구 암호화 저장소가 필요합니다.");
+            String token = input.token() == null ? "" : input.token().strip();
+            var me = bot.identify(token);
+            bot.checkPolling(token);
+            update(owner, version, current -> current.put("owner", owner).put("token", token).put("botId", me.id())
+                    .put("username", me.username()).put("name", me.name()).put("groups", me.groups()).put("enabled", false));
+            offset = 0;
+            return status(grant);
         }
-        if (login != null) throw ApiException.conflict("TELEGRAM_BUSY", "계정 연결을 진행하고 있습니다.");
-        if (action.equals("link") && !state.has("session")) {
-            if (!vault.available() || vault.ephemeralKey()) {
-                throw ApiException.conflict("TELEGRAM_STORAGE", "영구 암호화 저장소가 필요합니다.");
-            }
-            String id = input.apiId() == null ? "" : input.apiId().strip();
-            String hash = input.apiHash() == null ? "" : input.apiHash().strip();
-            if (id.isBlank() && hash.isBlank()) {
-                id = state.path("apiId").asText();
-                hash = state.path("apiHash").asText();
-            }
-            if (!id.matches("[1-9][0-9]{0,9}") || Long.parseLong(id) > Integer.MAX_VALUE || !hash.matches("[a-fA-F0-9]{32}")) {
-                throw TelegramBridge.failure("api");
-            }
-            ObjectNode keys = JSON.createObjectNode().put("apiId", id).put("apiHash", hash);
-            var attempt = new Login(browser, owner, bridge.start("link", keys), JSON.createObjectNode().put("stage", "linking"));
-            login = attempt;
-            String initialVersion = version;
-            Thread.startVirtualThread(() -> complete(attempt, initialVersion, keys));
-        } else if (action.equals("unlink") || action.equals("switch")) {
-            if (state.has("session")) {
-                update(owner, version, current -> current.put("enabled", false));
-                version = owned(owner).path("version").asText();
-                try {
-                    bridge.run("unlink", state);
-                } catch (ApiException e) {
-                    failedSession = browser;
-                    failure = TelegramBridge.failure("logout").getMessage();
+        switch (action) {
+            case "poll" -> receive(owner, version, state);
+            case "unlink", "remove" -> update(owner, version, current -> {
+                clearTarget(current);
+                current.remove(List.of("userId", "groupId", "groupTitle"));
+                if ("remove".equals(action)) {
+                    current.remove(List.of("owner", "token", "botId", "name", "username", "groups"));
                 }
-            }
-            update(owner, version, current -> {
-                current.remove(List.of("session", "userId", "target", "title", "enabled"));
-                if ("unlink".equals(action)) current.remove(List.of("owner", "apiId", "apiHash"));
             });
-        } else if (state.has("session") && action.equals("chats")) {
-            var result = bridge.run("chats", state);
-            return status(grant, browser).set("chats", result.path("chats"));
-        } else if (state.has("session") && action.equals("enable")) {
-            if (input.target() == null || !input.target().matches("-?[1-9][0-9]{0,18}")) throw TelegramBridge.failure("chat");
-            String title = bridge.run("check", state.put("target", input.target())).path("title").asText();
-            if (title.isBlank() || !title.equals(input.title())) throw TelegramBridge.failure("chat");
-            update(owner, version, current -> current.put("enabled", true).put("target", input.target()).put("title", title));
-        } else if (action.equals("pause") && state.has("session")) {
-            update(owner, version, current -> current.put("enabled", false));
-        } else {
-            throw ApiException.badRequest("TELEGRAM_ACTION", "계정과 연동 상태를 다시 확인해 주세요.");
-        }
-        return status(grant, browser);
-    }
-
-    record Change(String action, String version, String apiId, String apiHash, String password, String target, String title) {
-        @Override public String toString() { return "TelegramChange"; }
-    }
-
-    private void complete(Login attempt, String version, ObjectNode keys) {
-        try (var pipe = attempt.pipe()) {
-            while (true) {
-                var reply = pipe.next();
-                synchronized (this) {
-                    if (login != attempt) return;
-                    if (reply.has("stage")) {
-                        attempt.view().removeAll().put("stage", reply.path("stage").asText());
-                        if (reply.has("qr")) attempt.view().set("qr", reply.path("qr"));
-                        continue;
-                    }
-                    if (!reply.hasNonNull("session") || !reply.hasNonNull("userId")) throw TelegramBridge.failure("session");
-                    update(attempt.owner(), version, state -> state.<ObjectNode>setAll(keys).put("owner", attempt.owner())
-                            .put("userId", reply.path("userId").asText()).put("session", reply.path("session").asText())
-                            .put("enabled", false));
-                    login = null;
-                    return;
-                }
+            case "enable" -> {
+                String title = checkTarget(state, input.target());
+                update(owner, version, current -> current.put("enabled", true).put("target", input.target()).put("title", title));
             }
-        } catch (RuntimeException e) {
-            synchronized (this) {
-                if (login != attempt) return;
-                login = null;
-                failedSession = attempt.browser();
-                failure = e instanceof ApiException ? e.getMessage() : "계정 연동을 완료하지 못했습니다.";
-            }
+            case "pause" -> update(owner, version, current -> current.put("enabled", false));
+            default -> throw ApiException.badRequest("TELEGRAM_ACTION", "연동 상태를 확인해 주세요.");
         }
+        return status(grant);
     }
 
-    @PreDestroy
-    synchronized void cancel() {
-        if (login != null) login.pipe().cancel();
-        login = null;
+    private static void clearTarget(ObjectNode state) {
+        state.put("enabled", false);
+        state.remove(List.of("target", "title"));
+    }
+
+    private String checkTarget(ObjectNode state, String target) {
+        if (!state.has("userId") || target == null || target.isBlank()) throw TelegramBot.issue("먼저 계정을 연동해 주세요.");
+        String token = state.path("token").asText();
+        var me = bot.identify(token);
+        if (!me.id().equals(state.path("botId").asText())) throw TelegramBot.issue("등록된 봇을 확인해 주세요.");
+        if (target.equals(state.path("userId").asText())) return "내 텔레그램";
+        if (!target.equals(state.path("groupId").asText())) throw TelegramBot.issue("연결한 대화방만 선택할 수 있습니다.");
+        bot.checkGroup(token, target, me.id());
+        return state.path("groupTitle").asText();
+    }
+
+    private void receive(String owner, String version, ObjectNode state) {
+        if (pendingCode == null || !version.equals(pendingVersion) || !expires.isAfter(Instant.now())) return;
+        String token = state.path("token").asText();
+        boolean group = state.has("userId");
+        if (group && !state.path("groups").asBoolean()) return;
+        // Telegram retains updates for at most a day and may restart IDs after a quiet week.
+        Instant now = Instant.now();
+        if (lastPoll.plusSeconds(86400).isBefore(now)) offset = 0;
+        lastPoll = now;
+        for (JsonNode update : bot.updates(token, offset)) {
+            long id = update.path("update_id").asLong(-1);
+            if (id < offset) continue;
+            offset = id + 1;
+            var msg = update.path("message");
+            var from = msg.path("from");
+            var chat = msg.path("chat");
+            if (from.path("is_bot").asBoolean(true) || msg.has("sender_chat") || msg.has("forward_origin")
+                    || msg.has("via_bot") || !expires.isAfter(Instant.now())) continue;
+            String sender = from.path("id").asText();
+            if (!sender.matches("[1-9][0-9]{0,17}")) continue;
+            String command = msg.path("text").asText().strip();
+            int separator = command.indexOf(' ');
+            if (separator < 0 || !command.substring(separator + 1).equals(pendingCode)) continue;
+            String verb = command.substring(0, separator);
+            if (!verb.equals("/start") && !verb.equalsIgnoreCase("/start@" + state.path("username").asText())) continue;
+            String type = chat.path("type").asText();
+            String chatId = chat.path("id").asText();
+            if (!group) {
+                if (!"private".equals(type) || !chatId.equals(sender)) continue;
+                update(owner, version, current -> current.put("userId", sender));
+            } else {
+                if (!sender.equals(state.path("userId").asText()) || !List.of("group", "supergroup").contains(type)
+                        || !chatId.matches("-[1-9][0-9]{0,17}") || chat.path("title").asText().isBlank()) continue;
+                bot.checkGroup(token, chatId, state.path("botId").asText());
+                update(owner, version, current -> {
+                    clearTarget(current);
+                    current.put("groupId", chatId).put("groupTitle", chat.path("title").asText());
+                });
+            }
+            return;
+        }
     }
 
     @Scheduled(cron = "0 29 23 * * *", zone = "Asia/Seoul")
@@ -248,7 +254,7 @@ class AfterTelegramService {
     synchronized void deliver(LocalDate day) {
         String date = day.toString();
         if (!load().path("enabled").asBoolean()) return;
-        // Commit the date before contacting Telegram. A timeout must never trigger a second send.
+        // Persist the claim before calling Telegram, including across restarts and network timeouts.
         ObjectNode state = preferences.serialized(() -> {
             var current = load();
             if (!current.path("enabled").asBoolean() || date.equals(current.path("lastDay").asText())) return null;
@@ -261,10 +267,12 @@ class AfterTelegramService {
         try {
             var account = accounts.findById(state.path("owner").asText()).orElseThrow();
             var summary = preview(access.resolve(account), day);
-            bridge.run("send", state.deepCopy().put("text", summary.text()));
+            String target = state.path("target").asText();
+            checkTarget(state, target);
+            bot.send(state.path("token").asText(), target, summary.text());
             result = "발송 완료";
         } catch (RuntimeException e) {
-            result = "발송 미확인 · 계정과 대화방을 확인해 주세요.";
+            result = "발송 미확인 · 봇과 대화방을 확인해 주세요.";
             LOG.warn("활동사후 예약 발송 미확인 {}", date);
         }
         String outcome = result;

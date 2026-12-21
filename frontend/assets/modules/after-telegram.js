@@ -5,19 +5,6 @@ const path = '/api/admin/after-telegram';
 const hint = text => h('p', { class: 'muted', text });
 const buttons = (...items) => h('div', { class: 'actions' }, ...items);
 
-function qrCanvas(rows) {
-  const size = rows.length * 6;
-  const canvas = h('canvas', { width: size, height: size, role: 'img', 'aria-label': '텔레그램 로그인 QR 코드' });
-  const pen = canvas.getContext('2d');
-  pen.fillStyle = '#fff';
-  pen.fillRect(0, 0, size, size);
-  pen.fillStyle = '#111';
-  rows.forEach((row, y) => [...row].forEach((bit, x) => {
-    if (bit === '1') pen.fillRect(x * 6, y * 6, 6, 6);
-  }));
-  return canvas;
-}
-
 export function openTelegram(ctx) {
   const trigger = document.activeElement;
   const panel = h('div', { class: 'tg-controls' }, hint('연동 상태를 확인하고 있습니다.'));
@@ -44,11 +31,23 @@ export function openTelegram(ctx) {
       h('section', {}, h('div', { class: 'tg-line' }, h('h3', { text: '매일 23:29 · 한국 시간' }), badge), feedback, panel),
       h('section', {}, h('div', { class: 'tg-line' }, h('h3', { text: '오늘 발송문 미리보기' }), copy),
         copied, sample, hint('참여 인원은 중복을 빼고, 시간과 본인 찾기는 두 역할의 제출분을 합산합니다. 의견은 당일 작성자 중 최대 5명입니다.'))));
-  let state = {}, timer, busy = false, chats = [], serial = 0;
-  dialog.addEventListener('close', () => {
-    clearTimeout(timer);
-    if (state.stage) ctx.api.post(path, { action: 'cancel', version: state.version }).catch(() => {});
+  let state = {}, pollTimer, expiryTimer, busy = false, waiting = false;
+  const onReturn = () => {
+    if (waiting && !document.hidden && dialog.open) refresh('poll');
+  };
+  document.addEventListener('visibilitychange', onReturn);
+  window.addEventListener('focus', onReturn);
+  function cleanup() {
+    clearTimeout(pollTimer);
+    clearTimeout(expiryTimer);
+    document.removeEventListener('visibilitychange', onReturn);
+    window.removeEventListener('focus', onReturn);
+    window.removeEventListener('smoa:navigation', cleanup);
     dialog.remove();
+  }
+  window.addEventListener('smoa:navigation', cleanup);
+  dialog.addEventListener('close', () => {
+    cleanup();
     trigger?.focus({ preventScroll: true });
   }, { once: true });
   ctx.container.append(dialog);
@@ -58,124 +57,135 @@ export function openTelegram(ctx) {
     copy.disabled = false;
   }).catch(error => { sample.textContent = errorMessage(error); });
 
+  function stopWaiting() {
+    waiting = false;
+    clearTimeout(pollTimer);
+    clear(feedback);
+  }
+
   function confirmChange(message, label, run) {
+    stopWaiting();
+    clearTimeout(expiryTimer);
     clear(panel).append(h('p', { text: message }), buttons(action(label, run, 'primary'), action('취소', render)));
   }
 
   async function refresh(actionName, data = {}) {
-    if (!dialog.open || (busy && (actionName == null || panel.inert))) return;
-    const request = ++serial;
+    if (busy || !dialog.open || !dialog.isConnected) return;
     busy = true;
-    clearTimeout(timer);
-    panel.inert = Boolean(actionName);
-    clear(feedback);
-    const previous = state;
-    if (actionName) feedback.append(hint('처리하고 있습니다…'));
+    clearTimeout(pollTimer);
+    const checking = actionName === 'poll';
+    if (!checking) {
+      stopWaiting();
+      panel.inert = true;
+      if (actionName) feedback.append(hint('처리하고 있습니다…'));
+    }
     try {
       const next = actionName ? await ctx.api.post(path, { action: actionName, version: state.version, ...data })
         : await ctx.api.get(path);
-      if (request !== serial) return;
-      if (!dialog.open) {
-        if (next.stage) ctx.api.post(path, { action: 'cancel', version: next.version }).catch(() => {});
+      if (!dialog.isConnected) return;
+      const changed = next.version !== state.version;
+      const expired = checking && next.expires !== state.expires;
+      state = next;
+      if (checking && !changed && waiting && !expired) {
+        pollTimer = setTimeout(onReturn, 2400);
         return;
       }
-      clear(feedback);
-      if (next.userId !== state.userId) chats = [];
-      if (next.chats) chats = next.chats;
-      state = next;
-      if (next.error) feedback.append(notice('error', next.error));
-      if (next.stage !== 'password' || previous.stage !== 'password') render();
-      if (next.stage) timer = setTimeout(() => refresh(), next.stage === 'password' ? 6000 : 1800);
-      if (next.userId && previous.stage) timer = setTimeout(() => refresh('chats'), 0);
+      stopWaiting();
+      render();
+      if (checking && changed) feedback.append(hint(next.groupId ? '그룹을 연결했습니다. 발송할 대화방을 확인해 주세요.' : '텔레그램 연동을 완료했습니다.'));
+      else if (checking && expired) feedback.append(hint('연동 링크를 갱신했습니다. 새 링크를 열어 주세요.'));
     } catch (error) {
-      if (request !== serial) return;
-      clear(feedback).append(notice('error', errorMessage(error)), action('상태 다시 확인', () => refresh(), 'small'));
-      if (!state.userId && !state.stage && !state.available) badge.textContent = '확인 필요';
+      stopWaiting();
+      badge.textContent = '확인 필요';
+      if (!state.version) clear(panel);
+      feedback.append(notice('error', errorMessage(error)), action('상태 다시 확인', () => refresh(), 'small'));
     } finally {
-      if (request === serial) {
-        busy = false;
-        panel.inert = false;
-      }
+      busy = false;
+      panel.inert = false;
     }
   }
 
-  function showLink() {
-    const id = h('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', maxlength: 10 });
-    const hash = h('input', { type: 'password', autocomplete: 'off', maxlength: 32 });
-    const start = action('로그인 QR 코드 열기', () => {
-      const data = { apiId: id.value.trim(), apiHash: hash.value.trim() };
-      hash.value = '';
-      refresh('link', data);
-    }, 'primary');
-    clear(panel).append(hint('텔레그램 개인 계정으로 보내려면 처음 한 번 앱 정보를 등록하고 휴대폰에서 로그인을 승인해 주세요.'),
-      h('a', { href: 'https://my.telegram.org/apps', target: '_blank', rel: 'noopener noreferrer', text: '텔레그램에서 API ID와 API Hash 발급받기 ↗' }),
-      field('API ID', id), field('API Hash', hash),
-      hint('다른 화면에 QR 코드를 띄운 뒤 휴대폰으로 스캔하세요. 로그인 세션은 서버에 암호화해 보관합니다.'),
-      buttons(start, action('취소', render)));
+  function telegramLink(label, url) {
+    return h('a', {
+      class: 'btn primary', text: label, href: url, target: '_blank', rel: 'noopener noreferrer',
+      onclick: () => {
+        stopWaiting();
+        waiting = true;
+        feedback.append(hint('텔레그램에서 진행해 주세요. 연결되면 이 화면이 자동으로 바뀝니다.'));
+        pollTimer = setTimeout(onReturn, 1400);
+      },
+    });
   }
 
-  function showChats() {
-    const search = h('input', { type: 'search', placeholder: '이름 또는 대화방 ID', autocomplete: 'off' });
-    const list = h('select', { size: 5, 'aria-label': '전송할 대화방' });
-    const submit = action('자동 발송 설정', () => {
-      const target = chats.find(chat => chat.id === list.value);
-      if (!target) return;
-      confirmChange(`텔레그램 ID ${state.userId} 계정으로 매일 23:29에 ‘${target.title}’ (${target.id})에 이름과 사후 내용이 포함된 종합 현황을 보냅니다.`,
-        '자동 발송 켜기', () => refresh('enable', { target: target.id, title: target.title }));
-    }, 'primary');
-    function filter() {
-      const term = search.value.trim().toLowerCase();
-      const matches = chats.filter(item => item.title.toLowerCase().includes(term) || item.id.includes(term));
-      clear(list).append(...matches.map(item => h('option', { value: item.id, text: `${item.group ? '그룹' : '개인'} · ${item.title} (${item.id})` })));
-      list.value = matches.some(item => item.id === state.target) ? state.target : '';
-      submit.disabled = !list.value;
+  function setup() {
+    panel.append(h('strong', { text: 'SMOA 알림봇 최초 등록' }),
+      hint('총관리자가 전용 봇을 한 번 등록하면 다음부터는 텔레그램에서 시작만 누르면 됩니다.'));
+    if (!state.available) {
+      panel.append(hint('암호화 저장소가 설정된 서버에서 봇을 등록할 수 있습니다.'));
+      return;
     }
-    search.addEventListener('input', filter);
-    list.addEventListener('change', () => { submit.disabled = !list.value; });
-    filter();
-    panel.append(field('대화방 검색', search), list, buttons(submit));
+    const token = h('input', { type: 'password', autocomplete: 'off', maxlength: 130, placeholder: 'BotFather가 발급한 전용 봇 토큰' });
+    panel.append(h('ol', {},
+      h('li', {}, h('a', { href: 'https://t.me/BotFather', target: '_blank', rel: 'noopener noreferrer', text: '텔레그램 @BotFather 열기 ↗' }), '에서 /newbot을 보냅니다.'),
+      h('li', { text: '이름은 SMOA 알림봇, 사용자 이름은 bot으로 끝나는 고유한 영문 이름으로 정합니다.' }),
+      h('li', { text: '받은 토큰을 아래에 붙여 넣고 등록합니다.' })),
+      field('봇 토큰', token, '전용 봇만 사용하세요. 토큰은 암호화해 저장하며 다시 표시하지 않습니다.'),
+      buttons(action('알림봇 등록', () => {
+        const value = token.value.trim();
+        token.value = '';
+        refresh('register', { token: value });
+      }, 'primary')));
   }
 
   function render() {
+    clearTimeout(expiryTimer);
     clear(panel);
     badge.textContent = state.enabled ? '자동 발송 중' : '발송 꺼짐';
     badge.classList.toggle('on', Boolean(state.enabled));
-    if (state.stage) {
-      if (state.stage === 'qr') {
-        panel.append(hint('휴대폰의 텔레그램 설정 → 기기 → 데스크톱 기기 연결에서 아래 QR 코드를 스캔하세요. 코드는 자동으로 갱신됩니다.'), qrCanvas(state.qr));
-      } else if (state.stage === 'password') {
-        const password = h('input', { type: 'password', autocomplete: 'off', maxlength: 512 });
-        panel.append(field('텔레그램 2단계 인증 비밀번호', password, '이번 로그인에만 사용합니다.'),
-          action('로그인 승인', () => {
-            const value = password.value;
-            password.value = '';
-            refresh('password', { password: value });
-          }, 'primary'));
-      } else panel.append(hint('텔레그램에 연결하고 있습니다…'));
-      panel.append(action('연동 취소', () => refresh('cancel')));
+    if (!state.username) return setup();
+    if (state.expires) expiryTimer = setTimeout(() => refresh(), Math.max(5000, state.expires - Date.now() + 500));
+    const check = action('상태 새로고침', () => refresh('poll'));
+    panel.append(h('div', { class: 'tg-bot', text: `${state.name} · @${state.username}` }));
+    if (!state.userId) {
+      panel.append(buttons(telegramLink('텔레그램 연동하기', state.startUrl), check),
+        hint('연동하기를 누른 뒤 텔레그램에서 시작(Start)을 눌러 주세요. 이 화면으로 돌아오면 연동 상태가 자동으로 갱신됩니다.'),
+        hint('개인 계정 로그인 없이 텔레그램 ID만 연결합니다. 일회용 연동 링크는 10분간 유효하며 다른 사람과 공유하지 마세요.'),
+        buttons(action('봇 등록 해제', () => confirmChange('저장한 전용 봇 토큰을 삭제합니다. 다시 쓰려면 토큰을 등록해야 합니다.',
+          '봇 등록 해제하기', () => refresh('remove')), 'small')));
       return;
+    }
+
+    const unlink = () => refresh('unlink');
+    panel.append(h('strong', { text: `연동됨 · 텔레그램 ID ${state.userId}` }),
+      buttons(action('연동된 텔레그램 계정 바꾸기', () => confirmChange(
+        '기존 계정과 발송 대화방을 해제하고 발송을 중지합니다. 이어서 새 계정으로 연동해 주세요.', '계정 바꾸기', unlink), 'primary'),
+        check, action('연동 해제', () => confirmChange(
+          '자동 발송을 중지하고 계정과 대화방 연결을 삭제합니다. 봇은 등록된 상태로 유지됩니다.', '연동 해제하기', unlink))),
+      hint('다른 계정으로 바꿀 때도 텔레그램에서 시작을 눌러 주세요.'),
+      h('h3', { class: 'tg-divider', text: '발송 대화방' }));
+    if (state.target) {
+      panel.append(h('div', { class: 'tg-target', text: `${state.enabled ? '발송 중' : '중지됨'} · ${state.title} (${state.target})` }));
     }
     if (state.lastDay) panel.append(hint(`${state.lastDay} · ${state.lastResult}`));
-    if (!state.userId) {
-      panel.append(hint('계정을 연결하고 대화방을 선택한 뒤 자동 발송을 켜 주세요.'));
-      if (state.available) {
-        panel.append(buttons(action('텔레그램 계정 연동', state.configured ? () => refresh('link') : showLink, 'primary'),
-          action('상태 새로고침', () => refresh())));
-        if (state.configured) panel.append(buttons(action('앱 정보 변경', showLink), action('연동 해제', () => refresh('unlink'))));
-      } else panel.append(hint('암호화 저장소가 설정된 서버에서 연동할 수 있습니다.'));
-      return;
-    }
-    panel.append(h('strong', { text: `연동됨 · 텔레그램 ID ${state.userId}` }));
-    if (state.target) panel.append(h('div', { class: 'tg-target', text: `발송 대화방 · ${state.title} (${state.target})` }));
     if (state.enabled) panel.append(buttons(action('자동 발송 중지', () => refresh('pause'))));
-    if (chats.length) showChats();
-    else panel.append(buttons(action('대화방 불러오기', () => refresh('chats'), 'primary')));
-    if (state.chats?.length === 0) panel.append(hint('선택할 수 있는 대화방이 없습니다.'));
-    panel.append(buttons(action('연동된 텔레그램 계정 바꾸기', () =>
-      confirmChange('발송을 중지하고 현재 텔레그램 계정의 연결을 종료합니다. 새 계정으로 연동한 뒤 대화방을 다시 선택해 주세요.',
-        '계정 바꾸기', () => refresh('switch'))),
-      action('상태 새로고침', () => refresh('chats')),
-      action('연동 해제', () => confirmChange('자동 발송을 중지하고 로그인 세션과 저장한 앱 정보를 삭제합니다.', '연동 해제하기', () => refresh('unlink')))));
+    if (state.groupUrl) {
+      panel.append(buttons(telegramLink(state.groupId ? '다른 그룹 연결' : '텔레그램 그룹 연결', state.groupUrl)),
+        hint('연동한 계정으로 그룹을 선택하고 봇을 일반 멤버로 추가하세요. 새 그룹을 연결하면 자동 발송이 꺼집니다.'));
+    } else panel.append(hint('그룹 발송은 BotFather에서 그룹 참여를 허용한 봇으로 등록해 주세요.'));
+    const options = [{ id: state.userId, title: '내 텔레그램' }];
+    if (state.groupId) options.push({ id: state.groupId, title: state.groupTitle });
+    const list = h('select', {}, options.map(item => h('option', { value: item.id, text: `${item.title} (${item.id})` })));
+    list.value = state.target || state.groupId || state.userId;
+    const submit = action('자동 발송 설정', () => {
+      const target = options.find(item => item.id === list.value);
+      if (!target) return;
+      confirmChange(`${state.name}이 매일 23:29에 ‘${target.title}’ (${target.id})에 이름과 사후 내용이 포함된 종합 현황을 보냅니다.`,
+        '자동 발송 켜기', () => refresh('enable', { target: target.id }));
+    }, 'primary');
+    const mark = () => { submit.disabled = Boolean(state.enabled && state.target === list.value); };
+    list.addEventListener('change', mark);
+    mark();
+    panel.append(field('발송할 대화방', list), buttons(submit));
   }
 
   refresh();
