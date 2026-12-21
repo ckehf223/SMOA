@@ -297,6 +297,9 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
       if (failed) showFailure('저장되지 않은 결과가 있습니다.');
       result.addEventListener('change',()=>autosave());
       date.addEventListener('change',()=>autosave());
+      for (const control of details.schedule) control.addEventListener('change', () => {
+        if (result.value.trim()) return autosave();
+      });
       const delay=event=>{
         clearTimeout(timer);
         if (!composing && !event.isComposing && !locked && result.value.trim()) {
@@ -334,6 +337,8 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
       h('header', {}, h('span', { class: 'badge', text: r.roundLabel }), h('strong', { text: r.result }),
         all[0].id === r.id ? h('span', { class: 'calling-sheet-attempt-latest', text: '최신' }) : null),
       h('small', { class: 'muted', text: `${stamp(r)} · ${r.caller}` }),
+      r.details?.meetingDate || r.details?.meetingTime
+        ? h('small', { text: ['만남', r.details.meetingDate, r.details.meetingTime].filter(Boolean).join(' ') }) : null,
       r.details ? h('small', { text: [r.details.preferredPlace, r.details.schoolWork, r.details.mbti].filter(Boolean).join(' · ') }) : null,
       r.notes ? h('p', { text: r.notes }) : null)) : [h('p', { class: 'muted', text: '저장된 콜링 기록이 없습니다.' })]));
   }

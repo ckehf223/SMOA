@@ -387,10 +387,14 @@ html .shell-body .calling-sheet-module .calling-sheet-grid .smoa-date-control > 
 .calling-sheet-attempt-heading h3 { margin: 0 0 6px; }
 .calling-sheet-attempt-heading p, .calling-sheet-attempt-help { margin: 0; line-height: 1.6; }
 .calling-sheet-exports { display:flex; gap:6px; flex-wrap:wrap; }
-.calling-sheet-attempt-dialog .calling-detail-fields { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,0.6fr); gap:8px 12px; }
+.calling-sheet-attempt-dialog .calling-detail-fields { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:8px 12px; }
 .calling-sheet-attempt-dialog .calling-detail-fields .field { margin:0; min-width:0; }
-.calling-sheet-attempt-dialog .calling-detail-fields .field:last-child { grid-area:2 / 1 / 3 / -1; }
+.calling-sheet-attempt-dialog .calling-detail-fields .field:last-child { grid-column:1 / -1; }
 .calling-sheet-attempt-dialog .calling-detail-fields input { width:100%; min-width:0; }
+.calling-sheet-attempt-dialog .calling-detail-fields .smoa-date-control { width:100%; min-width:0; grid-template-columns:minmax(0,1fr) 28px; }
+@media(max-width: 420px) {
+  html .shell-body .calling-sheet-attempt-dialog .calling-detail-fields :is(input[type=time],input.smoa-date-text) { padding-inline:4px; font-size:13px; }
+}
 .calling-sheet-attempt-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .calling-sheet-attempt-notes { width: 100%; resize: none; min-height: 7rem; }
 .calling-sheet-attempt-prior { border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; }

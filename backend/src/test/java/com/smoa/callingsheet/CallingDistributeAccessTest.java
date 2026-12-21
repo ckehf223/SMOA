@@ -85,11 +85,13 @@ class CallingDistributeAccessTest extends ApiTestBase {
         var assigned = admin.json(admin.post(NOTION + "/items/batch", assignment(mine))).path("items").get(0);
         var attempt = attempt("create");
         attempt.put("caller", assigned.at("/rounds/0/callerName").asText());
-        attempt.put("details", Map.of("preferredPlace","가상역","schoolWork","학교","mbti","ISFP"));
+        attempt.put("details", Map.of("preferredPlace","가상역","schoolWork","학교","mbti","ISFP","meetingDate","2026-12-24","meetingTime","17:30"));
         String query = BASE + "/worksheet?q=" + tag, path = BASE + "/results/change";
         caller.post(BASE + "/results", Map.of("items",List.of(Map.of("id",assigned.get("id"),"rowVersion",assigned.get("rowVersion"),
                 "attempts",List.of(attempt))))).andExpect(status().isOk());
         var row = caller.json(caller.get(query)).at("/items/0");
+        assertThat(row.at("/roundResults/1/details/meetingTime").asText()).isEqualTo("17:30");
+        assertThat(row.at("/roundResults/1/details/meetingDate").asText()).isEqualTo("2026-12-24");
         assertThat(row.at("/correctableRounds/0").asText()).isEqualTo("1");
         assertThat(other.json(other.get(query)).at("/items/0/correctableRounds")).isEmpty();
         var change = new LinkedHashMap<String,Object>();
@@ -97,7 +99,12 @@ class CallingDistributeAccessTest extends ApiTestBase {
         change.put("action","edit"); change.put("callerEmployeeId","E-VIRT-1");
         change.put("callingId",row.at("/roundResults/1/id")); change.put("callingVersion",row.at("/roundResults/1/rowVersion"));
         change.put("time","15:00"); change.put("result","만픽"); change.put("notes","새 메모");
-        change.put("details",Map.of("preferredPlace","정문","schoolWork","대학원","mbti","INTP"));
+        change.put("details", Map.of("meetingTime","25:99"));
+        caller.post(path,change).andExpect(status().isBadRequest());
+        change.put("details", Map.of("meetingDate","2026-02-30"));
+        caller.post(path,change).andExpect(status().isBadRequest());
+        change.put("details",Map.of("preferredPlace","정문","schoolWork","대학원","mbti","INTP",
+                "meetingDate","2026-12-25","meetingTime","14:05"));
         other.post(path,change).andExpect(status().isForbidden());
         viewer.post(path,change).andExpect(status().isForbidden());
         change.put("callerEmployeeId","E-VIRT-2");
@@ -111,6 +118,8 @@ class CallingDistributeAccessTest extends ApiTestBase {
         assertThat(after.at("/roundResults/1/id")).isEqualTo(row.at("/roundResults/1/id"));
         assertThat(after.at("/roundResults/1/date").asText()).isEqualTo("2026-12-17");
         assertThat(after.at("/roundResults/1/time").asText()).isEqualTo("15:00");
+        assertThat(after.at("/roundResults/1/details/meetingTime").asText()).isEqualTo("14:05");
+        assertThat(after.at("/roundResults/1/details/meetingDate").asText()).isEqualTo("2026-12-25");
         assertThat(after.at("/roundResults/1/details/mbti").asText()).isEqualTo("INTP");
         assertThat(after.at("/roundResults/1/notes").asText()).isEqualTo("새 메모");
         change.put("rowVersion",after.get("rowVersion"));
@@ -249,7 +258,7 @@ class CallingDistributeAccessTest extends ApiTestBase {
         row = lead.json(lead.get(path + "/worksheet")).path("item");
         var call = attempt("create");
         call.put("result","만남픽스"); call.put("notes","약속 메모");
-        call.put("details", Map.of("preferredPlace","역 입구", "schoolWork","학교 010-1234-5678", "mbti","INFP"));
+        call.put("details", Map.of("preferredPlace","역 입구", "schoolWork","학교 010-1234-5678", "mbti","INFP", "meetingDate","2026-12-20","meetingTime","12:30"));
         var body = Map.of("operationId", UUID.randomUUID().toString(), "rowVersion", row.path("rowVersion").asLong(),
                 "roundRevisions", Map.of(), "attempts", List.of(call));
         row = lead.json(lead.post(path + "/autosave",body).andExpect(status().isOk())).path("item");
@@ -259,6 +268,8 @@ class CallingDistributeAccessTest extends ApiTestBase {
         assertThat(latest.at("/details/mbti").asText()).isEqualTo("INFP");
         var exported = lead.json(lead.get(export).andExpect(status().isOk()));
         assertThat(exported.at("/0/latestAttempt/details/preferredPlace").asText()).isEqualTo("역 입구");
+        assertThat(exported.at("/0/latestAttempt/details/meetingDate").asText()).isEqualTo("2026-12-20");
+        assertThat(exported.at("/0/latestAttempt/details/meetingTime").asText()).isEqualTo("12:30");
         assertThat(exported.get(0).has("phone")).isFalse();
         assertThat(exported.get(0).has("roundResults")).isFalse();
         assertThat(lead.json(lead.post(export,Map.of(id,"1")).andExpect(status().isOk()))).hasSize(1);
@@ -271,6 +282,8 @@ class CallingDistributeAccessTest extends ApiTestBase {
         row = lead.json(lead.get(path + "/worksheet")).path("item");
         assertThat(row.at("/latestAttempt/details/mbti").asText()).isEqualTo("ENTP");
         assertThat(row.at("/latestAttempt/notes").asText()).isEqualTo("변경");
+        assertThat(row.at("/latestAttempt/details/meetingTime").asText()).isEqualTo("12:30");
+        assertThat(row.at("/latestAttempt/details/meetingDate").asText()).isEqualTo("2026-12-20");
         admin.patch(NOTION + "/items/" + id, Map.of("rowVersion",row.path("rowVersion").asLong(),"callResult","부재"))
                 .andExpect(status().isOk());
         assertThat(lead.json(lead.get(export))).isEmpty();

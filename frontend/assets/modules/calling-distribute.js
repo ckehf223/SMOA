@@ -220,7 +220,7 @@ const PER_PAGE = 10;
           ['선호 장소', row.preferredPlace], ['비고', row.applicationRemarks], ['특이사항', row.notes], ['현재 결과', row.callResult]]
           .filter(([, v]) => v).flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })])),
         history.length ? h('details', { class: 'cd-history' }, h('summary', { text: `이전 통화 ${history.length}건` }),
-          h('ul', {}, history.map(r => h('li', { text: `${r.date} ${r.time || ''} · ${r.roundLabel} · ${r.caller} · ${r.result}${r.notes ? ` · ${r.notes}` : ''}` })))) : null,
+          h('ul', {}, history.map(r => h('li', { text: `${r.date} ${r.time || ''} · ${r.roundLabel} · ${r.caller} · ${r.result}${r.details?.meetingDate || r.details?.meetingTime ? ' · ' + ['만남', r.details.meetingDate, r.details.meetingTime].filter(Boolean).join(' ') : ''}${r.notes ? ` · ${r.notes}` : ''}` })))) : null,
         readOnly && canRecord ? notice('info', '현재 계정으로 입력한 본인 배분 결과만 수정하거나 초기화할 수 있습니다.') : null,
         h('h4', { class: 'cd-section' }, h('strong', { text: editing ? '결과 수정' : readOnly ? '통화 결과' : '이번 통화' }),
           existing ? [existing.date, existing.caller].filter(Boolean).join(' · ') : null),
@@ -245,6 +245,10 @@ const PER_PAGE = 10;
         if (busy || readOnly || (reset && !editing)) return;
         const result = resultSelect.value;
         if (!reset && !result) { message.textContent = '통화 결과를 선택하세요.'; resultSelect.focus(); return; }
+        if (!reset && !details.schedule.every(input => input.reportValidity())) {
+          message.textContent = '만남 일자와 시간을 확인하세요.';
+          return;
+        }
         if (reset && !window.confirm(row.targetName + ' · ' + label(code) + ' 결과를 초기화할까요?\n이 통화 1건과 함께 입력한 내용이 삭제됩니다. 배분과 다른 통화 기록은 유지됩니다.')) return;
         const time = !hourSelect.value ? '' : hourSelect.value === originalHour ? existing.time : hourSelect.value + ':00';
         const change = { id: row.id, rowVersion: row.rowVersion };

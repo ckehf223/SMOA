@@ -51,13 +51,36 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
         }
         public Pending { roundCode = RoundEntry.canonicalCode(roundCode); }
     }
-    public record Details(String preferredPlace, String schoolWork, String mbti) {
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record Details(String preferredPlace, String schoolWork, String mbti, String meetingDate, String meetingTime) {
         public Details {
             preferredPlace = CallingRules.mask(CallingRules.text(preferredPlace, 200, "선호 장소", false));
             schoolWork = CallingRules.mask(CallingRules.text(schoolWork, 200, "학교/직장정보", false));
             mbti = CallingRules.mask(CallingRules.text(mbti, 30, "MBTI", false));
+            if (meetingDate != null && !meetingDate.isEmpty()) {
+                var date = CallingRules.date(meetingDate, true);
+                if (date.getYear() < 1900 || date.getYear() > 2100) throw CallingRules.invalid("만남 일자를 확인하세요.");
+                meetingDate = date.toString();
+            }
+            if (meetingTime != null && !meetingTime.isEmpty() && !meetingTime.matches("([01][0-9]|2[0-3]):[0-5][0-9]"))
+                throw CallingRules.invalid("만남 시간을 확인하세요.");
         }
-        boolean empty() { return preferredPlace.isEmpty() && schoolWork.isEmpty() && mbti.isEmpty(); }
+        boolean empty() {
+            return preferredPlace.isEmpty() && schoolWork.isEmpty() && mbti.isEmpty()
+                    && (meetingDate == null || meetingDate.isEmpty()) && (meetingTime == null || meetingTime.isEmpty());
+        }
+
+        static Details read(JsonNode value) {
+            return new Details(value.path("preferredPlace").asText(""), value.path("schoolWork").asText(""),
+                    value.path("mbti").asText(""), value.path("meetingDate").asText(null), value.path("meetingTime").asText(null));
+        }
+
+        Details preserveSchedule(JsonNode previous) {
+            // Older clients omit both keys. Empty strings explicitly clear a field.
+            return new Details(preferredPlace, schoolWork, mbti,
+                    meetingDate == null ? previous.path("meetingDate").asText(null) : meetingDate,
+                    meetingTime == null ? previous.path("meetingTime").asText(null) : meetingTime);
+        }
         @Override public String toString() { return "Details[private]"; }
     }
     private static final String DETAIL_KEY = "_callDetails";
@@ -383,6 +406,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
         var root = SheetLocalEdits.root(sheet.sourceEnc());
         var fields = SheetLocalEdits.fields(root);
         if (fields.has(DETAIL_KEY) && !fields.get(DETAIL_KEY).isObject()) throw stale();
+        if (!reset) details = details.preserveSchedule(fields.path(DETAIL_KEY).path(ids.getFirst()));
         boolean clear = reset || details.empty();
         if (clear && !fields.has(DETAIL_KEY)) return unchanged;
         var calls = fields.withObjectProperty(DETAIL_KEY);
@@ -444,9 +468,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
         result.put("caller", CallingRules.mask(row.caller())); result.put("result", CallingRules.mask(row.outcome().display()));
         result.put("notes", Objects.toString(CallingRules.mask(row.notes()), ""));
         if (details != null && details.path(row.id()).isObject()) {
-            var value = details.get(row.id());
-            result.put("details", new Details(value.path("preferredPlace").asText(""),
-                    value.path("schoolWork").asText(""), value.path("mbti").asText("")));
+            result.put("details", Details.read(details.get(row.id())));
         }
         return result;
     }
