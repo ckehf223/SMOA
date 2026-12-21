@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { manpikText } from '../frontend/assets/modules/calling-manpik.js';
+import { manpikText, assignmentText } from '../frontend/assets/modules/calling-manpik.js';
 
 test('만픽 추출은 아홉 칸과 통화에서 확인한 내용만 요청 순서로 표시한다', () => {
   const text = manpikText({ foundDate:'2026-12-15',targetName:'가상대상',introducerName:'가상인도',sexCode:'여',
@@ -28,4 +28,16 @@ test('만남 일자와 시간 중 하나만 입력하면 입력한 값만 추출
   const line = details => manpikText({latestAttempt:{date:'2026-12-21',time:'17:00',details}}).split('\n')[2];
   assert.equal(line({ meetingDate:'2026-12-25' }), 'ㅇ 일시: 12/25 금');
   assert.equal(line({ meetingTime:'00:30' }), 'ㅇ 일시: 0시 30분');
+});
+
+test('차수별 개별 추출은 만픽이 아니어도 선택한 차수에서 입력한 정보만 쓴다', () => {
+  const row = { foundDate:'2026-12-11', targetName:'가상대상', introducerName:'가상인도', phone:'연락처',
+    notes:'시트 원문', preferredPlace:'신청서 장소', latestAttempt:{notes:'이후 기록'},
+    roundResults:{1:{date:'2026-12-15', time:'09:30', result:'부재',caller:'통화자',notes:'선택 메모',
+      details:{mbti:'ENFP', meetingTime:'13:05', preferredPlace:'역 앞'}}} };
+  assert.equal(assignmentText(row,{code:'1',callerName:'배분자'}),
+    '12/11 | 가상대상 | 가상인도 | ENFP\n\nㅇ 일시: 13시 5분\nㅇ 장소: 역 앞\nㅇ 콜링자: 통화자\nㅇ 특이사항: 선택 메모');
+  assert.equal(assignmentText(row,{code:'2',callerName:'배분자'}),'12/11 | 가상대상 | 가상인도\n\nㅇ 콜링자: 배분자');
+  assert.equal(assignmentText(row,{code:'1',callerName:'배분자'},{notes:'수정 중'}),
+    '12/11 | 가상대상 | 가상인도\n\nㅇ 콜링자: 배분자\nㅇ 특이사항: 수정 중');
 });

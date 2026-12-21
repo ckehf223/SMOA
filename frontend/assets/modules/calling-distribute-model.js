@@ -181,7 +181,22 @@ export function previousNotes(row) {
 
 export function assignmentChange(row, code, employeeId) {
   return { id: row.id, rowVersion: row.rowVersion, roundRevisions: row.roundRevisions || {}, code: String(code),
-    ...(employeeId == null ? { remove: true } : { callerEmployeeId: String(employeeId) }) };
+    ...(employeeId == null ? { remove: true, ...(row.roundRevisions?.[code] || row.roundMigrated?.[code] ? { clearResults: true } : {}) } : { callerEmployeeId: String(employeeId) }) };
+}
+
+// Keep cancellations for one sheet in one version-checked write, even at the 100-change boundary.
+export function assignmentBatches(changes) {
+  const groups = new Map();
+  for (const change of changes) {
+    if (!groups.has(change.id)) groups.set(change.id, []);
+    groups.get(change.id).push(change);
+  }
+  const batches = [];
+  for (const group of groups.values()) {
+    if (!batches.length || batches.at(-1).length + group.length > 100) batches.push([]);
+    batches.at(-1).push(...group);
+  }
+  return batches;
 }
 
 // A sheet can have several different callers and days. Apply the period to each round separately.

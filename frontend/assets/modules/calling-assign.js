@@ -2,7 +2,7 @@ import { clear, errorMessage, h, notice, select, toast } from '../js/ui.js';
 import { mount as mountSheet } from './calling-sheet.js';
 import { openMemberPicker } from './member-picker.js';
 import {
-  assignmentChange, previousNotes, callingMessage, candidatePriority, chunk, classifyCandidate, countByPerson, distribute, koreaDay, assignmentEntries, teamStatus,
+  assignmentChange, previousNotes, callingMessage, candidatePriority, assignmentBatches, classifyCandidate, countByPerson, distribute, koreaDay, assignmentEntries, teamStatus,
 } from './calling-distribute-model.js';
 import { mountAssignmentHistory } from './calling-assignment-history.js';
 import { openMessageDialog } from './calling-message-dialog.js';
@@ -75,7 +75,7 @@ export async function mount(ctx) {
   async function saveRounds(changes) {
     let done = 0;
     try {
-      for (const part of chunk(changes, 100)) { await ctx.api.post(`${BASE}/assignments`, { items: part }); done += part.length; }
+      for (const part of assignmentBatches(changes)) { await ctx.api.post(`${BASE}/assignments`, { items: part }); done += part.length; }
     } catch (error) { error.saved = done; throw error; }
     return done;
   }

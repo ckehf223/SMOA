@@ -2,6 +2,7 @@ package com.smoa.callingsheet;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -19,7 +20,7 @@ import com.smoa.program.ProgramAction;
 
 @Service
 public class CallingAssignmentService {
-    public record Change(Long id, Long rowVersion, String code, String callerEmployeeId, boolean remove,
+    public record Change(Long id, Long rowVersion, String code, String callerEmployeeId, boolean remove, boolean clearResults,
             Map<String,String> roundRevisions) {}
 
     private final CallingSheetService sheets;
@@ -92,26 +93,52 @@ public class CallingAssignmentService {
         if (items == null || items.isEmpty() || items.size() > CallingSheetService.MAX_BATCH)
             throw ApiException.badRequest("INVALID_BATCH", "한 번에 1~100건까지 배분할 수 있습니다.");
         var calls = calls();
-        return calls.atomicWorksheetWrite(false, () -> {
-            var patches = new ArrayList<Map<String,Object>>();
+        return calls.atomicWorksheetWrite(true, () -> {
+            var grouped = new LinkedHashMap<Long,List<Change>>();
             for (var item : items) {
                 if (item == null || item.id() == null || item.id() < 1 || item.rowVersion() == null ||
                         item.code() == null || !item.code().matches("[1-5]") || item.roundRevisions() == null ||
-                        item.remove() != (item.callerEmployeeId() == null))
+                        item.remove() != (item.callerEmployeeId() == null) || item.clearResults() && !item.remove())
                     throw ApiException.badRequest("INVALID_ASSIGNMENT", "대상과 회차, 콜링자를 확인하세요.");
-                var row = sheets.get(grant, item.id(), false);
-                if (row.rowVersion() != item.rowVersion()) throw CallingSheetService.versionConflict();
-                calls.checkRevisions(grant, item.id(), item.roundRevisions());
-                String code = item.code();
-                if (item.roundRevisions().containsKey(code) || MigratedRoundResults.read(row.sourceEnc()).containsKey(code)
-                        || row.rounds().stream().anyMatch(r -> r.code().matches("[1-5]") && r.code().compareTo(code) > 0)
-                        || item.remove() && row.rounds().stream().noneMatch(r -> r.code().equals(code)))
-                    throw ApiException.conflict("ROUND_CLOSED", "완료했거나 이미 회수한 차수입니다. 배분 내역을 다시 확인하세요.");
-                var change = item.remove() ? Map.of("code", code, "remove", true)
-                        : Map.of("code", code, "callerEmployeeId", item.callerEmployeeId());
-                patches.add(Map.of("id", item.id(), "rowVersion", item.rowVersion(), "rounds", List.of(change)));
+                grouped.computeIfAbsent(item.id(), ignored -> new ArrayList<>()).add(item);
             }
-            return sheets.batch(grant, patches).size();
+            var patches = new ArrayList<Map<String,Object>>();
+            var clear = new LinkedHashMap<Long,List<String>>();
+            for (var changes : grouped.values()) {
+                var first = changes.getFirst();
+                if (changes.size() > 1 && (changes.stream().anyMatch(c -> !c.remove())
+                        || changes.stream().map(Change::code).distinct().count() != changes.size()))
+                    throw ApiException.badRequest("INVALID_BATCH", "같은 대상자는 서로 다른 차수의 배분 취소만 함께 처리할 수 있습니다.");
+                var row = sheets.get(grant, first.id(), false);
+                if (changes.stream().anyMatch(c -> row.rowVersion() != c.rowVersion()
+                        || !first.roundRevisions().equals(c.roundRevisions()))) throw CallingSheetService.versionConflict();
+                calls.checkRevisions(grant, first.id(), first.roundRevisions());
+                var migrated = MigratedRoundResults.read(row.sourceEnc());
+                var rounds = new ArrayList<Map<String,Object>>();
+                for (var item : changes) {
+                    String code = item.code();
+                    boolean hasResult = item.roundRevisions().containsKey(code) || migrated.containsKey(code);
+                    if (item.remove()) {
+                        if (row.rounds().stream().noneMatch(r -> r.code().equals(code)))
+                            throw ApiException.conflict("ROUND_CLOSED", "이미 취소한 배분입니다. 배분 내역을 다시 확인하세요.");
+                        if (hasResult) {
+                            if (!item.clearResults()) throw ApiException.conflict("CONFIRM_RESULTS", "결과 삭제를 확인한 뒤 배분을 취소하세요.");
+                            clear.computeIfAbsent(row.id(), ignored -> new ArrayList<>()).add(code);
+                        }
+                        rounds.add(Map.of("code", code, "remove", true));
+                    } else {
+                        if (hasResult || row.rounds().stream().anyMatch(r -> r.code().matches("[1-5]") && r.code().compareTo(code) > 0))
+                            throw ApiException.conflict("ROUND_CLOSED", "완료한 차수의 콜링자는 변경할 수 없습니다.");
+                        rounds.add(Map.of("code", code, "callerEmployeeId", item.callerEmployeeId()));
+                    }
+                }
+                patches.add(Map.of("id", first.id(), "rowVersion", first.rowVersion(), "rounds", rounds));
+            }
+            for (var updated : sheets.batch(grant, patches)) {
+                var codes = clear.get(updated.id());
+                if (codes != null) calls.clearCancelledResults(grant, updated, codes);
+            }
+            return items.size();
         });
     }
 }

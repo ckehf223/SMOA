@@ -4,21 +4,28 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.util.Set;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.ActiveProfiles;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.smoa.audit.AuditStamp;
+import com.smoa.permission.DistrictKey;
 import com.smoa.support.ApiTestBase;
 import com.smoa.support.TestClient;
 
 /** 콜링 배분(콜링자)·콜링 배분하기(팀장) 메뉴는 각자의 권한만으로 동작하고, 서로와 콜링시트의 API는 열지 않는다. */
 @ActiveProfiles({"local-memory", "calling-round-preview"})
 class CallingDistributeAccessTest extends ApiTestBase {
+    @Autowired CallingSheetRepository repository;
     private static final String BASE = "/api/programs/callingDistribute";
     private static final String NOTION = "/api/programs/callingSheetNotion";
     private static final String ASSIGN = "/api/programs/callingAssign";
@@ -236,6 +243,91 @@ class CallingDistributeAccessTest extends ApiTestBase {
         assertThat(saved.at("/archived/0/code").asText()).isEqualTo("2");
         assertThat(saved.has("phone")).isFalse();
         assertThat(lead.json(lead.get(item)).at("/item/roundResults/1/notes").asText()).isEqualTo("첫 통화 메모");
+    }
+
+    @Test void pastCancellationsRemoveOnlySelectedCallsAndImportedResults() throws Exception {
+        var admin = loggedInAdmin();
+        var lead = loggedIn(createAccount(createPackage("가상 과거 배분", perms("callingAssign", rw()), org("R1","D1"))));
+        var target = create(admin, "가상 과거 배분", "R1");
+        long id = target.get("id").asLong();
+        String path = ASSIGN + "/assignments", item = ASSIGN + "/items/" + id + "/worksheet";
+        var scope = new ScopeSpec(false, Set.of(new DistrictKey("R1", "D1")));
+        var today = LocalDate.parse(lead.json(lead.get(ASSIGN + "/options")).get("today").asText());
+        // 15:00 UTC is the start of the next day in Korea.
+        for (int code = 1; code <= 3; code++) {
+            var row = repository.find(id, scope, false).orElseThrow();
+            var stamp = new AuditStamp("test", "test", "127.0.0.1", today.minusDays(code == 1 ? 9 : 2).atTime(LocalTime.of(15,0)));
+            var round = new RoundEntry(Integer.toString(code), code + "차", null, "가상 콜링자", "E-VIRT-1");
+            var update = new CallingSheetRepository.Update(Map.of(), List.of(round), List.of(), false, null, code == 1,
+                    "{\"f\":{\"_notionRounds\":{\"v\":1,\"r\":{\"2\":\"부재\"}}}}");
+            assertThat(repository.update(id,update,row.rowVersion(),scope,stamp).outcome()).isEqualTo(CallingSheetRepository.Outcome.OK);
+        }
+        var row = lead.json(lead.get(item)).get("item");
+        var call = attempt("create"); call.put("notes","기존 메모");
+        call.put("details",Map.of("meetingTime","17:30","preferredPlace","가상역"));
+        lead.post(ASSIGN + "/items/with-results",Map.of("items",List.of(Map.of("id",id,"rowVersion",row.get("rowVersion"),
+                "attempts",List.of(call))))).andExpect(status().isOk());
+        var previous = today.minusDays(8);
+        String period = path + "?assignedFrom=" + previous + "&assignedTo=" + previous;
+        var past = lead.json(lead.get(period).andExpect(status().isOk())).at("/items/0");
+        assertThat(past.path("id").asLong()).isEqualTo(id);
+        assertThat(past.at("/roundResults/1/result").asText()).isEqualTo("부재");
+        assertThat(past.at("/roundMigrated/2").asText()).isEqualTo("부재");
+        row = lead.json(lead.get(item)).get("item");
+        var first = change(row,"1",null);
+        var second = change(row,"2",null);
+        lead.post(path,Map.of("items",List.of(first,second))).andExpect(status().isConflict());
+        first.put("clearResults",true); second.put("clearResults",true);
+        lead.post(path,Map.of("items",List.of(first,first))).andExpect(status().isBadRequest());
+        lead.post(path,Map.of("items",List.of(first,change(row,"3","E-VIRT-1")))).andExpect(status().isBadRequest());
+        lead.post(path,Map.of("items",List.of(first,change(row,"4",null)))).andExpect(status().isConflict());
+        lead.post(path,Map.of("items",List.of(first,second))).andExpect(status().isOk()).andExpect(jsonPath("$.saved").value(2));
+        var after = lead.json(lead.get(item)).get("item");
+        assertThat(after.path("rounds")).hasSize(1);
+        assertThat(after.at("/rounds/0/code").asText()).isEqualTo("3");
+        assertThat(after.path("roundResults")).isEmpty();
+        assertThat(after.has("roundMigrated")).isFalse();
+        assertThat(after.path("attemptCount").asInt()).isZero();
+        assertThat(after.path("callResult").asText("")).isEmpty();
+        var source = repository.find(id,scope,false).orElseThrow().sourceEnc();
+        assertThat(source).doesNotContain("_callDetails","가상역","기존 메모");
+        assertThat(lead.json(lead.get(period)).at("/items/0/archived")).hasSize(2);
+        lead.post(path,Map.of("items",List.of(first))).andExpect(status().isConflict());
+        lead.post(path,Map.of("items",List.of(change(after,"3",null)))).andExpect(status().isOk());
+        assertThat(lead.json(lead.get(item)).at("/item/rounds")).isEmpty();
+    }
+
+    @Test void cancellationKeepsTheOtherRoundsCallAndMeetingAndReopensOnlyTheCancelledRound() throws Exception {
+        var lead = loggedInAdmin();
+        var target = create(lead,"가상 회차 취소","R1");
+        String path = ASSIGN + "/assignments", id = target.get("id").asText(), item = ASSIGN + "/items/" + id + "/worksheet";
+        var row = lead.json(lead.get(item)).get("item");
+        for (String code : List.of("1","2")) {
+            var call = attempt("create");
+            call.put("roundCode",code); call.put("date","2026-12-1"+code);
+            call.put("result", code.equals("1") ? "부재" : "만픽");
+            call.put("details",Map.of("meetingTime","1" + code + ":30","preferredPlace","장소"+code));
+            lead.post(ASSIGN + "/items/with-results", Map.of("items",List.of(Map.of("id",id,"rowVersion",row.get("rowVersion"),
+                    "rounds",List.of(Map.of("code",code,"callerEmployeeId","E-VIRT-1")), "attempts",List.of(call))))).andExpect(status().isOk());
+            if (code.equals("1")) {
+                var first = lead.json(lead.get(item)).get("item");
+                lead.patch(NOTION + "/items/" + id, Map.of("rowVersion",first.get("rowVersion"),"callResult","재통화"))
+                        .andExpect(status().isOk());
+            }
+            row = lead.json(lead.get(item)).get("item");
+        }
+        assertThat(row.at("/latestAttempt/result").asText()).isEqualTo("만픽");
+        var second = change(row,"2",null);
+        second.put("clearResults", true);
+        lead.post(path,Map.of("items",List.of(second))).andExpect(status().isOk());
+        var after = lead.json(lead.get(item)).get("item");
+        assertThat(after.path("rounds")).hasSize(1);
+        assertThat(after.at("/roundResults/1")).isEqualTo(row.at("/roundResults/1"));
+        assertThat(after.at("/roundResults/2").isMissingNode()).isTrue();
+        assertThat(after.at("/latestAttempt/details/meetingTime").asText()).isEqualTo("11:30");
+        assertThat(after.path("callResult").asText()).isEqualTo("재통화");
+        lead.post(path, Map.of("items",List.of(change(after,"2","E-VIRT-1")))).andExpect(status().isOk());
+        assertThat(lead.json(lead.get(item)).at("/item/roundResults/2").isMissingNode()).isTrue();
     }
 
     @Test void savedCallersArePersonalScopedAndMayBeCleared() throws Exception {

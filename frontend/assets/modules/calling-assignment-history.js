@@ -1,6 +1,6 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { openMemberPicker } from './member-picker.js';
-import { showManpik } from './calling-manpik.js';
+import { showAssignmentText, showManpik } from './calling-manpik.js';
 import { assignmentChange, koreaDay } from './calling-distribute-model.js';
 
 const labels = { pending: '미완료', done: '완료', changed: '변경', reset: '취소' };
@@ -17,22 +17,40 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
   const state = select([['', '전체 상태'], ...Object.entries(labels)], '', { 'aria-label': '배분 상태' });
   const person = select([['', '전체 콜링자']], '', { 'aria-label': '배분 콜링자' });
   const query = h('input', { type: 'search', placeholder: '대상자 또는 인도자', 'aria-label': '배분 내역 검색' });
+  function range(start, end) {
+    from.value = koreaDay(new Date(today), start);
+    to.value = koreaDay(new Date(today), end);
+    load();
+  }
   const filters = h('div', { class: 'ca-history-filters' },
-    field('시작일', from), field('종료일', to), button('오늘', () => { from.value = to.value = today; load(); }),
-    button('조회', load), person, state, query);
+    field('시작일', from), field('종료일', to),
+    h('div', { class: 'ca-period' }, button('오늘', () => range(0, 0)), button('어제', () => range(-1, -1)),
+      button('최근 7일', () => range(-6, 0)), button('조회', load, 'btn small primary')), person, state, query);
   const list = h('div'), message = h('div', { 'aria-live': 'polite' });
   const foot = h('div', { class: 'cd-sticky ca-history-actions', hidden: true });
   const body = h('div', {}, filters, list, foot);
   let items = [], visible = [], generation = 0, saving = false;
   const picked = new Set();
   const exportButton = button('만픽 추출', () => exportVisible(), 'btn small primary');
+  exportButton.hidden = true;
   root.append(h('header', { class: 'ca-row' }, h('span', { class: 'ca-title' },
     h('strong', { text: '콜링 배분 내역' }),
-    h('small', { text: '배분일·변경일 기준입니다. 미완료 건은 콜링자를 변경하거나 배분을 취소할 수 있습니다.' })),
+    h('small', { text: '배분일·변경일로 조회합니다. 배분 취소 시 해당 차수의 결과도 삭제됩니다.' })),
     canExport ? exportButton : null), message, body);
   function exportable(x) { return x.state === 'done' && x.row.manpikRound === x.round.code; }
-  async function exportVisible(one) {
-    const selection = new Map((one ? [one] : visible.filter(exportable)).map(x => [x.row.id, x.round.code]));
+  async function preview(x) {
+    if (saving) return;
+    const token = generation;
+    try {
+      const { item } = await ctx.api.get('/api/programs/' + ctx.programId + '/items/' + x.row.id + '/worksheet');
+      if (!root.isConnected || root.hidden || token !== generation) return;
+      if (item.rowVersion !== x.row.rowVersion || item.roundRevisions?.[x.round.code] !== x.row.roundRevisions?.[x.round.code])
+        return load(notice('warn', '배분이나 결과가 바뀌었습니다. 새 내역에서 다시 추출하세요.'));
+      showAssignmentText(root, koreaDay(new Date(x.round.assignedAt)), item, x.round);
+    } catch (error) { clear(message).append(notice('error', errorMessage(error))); }
+  }
+  async function exportVisible() {
+    const selection = new Map(visible.filter(exportable).map(x => [x.row.id, x.round.code]));
     if (!selection.size || saving) return;
     const query = new URLSearchParams({ assignedFrom: from.value, assignedTo: to.value });
     try { await showManpik({ ctx, root, day: to.value, query, selection }); }
@@ -97,7 +115,8 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
       && (!term || [x.row.targetName, x.row.introducerName].some(name => name?.toLowerCase().includes(term))));
     const count = visible.filter(exportable).length;
     exportButton.disabled = !count;
-    exportButton.textContent = '만픽 추출 ' + count + '건';
+    exportButton.hidden = !count;
+    exportButton.textContent = '만픽 일괄 추출 ' + count + '건';
     const open = visible.filter(pending);
     const all = h('input', { type: 'checkbox', disabled: !open.length, onchange: () => {
       for (const x of open) all.checked ? picked.add(keyOf(x)) : picked.delete(keyOf(x));
@@ -105,11 +124,12 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
     } });
     function actions() {
       if (!canAssign) return;
-      all.checked = open.length > 0 && picked.size === open.length;
-      all.indeterminate = picked.size > 0 && !all.checked;
+      const selectedPending = open.filter(x => picked.has(keyOf(x))).length;
+      all.checked = open.length > 0 && selectedPending === open.length;
+      all.indeterminate = selectedPending > 0 && !all.checked;
       foot.hidden = !picked.size;
       clear(foot).append(h('strong', { text: '선택 ' + picked.size + '건' }),
-        button('콜링자 변경', e => changeCaller(e.currentTarget), 'btn primary small'),
+        ...(selectedPending === picked.size ? [button('콜링자 변경', e => changeCaller(e.currentTarget), 'btn primary small')] : []),
         button('배분 취소', () => apply(null), 'btn small danger'));
     }
     clear(list);
@@ -122,8 +142,8 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
       const archived = round.endedAt;
       const action = round.callerName + (round.nextCaller ? ' → ' + round.nextCaller : '');
       const detail = [districtName(row), row.introducerName && '인도 ' + row.introducerName, x.result].filter(Boolean);
-      const checkable = canAssign && pending(x);
-      const editable = canRecord && !archived && (checkable || row.roundResults?.[round.code]);
+      const checkable = canAssign && !archived;
+      const editable = canRecord && !archived && (pending(x) || row.roundResults?.[round.code]);
       return h('li', { class: 'ca-record' }, h(checkable ? 'label' : 'div', { class: 'cd-row-main' },
         checkable ? h('input', { type: 'checkbox', 'aria-label': row.targetName + ' ' + round.code + '차 선택',
           checked: picked.has(keyOf(x)), onchange: e => { e.target.checked ? picked.add(keyOf(x)) : picked.delete(keyOf(x)); actions(); } }) : null,
@@ -136,20 +156,26 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
         h('span', { class: 'cd-tag cd-tag-' + x.state, text: labels[x.state] }),
         h('div', { class: 'ca-record-actions' },
           editable ? button(pending(x) ? '결과 입력' : '결과 수정', e => editResult(x, e.currentTarget), 'btn small primary') : null,
-          checkable ? button('콜링자 변경', e => changeCaller(e.currentTarget, x)) : null,
-          checkable ? button('배분 취소', () => apply(null, x), 'btn small danger') : null,
-          canExport && exportable(x) ? button('만픽 추출', () => exportVisible(x)) : null));
+          !archived && (canRecord || canExport) ? button('만픽 추출', () => preview(x)) : null,
+          checkable && pending(x) ? button('콜링자 변경', e => changeCaller(e.currentTarget, x)) : null,
+          checkable ? button('배분 취소', () => apply(null, x), 'btn small danger') : null));
     })));
     actions();
   }
 
   async function apply(member, one) {
     if (saving || !canAssign) return;
-    const chosen = visible.filter(x => pending(x) && (one ? x === one : picked.has(keyOf(x))) && (!member || x.round.callerEmployeeId !== member.id));
+    const chosen = visible.filter(x => !x.round.endedAt && (!member || pending(x)) && (one ? x === one : picked.has(keyOf(x))) && (!member || x.round.callerEmployeeId !== member.id));
     if (!chosen.length) { clear(message).append(notice('info', '이미 같은 콜링자에게 배분되어 있습니다.')); root.scrollIntoView({ block: 'start' }); return; }
     const operation = member ? '콜링자를 변경' : '배분을 취소';
-    const detail = member ? '새 콜링자 · ' + member.name + '\n' : '';
-    if (!window.confirm(detail + '선택한 미완료 ' + chosen.length + '건의 ' + operation + '할까요?\n이전 차수와 통화 결과, 특이사항은 유지됩니다.')) return;
+    const calls = chosen.reduce((n, x) => n + (x.row.roundAttemptCounts?.[x.round.code] || 0), 0);
+    const imported = chosen.filter(x => x.row.roundMigrated?.[x.round.code]).length;
+    const target = one ? one.row.targetName + ' · ' + one.round.code + '차 · ' + one.round.callerName : '선택한 ' + chosen.length + '건';
+    const warning = [calls && '통화 결과 ' + calls + '건', imported && '이관 결과 ' + imported + '건'].filter(Boolean).join(', ');
+    const prompt = member ? target + '의 콜링자를 ' + member.name + '(으)로 변경할까요?'
+      : target + ' 배분을 취소할까요?\n' + (warning ? warning + ' 및 해당 통화의 특이사항·만남 정보가 함께 삭제됩니다. 복구할 수 없습니다.\n' : '')
+        + '선택하지 않은 차수와 시트 메모는 유지됩니다.';
+    if (!window.confirm(prompt)) return;
     saving = body.inert = true;
     clear(message).append(notice('info', '변경 사항을 저장하고 있습니다.'));
     root.scrollIntoView({ block: 'start' });

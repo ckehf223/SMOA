@@ -13,13 +13,27 @@ function meetingDateTime({ meetingDate: date, meetingTime: time }) {
   return [date && shortDate(date), weekday, clock].filter(Boolean).join(' ') || '-';
 }
 
-export function manpikText(row) {
+export function manpikText(row, { availableOnly = false } = {}) {
   const call = row.latestAttempt || {}, details = call.details || {};
+  const available = item => !availableOnly || item !== '-';
   const header = [shortDate(row.foundDate), row.targetName, row.introducerName, sex(row.sexCode), age(row.ageText),
-    row.residence, details.schoolWork, details.mbti, row.consultTopic].map(value).join(' | ');
-  return [header, '', 'ㅇ 일시: ' + meetingDateTime(details),
-    'ㅇ 장소: ' + value(details.preferredPlace), 'ㅇ 콜링자: ' + value(call.caller),
-    'ㅇ 특이사항: ' + (call.notes?.trim() || '-')].join('\n');
+    row.residence, details.schoolWork, details.mbti, row.consultTopic].map(value).filter(available).join(' | ');
+  const lines = [['일시', meetingDateTime(details)], ['장소', value(details.preferredPlace)],
+    ['콜링자', value(call.caller)], ['특이사항', call.notes?.trim() || '-']]
+    .filter(([, item]) => available(item)).map(([label, item]) => 'ㅇ ' + label + ': ' + item);
+  return [header, lines.join('\n')].filter(Boolean).join('\n\n');
+}
+
+// A manual preview always belongs to the selected assignment, even if a later call exists.
+export function assignmentText(row, round, draft) {
+  const call = draft || row.roundResults?.[round.code] || {};
+  return manpikText({ ...row, latestAttempt: { ...call, caller: call.caller || round.callerName } }, { availableOnly: true });
+}
+
+export function showAssignmentText(root, day, row, round, draft) {
+  return openMessageDialog(root, { title: '만픽 추출', day, prefix: '만픽',
+    description: round.code + '차 · 입력된 정보만 표시합니다.',
+    messages: [{ name: row.targetName, text: assignmentText(row, round, draft) }] });
 }
 
 export async function showManpik({ ctx, root, query, day, selection }) {

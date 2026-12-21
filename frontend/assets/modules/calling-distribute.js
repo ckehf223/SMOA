@@ -1,3 +1,4 @@
+import { showAssignmentText } from './calling-manpik.js';
 import { callDetails } from './calling-details.js';
 import { clear, errorMessage, h, notice, select, toast } from '../js/ui.js';
 import { tablePagination } from '../js/table-viewport.js';
@@ -105,6 +106,8 @@ const PER_PAGE = 10;
     let tasks = [];
     let shown = [];
     let request = 0;
+    const canPreview = canRecord || opts.canExport;
+    const assignmentOf = x => x.row.rounds.find(r => String(r.code) === x.task.roundCode);
     const canCorrect = x => canRecord && !!x.task.result?.id && x.row.correctableRounds?.includes(x.task.roundCode);
     function markQuick() {
       for (const [i, [, start, end]] of quick.entries()) {
@@ -174,7 +177,7 @@ const PER_PAGE = 10;
       clear(box).append(...[rows.length ? h('div', { class: 'cd-table-wrap' }, h('table', { class: 'cd-table', id: 'cd-mine-rows' },
           h('thead', {}, h('tr', {}, COLUMNS.map(([key, title]) => h('th', { scope: 'col', class: `cd-c-${key}`, text: title })))),
           h('tbody', {}, rows.map((x, offset) => { const index = start + offset; return h('tr', { tabindex: 0,
-            onclick: () => openTask(index), onkeydown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openTask(index); } } },
+            onclick: () => openTask(index), onkeydown: e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openTask(index); } } },
             h('td', { class: `cd-c-status ${x.task.done ? 'is-done' : 'is-todo'}`, text: x.task.done ? '완료' : '미진행' }),
             h('td', { class: 'cd-c-round', text: label(x.task.roundCode) }),
             h('th', { scope: 'row', class: 'cd-c-name' }, h('button', { type: 'button', class: 'cd-name', text: x.row.targetName || '(이름 없음)',
@@ -184,7 +187,11 @@ const PER_PAGE = 10;
             h('td', { class: 'cd-c-notes', text: x.row.notes || '', title: x.row.notes || '' }),
             h('td', { class: 'cd-c-district', text: districtName(x.row) }),
             h('td', { class: 'cd-c-introducer', text: x.row.introducerName || '' }),
-            h('td', { class: 'cd-c-result' }, result(x), canCorrect(x) ? h('span', { class: 'cd-edit-result', text: '결과 수정' }) : null),
+            h('td', { class: 'cd-c-result' }, result(x), canCorrect(x) ? h('span', { class: 'cd-edit-result', text: '결과 수정' }) : null,
+              canPreview ? btn('만픽 추출', e => {
+                e.stopPropagation();
+                showAssignmentText(root, today, x.row, assignmentOf(x));
+              }, 'btn small cd-manpik') : null),
             h('td', { class: 'cd-meta-line', 'aria-hidden': 'true', text: [x.row.ageText, x.row.residence, districtName(x.row), x.row.introducerName].filter(Boolean).join(' · ') })); }))))
           : h('div', { class: 'cd-empty', text: term ? '이름이 맞는 대상이 없습니다.' : view === 'all' ? '이 기간에 선택한 콜링자에게 배분된 건이 없습니다.' : '해당하는 건이 없습니다.' }),
         shown.length ? h('div', { class: 'cd-pager' },
@@ -225,7 +232,9 @@ const PER_PAGE = 10;
           ? '이관한 결과에는 연결된 통화 기록이 없습니다.'
           : '이 차수에 수정할 통화 기록이 없습니다.') : null,
         h('h4', { class: 'cd-section' }, h('strong', { text: editing ? '결과 수정' : readOnly ? '통화 결과' : '이번 통화' }),
-          existing ? [existing.date, existing.caller].filter(Boolean).join(' · ') : null),
+          existing ? [existing.date, existing.caller].filter(Boolean).join(' · ') : null,
+          canPreview ? btn('만픽 추출', () => showAssignmentText(root, today, row, assignmentOf(x),
+            { caller: existing?.caller, notes: notes.value, details: details.read() }), 'btn small cd-manpik') : null),
         h('div', { class: 'cd-form-row' },
           h('label', { class: 'field' }, h('span', { class: 'field-label', text: '통화 결과' }), resultSelect),
           h('label', { class: 'field' }, h('span', { class: 'field-label', text: '통화 시각' }), hourSelect)),
@@ -261,7 +270,7 @@ const PER_PAGE = 10;
         message.textContent = reset ? '초기화 중입니다…' : '저장 중입니다…';
         try {
           if (editing) {
-            const assignment = row.rounds.find(r => String(r.code) === code);
+            const assignment = assignmentOf(x);
             await ctx.api.post(SHEET + '/results/change', { ...change, roundCode: code, callerEmployeeId: assignment.callerEmployeeId,
               callingId: existing.id, callingVersion: existing.rowVersion, action: reset ? 'reset' : 'edit',
               ...(!reset && fields) });

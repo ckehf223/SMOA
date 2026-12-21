@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  assignmentChange, assignmentEntries, teamStatus, previousNotes, candidatePriority, chunk, classifyCandidate, countByPerson, distribute, isFinalResult, koreaDay, myTask, myTasks, roundDone,
+  assignmentBatches, assignmentChange, assignmentEntries, teamStatus, previousNotes, candidatePriority, chunk, classifyCandidate, countByPerson, distribute, isFinalResult, koreaDay, myTask, myTasks, roundDone,
 } from '../frontend/assets/modules/calling-distribute-model.js';
 
 const round = (code, name, id) => ({ code, callerName: name, callerEmployeeId: id });
@@ -155,4 +155,21 @@ test('오늘 배분은 차수별 완료·미완료를 합산하고 어제와 변
   assert.equal(status.get('1').done.length,1);
   assert.equal(status.get('1').pending.length,1);
   assert.equal(status.get('2').count,0);
+});
+
+test('배분 취소 시 선택한 차수의 통화와 이관 결과만 삭제 요청한다', () => {
+  const row = {id:'1',rowVersion:3,roundRevisions:{1:'rev'},roundMigrated:{2:'부재'}};
+  assert.equal(assignmentChange(row,'1',null).clearResults,true);
+  assert.equal(assignmentChange(row,'2',null).clearResults,true);
+  assert.equal(assignmentChange(row,'3',null).clearResults,undefined);
+  assert.equal(assignmentChange(row,'3','11').clearResults,undefined);
+});
+
+test('지난 배분 취소는 같은 대상자의 여러 차수를 한 요청에 담는다', () => {
+  const changes = Array.from({ length:100 }, (_,i) => ({id:String(i),code:'1',remove:true}));
+  changes.push({id:'0',code:'2',remove:true}, {id:'99',code:'3',remove:true});
+  const batches = assignmentBatches(changes);
+  assert.deepEqual(batches.map(b=>b.length),[100,2]);
+  assert.deepEqual(batches[0].slice(0,2).map(c=>c.id),['0','0']);
+  assert.deepEqual(batches[1].map(c=>c.id),['99','99']);
 });
