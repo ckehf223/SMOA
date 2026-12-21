@@ -63,12 +63,19 @@ class PersistenceWiringTest {
         assertThat(yaml("application.yml", "smoa.bootstrap.enabled")).isEqualTo("${SMOA_BOOTSTRAP_ENABLED:false}");
         assertThat(yaml("application.yml", "smoa.bootstrap.environment")).isEqualTo("${SMOA_BOOTSTRAP_ENVIRONMENT:}");
         assertThat(yaml("application.yml", "mybatis.configuration.jdbc-type-for-null")).isEqualTo("NULL");
-        // 기존 콜링시트, 콜링시트(노션), 콜링 배분하기, 콜링 배분은 각각 독립된 기본 프로그램이다.
-        int count = 0;
-        while (yaml("application.yml", "smoa.seed-programs[" + count + "].program-id") != null) {
-            count++;
+        List<String> programIds = new ArrayList<>();
+        for (int i = 0; ; i++) {
+            String prefix = "smoa.seed-programs[" + i + "].";
+            Object id = yaml("application.yml", prefix + "program-id");
+            if (id == null) break;
+            programIds.add(id.toString());
+            if ("telegramSettings".equals(id)) {
+                assertThat(yaml("application.yml", prefix + "super-admin-only")).isEqualTo(true);
+                assertThat(yaml("application.yml", prefix + "group")).isEqualTo("관리설정");
+            }
         }
-        assertThat(count).isEqualTo(37);
+        assertThat(programIds).hasSize(38).doesNotHaveDuplicates()
+                .contains("callingSheet", "callingSheetNotion", "callingAssign", "callingDistribute", "afterAll", "telegramSettings");
         // local 은 HTTP 로컬이라 명시적으로 secure=false, prod 는 true 유지
         assertThat(yaml("application-local.yml", "server.servlet.session.cookie.secure")).isEqualTo(false);
         assertThat(yaml("application-local.yml", "server.address")).isEqualTo("127.0.0.1");
