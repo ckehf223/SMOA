@@ -2,7 +2,7 @@ import { callDetails } from './calling-details.js';
 import { clear, errorMessage, h, notice, select, toast } from '../js/ui.js';
 import { tablePagination } from '../js/table-viewport.js';
 import { openMemberPicker } from './member-picker.js';
-import { callingMessage, koreaDay, myTask } from './calling-distribute-model.js';
+import { callingMessage, koreaDay, myTasks } from './calling-distribute-model.js';
 import { openMessageDialog } from './calling-message-dialog.js';
 
 // 콜링 배분(콜링자용): 공용 콜링 계정으로 들어와 자기 이름을 골라 맡은 건을 차례로 처리한다.
@@ -104,7 +104,8 @@ const PER_PAGE = 10;
     let page = 1;
     let tasks = [];
     let shown = [];
-    let loaded = false;
+    let request = 0;
+    const canCorrect = x => canRecord && !!x.task.result?.id && x.row.correctableRounds?.includes(x.task.roundCode);
     function markQuick() {
       for (const [i, [, start, end]] of quick.entries()) {
         const f = start == null ? firstOfMonth : koreaDay(new Date(), -start);
@@ -135,14 +136,23 @@ const PER_PAGE = 10;
     // 배분 시각은 UTC(ISO)로 오므로 한국 날짜로 바꾼다.
     const assignedDay = x => { const at = ((x.row.rounds || []).find(r => String(r.code) === x.task.roundCode) || {}).assignedAt; const d = at ? new Date(at) : null; return d && !Number.isNaN(d.getTime()) ? koreaDay(d, 0) : ''; };
     async function render() {
+      const token = ++request;
       markQuick();
       if (!me) { renderHead(); clear(tabs); clear(box).append(h('div', { class: 'cd-empty' }, h('strong', { text: '내 이름을 먼저 골라 주세요' }), h('span', { text: '나에게 배분된 콜링이 보입니다. 이 기기에 기억됩니다.' }))); return; }
-      if (!loaded) clear(box).append(h('div', { class: 'cd-empty', text: '내 콜링을 불러오는 중입니다.' }));
-      const { items } = await worksheet({ callerEmployeeId: me.id, assignedFrom: from.value, assignedTo: to.value, sort: 'foundDate', dir: 'asc' });
-      loaded = true;
-      tasks = items.map(row => ({ row, task: myTask(row, me.id, me.name) })).filter(x => x.task)
+      tasks = []; shown = [];
+      clear(box).append(h('div', { class: 'cd-empty', text: '내 콜링을 불러오는 중입니다.' }));
+      let data;
+      try {
+        data = await worksheet({ callerEmployeeId: me.id, assignedFrom: from.value, assignedTo: to.value, sort: 'foundDate', dir: 'asc' });
+      } catch (error) {
+        if (token === request) clear(box).append(notice('error', errorMessage(error)), btn('다시 조회', render));
+        return false;
+      }
+      if (token !== request || !root.isConnected) return false;
+      tasks = data.items.flatMap(row => myTasks(row, me.id, me.name, from.value, to.value).map(task => ({ row, task })))
         .sort((a, b) => Number(a.task.done) - Number(b.task.done) || assignedDay(b).localeCompare(assignedDay(a)));
       draw();
+      return true;
     }
     function draw() {
       if (!me) return;
@@ -168,13 +178,13 @@ const PER_PAGE = 10;
             h('td', { class: `cd-c-status ${x.task.done ? 'is-done' : 'is-todo'}`, text: x.task.done ? '완료' : '미진행' }),
             h('td', { class: 'cd-c-round', text: label(x.task.roundCode) }),
             h('th', { scope: 'row', class: 'cd-c-name' }, h('button', { type: 'button', class: 'cd-name', text: x.row.targetName || '(이름 없음)',
-              'aria-label': `${x.row.targetName} 결과 입력`, onclick: e => { e.stopPropagation(); openTask(index); } })),
+              'aria-label': `${x.row.targetName} ${label(x.task.roundCode)} ${canCorrect(x) ? "결과 수정" : x.task.done ? "결과 보기" : "결과 입력"}`, onclick: e => { e.stopPropagation(); openTask(index); } })),
             h('td', { class: 'cd-c-age', text: x.row.ageText || '' }),
             h('td', { class: 'cd-c-residence', text: x.row.residence || '' }),
             h('td', { class: 'cd-c-notes', text: x.row.notes || '', title: x.row.notes || '' }),
             h('td', { class: 'cd-c-district', text: districtName(x.row) }),
             h('td', { class: 'cd-c-introducer', text: x.row.introducerName || '' }),
-            h('td', { class: 'cd-c-result', text: result(x) }),
+            h('td', { class: 'cd-c-result' }, result(x), canCorrect(x) ? h('span', { class: 'cd-edit-result', text: '결과 수정' }) : null),
             h('td', { class: 'cd-meta-line', 'aria-hidden': 'true', text: [x.row.ageText, x.row.residence, districtName(x.row), x.row.introducerName].filter(Boolean).join(' · ') })); }))))
           : h('div', { class: 'cd-empty', text: term ? '이름이 맞는 대상이 없습니다.' : view === 'all' ? '이 기간에 나에게 배분된 콜링이 없습니다.' : '해당하는 건이 없습니다.' }),
         shown.length ? h('div', { class: 'cd-pager' },
@@ -187,10 +197,17 @@ const PER_PAGE = 10;
       const row = x.row, code = x.task.roundCode;
       const requestId = crypto.randomUUID();
       const history = Object.values(row.roundResults || {}).sort((a, b) => String(b.date + b.time).localeCompare(String(a.date + a.time)));
-      const details = callDetails();
-      const notes = h('textarea', { rows: 3, maxlength: 2000, placeholder: '특이사항(선택)' });
-      const hourSelect = select(Array.from({ length: 24 }, (_, i) => { const v = String(i).padStart(2, '0'); return [v, `${v}시`]; }), hour(), { 'aria-label': '통화 시각' });
-      const resultSelect = select([['', '결과 선택'], ...resultOptions.map(v => [v, v])], '', { 'aria-label': '통화 결과' });
+      const existing = x.task.result;
+      const editing = canCorrect(x);
+      const readOnly = !canRecord || (x.task.done && !editing);
+      const details = callDetails(existing?.details);
+      const notes = h('textarea', { rows: 3, maxlength: 2000, placeholder: '특이사항(선택)', value: existing?.notes || '' });
+      const hours = Array.from({ length: 24 }, (_, i) => [String(i).padStart(2, '0'), i + '시']);
+      const originalHour = existing?.time?.slice(0, 2);
+      if (existing && !originalHour) hours.unshift(['', '미입력']);
+      const hourSelect = select(hours, existing ? originalHour || '' : hour(), { 'aria-label': '통화 시각' });
+      const results = [...new Set([...resultOptions, existing?.result].filter(Boolean))];
+      const resultSelect = select([['', '결과 선택'], ...results.map(v => [v, v])], existing?.result || '', { 'aria-label': '통화 결과' });
       const message = h('p', { class: 'cd-message', role: 'status' });
       const dialog = h('dialog', { class: 'panel cd-dialog cd-peek', onclose: () => dialog.remove() },
         h('header', { class: 'cd-dialog-head' }, h('div', { class: 'cd-peek-title' },
@@ -204,44 +221,61 @@ const PER_PAGE = 10;
           .filter(([, v]) => v).flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })])),
         history.length ? h('details', { class: 'cd-history' }, h('summary', { text: `이전 통화 ${history.length}건` }),
           h('ul', {}, history.map(r => h('li', { text: `${r.date} ${r.time || ''} · ${r.roundLabel} · ${r.caller} · ${r.result}${r.notes ? ` · ${r.notes}` : ''}` })))) : null,
-        x.task.done ? notice('info', `이미 결과(${x.task.result?.result || row.callResult})가 있습니다. 다시 통화했다면 결과를 한 번 더 저장하세요. 기존 기록은 남습니다.`) : null,
-        h('h4', { class: 'cd-section', text: '이번 통화' }),
+        readOnly && canRecord ? notice('info', '현재 계정으로 입력한 본인 배분 결과만 수정하거나 초기화할 수 있습니다.') : null,
+        h('h4', { class: 'cd-section' }, h('strong', { text: editing ? '결과 수정' : readOnly ? '통화 결과' : '이번 통화' }),
+          existing ? [existing.date, existing.caller].filter(Boolean).join(' · ') : null),
         h('div', { class: 'cd-form-row' },
           h('label', { class: 'field' }, h('span', { class: 'field-label', text: '통화 결과' }), resultSelect),
           h('label', { class: 'field' }, h('span', { class: 'field-label', text: '통화 시각' }), hourSelect)),
         details.element, h('label', { class: 'field' }, h('span', { class: 'field-label', text: '특이사항' }), notes),
         message,
-        h('div', { class: 'cd-dialog-actions' },
+        readOnly ? null : h('div', { class: 'cd-dialog-actions' }, editing ? [
+          btn('결과 초기화', () => submit(false, true), 'btn danger'),
+          btn('수정 저장', () => submit(false), 'btn primary'),
+        ] : [
           btn('저장', () => submit(false), 'btn'),
-          btn(shown.some((t, i) => i !== index && !t.task.done) ? '저장 후 다음' : '저장 후 마치기', () => submit(true), 'btn primary')));
-      if (!canRecord) dialog.querySelectorAll('.cd-dialog-actions button, select, textarea').forEach(b => { b.disabled = true; });
+          btn(shown.some((t, i) => i !== index && !t.task.done) ? '저장 후 다음' : '저장 후 마치기', () => submit(true), 'btn primary'),
+        ]));
+      if (readOnly) dialog.querySelectorAll('input, select, textarea').forEach(b => { b.disabled = true; });
       root.append(dialog);
-      dialog.showModal();
       let busy = false;
-      async function submit(next) {
-        if (busy) return;
-        const chosen = resultSelect.value;
-        if (!chosen) { message.textContent = '통화 결과를 선택하세요.'; resultSelect.focus(); return; }
+      dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+      dialog.showModal();
+      async function submit(next, reset = false) {
+        if (busy || readOnly || (reset && !editing)) return;
+        const result = resultSelect.value;
+        if (!reset && !result) { message.textContent = '통화 결과를 선택하세요.'; resultSelect.focus(); return; }
+        if (reset && !window.confirm(row.targetName + ' · ' + label(code) + ' 결과를 초기화할까요?\n이 통화 1건과 함께 입력한 내용이 삭제됩니다. 배분과 다른 통화 기록은 유지됩니다.')) return;
+        const time = !hourSelect.value ? '' : hourSelect.value === originalHour ? existing.time : hourSelect.value + ':00';
+        const change = { id: row.id, rowVersion: row.rowVersion };
+        const fields = { time, result, details: details.read(), notes: notes.value };
         busy = true;
-        dialog.querySelectorAll('.cd-dialog-actions button').forEach(b => { b.disabled = true; });
-        message.textContent = '저장 중입니다…';
+        const controls = dialog.querySelectorAll('button, input, select, textarea');
+        controls.forEach(b => { b.disabled = true; });
+        message.textContent = reset ? '초기화 중입니다…' : '저장 중입니다…';
         try {
-          await ctx.api.post(`${SHEET}/results`, { items: [{ id: row.id, rowVersion: row.rowVersion,
-            attempts: [{ action: 'create', roundCode: code, requestId, date: today, time: `${hourSelect.value}:00`, caller: me.name, result: chosen, details: details.read(), notes: notes.value }] }] });
-          dialog.close();
-          toast(`${row.targetName} 결과를 저장했습니다.`, 'ok');
-          await render();
-          if (next) {
-            const nextIndex = shown.findIndex(t => !t.task.done);
-            if (nextIndex >= 0) openTask(nextIndex);
-            else summary();
+          if (editing) {
+            await ctx.api.post(SHEET + '/results/change', { ...change, roundCode: code, callerEmployeeId: me.id,
+              callingId: existing.id, callingVersion: existing.rowVersion, action: reset ? 'reset' : 'edit',
+              ...(!reset && fields) });
+          } else {
+            await ctx.api.post(SHEET + '/results', { items: [{ ...change,
+              attempts: [{ action: 'create', roundCode: code, requestId, date: today, caller: me.name, ...fields }] }] });
           }
         } catch (error) {
           busy = false;
-          dialog.querySelectorAll('.cd-dialog-actions button').forEach(b => { b.disabled = false; });
-          message.textContent = error.status === 409
-            ? '그 사이 이 대상의 정보나 담당이 바뀌었습니다. 입력은 그대로 있으니 닫고 목록을 새로 연 뒤 다시 저장하세요.'
-            : `저장하지 못했습니다. 입력은 그대로 있습니다. ${errorMessage(error)}`;
+          controls.forEach(b => { b.disabled = false; });
+          if (error.status === 409) {
+            clear(message).append('그 사이 배분이나 결과가 바뀌었습니다. ', btn('목록 새로고침', () => { dialog.close(); render(); }, 'btn small'));
+          } else message.textContent = errorMessage(error);
+          return;
+        }
+        dialog.close();
+        toast(row.targetName + (reset ? ' 결과를 초기화했습니다. 배분은 유지됩니다.' : editing ? ' 결과를 수정했습니다.' : ' 결과를 저장했습니다.'), 'ok');
+        if (await render() && next) {
+          const nextIndex = shown.findIndex(t => !t.task.done);
+          if (nextIndex >= 0) openTask(nextIndex);
+          else summary();
         }
       }
     }

@@ -8,8 +8,8 @@ export function callDetails(initial = {}) {
   const mbti = build('MBTI', initial.mbti, 30);
   return {
     element: h('div', { class: 'calling-detail-fields' },
-      field('선호 장소', place), field('학교/직장정보', school), field('MBTI', mbti)),
-    controls: [place, school, mbti],
+      field('선호 장소', place), field('MBTI', mbti), field('학교/직장정보', school)),
+    controls: [place, mbti, school],
     read: () => ({ preferredPlace: place.value.trim(), schoolWork: school.value.trim(), mbti: mbti.value.trim() }),
   };
 }

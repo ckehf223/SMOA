@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  assignmentChange, assignmentEntries, teamStatus, previousNotes, candidatePriority, chunk, classifyCandidate, countByPerson, distribute, isFinalResult, koreaDay, myTask, roundDone,
+  assignmentChange, assignmentEntries, teamStatus, previousNotes, candidatePriority, chunk, classifyCandidate, countByPerson, distribute, isFinalResult, koreaDay, myTask, myTasks, roundDone,
 } from '../frontend/assets/modules/calling-distribute-model.js';
 
 const round = (code, name, id) => ({ code, callerName: name, callerEmployeeId: id });
@@ -64,6 +64,20 @@ test('콜링자 본인의 최신 담당 차수와 완료 여부', () => {
   assert.equal(myTask(row, '1', 'A').done, true);
   assert.equal(myTask(row, '3', 'C'), null);
   assert.equal(myTask({ rounds: [round('1', 'B')] }, '9', 'B').roundCode, '1');
+});
+
+test('같은 사람의 이전 차수도 한국 배분일로 조회해 각각 결과를 열 수 있다', () => {
+  const row = { rounds: [
+    { ...round('1','A','1'), assignedAt:'2026-12-19T18:00:00Z' },
+    { ...round('2','B','2'), assignedAt:'2026-12-20T10:00:00Z' },
+    { ...round('3','A','1'), assignedAt:'2026-12-20T15:00:00Z' },
+  ], roundResults:{1:{id:'7',result:'부재'},2:{id:'8',result:'재통화'}} };
+  const all=myTasks(row,'1','A','2026-12-20','2026-12-21');
+  assert.deepEqual(all.map(t=>t.roundCode),['1','3']);
+  assert.equal(all[0].result.id,'7');
+  assert.equal(all[1].done,false);
+  assert.deepEqual(myTasks(row,'1','A','2026-12-20','2026-12-20'),[all[0]]);
+  assert.deepEqual(myTasks(row,'1','A','2026-12-21','2026-12-21'),[all[1]]);
 });
 
 test('보조 함수', () => {

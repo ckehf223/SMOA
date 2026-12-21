@@ -75,6 +75,57 @@ class CallingDistributeAccessTest extends ApiTestBase {
         assertThat(caller.json(caller.get(BASE + "/worksheet?q=" + tag)).path("items").get(0).path("attemptCount").asInt()).isEqualTo(1);
     }
 
+    @Test void callerCanCorrectTheirResultWithoutReplacingTheAssignmentOrAnotherAccountsRecord() throws Exception {
+        var admin = loggedInAdmin();
+        var pkg = createPackage("가상 배분 정정", perms("callingDistribute", rw()), org("R1", "D1"));
+        var caller = loggedIn(createAccount(pkg));
+        var other = loggedIn(createAccount(pkg));
+        var viewer = loggedIn(createAccount(createPackage("가상 배분 읽기", perms("callingDistribute", ro()), org("R1","D1"))));
+        var mine = create(admin, "가상 정정 대상", "R1");
+        var assigned = admin.json(admin.post(NOTION + "/items/batch", assignment(mine))).path("items").get(0);
+        var attempt = attempt("create");
+        attempt.put("caller", assigned.at("/rounds/0/callerName").asText());
+        attempt.put("details", Map.of("preferredPlace","가상역","schoolWork","학교","mbti","ISFP"));
+        String query = BASE + "/worksheet?q=" + tag, path = BASE + "/results/change";
+        caller.post(BASE + "/results", Map.of("items",List.of(Map.of("id",assigned.get("id"),"rowVersion",assigned.get("rowVersion"),
+                "attempts",List.of(attempt))))).andExpect(status().isOk());
+        var row = caller.json(caller.get(query)).at("/items/0");
+        assertThat(row.at("/correctableRounds/0").asText()).isEqualTo("1");
+        assertThat(other.json(other.get(query)).at("/items/0/correctableRounds")).isEmpty();
+        var change = new LinkedHashMap<String,Object>();
+        change.put("id",row.get("id")); change.put("rowVersion",row.get("rowVersion")); change.put("roundCode","1");
+        change.put("action","edit"); change.put("callerEmployeeId","E-VIRT-1");
+        change.put("callingId",row.at("/roundResults/1/id")); change.put("callingVersion",row.at("/roundResults/1/rowVersion"));
+        change.put("time","15:00"); change.put("result","만픽"); change.put("notes","새 메모");
+        change.put("details",Map.of("preferredPlace","정문","schoolWork","대학원","mbti","INTP"));
+        other.post(path,change).andExpect(status().isForbidden());
+        viewer.post(path,change).andExpect(status().isForbidden());
+        change.put("callerEmployeeId","E-VIRT-2");
+        caller.post(path,change).andExpect(status().isForbidden());
+        change.put("callerEmployeeId","E-VIRT-1");
+        caller.post(path,change).andExpect(status().isOk());
+        change.put("action","reset");
+        caller.post(path,change).andExpect(status().isConflict());
+        var after = caller.json(caller.get(query)).at("/items/0");
+        assertThat(after.path("attemptCount").asInt()).isEqualTo(1);
+        assertThat(after.at("/roundResults/1/id")).isEqualTo(row.at("/roundResults/1/id"));
+        assertThat(after.at("/roundResults/1/date").asText()).isEqualTo("2026-12-17");
+        assertThat(after.at("/roundResults/1/time").asText()).isEqualTo("15:00");
+        assertThat(after.at("/roundResults/1/details/mbti").asText()).isEqualTo("INTP");
+        assertThat(after.at("/roundResults/1/notes").asText()).isEqualTo("새 메모");
+        change.put("rowVersion",after.get("rowVersion"));
+        caller.post(path,change).andExpect(status().isConflict());
+        change.put("callingVersion",after.at("/roundResults/1/rowVersion"));
+        other.post(path,change).andExpect(status().isForbidden());
+        caller.post(path,change).andExpect(status().isOk()).andExpect(jsonPath("$.resetCount").value(1));
+        var reset = caller.json(caller.get(query)).at("/items/0");
+        assertThat(reset.path("rounds")).isEqualTo(row.path("rounds"));
+        assertThat(reset.path("roundResults")).isEmpty();
+        assertThat(reset.path("attemptCount").asInt()).isZero();
+        assertThat(reset.path("notes")).isEqualTo(row.path("notes"));
+        caller.post(path,change).andExpect(status().isConflict());
+    }
+
     @Test void callerMenuCannotAssignOrChangeRows() throws Exception {
         var admin = loggedInAdmin();
         var caller = loggedIn(createAccount(createPackage("가상 콜링자", perms("callingDistribute", rw()), org("R1", "D1"))));

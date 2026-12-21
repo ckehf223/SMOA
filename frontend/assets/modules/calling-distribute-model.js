@@ -62,16 +62,25 @@ export function candidatePriority(row, info = classifyCandidate(row)) {
   return (info.callback ? 0 : 10) + PRIORITY[info.reason];
 }
 
-/** 콜링자 본인에게 지금 남아 있는 차수(가장 높은 차수 기준). 없으면 null. */
-export function myTask(row, memberId, memberName) {
+/** 같은 콜링자에게 배분된 여러 차수를 각 배분일 기준으로 구분한다. */
+export function myTasks(row, memberId, memberName, from, to) {
   const id = String(memberId ?? ''), name = String(memberName ?? '').trim();
   const mine = assignedRounds(row).filter(round => (id && String(round.callerEmployeeId ?? '') === id)
     || (!round.callerEmployeeId && name && caller(round) === name));
-  const round = mine.at(-1);
-  if (!round) return null;
-  const migrated = row.roundMigrated?.[round.code];
-  const result = row.roundResults?.[round.code] || (migrated ? { result: migrated, migrated: true } : null);
-  return { roundCode: String(round.code), done: roundDone(row, String(round.code)), result };
+  return mine.filter(round => {
+    if (!from && !to) return true;
+    if (!round.assignedAt) return false;
+    const day = koreaDay(new Date(round.assignedAt));
+    return (!from || day >= from) && (!to || day <= to);
+  }).map(round => {
+    const migrated = row.roundMigrated?.[round.code];
+    const result = row.roundResults?.[round.code] || (migrated ? { result: migrated, migrated: true } : null);
+    return { roundCode: String(round.code), done: roundDone(row, String(round.code)), result };
+  });
+}
+
+export function myTask(row, memberId, memberName) {
+  return myTasks(row, memberId, memberName).at(-1) || null;
 }
 
 /**

@@ -11,7 +11,7 @@ import com.smoa.permission.DataScope;
 
 interface CallingRepository {
     record SheetLink(long sheetId, String callingId, String requestId, String actorId, String requestHash) {}
-    record SheetCall(long sheetId, CallingRecord record) {}
+    record SheetCall(long sheetId, CallingRecord record, String actorId, String callerEmployeeId) {}
 
     List<SheetCall> sheetCalls(DataScope scope, List<Long> sheetIds);
     Optional<SheetLink> requestReceipt(String requestId);

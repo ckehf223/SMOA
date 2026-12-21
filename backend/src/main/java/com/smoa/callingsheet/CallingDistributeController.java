@@ -23,8 +23,8 @@ import jakarta.servlet.http.HttpServletRequest;
 
 /**
  * 콜링 배분(콜링자용 "내 콜링") API({@code /api/programs/callingDistribute/**}). 이 메뉴의 권한과 구역만으로
- * 맡은 건 조회와 차수 결과 새로 저장을 한다. 담당 지정은 콜링 배분하기 메뉴에서만 하며,
- * 시트 행 수정·삭제·내보내기와 결과 수정은 열지 않는다.
+ * 배분된 건을 조회하고 통화 결과를 기록한다. 본인 결과는 한 건씩 수정하거나 초기화한다.
+ * 담당 지정과 시트 행 편집·내보내기는 허용하지 않는다.
  * 실제 저장은 콜링시트와 같은 서비스를 거쳐 같은 검증·버전 확인·중복 방지를 쓴다.
  */
 @RestController
@@ -95,6 +95,13 @@ public class CallingDistributeController {
                 throw invalid("통화 결과를 새로 저장하는 것만 할 수 있습니다.");
         }
         return results.bundle(grant(), items);
+    }
+
+    @PostMapping("/results/change")
+    public Map<String,Object> change(@RequestBody CallingSheetAttemptsService.CallerCorrection input) {
+        var results = attempts.getIfAvailable();
+        if (results == null) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "RESULTS_UNAVAILABLE", "차수별 결과 저장을 사용할 수 없습니다.");
+        return results.correctCallerResult(grant(), input);
     }
 
     private static ApiException invalid(String message) {

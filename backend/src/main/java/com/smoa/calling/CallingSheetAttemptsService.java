@@ -61,6 +61,8 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
         @Override public String toString() { return "Details[private]"; }
     }
     private static final String DETAIL_KEY = "_callDetails";
+    public record CallerCorrection(String action, Long id, Long rowVersion, String roundCode, String callerEmployeeId,
+            String callingId, Long callingVersion, String time, String result, String notes, Details details) {}
     public record BundleRow(Long id, Long rowVersion, Map<String,Object> fields,
             List<Map<String,Object>> rounds, List<Pending> attempts) {}
     private static final Comparator<CallingRecord> NEWEST = CallingAttempts.NEWEST
@@ -239,12 +241,21 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
         for (var item : list) {
             long id = Long.parseLong(item.get("id").toString());
             var details = details(sources.get(id));
-            var history = grouped.getOrDefault(id, List.of()).stream().map(CallingRepository.SheetCall::record).sorted(NEWEST).toList();
+            var links = grouped.getOrDefault(id, List.of());
+            var history = links.stream().map(CallingRepository.SheetCall::record).sorted(NEWEST).toList();
             Map<String, Object> perRound = new LinkedHashMap<>();
             history.forEach(row -> perRound.computeIfAbsent(code(row), key -> summary
                     ? Map.of("result", CallingRules.mask(row.outcome().display())) : view(row, details)));
             item.put("roundResults", perRound);
             var program = grant.programs().get(CallingSheetService.PROGRAM_ID);
+            if (!summary && program != null && CallingSheetAccess.DISTRIBUTE_PROGRAM.equals(program.programId()) && canWrite(grant)) {
+                var sheet = sources.get(id);
+                item.put("correctableRounds", links.stream()
+                        .filter(link -> ownsResult(grant, sheet, link))
+                        .filter(link -> perRound.get(code(link.record())) instanceof Map<?,?> latest
+                                && link.record().id().equals(latest.get("id")))
+                        .map(link -> code(link.record())).toList());
+            }
             if (!summary && program != null && CallingSheetAccess.ASSIGN_PROGRAM.equals(program.programId())) {
                 item.put("roundNotes", history.stream().filter(r -> r.notes() != null && !r.notes().isBlank())
                         .map(r -> Map.of("code", code(r), "label", r.round().label(), "notes", CallingRules.mask(r.notes()))).toList());
@@ -264,6 +275,45 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
             item.put("attemptCount", history.size());
             if (!history.isEmpty()) item.put("latestAttempt", view(history.getFirst(), details));
         }
+    }
+
+    private static boolean ownsResult(AccessGrant grant, SheetRow sheet, CallingRepository.SheetCall link) {
+        if (!grant.accountId().equals(link.actorId())) return false;
+        var record = link.record();
+        return sheet.rounds().stream().anyMatch(round -> round.code().equals(code(record))
+                && round.callerEmployeeId() != null && record.caller().equals(round.callerName())
+                && (link.callerEmployeeId() == null || link.callerEmployeeId().equals(round.callerEmployeeId())));
+    }
+
+    /** Only the original account can correct its assigned caller's latest record. Never reset the whole round here. */
+    public Map<String,Object> correctCallerResult(AccessGrant requestGrant, CallerCorrection input) {
+        var grant = requestGrant.restrictedTo(CallingSheetAccess.DISTRIBUTE_PROGRAM, ProgramAction.READ);
+        if (!canWrite(grant) || !grant.canAll(CallingSheetAccess.DISTRIBUTE_PROGRAM, ProgramAction.ACCESS, ProgramAction.READ, ProgramAction.WRITE))
+            throw ApiException.forbidden("ACCESS_DENIED", "콜링 배분 쓰기 권한이 필요합니다.");
+        if (input == null || input.id() == null || input.id() < 1 || input.roundCode() == null || !input.roundCode().matches("[1-5]")
+                || input.callerEmployeeId() == null || input.callingId() == null || input.callingVersion() == null
+                || !("edit".equals(input.action()) || "reset".equals(input.action())))
+            throw CallingRules.invalid("수정할 콜링 결과를 다시 확인하세요.");
+        return atomicWorksheetWrite(true, () -> {
+            var sheet = checkedSheet(grant, input.id(), input.rowVersion(), input.roundCode());
+            var scope = enforcer.effectiveScope(grant);
+            var link = calling.sheetCalls(scope, List.of(sheet.id())).stream()
+                    .filter(entry -> input.roundCode().equals(code(entry.record())))
+                    .min(Comparator.comparing(CallingRepository.SheetCall::record, NEWEST))
+                    .orElseThrow(CallingSheetAttemptsService::stale);
+            var record = link.record();
+            if (!record.id().equals(input.callingId()) || record.rowVersion() != input.callingVersion()) throw stale();
+            if (!ownsResult(grant, sheet, link) || sheet.rounds().stream().noneMatch(r -> input.roundCode().equals(r.code())
+                    && input.callerEmployeeId().equals(r.callerEmployeeId())))
+                throw ApiException.forbidden("ACCESS_DENIED", "본인이 입력한 배분 결과만 수정하거나 초기화할 수 있습니다.");
+            if ("reset".equals(input.action())) {
+                management.delete(grant, record.id(), record.rowVersion());
+                touch(sheet, scope, update(sheet, Map.of(), List.of(record.id()), null, true));
+                return Map.of("resetCount", 1);
+            }
+            return edit(grant, sheet.id(), new EditInput(sheet.rowVersion(), input.roundCode(), record.id(), record.rowVersion(),
+                    record.date().toString(), input.time(), record.caller(), input.result(), input.notes()), input.details());
+        });
     }
 
     public Map<String,Object> edit(AccessGrant requestGrant, long id, EditInput input) {
