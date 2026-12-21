@@ -60,6 +60,14 @@ public class DailyEvangelismService {
         this.vault = vault;
     }
 
+    /** Only suggest a name when exactly one current district leader is in scope. */
+    @Transactional(readOnly = true)
+    public String districtLeader(AccessGrant grant, DistrictKey district, LocalDate date) {
+        if (district == null || !scope.effectiveScope(grant).allows(district)) return "";
+        var leaders = records.roster(district, date).stream().filter(e -> ActivityRosterOrder.roleRank(e.titleName()) == 0).toList();
+        return leaders.size() == 1 ? leaders.getFirst().name() : "";
+    }
+
     @Transactional(readOnly = true)
     public Context context(AccessGrant grant, String rawDate, String region, String district) {
         require(grant, ProgramAction.READ);

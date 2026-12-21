@@ -190,7 +190,7 @@ const PER_PAGE = 10;
             h('td', { class: 'cd-c-result' }, result(x), canCorrect(x) ? h('span', { class: 'cd-edit-result', text: '결과 수정' }) : null,
               canPreview ? btn('만픽 추출', e => {
                 e.stopPropagation();
-                showAssignmentText(root, today, x.row, assignmentOf(x));
+                showAssignmentText(root, today, x.row, assignmentOf(x), undefined, ctx);
               }, 'btn small cd-manpik') : null),
             h('td', { class: 'cd-meta-line', 'aria-hidden': 'true', text: [x.row.ageText, x.row.residence, districtName(x.row), x.row.introducerName].filter(Boolean).join(' · ') })); }))))
           : h('div', { class: 'cd-empty', text: term ? '이름이 맞는 대상이 없습니다.' : view === 'all' ? '이 기간에 선택한 콜링자에게 배분된 건이 없습니다.' : '해당하는 건이 없습니다.' }),
@@ -234,7 +234,7 @@ const PER_PAGE = 10;
         h('h4', { class: 'cd-section' }, h('strong', { text: editing ? '결과 수정' : readOnly ? '통화 결과' : '이번 통화' }),
           existing ? [existing.date, existing.caller].filter(Boolean).join(' · ') : null,
           canPreview ? btn('만픽 추출', () => showAssignmentText(root, today, row, assignmentOf(x),
-            { caller: existing?.caller, notes: notes.value, details: details.read() }), 'btn small cd-manpik') : null),
+            { caller: existing?.caller, notes: notes.value, details: details.read() }, ctx), 'btn small cd-manpik') : null),
         h('div', { class: 'cd-form-row' },
           h('label', { class: 'field' }, h('span', { class: 'field-label', text: '통화 결과' }), resultSelect),
           h('label', { class: 'field' }, h('span', { class: 'field-label', text: '통화 시각' }), hourSelect)),

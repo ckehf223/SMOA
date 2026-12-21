@@ -212,7 +212,7 @@ public class CallingSheetService {
         return worksheetItems(grant, rows, true);
     }
 
-    private List<Map<String,Object>> worksheetItems(AccessGrant grant, List<SheetRow> rows, boolean contacts) {
+    List<Map<String,Object>> worksheetItems(AccessGrant grant, List<SheetRow> rows, boolean contacts) {
         requireAction(grant, ProgramAction.READ);
         var secrets = repository.worksheetSecrets(rows.stream().map(SheetRow::id).toList(), ScopeSpec.of(grant, reference));
         var items = rows.stream().map(row -> {
@@ -307,7 +307,7 @@ public class CallingSheetService {
         for (int i = 0; i < rows.size(); i += 200) {
             var batch = rows.subList(i, Math.min(i + 200, rows.size()));
             for (var item : worksheetItems(grant, batch, false)) {
-                item.keySet().retainAll(Set.of("id", "targetName", "introducerName", "foundDate", "sexCode", "ageText",
+                item.keySet().retainAll(Set.of("id", "rowVersion", "targetName", "introducerName", "foundDate", "sexCode", "ageText",
                         "residence", "consultTopic", "latestAttempt"));
                 if (item.get("latestAttempt") instanceof Map<?,?> call && !isManpik((String) call.get("result")))
                     item.remove("latestAttempt");

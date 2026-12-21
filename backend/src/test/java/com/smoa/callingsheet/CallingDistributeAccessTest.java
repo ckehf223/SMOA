@@ -344,6 +344,38 @@ class CallingDistributeAccessTest extends ApiTestBase {
         lead.get(path).andExpect(jsonPath("$.members.length()").value(0));
     }
 
+    @Test void samdongHandoffRespectsAssignmentScopeAndRequiresAValidVersion() throws Exception {
+        var admin = loggedInAdmin();
+        var caller = loggedIn(createAccount(createPackage("가상 삼동", perms("callingDistribute", rw()), org("R1","D1"))));
+        var reader = loggedIn(createAccount(createPackage("가상 열람", perms("callingDistribute", ro()), org("R1","D1"))));
+        var row = create(admin, "가상 양식", "R1");
+        String id = row.path("id").asText();
+        String route = BASE + "/samdong/" + id;
+        var request = new LinkedHashMap<String,Object>();
+        request.put("action", "defaults");
+        request.put("rowVersion", row.path("rowVersion").asLong());
+        request.put("roundCode", "1");
+        reader.post(route, request).andExpect(status().isForbidden());
+        caller.postWithoutCsrf(route, request).andExpect(status().isForbidden());
+        caller.post(route, request).andExpect(status().isConflict());
+        caller.post(BASE + "/samdong/" + create(admin, "가상 외부", "R2").path("id").asText(), request)
+                .andExpect(status().isNotFound());
+        admin.post(ASSIGN + "/assignments", Map.of("items", List.of(change(row,"1","E-VIRT-1")))).andExpect(status().isOk());
+        caller.post(route, request).andExpect(status().isConflict());
+        var item = admin.json(admin.get(ASSIGN + "/items/" + id + "/worksheet")).path("item");
+        request.put("rowVersion", item.path("rowVersion").asLong());
+        caller.post(route, request).andExpect(status().isOk()).andExpect(jsonPath("$.districtNumber").isString())
+                .andExpect(jsonPath("$.districtLeader").isString()).andExpect(jsonPath("$.phone").doesNotExist());
+        request.put("action", "prepare");
+        request.put("category", "노방");
+        request.put("text", "가상 양식");
+        request.put("districtNumber", "11");
+        caller.post(route, request).andExpect(status().isBadRequest());
+        request.put("districtNumber", "3");
+        request.put("attemptId", "stale");
+        caller.post(route, request).andExpect(status().isConflict());
+    }
+
     @Test void callDetailsSurviveEditsAndAreExportedOnlyForCurrentManpik() throws Exception {
         var admin = loggedInAdmin();
         var lead = loggedIn(createAccount(createPackage("가상 만픽", perms("callingAssign", full()), org("R1","D1"))));
@@ -367,6 +399,9 @@ class CallingDistributeAccessTest extends ApiTestBase {
         assertThat(exported.at("/0/latestAttempt/details/meetingDate").asText()).isEqualTo("2026-12-20");
         assertThat(exported.at("/0/latestAttempt/details/meetingTime").asText()).isEqualTo("12:30");
         assertThat(exported.get(0).has("phone")).isFalse();
+        lead.post(ASSIGN + "/export/samdong/" + id, Map.of("action", "defaults",
+                "rowVersion", exported.at("/0/rowVersion").asLong(), "attemptId", latest.path("id").asText(),
+                "attemptVersion", latest.path("rowVersion").asText())).andExpect(status().isOk());
         assertThat(exported.get(0).has("roundResults")).isFalse();
         assertThat(lead.json(lead.post(export,Map.of(id,"1")).andExpect(status().isOk()))).hasSize(1);
         assertThat(lead.json(lead.post(export,Map.of(id,"2")).andExpect(status().isOk()))).isEmpty();

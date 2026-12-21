@@ -1,7 +1,6 @@
 import { h, toast } from '../js/ui.js';
 
-// 콜링 배분 문자를 보여 주고 복사하거나 .txt로 내려받는 창. 서버로 보내지 않는다.
-// messages: [{ name, text }]
+// 콜링 배분 문자는 로컬에서 처리한다. 만픽 메시지만 선택한 건의 삼동이 연동을 제공한다.
 function saveText(filename, text) {
   const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
   const url = URL.createObjectURL(blob);
@@ -43,7 +42,7 @@ export function openMessageDialog(host, { title, messages, day, prefix = '콜링
           h('span', { class: 'cd-message-actions' },
             btn('복사', () => copy(m.text, area, `${m.name} 문자를`), 'btn small primary'),
             btn('.txt 내려받기', () => saveText(fileName(prefix, m.name, day), m.text)))),
-        area);
+        area, m.actions?.());
     })) : h('div', { class: 'cd-empty', text: emptyText }));
   host.append(dialog);
   dialog.showModal();

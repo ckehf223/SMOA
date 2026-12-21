@@ -570,3 +570,23 @@
   .calling-assign .ca-dialog .cd-list :is(.cd-tag,.cd-round) { grid-column:3; justify-self:end; align-self:end; }
   .calling-assign .ca-dialog .cd-list .cd-round { align-self:start; }
 }
+
+.calling-distribute .cd-samdong,
+.calling-distribute .cd-samdong-panel { display:grid; min-width:0; gap:10px; }
+.calling-distribute .cd-samdong [role=status]:empty { display:none; }
+.calling-distribute .cd-samdong-panel {
+  padding:14px; border:1px solid var(--cn-line-strong); border-radius:10px;
+  background:var(--cn-soft); color:var(--cn-text); overflow-wrap:anywhere;
+}
+.calling-distribute .cd-samdong-pair { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:10px; }
+.calling-distribute .cd-samdong :is(.field,select,input) { min-width:0; width:100%; margin:0; }
+.calling-distribute .cd-samdong :is(input,select,.btn) { min-height:40px; }
+.calling-distribute .cd-samdong .actions { display:flex; flex-wrap:wrap; gap:8px; }
+.calling-distribute .cd-samdong a.btn { display:inline-flex; align-items:center; text-decoration:none; }
+.calling-distribute .cd-samdong small { line-height:1.5; font-size:13px; }
+@media(max-width:640px) {
+  .calling-distribute .cd-samdong :is(input,select) { font-size:16px; }
+}
+@media(max-width:440px) {
+  .calling-distribute .cd-samdong-pair { grid-template-columns:minmax(0,1fr); }
+}

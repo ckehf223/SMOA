@@ -1,4 +1,5 @@
 import { h, toast } from '../js/ui.js';
+import { samdongActions } from './calling-samdong.js';
 import { openMessageDialog } from './calling-message-dialog.js';
 
 const value = text => String(text ?? '').trim().replace(/[\r\n|]+/g, ' ') || '-';
@@ -30,10 +31,15 @@ export function assignmentText(row, round, draft) {
   return manpikText({ ...row, latestAttempt: { ...call, caller: call.caller || round.callerName } }, { availableOnly: true });
 }
 
-export function showAssignmentText(root, day, row, round, draft) {
+export function showAssignmentText(root, day, row, round, draft, ctx, useExport = false) {
+  const stored = row.roundResults?.[round.code];
+  const text = assignmentText(row, round, draft);
+  const message = details => assignmentText(row, round, { ...(draft || stored), details });
   return openMessageDialog(root, { title: '만픽 추출', day, prefix: '만픽',
     description: round.code + '차 · 입력된 정보만 표시합니다.',
-    messages: [{ name: row.targetName, text: assignmentText(row, round, draft) }] });
+    messages: [{ name: row.targetName, text, actions: () => samdongActions(ctx, row, {
+      roundCode: String(round.code), stored, details: (draft || stored)?.details, useExport, message
+    }) }] });
 }
 
 export async function showManpik({ ctx, root, query, day, selection }) {
@@ -42,7 +48,11 @@ export async function showManpik({ ctx, root, query, day, selection }) {
   const url = '/api/programs/' + ctx.programId + '/export/manpik?' + query;
   const rows = selection ? await ctx.api.post(url, Object.fromEntries(selection)) : await ctx.api.get(url);
   if (!root.isConnected) return;
-  const messages = rows.map(row => ({ name: row.targetName, text: manpikText(row) }));
+  const messages = rows.map(row => ({ name: row.targetName, text: manpikText(row),
+    actions: () => samdongActions(ctx, row, {
+      stored: row.latestAttempt, details: row.latestAttempt?.details, useExport: true,
+      message: details => manpikText({ ...row, latestAttempt: { ...row.latestAttempt, details } })
+    }) }));
   if (selection && messages.length !== selection.size)
     return toast('만픽 결과 또는 조회 범위가 바뀌었습니다. 배분 내역을 다시 조회하세요.', 'warn');
   const host = h('div', { class: 'calling-distribute' });

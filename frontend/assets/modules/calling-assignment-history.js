@@ -46,7 +46,7 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
       if (!root.isConnected || root.hidden || token !== generation) return;
       if (item.rowVersion !== x.row.rowVersion || item.roundRevisions?.[x.round.code] !== x.row.roundRevisions?.[x.round.code])
         return load(notice('warn', '배분이나 결과가 바뀌었습니다. 새 내역에서 다시 추출하세요.'));
-      showAssignmentText(root, koreaDay(new Date(x.round.assignedAt)), item, x.round);
+      showAssignmentText(root, koreaDay(new Date(x.round.assignedAt)), item, x.round, undefined, ctx, !canRecord && canExport);
     } catch (error) { clear(message).append(notice('error', errorMessage(error))); }
   }
   async function exportVisible() {

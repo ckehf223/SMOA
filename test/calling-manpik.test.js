@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { samdongRequest } from '../frontend/assets/modules/calling-samdong.js';
 import { manpikText, assignmentText } from '../frontend/assets/modules/calling-manpik.js';
 
 test('만픽 추출은 아홉 칸과 통화에서 확인한 내용만 요청 순서로 표시한다', () => {
@@ -40,4 +41,14 @@ test('차수별 개별 추출은 만픽이 아니어도 선택한 차수에서 �
   assert.equal(assignmentText(row,{code:'2',callerName:'배분자'}),'12/11 | 가상대상 | 가상인도\n\nㅇ 콜링자: 배분자');
   assert.equal(assignmentText(row,{code:'1',callerName:'배분자'},{notes:'수정 중'}),
     '12/11 | 가상대상 | 가상인도\n\nㅇ 콜링자: 배분자\nㅇ 특이사항: 수정 중');
+});
+
+test('삼동이 전달은 선택한 차수와 조회 버전만 사용하고 배분과 내보내기의 권한 경로를 구분한다', () => {
+  const row = { id: '7', rowVersion: 3, phone: '비공개', latestAttempt: { id:'latest' } };
+  const saved = { id: 'earlier', rowVersion: '2', notes: '비공개' };
+  const request = samdongRequest('callingDistribute', row, { stored:saved, roundCode:'2' });
+  assert.equal(request.path, '/api/programs/callingDistribute/samdong/7');
+  assert.deepEqual(request.selection, { rowVersion:3, roundCode:'2', attemptId:'earlier', attemptVersion:'2' });
+  assert.equal(samdongRequest('callingAssign', row, { useExport:true }).path, '/api/programs/callingAssign/export/samdong/7');
+  assert.equal(samdongRequest('callingSheetNotion', row, { useExport:true }).path, '/api/programs/callingSheetNotion/export/samdong/7');
 });
