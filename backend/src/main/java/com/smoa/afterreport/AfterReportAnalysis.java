@@ -64,8 +64,7 @@ final class AfterReportAnalysis {
         if (row.key().district() == null) unassignedReports++;
         if (minutes(row) == 0) missingTimeReports++;
         String opinion = row.key().role() == Role.ORGANIZER ? row.payload().notes() : row.payload().remarks();
-        if (opinion != null && !opinion.isBlank() && !List.of("없음", "없습니다", "특이사항없음", "해당없음", "-", ".")
-                .contains(opinion.replaceAll("\\s+", ""))) {
+        if (meaningful(opinion)) {
             opinionCount++;
             var labels = new ArrayList<String>();
             for (int i = 0; i < THEMES.size(); i++) {
@@ -119,7 +118,12 @@ final class AfterReportAnalysis {
                         .thenComparing(BreakdownTotals::label)).toList();
     }
 
-    private static long minutes(Row row) {
+    static boolean meaningful(String opinion) {
+        return opinion != null && !opinion.isBlank() && !List.of("없음", "없습니다", "특이사항없음", "해당없음", "-", ".")
+                .contains(opinion.replaceAll("\\s+", ""));
+    }
+
+    static long minutes(Row row) {
         if (row.payload().timeRanges() == null) return 0;
         return row.payload().timeRanges().stream().mapToLong(range -> {
             try { return Math.max(0, Duration.between(LocalTime.parse(range.start()), LocalTime.parse(range.end())).toMinutes()); }

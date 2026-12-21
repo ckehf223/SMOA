@@ -34,7 +34,11 @@ public final class AfterReportData {
 
     record ReportKey(LocalDate date, String slot, DistrictKey district, Role role) {}
     record Draft(ReportKey key, Payload payload, String accountId) {}
-    record Row(String id, ReportKey key, Payload payload, String updatedAt) {}
+    record Row(String id, ReportKey key, Payload payload, String updatedAt, String memberId) {
+        Row(String id, ReportKey key, Payload payload, String updatedAt) {
+            this(id, key, payload, updatedAt, null);
+        }
+    }
 
     public record Report(String id, Role role, LocalDate date, String slot, String regionCode, String districtCode,
             String location, String name, List<TimeRange> timeRanges, long findings, Long headcount,
@@ -58,7 +62,7 @@ public final class AfterReportData {
 
     public record DistrictOption(String regionCode, String districtCode, String label) {}
     public record Options(List<DistrictOption> districts, List<String> slots, List<String> locations,
-            List<String> organizerChecks, List<String> participantChecks) {}
+            List<String> organizerChecks, List<String> participantChecks, boolean canSchedule) {}
 
     public record Page(List<Report> items, long total, int page, int size) {}
 

@@ -137,7 +137,7 @@ class MyBatisAfterReportRepository implements AfterReportRepository {
                 number(row, "headcount"), number(row, "personalFindings"), text(row, "potionName"), checklist,
                 organizer ? remarks : null, scores, organizer ? null : remarks);
         String id = (organizer ? "M" : "A") + text(row, "reportId");
-        return new Row(id, key, payload, text(row, "updatedAt"));
+        return new Row(id, key, payload, text(row, "updatedAt"), text(row, "memberId"));
     }
 
     private static List<TimeRange> timeRanges(Map<String, Object> row) {

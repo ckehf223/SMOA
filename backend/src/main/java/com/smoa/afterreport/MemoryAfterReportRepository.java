@@ -89,7 +89,7 @@ class MemoryAfterReportRepository implements AfterReportRepository {
         Payload next = new Payload(p.location(), member.name(), p.timeRanges(), p.findings(), p.headcount(),
                 p.personalFindings(), p.potionName(), p.organizerChecklist(), p.notes(), p.participantScores(), p.remarks());
         rows.put(expected.id(), new Row(expected.id(), new ReportKey(expected.date(), previous.key().slot(), member.district(), expected.role()),
-                next, Instant.now().toString()));
+                next, Instant.now().toString(), member.id()));
         revisions.merge(expected.id(), 1L, Long::sum);
         return new NameApplied(expected.id(), member.name(), member.regionCode(), member.districtCode(), expected.activityRows());
     }

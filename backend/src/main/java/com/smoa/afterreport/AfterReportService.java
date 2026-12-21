@@ -50,7 +50,7 @@ public class AfterReportService {
             "미사", "송파", "어린이대공원", "왕십리", "자양역", "잠실", "천호");
     private static final List<String> ORGANIZER_CHECKS = List.of("묵상 말씀 준비를 하였는가?", "인원 목표를 확인했는가?",
             "분위기를 살펴보며 독려하였는가?", "2인 1조 짝을 잘 지었는가?");
-    private static final List<String> PARTICIPANT_CHECKS = List.of("나는 긍정적, 할 수 있다는 마음으로 뛰었는가?",
+    static final List<String> PARTICIPANT_CHECKS = List.of("나는 긍정적, 할 수 있다는 마음으로 뛰었는가?",
             "혼자 다니지 않고 같이 활동했는가?", "옆사람을 독려했는가?", "목표건을 도달했는가?");
     private static final Pattern DATE = Pattern.compile("[0-9]{4}-[0-9]{2}-[0-9]{2}");
     private static final Pattern TIME = Pattern.compile("(?:[01][0-9]|2[0-3]):[0-5][0-9]");
@@ -75,7 +75,7 @@ public class AfterReportService {
                         regions.getOrDefault(d.key().regionCode(), d.key().regionCode()) + " / " + d.name()))
                 .toList();
         return new Options(districts, role == Role.ORGANIZER ? ORGANIZER_SLOTS : SLOTS, LOCATIONS,
-                ORGANIZER_CHECKS, PARTICIPANT_CHECKS);
+                ORGANIZER_CHECKS, PARTICIPANT_CHECKS, ALL.equals(programId) && grant.superAdmin());
     }
 
     public Page page(AccessGrant grant, String programId, String from, String to, String regionCode,
@@ -109,6 +109,13 @@ public class AfterReportService {
             repository.visit(filter, totals::add);
         }
         return totals.result();
+    }
+
+    DailyActivity.Summary daily(AccessGrant grant, LocalDate day) {
+        permit(grant, ALL, false);
+        String date = day.toString();
+        var rows = repository.find(filter(grant, date, date, null, null, null, null, 1, Integer.MAX_VALUE));
+        return DailyActivity.summarize(day, rows.items());
     }
 
     private Filter filter(AccessGrant grant, String from, String to, String regionCode, String districtCode,

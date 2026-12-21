@@ -5,7 +5,8 @@
         FROM (
             SELECT REPORT_ID AS reportId, ORG_MSTR_CODE AS regionCode, ORG_CODE AS districtCode,
                    BASE_DATE AS baseDate, `TIME` AS slotCode, 'ORGANIZER' AS reportRole, 'Y' AS managerInd,
-                   PLACE AS location, EMPL_NAME_HAN AS reportName, START_TIME AS startTime, END_TIME AS endTime,
+                   PLACE AS location, EMPL_NAME_HAN AS reportName, CAST(EMPL_ID AS CHAR) AS memberId,
+                   START_TIME AS startTime, END_TIME AS endTime,
                    TOTAL_FIND_CNT AS findings, ACTIVE_CNT AS headcount, FIND_CNT AS personalFindings,
                    RECOVERY_NAME AS potionName, REMARK AS note,
                    ANSWER1 AS answer1, ANSWER2 AS answer2, ANSWER3 AS answer3, ANSWER4 AS answer4,
@@ -13,7 +14,7 @@
             FROM MANAGER_REPORT
             UNION ALL
             SELECT REPORT_ID, ORG_MSTR_CODE, ORG_CODE, BASE_DATE, `TIME`, 'PARTICIPANT', 'N',
-                   PLACE, EMPL_NAME_HAN, START_TIME, END_TIME, FIND_CNT, NULL, NULL, NULL, REMARK,
+                   PLACE, EMPL_NAME_HAN, CAST(EMPL_ID AS CHAR), START_TIME, END_TIME, FIND_CNT, NULL, NULL, NULL, REMARK,
                    ANSWER1, ANSWER2, ANSWER3, ANSWER4,
                    DATE_FORMAT(SYS_MUSR_DTTM, '%Y-%m-%dT%H:%i:%s.%fZ')
             FROM ACTIVE_REPORT
