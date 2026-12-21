@@ -386,3 +386,12 @@ smoa:
       module: identity
       sort-order: 250
       super-admin-only: true
+    - program-id: telegramSettings
+      name: "텔레그램 연동"
+      group: "관리설정"
+      category: ADMIN
+      actions: [read, write]
+      page: /pages/telegramSettings.html
+      module: telegramSettings
+      sort-order: 460
+      super-admin-only: true

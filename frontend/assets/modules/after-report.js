@@ -1,5 +1,4 @@
 import { action, districtKey, input, queryValues } from './business-ui.js';
-import { openTelegram } from './after-telegram.js';
 import { mobileRecordList } from './mobile-record-list.js';
 import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
 import { preserveScrollPosition } from '../js/scroll-position.js';
@@ -321,9 +320,6 @@ export async function mount(ctx) {
     }, 'primary');
     add.prepend(icon('plus'));
     (ctx.pageActions || filters).append(add);
-  }
-  if (all && options.canSchedule) {
-    (ctx.pageActions || filters).append(action('텔레그램 연동', () => openTelegram(ctx)));
   }
   if (tabs) styleStatusTabs(tabs);
   clear(root).append(filters, ...[tabs, status, ...results.values()].filter(Boolean));

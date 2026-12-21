@@ -75,7 +75,7 @@ public class AfterReportService {
                         regions.getOrDefault(d.key().regionCode(), d.key().regionCode()) + " / " + d.name()))
                 .toList();
         return new Options(districts, role == Role.ORGANIZER ? ORGANIZER_SLOTS : SLOTS, LOCATIONS,
-                ORGANIZER_CHECKS, PARTICIPANT_CHECKS, ALL.equals(programId) && grant.superAdmin());
+                ORGANIZER_CHECKS, PARTICIPANT_CHECKS);
     }
 
     public Page page(AccessGrant grant, String programId, String from, String to, String regionCode,

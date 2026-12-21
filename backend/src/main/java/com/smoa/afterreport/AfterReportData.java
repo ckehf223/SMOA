@@ -62,7 +62,7 @@ public final class AfterReportData {
 
     public record DistrictOption(String regionCode, String districtCode, String label) {}
     public record Options(List<DistrictOption> districts, List<String> slots, List<String> locations,
-            List<String> organizerChecks, List<String> participantChecks, boolean canSchedule) {}
+            List<String> organizerChecks, List<String> participantChecks) {}
 
     public record Page(List<Report> items, long total, int page, int size) {}
 

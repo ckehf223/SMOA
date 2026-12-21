@@ -5,6 +5,7 @@ export const MODULES = {
   identity: '/assets/modules/identity.js',
   analytics: '/assets/modules/analytics.js',
   records: '/assets/modules/records.js',
+  telegramSettings: '/assets/modules/after-telegram.js',
   afterReport: '/assets/modules/after-report.js',
   dailyEvangelism: '/assets/modules/daily-evangelism.js',
   yeobeakApplications: '/assets/modules/yeobeak-applications.js',

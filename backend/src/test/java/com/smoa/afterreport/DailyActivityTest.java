@@ -36,13 +36,15 @@ class DailyActivityTest {
                         "[셋] 좋아요").containsOnlyOnce("[하나]").doesNotContain("[기타]", "[둘]", "없음");
     }
 
-    @Test void limitControlsTheSampleWithoutABlankLineAfterTheHeading() {
+    @Test void limitControlsSampleWithOneLinePerPerson() {
         var rows = new ArrayList<Row>();
         for (int i = 0; i < 12; i++) rows.add(row("가상" + i, "" + i, "1타임", "의견" + i, 1, 1, 1, 1));
         for (int limit : List.of(1, 3, 7, 20)) {
             String text = DailyActivity.summarize(day, rows, limit).text();
             assertThat(text).contains("랜덤 사후\n[가상").doesNotContain("랜덤 사후\n\n");
-            assertThat(text.lines().filter(line -> line.startsWith("[가상")).count()).isEqualTo(Math.min(limit, 12));
+            String sample = text.substring(text.indexOf("랜덤 사후\n") + "랜덤 사후\n".length());
+            assertThat(sample.split("\n", -1)).hasSize(Math.min(limit, 12))
+                    .allSatisfy(line -> assertThat(line).startsWith("[가상"));
         }
         assertThat(DailyActivity.summarize(day, rows, 0).text()).doesNotContain("랜덤 사후").contains("참여 인원: 12명");
         for (int i = 12; i < 600; i++) rows.add(row("가상" + i, "" + i, "2타임", "😀".repeat(40)));

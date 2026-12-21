@@ -28,6 +28,12 @@ public class ModulesConfig {
     }
 
     @Bean
+    ProgramModule telegramSettingsModule() {
+        var programs = Set.of("telegramSettings");
+        return new BasicProgramModule("telegramSettings", "텔레그램 연동", programs, programs, "");
+    }
+
+    @Bean
     ProgramModule analyticsModule() {
         return new BasicProgramModule("analytics", "현황·통계",
                 Set.of("dashboard", "regionData", "memberData", "classData", "findingStats", "findingEfficiency", "diagnostics",

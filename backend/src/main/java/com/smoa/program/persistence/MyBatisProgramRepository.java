@@ -28,55 +28,50 @@ import com.smoa.program.ProgramRepository;
 public class MyBatisProgramRepository implements ProgramRepository {
 
     /** 관리 성격(설정·코드) 기본 프로그램. 이 목록과 총관리자 전용이 ADMIN 분류의 기본값이다. */
-    static final Set<String> DEFAULT_ADMIN_PROGRAMS = Set.of("codes", "settings", "users", "permissions", "programs");
-    private static final String FINDING_EFFICIENCY = "findingEfficiency";
+    static final Set<String> DEFAULT_ADMIN_PROGRAMS = Set.of("codes", "settings", "users", "permissions", "programs", "telegramSettings");
+    // Built-in pages added after installation are available without rewriting the saved menu.
+    private static final Set<String> FALLBACK_IDS = Set.of("findingEfficiency", "telegramSettings");
     private static final Comparator<Program> CATALOG_ORDER = Comparator.comparingInt(Program::sortOrder)
             .thenComparing(Program::programId);
 
     private final ProgramMapper mapper;
     private final ModuleRegistry modules;
-    private final Program findingEfficiencyDefault;
+    private final List<Program> defaults;
 
     public MyBatisProgramRepository(ProgramMapper mapper, ModuleRegistry modules, SmoaProperties properties) {
         this.mapper = mapper;
         this.modules = modules;
-        this.findingEfficiencyDefault = properties.seedPrograms().stream()
-                .filter(seed -> FINDING_EFFICIENCY.equals(seed.programId()))
+        this.defaults = properties.seedPrograms().stream()
+                .filter(seed -> FALLBACK_IDS.contains(seed.programId()))
                 .map(seed -> new Program(seed.programId(), seed.name(), seed.group(), seed.category(), seed.page(), seed.module(),
                         Set.copyOf(seed.actions()), seed.superAdminOnly(), seed.active(), seed.sortOrder()))
-                .findFirst().orElse(null);
+                .toList();
     }
 
     @Override
     public Optional<Program> findById(String programId) {
         var stored = mapper.selectProgramById(programId);
         if (stored != null) return Optional.of(toProgram(stored));
-        if (isFindingEfficiencyDefault(programId) && mapper.selectProgramByPagePath(findingEfficiencyDefault.pagePath()) == null) {
-            return Optional.of(findingEfficiencyDefault);
-        }
-        return Optional.empty();
+        return defaults.stream().filter(p -> p.programId().equals(programId))
+                .filter(p -> mapper.selectProgramByPagePath(p.pagePath()) == null).findFirst();
     }
 
     @Override
     public Optional<Program> findByPagePath(String pagePath) {
         var stored = mapper.selectProgramByPagePath(pagePath);
         if (stored != null) return Optional.of(toProgram(stored));
-        if (findingEfficiencyDefault != null && findingEfficiencyDefault.pagePath().equals(pagePath)
-                && mapper.selectProgramById(findingEfficiencyDefault.programId()) == null) {
-            return Optional.of(findingEfficiencyDefault);
-        }
-        return Optional.empty();
+        return defaults.stream().filter(p -> p.pagePath().equals(pagePath))
+                .filter(p -> mapper.selectProgramById(p.programId()) == null).findFirst();
     }
 
     @Override
     public List<Program> findAll() {
         var stored = mapper.selectAllPrograms().stream().map(this::toProgram).toList();
-        if (findingEfficiencyDefault == null || stored.stream().anyMatch(program ->
-                program.programId().equalsIgnoreCase(findingEfficiencyDefault.programId())
-                || findingEfficiencyDefault.pagePath().equalsIgnoreCase(program.pagePath()))) {
-            return stored;
-        }
-        return Stream.concat(stored.stream(), Stream.of(findingEfficiencyDefault)).sorted(CATALOG_ORDER).toList();
+        var missing = defaults.stream().filter(seed -> stored.stream().noneMatch(program ->
+                program.programId().equalsIgnoreCase(seed.programId())
+                || seed.pagePath().equalsIgnoreCase(program.pagePath()))).toList();
+        if (missing.isEmpty()) return stored;
+        return Stream.concat(stored.stream(), missing.stream()).sorted(CATALOG_ORDER).toList();
     }
 
     @Override
@@ -86,8 +81,9 @@ public class MyBatisProgramRepository implements ProgramRepository {
 
     @Override
     public void update(Program program) {
-        if (isFindingEfficiencyDefault(program.programId()) && mapper.selectProgramById(program.programId()) == null) {
-            if (mapper.selectProgramByPagePath(findingEfficiencyDefault.pagePath()) != null) {
+        var seed = defaults.stream().filter(p -> p.programId().equals(program.programId())).findFirst();
+        if (seed.isPresent() && mapper.selectProgramById(program.programId()) == null) {
+            if (mapper.selectProgramByPagePath(seed.get().pagePath()) != null) {
                 throw ApiException.conflict("MENU_PROGRAMS_CHANGED", "프로그램 목록이 바뀌었습니다. 메뉴를 다시 불러와 주세요.");
             }
             insert(program);
@@ -97,10 +93,6 @@ public class MyBatisProgramRepository implements ProgramRepository {
         if (updated != 1) {
             throw new IllegalStateException("프로그램 수정 결과가 1건이 아닙니다: " + updated);
         }
-    }
-
-    private boolean isFindingEfficiencyDefault(String programId) {
-        return findingEfficiencyDefault != null && FINDING_EFFICIENCY.equals(programId);
     }
 
     static ProgramRow toRow(Program p) {

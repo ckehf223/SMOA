@@ -40,8 +40,14 @@ class AfterTelegramTest extends ApiTestBase {
         var reader = loggedIn(createAccount(createPackage("분석", perms("afterAll", ro()), org("R1", "D1"))));
         reader.get(path).andExpect(status().isForbidden());
         reader.get(path + "/preview").andExpect(status().isForbidden());
-        reader.get("/api/programs/afterAll/options").andExpect(jsonPath("$.canSchedule").value(false));
+        reader.get("/api/programs/afterAll/options").andExpect(jsonPath("$.canSchedule").doesNotExist());
+        String page = "/pages/telegramSettings.html";
+        reader.get(page).andExpect(status().isForbidden());
+        reader.get("/api/auth/me").andExpect(jsonPath("$.menus[?(@.programId == 'telegramSettings')]").isEmpty());
+        reader.post(path, Map.of("action","unlinkGroup","target","-222")).andExpect(status().isForbidden());
         var admin = loggedInAdmin();
+        admin.get(page).andExpect(status().isOk());
+        admin.get("/api/auth/me").andExpect(jsonPath("$.menus[?(@.programId == 'telegramSettings' && @.group == '관리설정')]").isNotEmpty());
         admin.get(path).andExpect(status().isOk()).andExpect(jsonPath("$.session").doesNotExist())
                 .andExpect(jsonPath("$.sendTime").value("23:29")).andExpect(jsonPath("$.commentLimit").value(5));
         admin.get(path + "/preview?commentLimit=-1").andExpect(status().isBadRequest());
@@ -68,6 +74,44 @@ class AfterTelegramTest extends ApiTestBase {
 
     private Change change(ObjectNode state, String action, String target) {
         return new Change(action, state.path("version").asText(), null, target, null, null);
+    }
+
+    @Test void groupRemovalIsLocalAndOnlyStopsTheScheduleForThatGroup() {
+        enableProgramDuringTest("afterAll");
+        var owner = access.resolve(createSuperAdmin());
+        var storage = spy(vault);
+        doReturn(false).when(storage).ephemeralKey();
+        var reports = new AfterReportService(rows, reference, enforcer);
+        for (String destination : List.of("-222", "10")) {
+            var bot = mock(TelegramBot.class);
+            when(bot.identify(TOKEN)).thenReturn(new TelegramBot.Identity("123456", "smoa_test_bot", "SMOA 알림봇", true));
+            var service = new AfterTelegramService(new MemoryNotionPreferenceRepository(), storage, library, bot, reports, accounts, access);
+            var ready = service.change(owner, new Change("register", null, TOKEN, null, null, null));
+            String code = ready.path("startUrl").asText().split("=")[1];
+            when(bot.updates(TOKEN, 0)).thenReturn(json.createArrayNode().add(event(1, 10, 10, "private", "/start " + code)));
+            var linked = service.change(owner, change(ready, "poll", null));
+            String groupCode = linked.path("groupUrl").asText().split("=")[1];
+            when(bot.updates(TOKEN, 2)).thenReturn(json.createArrayNode().add(event(2, 10, -222, "supergroup", "/start " + groupCode)));
+            var selected = service.change(owner, change(linked, "poll", null));
+            var enabled = service.change(owner, new Change("enable", selected.path("version").asText(),
+                    null, destination, "09:05", json.valueToTree(7)));
+            clearInvocations(bot);
+            assertThatThrownBy(() -> service.change(owner, change(selected, "unlinkGroup", "-222"))).isInstanceOf(ApiException.class);
+            assertThatThrownBy(() -> service.change(owner, change(enabled, "unlinkGroup", "-333"))).isInstanceOf(ApiException.class);
+            var removed = service.change(owner, change(enabled, "unlinkGroup", "-222"));
+            assertThat(removed.has("groupId")).isFalse();
+            assertThat(removed.has("groupTitle")).isFalse();
+            assertThat(removed.path("userId").asText()).isEqualTo("10");
+            assertThat(removed.path("groupUrl").asText()).contains("?startgroup=");
+            assertThat(removed.path("sendTime").asText()).isEqualTo("09:05");
+            assertThat(removed.path("commentLimit").asInt()).isEqualTo(7);
+            boolean personal = destination.equals("10");
+            assertThat(removed.path("enabled").asBoolean()).isEqualTo(personal);
+            assertThat(removed.path("target").asText()).isEqualTo(personal ? "10" : "");
+            assertThat(removed.has("nextCheck")).isEqualTo(personal);
+            assertThatThrownBy(() -> service.change(owner, change(removed, "enable", "-222"))).isInstanceOf(ApiException.class);
+            verifyNoInteractions(bot);
+        }
     }
 
     @Test void oneTimeLinksAreBoundToTheLinkedUserAndDoNotAuthorizeSendingByThemselves() {

@@ -113,7 +113,7 @@ final class DailyActivity {
         int remaining = MESSAGE_LENGTH - out.length();
         for (var choices : candidates.subList(0, Math.min(commentLimit, candidates.size()))) {
             Comment entry = choices.get(random.nextInt(choices.size()));
-            int prefix = (selected.isEmpty() ? 1 : 2) + entry.label().length();
+            int prefix = 1 + entry.label().length();
             // Retain each name and enough room for at least one code point and an ellipsis.
             if (remaining - prefix < (selected.size() + 1) * 3) break;
             remaining -= prefix;
@@ -128,9 +128,8 @@ final class DailyActivity {
             remaining -= length;
             left--;
         }
-        for (int i = 0; i < selected.size(); i++) {
-            Comment entry = selected.get(i);
-            out.append(i == 0 ? "\n" : "\n\n").append(entry.label()).append(clip(entry.text(), limit));
+        for (Comment entry : selected) {
+            out.append('\n').append(entry.label()).append(clip(entry.text(), limit));
         }
         return new Summary(day, people.size(), out.toString());
     }

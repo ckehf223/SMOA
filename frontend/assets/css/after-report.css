@@ -290,39 +290,3 @@
     min-height: 44px;
   }
 }
-
-/* 활동자 종합 발송 */
-dialog.after-telegram { width:min(880px,calc(100% - 24px)); max-width:none; max-height:90dvh; margin:auto; padding:0; border:0; border-radius:16px; color:var(--ink,#183448); background:var(--panel,#fff); box-shadow:0 24px 72px #10283b33; }
-.after-telegram::backdrop { background:#12263770; }
-.after-telegram header,.after-telegram .tg-line { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:8px; }
-.after-telegram header { position:sticky; top:0; z-index:1; padding:14px 20px; background:inherit; border-bottom:1px solid #dce6ee; }
-.after-telegram h2,.after-telegram h3,.after-telegram p { margin:0; }
-.after-telegram h2 { font-size:19px; }
-.after-telegram h3 { font-size:15px; }
-.after-telegram .tg-grid { display:grid; grid-template-columns:1fr 1fr; gap:20px; padding:20px; }
-.after-telegram section,.after-telegram .tg-controls { display:flex; flex-direction:column; min-width:0; gap:12px; overflow-wrap:anywhere; font-size:14px; line-height:1.6; }
-.after-telegram .tg-state { font-size:12px; font-weight:700; border-radius:20px; padding:3px 10px; background:#eaf0f5; color:#47647d; }
-.after-telegram .tg-state.on { background:#d9f3e8; color:#056547; }
-.after-telegram pre,.after-telegram .tg-target { margin:0; padding:14px; border-radius:10px; background:#f1f6fb; color:#193d58; font:inherit; font-size:13px; white-space:pre-wrap; overflow-wrap:anywhere; }
-.after-telegram .tg-bot { font-weight:700; color:#285a7c; }
-.after-telegram .tg-schedule { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:10px; align-items:end; }
-.after-telegram .tg-schedule input { box-sizing:border-box; min-height:42px; }
-@media(max-width:370px) { .after-telegram .tg-schedule { grid-template-columns:1fr; } }
-.after-telegram .tg-test:not([hidden]),.after-telegram .tg-test-feedback:not(:empty) { display:grid; gap:10px; }
-.after-telegram .tg-test-feedback:not(:empty) { padding:12px; border-radius:10px; background:#f1f6fb; }
-.after-telegram .tg-test-feedback:empty { display:none; }
-.after-telegram .tg-divider { border-top:1px solid #dce6ee; padding-top:14px; }
-.after-telegram .tg-controls ol { margin:0; padding-left:22px; }
-.after-telegram .tg-controls li+li { margin-top:6px; }
-.after-telegram a.btn { display:inline-flex; align-items:center; justify-content:center; text-decoration:none; }
-.after-telegram .actions { flex-wrap:wrap; gap:8px; }
-.after-telegram .field,.after-telegram select,.after-telegram input { margin:0; width:100%; min-width:0; }
-.after-telegram select { min-height:42px; text-overflow:ellipsis; }
-.after-telegram .btn { max-width:100%; white-space:normal; height:auto; min-height:38px; }
-.after-telegram .muted { font-size:13px; }
-.after-telegram [aria-live]:empty,.after-telegram [role=status]:empty { display:none; }
-@media(max-width:760px) {
-  .after-telegram .tg-grid { grid-template-columns:minmax(0,1fr); padding:14px; }
-  .after-telegram header { padding:10px 14px; }
-  .after-telegram input { font-size:16px; }
-}

@@ -67,6 +67,7 @@ class AfterTelegramService {
 
     private AccessGrant permitted(AccessGrant grant) {
         if (!grant.account().active() || grant.account().passwordChangeRequired() || !grant.superAdmin()
+                || !grant.canAll("telegramSettings", ProgramAction.ACCESS, ProgramAction.READ)
                 || !grant.canAll(AfterReportService.ALL, ProgramAction.ACCESS, ProgramAction.READ)) {
             throw ApiException.forbidden("FORBIDDEN", "사후 분석 권한이 있는 총관리자만 설정할 수 있습니다.");
         }
@@ -75,7 +76,8 @@ class AfterTelegramService {
 
     DailyActivity.Summary preview(AccessGrant grant, LocalDate day, Integer requested) {
         var reader = permitted(grant);
-        int limit = requested == null ? commentLimit(load()) : requested;
+        var state = owned(reader.accountId());
+        int limit = requested == null ? commentLimit(state) : requested;
         if (limit < 0) throw invalidLimit();
         return reports.daily(reader, day, limit);
     }
@@ -178,8 +180,16 @@ class AfterTelegramService {
         @Override public String toString() { return "TelegramBotChange"; }
     }
 
+    private AccessGrant writer(AccessGrant grant) {
+        var reader = permitted(grant);
+        if (!grant.can("telegramSettings", ProgramAction.WRITE)) {
+            throw ApiException.forbidden("FORBIDDEN", "텔레그램 설정 변경 권한이 없습니다.");
+        }
+        return reader;
+    }
+
     synchronized ObjectNode change(AccessGrant grant, Change input) {
-        String owner = permitted(grant).accountId();
+        String owner = writer(grant).accountId();
         var state = owned(owner);
         String version = input.version();
         checkVersion(state, version);
@@ -197,6 +207,16 @@ class AfterTelegramService {
         }
         switch (action) {
             case "poll" -> receive(owner, version, state);
+            case "unlinkGroup" -> {
+                if (!state.has("groupId") || !state.path("groupId").asText().equals(input.target())) {
+                    throw TelegramBot.issue("연결된 그룹이 바뀌었습니다. 상태를 새로고침해 주세요.");
+                }
+                // Removing a stale group must work even after the bot has been kicked.
+                update(owner, version, current -> {
+                    if (input.target().equals(current.path("target").asText())) clearTarget(current);
+                    current.remove(List.of("groupId", "groupTitle"));
+                });
+            }
             case "unlink", "remove" -> update(owner, version, current -> {
                 clearTarget(current);
                 current.remove(List.of("userId", "groupId", "groupTitle"));
@@ -227,7 +247,7 @@ class AfterTelegramService {
     record TestResult(LocalDate day, String destination) {}
 
     synchronized TestResult sendTest(AccessGrant grant, TestSend request) {
-        var reader = permitted(grant);
+        var reader = writer(grant);
         var state = owned(reader.accountId());
         checkVersion(state, request.version());
         if (!state.has("token") || !state.has("userId")) throw TelegramBot.issue("먼저 텔레그램을 연동해 주세요.");
@@ -249,11 +269,12 @@ class AfterTelegramService {
 
     private String checkTarget(ObjectNode state, String target) {
         if (!state.has("userId") || target == null || target.isBlank()) throw TelegramBot.issue("먼저 계정을 연동해 주세요.");
+        boolean personal = target.equals(state.path("userId").asText());
+        if (!personal && !target.equals(state.path("groupId").asText())) throw TelegramBot.issue("연결한 대화방만 선택할 수 있습니다.");
         String token = state.path("token").asText();
         var me = bot.identify(token);
         if (!me.id().equals(state.path("botId").asText())) throw TelegramBot.issue("등록된 봇을 확인해 주세요.");
-        if (target.equals(state.path("userId").asText())) return "내 텔레그램";
-        if (!target.equals(state.path("groupId").asText())) throw TelegramBot.issue("연결한 대화방만 선택할 수 있습니다.");
+        if (personal) return "내 텔레그램";
         bot.checkGroup(token, target, me.id());
         return state.path("groupTitle").asText();
     }

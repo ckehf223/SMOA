@@ -5,8 +5,9 @@ const path = '/api/admin/after-telegram';
 const hint = text => h('p', { class: 'muted', text });
 const buttons = (...items) => h('div', { class: 'actions' }, ...items);
 
-export function openTelegram(ctx) {
-  const trigger = document.activeElement;
+export function mount(ctx) {
+  const css = '/assets/css/after-telegram.css';
+  if (!document.querySelector('link[href="' + css + '"]')) document.head.append(h('link', { rel: 'stylesheet', href: css }));
   const panel = h('div', { class: 'tg-controls' }, hint('연동 상태를 확인하고 있습니다.'));
   const feedback = h('div', { 'aria-live': 'polite' });
   const badge = h('span', { class: 'tg-state', text: '확인 중' });
@@ -43,16 +44,15 @@ export function openTelegram(ctx) {
   testRoom.addEventListener('change', () => clear(testFeedback));
   date.addEventListener('input', () => preview(currentLimit, 180));
   copy.disabled = true;
-  const dialog = h('dialog', { class: 'after-telegram', 'aria-labelledby': 'tg-heading' },
-    h('header', {}, h('h2', { id: 'tg-heading', text: '텔레그램 연동' }), action('닫기', () => dialog.close(), 'small')),
+  const page = h('div', { class: 'after-telegram' },
     h('div', { class: 'tg-grid' },
-      h('section', {}, h('div', { class: 'tg-line' }, schedule, badge), feedback, panel),
-      h('section', {}, h('div', { class: 'tg-line' }, h('h3', { text: '사후 미리보기 · 테스트' }), copy),
+      h('section', { class: 'panel' }, h('div', { class: 'tg-line' }, schedule, badge), feedback, panel),
+      h('section', { class: 'panel' }, h('div', { class: 'tg-line' }, h('h3', { text: '사후 미리보기 · 테스트' }), copy),
         field('사후 날짜', date), buttons(today, refreshPreview), copied, sample, testArea, hint('참여 인원은 중복을 빼고, 시간과 본인 찾기는 두 역할의 제출분을 합산합니다. 랜덤 사후는 당일 작성자 중 한 사람당 한 건씩 뽑습니다.'))));
   let state = {}, pollTimer, expiryTimer, busy = false, waiting = false;
   let previewTimer, previewId = 0;
   const onReturn = () => {
-    if (waiting && !document.hidden && dialog.open) refresh('poll');
+    if (waiting && !document.hidden && page.isConnected) refresh('poll');
   };
   document.addEventListener('visibilitychange', onReturn);
   window.addEventListener('focus', onReturn);
@@ -64,15 +64,10 @@ export function openTelegram(ctx) {
     document.removeEventListener('visibilitychange', onReturn);
     window.removeEventListener('focus', onReturn);
     window.removeEventListener('smoa:navigation', cleanup);
-    dialog.remove();
+    page.remove();
   }
   window.addEventListener('smoa:navigation', cleanup);
-  dialog.addEventListener('close', () => {
-    cleanup();
-    trigger?.focus({ preventScroll: true });
-  }, { once: true });
-  ctx.container.append(dialog);
-  dialog.showModal();
+  clear(ctx.container).append(page);
   function preview(limit, delay = 0) {
     currentLimit = limit;
     clearTimeout(previewTimer);
@@ -137,7 +132,7 @@ export function openTelegram(ctx) {
   async function sendTest(request) {
     if (busy || !reviewed || request.previewKey !== reviewed.previewKey || request.target !== testRoom.value) return;
     busy = true;
-    const grid = dialog.querySelector('.tg-grid');
+    const grid = page.querySelector('.tg-grid');
     grid.inert = true;
     clear(testFeedback).append(hint('텔레그램으로 보내고 있습니다…'));
     try {
@@ -160,11 +155,15 @@ export function openTelegram(ctx) {
   function confirmChange(message, label, run) {
     stopWaiting();
     clearTimeout(expiryTimer);
-    clear(panel).append(h('p', { text: message }), buttons(action(label, run, 'primary'), action('취소', render)));
+    const confirm = action(label, run, 'primary');
+    const cancel = action('취소', render);
+    clear(panel).append(h('p', { text: message }), buttons(confirm, cancel));
+    cancel.focus({ preventScroll: true });
+    panel.scrollIntoView({ block: 'center' });
   }
 
   async function refresh(actionName, data = {}) {
-    if (busy || !dialog.open || !dialog.isConnected) return;
+    if (busy || !page.isConnected) return;
     busy = true;
     clearTimeout(pollTimer);
     const checking = actionName === 'poll';
@@ -176,7 +175,7 @@ export function openTelegram(ctx) {
     try {
       const next = actionName ? await ctx.api.post(path, { action: actionName, version: state.version, ...data })
         : await ctx.api.get(path);
-      if (!dialog.isConnected) return;
+      if (!page.isConnected) return;
       const changed = next.version !== state.version;
       const expired = checking && next.expires !== state.expires;
       state = next;
@@ -186,6 +185,10 @@ export function openTelegram(ctx) {
       }
       stopWaiting();
       render();
+      if (actionName === 'unlinkGroup') {
+        feedback.append(notice('success', '그룹 연결을 해제했습니다.'));
+        feedback.scrollIntoView({ block: 'center' });
+      }
       if (actionName === 'enable') feedback.append(hint('매일 ' + next.sendTime + '에 발송하도록 저장했습니다.'));
       if (checking && changed) feedback.append(hint(next.groupId ? '그룹을 연결했습니다. 발송할 대화방을 확인해 주세요.' : '텔레그램 연동을 완료했습니다.'));
       else if (checking && expired) feedback.append(hint('연동 링크를 갱신했습니다. 새 링크를 열어 주세요.'));
@@ -266,9 +269,20 @@ export function openTelegram(ctx) {
     if (state.lastDay) panel.append(hint([state.lastDay, state.lastTime, '·', state.lastResult].filter(Boolean).join(' ')));
     if (state.nextCheck) panel.append(hint('다음 발송 예정 · ' + state.nextCheck));
     if (state.enabled) panel.append(buttons(action('자동 발송 중지', () => refresh('pause'))));
+    const groupActions = buttons();
+    if (state.groupUrl) groupActions.append(telegramLink(state.groupId ? '다른 그룹 연결' : '텔레그램 그룹 연결', state.groupUrl));
+    if (state.groupId) {
+      const group = state.groupTitle + ' (' + state.groupId + ')';
+      const effect = state.target === state.groupId && state.enabled
+        ? '이 그룹으로 보내던 자동 발송도 중지됩니다.' : '개인 계정과 개인 발송 설정은 유지됩니다.';
+      if (state.target !== state.groupId) panel.append(h('strong', { text: '연결된 그룹 · ' + group }));
+      groupActions.append(action('그룹 연결 해제', () => confirmChange(
+        'SMOA에서 ‘' + group + '’ 연결을 해제합니다. ' + effect + ' 봇을 그룹에서 내보내려면 텔레그램에서 직접 진행해 주세요.',
+        '그룹 연결 해제하기', () => refresh('unlinkGroup', { target: state.groupId }))));
+    }
+    if (groupActions.childElementCount) panel.append(groupActions);
     if (state.groupUrl) {
-      panel.append(buttons(telegramLink(state.groupId ? '다른 그룹 연결' : '텔레그램 그룹 연결', state.groupUrl)),
-        hint('연동한 계정으로 그룹을 선택하고 봇을 일반 멤버로 추가하세요. 새 그룹을 연결하면 자동 발송이 꺼집니다.'));
+      panel.append(hint('연동한 계정으로 그룹을 선택하고 봇을 일반 멤버로 추가하세요. 새 그룹을 연결하면 자동 발송이 꺼집니다.'));
     } else panel.append(hint('그룹 발송은 BotFather에서 그룹 참여를 허용한 봇으로 등록해 주세요.'));
     const options = [{ id: state.userId, title: '내 텔레그램' }];
     if (state.groupId) options.push({ id: state.groupId, title: state.groupTitle });

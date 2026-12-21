@@ -40,6 +40,21 @@ class MyBatisProgramRepositoryTest {
             new SmoaProperties(List.of(SEED), null, null, null, null));
 
     @Test
+    void telegramMenuIsAvailableToSuperAdminsAlongsideExistingDefaultsWithoutDatabaseChanges() {
+        var telegram = new SmoaProperties.SeedProgram("telegramSettings", "텔레그램 연동", "관리설정",
+                ProgramCategory.ADMIN, List.of(ProgramAction.READ, ProgramAction.WRITE), "/pages/telegramSettings.html",
+                "telegramSettings", true, true, 460);
+        var catalog = new MyBatisProgramRepository(mapper, new ModuleRegistry(List.of()),
+                new SmoaProperties(List.of(SEED, telegram), null, null, null, null));
+        var program = catalog.findById(telegram.programId()).orElseThrow();
+        assertThat(program.superAdminOnly()).isTrue();
+        assertThat(catalog.findByPagePath(telegram.page())).contains(program);
+        assertThat(catalog.findAll()).extracting(Program::programId).containsExactly(ID, telegram.programId());
+        verify(mapper, never()).insertProgram(any());
+        verify(mapper, never()).updateProgram(any());
+    }
+
+    @Test
     void defaultIsAvailableAtBothRoutesInCatalogOrderWithoutWritingAnyRow() {
         when(mapper.selectAllPrograms()).thenReturn(List.of(row("classData", "/pages/classData.html", 40),
                 row("findingStats", "/pages/findingStats.html", 50)));
