@@ -475,6 +475,20 @@
 @media (max-width: 640px) { .calling-distribute .cd-message-btn { margin-left: 0; width: 100%; } .calling-distribute .cd-message-text { font-size: 16px; } }
 .calling-distribute .cd-message-head strong { color: var(--cn-text); font-size: 15px; }
 .calling-distribute .cd-message-text { max-height: 320px; }
+.calling-distribute .cd-result-days, .calling-distribute .cd-result-dates,
+.calling-distribute .cd-result-days label { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.calling-distribute .cd-result-days { margin: 14px 0 8px; font-size: 14px; }
+.calling-distribute .cd-result-days label { margin-left: auto; min-height: 36px; }
+.calling-distribute .cd-result-days input { width: 17px; height: 17px; margin: 0; }
+.calling-distribute .cd-result-dates { padding-bottom: 12px; margin-bottom: 10px; border-bottom: 1px solid var(--cn-line); }
+.calling-distribute .cd-result-message .cd-range[hidden] { display: none; }
+.calling-distribute .cd-result-message .cd-message-text { margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.calling-distribute .cd-result-message .cd-message-head .btn { min-width: 76px; min-height: 38px; }
+.calling-distribute .cd-result-message [role="status"]:not(:empty) { padding: 20px 0; text-align: center; }
+@media (max-width: 640px) {
+  .calling-distribute .cd-result-dates .cd-range { flex: 1 1 0; min-width: 0; }
+  .calling-distribute .cd-result-dates .cd-range .smoa-date-control { min-width: 0; max-width: 166px; }
+}
 
 @media (max-width: 600px) {
   .calling-distribute .cd-dialog-head > div { min-width: 0; overflow-wrap: anywhere; }

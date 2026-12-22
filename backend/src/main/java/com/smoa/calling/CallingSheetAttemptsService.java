@@ -4,6 +4,7 @@ import java.math.BigInteger;
 import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -118,6 +119,43 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
         var sheet = sheets.get(grant, id, false);
         var details = details(sheet);
         return rows(enforcer.effectiveScope(grant), sheet).stream().map(row -> view(row, details)).toList();
+    }
+
+    public record MessageEntry(String roundCode, String regionCode, String districtCode,
+            String introducer, String target, String date, String time, String result, String notes) {}
+
+    /** 내 콜링과 같은 담당 차수만 조회한다. 배분일이나 최근 결과로 거르기 전에 통화별 콜링일을 비교한다. */
+    public List<MessageEntry> resultMessage(AccessGrant grant, String callerEmployeeId, String from, String to) {
+        String caller = CallingRules.text(callerEmployeeId, 64, "콜링자", true);
+        var range = new CallingRepository.Range(CallingRules.date(from, true), CallingRules.date(to, true), null, null);
+        if (range.from().isAfter(range.to())) throw CallingRules.invalid("콜링 시작일과 종료일을 확인하세요.");
+        return worksheetRead(() -> {
+            var scope = enforcer.effectiveScope(grant);
+            var entries = new ArrayList<MessageEntry>();
+            for (int page = 1; ; page++) {
+                // list 검증으로 명부와 구역, 보류·삭제 제외를 적용한다. 연락처와 신청 상세는 열지 않는다.
+                var batch = sheets.list(grant, Map.of("callerEmployeeId", caller, "sort", "foundDate", "dir", "asc",
+                        "size", Integer.toString(SheetQuery.MAX_SIZE), "page", Integer.toString(page)));
+                if (batch.items().isEmpty()) break;
+                var ids = batch.items().stream().map(SheetRow::id).toList();
+                var calls = calling.sheetCalls(scope, ids).stream()
+                        .filter(link -> CallingAttempts.inRange(link.record(), range))
+                        .collect(java.util.stream.Collectors.groupingBy(CallingRepository.SheetCall::sheetId));
+                for (var sheet : batch.items()) {
+                    var assigned = sheet.rounds().stream().filter(r -> caller.equals(r.callerEmployeeId()))
+                            .map(RoundEntry::code).filter(c -> c.matches("[1-5]")).toList();
+                    var district = SheetLocalEdits.securityDistrict(sheet);
+                    calls.getOrDefault(sheet.id(), List.of()).stream().map(CallingRepository.SheetCall::record)
+                            .filter(r -> assigned.contains(code(r)) && Objects.equals(district, r.subject().district()))
+                            .sorted(NEWEST.reversed()).forEach(r -> entries.add(new MessageEntry(code(r),
+                                    sheet.regionCode(), sheet.districtCode(), CallingRules.mask(sheet.introducerName()),
+                                    CallingRules.mask(sheet.targetName()), r.date().toString(), Objects.toString(r.time(), ""),
+                                    CallingRules.mask(r.outcome().display()), CallingRules.mask(r.notes()))));
+                }
+                if ((long) page * batch.size() >= batch.total()) break;
+            }
+            return entries;
+        });
     }
 
     /** Keep the displayed row and its round revisions on the same database snapshot. */

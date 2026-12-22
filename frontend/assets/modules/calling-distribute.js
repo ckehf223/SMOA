@@ -4,7 +4,7 @@ import { clear, errorMessage, h, notice, select, toast } from '../js/ui.js';
 import { tablePagination } from '../js/table-viewport.js';
 import { openMemberPicker } from './member-picker.js';
 import { callingMessage, koreaDay, myTasks } from './calling-distribute-model.js';
-import { openMessageDialog } from './calling-message-dialog.js';
+import { openResultMessageDialog } from './calling-message-dialog.js';
 
 // 내 콜링(콜링자용): 공용 콜링 계정으로 들어와 자기 이름을 골라 맡은 건을 차례로 처리한다.
 // 배분은 팀장용 "콜링 배분 관리" 메뉴에서 한다. 결과는 콜링시트와 같은 기록이며 권한·구역은 이 메뉴의 것만 쓴다.
@@ -91,12 +91,12 @@ const PER_PAGE = 10;
       quickBar,
       h('button', { type: 'button', class: 'btn small cd-message-btn', text: '문자 복사', onclick: () => {
         if (!me) return toast('콜링자를 먼저 골라 주세요.', 'error');
-        const list = [...tasks].sort((a, b) => String(a.row.foundDate || '').localeCompare(String(b.row.foundDate || '')));
-        const text = list.length ? callingMessage({ callerName: me.name, withResults: true, entries: list.map(x => ({ roundCode: x.task.roundCode,
-          district: districtName(x.row), introducer: x.row.introducerName, target: x.row.targetName,
-          time: x.task.done ? x.task.result?.time : '', result: x.task.done ? x.task.result?.result : '', notes: x.task.done ? x.task.result?.notes : '' })) }) : '';
-        openMessageDialog(root, { title: `내 콜링 문자 (${from.value} ~ ${to.value})`, day: to.value, messages: text ? [{ name: me.name, text }] : [],
-          emptyText: '이 기간에 배분된 콜링이 없습니다.' });
+        const { id, name: callerName } = me;
+        openResultMessageDialog(root, callerName, async (from, to) => {
+          const rows = await ctx.api.get(`${SHEET}/result-message?${params({ callerEmployeeId: id, from, to })}`);
+          const entries = rows.map(row => ({ ...row, district: districtName(row) }));
+          return entries.length ? callingMessage({ callerName, withResults: true, entries }) : '';
+        });
       } }));
     const box = h('div', { class: 'cd-list-area' });
     host.append(head, tabs, tools, box);
@@ -276,7 +276,7 @@ const PER_PAGE = 10;
               ...(!reset && fields) });
           } else {
             await ctx.api.post(SHEET + '/results', { items: [{ ...change,
-              attempts: [{ action: 'create', roundCode: code, requestId, date: today, caller: me.name, ...fields }] }] });
+              attempts: [{ action: 'create', roundCode: code, requestId, date: koreaDay(), caller: me.name, ...fields }] }] });
           }
         } catch (error) {
           busy = false;

@@ -76,6 +76,16 @@ public class CallingDistributeController {
         }).toList();
     }
 
+    @GetMapping("/result-message")
+    public ResponseEntity<List<CallingSheetAttemptsService.MessageEntry>> resultMessage(
+            @RequestParam String callerEmployeeId, @RequestParam String from, @RequestParam String to) {
+        var grant = grant();
+        var results = attempts.getIfAvailable();
+        if (results == null) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "RESULTS_UNAVAILABLE", "콜링 결과를 조회할 수 없습니다.");
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(results.resultMessage(grant, callerEmployeeId, from, to));
+    }
+
     /** 콜링 결과 선택지(조회만). */
     @GetMapping("/result-options")
     public Map<String, Object> resultOptions() {

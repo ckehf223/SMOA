@@ -94,6 +94,47 @@ class CallingDistributeAccessTest extends ApiTestBase {
         assertThat(caller.json(caller.get(BASE + "/worksheet?q=" + tag)).path("items").get(0).path("attemptCount").asInt()).isEqualTo(1);
     }
 
+    @Test void resultMessageUsesCallDatesAndOnlyTheSelectedMembersCompletedRounds() throws Exception {
+        var admin = loggedInAdmin();
+        var viewer = loggedIn(createAccount(createPackage("가상 문자 조회", perms("callingDistribute", ro()), org("R1","D1"))));
+        var target = create(admin, "가상 문자 대상", "R1");
+        long id = target.path("id").asLong();
+        var scope = new ScopeSpec(false, Set.of(new DistrictKey("R1", "D1")));
+        var assigned = LocalDate.of(2026, 11, 2);
+        var stamp = new AuditStamp("test", "test", "127.0.0.1", assigned.atTime(1,0));
+        var rounds = List.of(new RoundEntry("1","1차",null,"가상인도자","E-VIRT-1"),
+                new RoundEntry("2","2차",null,"가상인도자","E-VIRT-2"),
+                new RoundEntry("3","3차",null,"가상인도자","E-VIRT-1"),
+                new RoundEntry("4","4차",null,"가상인도자","E-VIRT-1"));
+        var update = new CallingSheetRepository.Update(Map.of(), rounds, List.of(), false, null, false, null);
+        assertThat(repository.update(id,update,target.path("rowVersion").asLong(),scope,stamp).outcome())
+                .isEqualTo(CallingSheetRepository.Outcome.OK);
+        var row = repository.find(id,scope,false).orElseThrow();
+        var first = attempt("create");
+        first.put("date","2026-11-03"); first.put("notes","전날 배분");
+        var second = attempt("create");
+        second.put("date","2026-11-03"); second.put("roundCode","2"); second.put("notes","다른 콜링자");
+        var third = attempt("create");
+        third.put("date","2026-11-04"); third.put("roundCode","3"); third.put("notes","다음 날");
+        admin.post(BASE + "/results", Map.of("items",List.of(Map.of("id",id,"rowVersion",row.rowVersion(),
+                "attempts",List.of(first,second,third))))).andExpect(status().isOk());
+
+        String path = BASE + "/result-message?callerEmployeeId=E-VIRT-1&from=";
+        viewer.get(path + assigned + "&to=" + assigned).andExpect(jsonPath("$").isEmpty());
+        var day = viewer.json(viewer.get(path + "2026-11-03&to=2026-11-03").andExpect(status().isOk()));
+        assertThat(day).hasSize(1);
+        assertThat(day.at("/0/roundCode").asText()).isEqualTo("1");
+        assertThat(day.at("/0/date").asText()).isEqualTo("2026-11-03");
+        assertThat(day.at("/0/notes").asText()).isEqualTo("전날 배분");
+        assertThat(day.at("/0/target").asText()).isEqualTo(tag + " 가상 문자 대상");
+        assertThat(day.toString()).doesNotContain("phone","sourceEnc","details","다른 콜링자");
+        assertThat(viewer.json(viewer.get(path + "2026-11-03&to=2026-11-04"))).hasSize(2);
+        viewer.get(path + "2026-11-04&to=2026-11-03").andExpect(status().isBadRequest());
+        viewer.get(path + "2026-11-31&to=2026-12-01").andExpect(status().isBadRequest());
+        viewer.get(path.replace("E-VIRT-1","E-VIRT-3") + "2026-11-03&to=2026-11-03").andExpect(status().isBadRequest());
+        viewer.get(path.replace("E-VIRT-1","") + "2026-11-03&to=2026-11-03").andExpect(status().isBadRequest());
+    }
+
     @Test void writersCanCorrectAnotherAccountsResultAndResetOnlyTheLatestCallInScope() throws Exception {
         var admin = loggedInAdmin();
         var pkg = createPackage("가상 배분 정정", perms("callingDistribute", rw()), org("R1", "D1"));
