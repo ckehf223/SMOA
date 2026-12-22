@@ -52,7 +52,7 @@ public interface BusinessMapper {
 
     int updateMember(Map<String, Object> row);
 
-    int archiveMember(Map<String, Object> row);
+    int updateMembershipEnd(Map<String, Object> row);
 
     int countMembershipOverlap(Map<String, Object> row);
 

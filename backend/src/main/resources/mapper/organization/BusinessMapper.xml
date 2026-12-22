@@ -377,8 +377,8 @@
          <if test="effectiveFrom != null">AND EFF_DATE_FROM &lt;&gt; #{effectiveFrom}</if>
     </select>
 
-    <update id="archiveMember">
-        UPDATE PSMSTR s SET s.EFF_DATE_TO = #{previousDay}, <include refid="auditUpdate"/>
+    <update id="updateMembershipEnd">
+        UPDATE PSMSTR s SET s.EFF_DATE_TO = #{revisedEnd}, <include refid="auditUpdate"/>
          WHERE s.EMPL_ID = #{id} AND s.EFF_DATE_FROM = #{effectiveFrom} AND s.SYS_MUSR_DTTM = #{version}
          <include refid="scope"><property name="a" value="s"/></include>
     </update>

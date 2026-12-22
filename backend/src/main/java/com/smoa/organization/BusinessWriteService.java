@@ -199,8 +199,7 @@ public class BusinessWriteService {
                     throw ApiException.badRequest("MOVE_DATE_REQUIRED", "새 소속 시작일은 기존 소속 시작일보다 늦어야 합니다.");
                 }
                 if (text(current, "effectiveTo").compareTo(start) >= 0) {
-                    row.put("previousDay", dayBefore(start));
-                    checkRows(mapper.archiveMember(row));
+                    updateMembershipEnd(row, dayBefore(start));
                 }
             }
             row.put("memberAsOf", start);
@@ -209,6 +208,48 @@ public class BusinessWriteService {
             checkRows(mapper.insertMember(row));
         }
         return Map.of("id", text(row, "id"));
+    }
+
+    public record MemberUsage(String useInd, LocalDate applyOn, LocalDate originalEffectiveFrom, String version) {}
+
+    public void changeMemberUsage(AccessGrant grant, String id, MemberUsage input) {
+        boolean enable = "Y".equals(input.useInd());
+        if (!enable && !"N".equals(input.useInd())) {
+            throw ApiException.badRequest("INVALID_USE_IND", "사용 여부를 확인해 주세요.");
+        }
+        String date = rosterDate(input.applyOn());
+        String original = rosterDate(input.originalEffectiveFrom());
+        var row = begin(grant, memberId(id));
+        row.put("memberAsOf", date);
+        row.put("rosterSort", read.hasRosterSort());
+        // Resolve the membership again on the requested date within the writer's scope.
+        var current = memberRevision(row, input.version());
+        if (!original.equals(text(current, "effectiveFrom")) || enable == BusinessService.activeMember(current)) {
+            throw ApiException.conflict("MEMBERSHIP_CHANGED", "적용일의 소속이나 사용 상태가 다릅니다. 해당 날짜로 다시 조회해 주세요.");
+        }
+        if (!enable) {
+            endMembership(row, current);
+            return;
+        }
+
+        String end = membershipEnd(current);
+        row.put("newEffectiveFrom", date);
+        row.put("newEffectiveTo", end);
+        if (mapper.countMembershipOverlap(row) != 0) {
+            throw ApiException.conflict("MEMBERSHIP_OVERLAP", "같은 구성원의 다른 소속 기간과 겹칩니다.");
+        }
+        if (dayBefore(date).equals(text(current, "effectiveTo"))) {
+            updateMembershipEnd(row, end);
+            return;
+        }
+        // A real break in service must remain visible on historical rosters.
+        row.put("code", current.get("storedCode"));
+        row.put("newRegion", current.get("regionCode"));
+        row.put("newDistrict", current.get("districtCode"));
+        for (String key : List.of("name", "className", "title", "job", "memo", "rosterSortNo")) {
+            row.put(key, current.get(key));
+        }
+        checkRows(mapper.insertMember(row));
     }
 
     public void archiveMember(AccessGrant grant, String id, String version) {
@@ -226,12 +267,16 @@ public class BusinessWriteService {
         if (!BusinessService.activeMember(current)) {
             return;
         }
-        String today = text(arguments, "memberAsOf");
-        if (today.equals(text(current, "effectiveFrom"))) {
-            throw ApiException.conflict("MEMBERSHIP_STARTS_TODAY", "오늘 시작된 소속은 다음 날부터 사용 해제할 수 있습니다.");
+        String date = text(arguments, "memberAsOf");
+        if (date.compareTo(text(current, "effectiveFrom")) <= 0) {
+            throw ApiException.conflict("MEMBERSHIP_STARTS_TODAY", "사용 시작일 다음 날부터 해제할 수 있습니다.");
         }
-        arguments.put("previousDay", dayBefore(today));
-        checkRows(mapper.archiveMember(arguments));
+        updateMembershipEnd(arguments, dayBefore(date));
+    }
+
+    private void updateMembershipEnd(Map<String, Object> arguments, String end) {
+        arguments.put("revisedEnd", end);
+        checkRows(mapper.updateMembershipEnd(arguments));
     }
 
     private static String membershipEnd(Map<String, Object> current) {

@@ -138,7 +138,7 @@ public class BusinessService {
         query.put("regionFilter", region);
         if (asOf != null) {
             query.put("memberAsOf", asOf.format(ROSTER_DATE));
-            query.put("strictRosterDate", true);
+            query.put("strictRosterDate", "Y".equals(use));
         }
         var members = mapper.selectOrganizationMembers(query).stream()
                 .filter(row -> use == null || use.equals(text(row, "useInd")))

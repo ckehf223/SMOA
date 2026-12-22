@@ -1,7 +1,8 @@
 import { badge, field, h, select, table } from '../js/ui.js';
-import { action, anyText, column, districtKey, districtSelect, editor, editorActions, input, mountData, saveRow, section } from './business-ui.js';
+import { action, anyText, column, districtKey, districtSelect, editor, input, mountData, saveRow, section } from './business-ui.js';
 import { mobileRecordList } from './mobile-record-list.js';
 import { icon } from '../js/icons.js';
+import { shiftDay } from '../js/date-picker.js';
 
 const active = (row) => row.useInd === 'Y' || row.active === true;
 const useName = (row) => badge(active(row) ? '사용' : '미사용', active(row) ? 'ok' : '');
@@ -55,9 +56,36 @@ function codeField(name, label, options, value = '') {
   return field(label, select(choices, value, { name }));
 }
 
+function changeUsage(ctx, endpoint, row, asOf, refresh) {
+  const disable = active(row);
+  const label = disable ? '사용 해제' : '사용';
+  const boundary = isoDate(disable ? row.effectiveFrom : row.effectiveTo);
+  const min = shiftDay(boundary, 1);
+  if (!min || (disable && min > isoDate(row.effectiveTo))) {
+    ctx.toast('이 소속은 시작일 하루만 사용하고 자동으로 해제됩니다.', 'info');
+    return;
+  }
+  const applyOn = input('applyOn', asOf < min ? min : asOf,
+    { type: 'date', min, max: disable ? isoDate(row.effectiveTo) : '9999-12-31', required: true });
+  const hint = disable
+    ? (asOf < min ? '사용 시작일 다음 날부터 해제할 수 있습니다.' : '해제일 전날까지 사용으로 표시됩니다.')
+    : '적용일부터 사용으로 표시됩니다. 이전 미사용 기간은 유지됩니다.';
+  editor(ctx, row.name + ' · ' + label, [
+    field('적용일', applyOn, hint),
+    h('div', { class: 'field' }, h('span', { class: 'field-label', text: '소속' }),
+      h('strong', { text: [row.regionName, row.districtName].filter(Boolean).join(' / ') || '미소속' })),
+  ], body => ctx.api.put(endpoint + '/' + encodeURIComponent(row.id) + '/usage', {
+    applyOn: body.applyOn, useInd: disable ? 'N' : 'Y',
+    originalEffectiveFrom: isoDate(row.effectiveFrom), version: row.version,
+  }), refresh, { framed: true, submitText: label, successText: '사용 기간을 변경했습니다.' });
+}
+
 function organization(ctx) {
   const endpoint = '/api/programs/organization/data/members';
+  const saved = ctx.viewState?.get('business.filters');
+  if (saved) ctx.viewState.set('business.filters', { ...saved, asOf: seoulToday() });
   return mountData(ctx, {
+    defaults: { get asOf() { return seoulToday(); } },
     xlsx: 'organization.xlsx', exportHost: ctx.pageActions,
     fields: (data, values) => {
       const region = select([['', '전체 지역'], ...data.regions.map(row => [row.regionCode, row.name])], values.regionFilter || '',
@@ -102,16 +130,17 @@ function organization(ctx) {
       const activeCount = members.filter(active).length;
       const roster = mobileRecordList(table([
         column('name', '이름'),
+        column('useInd', '사용 여부', useName),
+        ...(canWrite ? [column('actions', '관리', row => h('div', { class: 'actions' },
+          action('편집', () => open(row), 'small'),
+          action(active(row) ? '사용 해제' : '사용',
+            () => changeUsage(context, endpoint, row, values.asOf || seoulToday(), refresh), 'small')))] : []),
         column('districtName', '소속', (row) => [row.regionName, row.districtName].filter(Boolean).join(' / ') || '미소속'),
         column('className', '반', (row) => classes.get(row.className) || row.className),
         column('title', '직책', (row) => titles.get(row.title) || row.title),
         column('job', '직업구분', (row) => occupations.get(row.job) || '미입력'),
-        column('useInd', '사용 여부', useName),
         column('effectiveFrom', '사용 시작일', row => isoDate(row.effectiveFrom)),
         column('effectiveTo', '사용 종료일', row => isoDate(row.effectiveTo)),
-        ...(canWrite ? [column('actions', '관리', (row) => active(row) && !values.asOf
-          ? editorActions(context, endpoint, row, open, refresh, '사용 해제')
-          : action('편집', () => open(row), 'small'))] : []),
       ], members, '조건에 맞는 구성원이 없습니다.'), 0);
       const selected = data.districts.find((row) => districtKey(row) === districtKey(values));
       const selectedRegion = data.regions.find(row => row.regionCode === values.regionFilter);
@@ -120,7 +149,7 @@ function organization(ctx) {
       const memberPanel = h('section', { class: 'panel organization-roster' },
           h('header', { class: 'organization-roster-head' },
             h('div', {}, h('h3', { text: '구성원 명부' }),
-              h('p', { class: 'muted', text: `조회 ${membersFormat.format(members.length)}명 · 사용 ${membersFormat.format(activeCount)}명 · 미사용 ${membersFormat.format(members.length - activeCount)}명` })),
+              h('p', { class: 'muted', text: `${values.asOf || seoulToday()} 기준 · 조회 ${membersFormat.format(members.length)}명 · 사용 ${membersFormat.format(activeCount)}명 · 미사용 ${membersFormat.format(members.length - activeCount)}명` })),
             register), roster);
       return [h('div', { class: 'directory-layout' }, organizationTree(ctx, data, values),
         h('div', { class: 'directory-detail' },

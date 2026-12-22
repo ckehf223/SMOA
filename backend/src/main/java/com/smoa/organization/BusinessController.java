@@ -188,6 +188,12 @@ public class BusinessController {
         return write.saveMember(CurrentAccount.require(), id, input);
     }
 
+    @PutMapping("/organization/data/members/{id}/usage")
+    public ResponseEntity<Void> changeMemberUsage(@PathVariable String id, @RequestBody BusinessWriteService.MemberUsage input) {
+        write.changeMemberUsage(CurrentAccount.require(), id, input);
+        return ResponseEntity.noContent().build();
+    }
+
     @DeleteMapping("/organization/data/members/{id}")
     public ResponseEntity<Void> archiveMember(@PathVariable String id, @RequestParam String version) {
         write.archiveMember(CurrentAccount.require(), id, version);
