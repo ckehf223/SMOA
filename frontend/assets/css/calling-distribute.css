@@ -503,6 +503,13 @@
 .calling-assign .ca-record .cd-row-text { min-width:0; overflow-wrap:anywhere; }
 .calling-assign .ca-record .cd-row-text :is(strong,small) { white-space:normal; overflow:visible; }
 .calling-assign .ca-record-actions { display:flex; justify-content:flex-end; gap:6px; flex-wrap:wrap; }
+.calling-assign .ca-target-link {
+  display:block; text-align:left; padding:5px 0; border:0; background:none; color:var(--primary);
+  font:inherit; font-weight:700; cursor:pointer; white-space:normal; overflow-wrap:anywhere;
+  text-decoration:underline; text-underline-offset:3px;
+}
+.calling-assign .ca-target-dialog .cd-info { grid-template-columns:minmax(76px,auto) minmax(0,1fr); }
+.calling-assign .ca-target-dialog .cd-info dt { max-width:106px; }
 .calling-assign .ca-record-actions:empty { display:none; }
 .calling-assign .ca-record-actions .btn { padding-inline:9px; }
 .calling-assign .ca-record-actions .danger { color:var(--danger); }

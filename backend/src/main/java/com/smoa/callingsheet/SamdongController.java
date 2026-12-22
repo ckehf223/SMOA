@@ -41,7 +41,8 @@ class SamdongController {
     }
 
     record Input(String action, Long rowVersion, String roundCode, String attemptId, String attemptVersion,
-                 String districtNumber, String category, String introducerName, String districtLeader, String meeting, String text, String version, String requestId) {
+                 String districtNumber, String category, String introducerName, String districtLeader, String meeting, String text, String version, String requestId,
+                 String schoolWork, String preferredPlace, String mbti, String consultTopic, String tool, String style) {
         @Override public String toString() { return "SamdongInput"; }
     }
 
@@ -77,13 +78,14 @@ class SamdongController {
         var calls = attempts.getIfAvailable();
         if (calls == null) throw ApiException.badRequest("RESULTS_UNAVAILABLE", "콜링 결과를 다시 확인해 주세요.");
         var row = calls.worksheetRead(() -> checkedRow(access, id, input, program));
+        String last4 = row.phoneLast4() != null && row.phoneLast4().matches("[0-9]{4}") ? row.phoneLast4() : "";
         Object result;
         if ("defaults".equals(input.action())) {
             var key = row.districtKey();
             String name = key == null ? "" : reference.findDistrict(key).map(d -> d.name()).orElse("");
             var matcher = DISTRICT.matcher(name.strip());
             String leader = roster.districtLeader(access, key, LocalDate.now(ZoneId.of("Asia/Seoul")));
-            result = Map.of("districtNumber", matcher.matches() ? matcher.group(1) : "", "districtLeader", leader);
+            result = Map.of("districtNumber", matcher.matches() ? matcher.group(1) : "", "districtLeader", leader, "phoneLast4", last4);
         } else {
             if (input.text() == null || input.text().isBlank() || input.text().length() > 12000
                     || input.category() == null || !Set.of("노방", "소셜링").contains(input.category())
@@ -92,9 +94,12 @@ class SamdongController {
                     || clean(row.targetName()).isBlank()) throw invalid();
             String introducer = clean(input.introducerName());
             if (introducer.isBlank() || introducer.contains("|")) throw invalid();
+            var recruitment = new SamdongClient.Recruitment(clean(row.sexCode()), clean(row.ageText()), last4,
+                    line(input.schoolWork()), line(row.residence()), line(input.tool()), line(input.preferredPlace()),
+                    line(input.consultTopic()), clean(input.mbti()), line(input.style()));
             result = samdong.send(current.accountId(), input.version(), input.requestId(), new SamdongClient.Form(clean(input.districtNumber()), clean(row.targetName()),
                     input.category(), introducer, clean(input.districtLeader()), clean(input.meeting()),
-                    PhoneMasker.maskForDisplay(input.text())));
+                    PhoneMasker.maskForDisplay(input.text()), recruitment));
         }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(result);
     }
@@ -121,6 +126,12 @@ class SamdongController {
         if (!Objects.equals(input.attemptId(), data.get("id")) || !Objects.equals(input.attemptVersion(), data.get("rowVersion")))
             throw CallingSheetService.versionConflict();
         return row;
+    }
+
+    private static String line(String text) {
+        String value = Objects.toString(text, "").strip();
+        if (value.length() > 200 || value.matches("(?s).*[\\p{Cc}\\p{Zl}\\p{Zp}].*")) throw invalid();
+        return PhoneMasker.maskForDisplay(value);
     }
 
     private static String clean(String text) {

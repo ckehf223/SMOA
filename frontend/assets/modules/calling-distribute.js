@@ -89,7 +89,7 @@ const PER_PAGE = 10;
       h('div', { class: 'cd-range', role: 'group', 'aria-label': '배분일' }, h('span', { class: 'cd-tool-label', text: '배분일' }), from, h('span', { class: 'cd-range-dash', text: '–' }), to),
       h('label', { class: 'cd-name-search' }, h('span', { class: 'cd-search-icon', 'aria-hidden': 'true', text: '⌕' }), name),
       quickBar,
-      h('button', { type: 'button', class: 'btn small cd-message-btn', text: '문자로 내려받기', onclick: () => {
+      h('button', { type: 'button', class: 'btn small cd-message-btn', text: '문자 복사', onclick: () => {
         if (!me) return toast('콜링자를 먼저 골라 주세요.', 'error');
         const list = [...tasks].sort((a, b) => String(a.row.foundDate || '').localeCompare(String(b.row.foundDate || '')));
         const text = list.length ? callingMessage({ callerName: me.name, withResults: true, entries: list.map(x => ({ roundCode: x.task.roundCode,

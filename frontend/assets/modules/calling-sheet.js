@@ -1341,6 +1341,8 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
     district.required = !opts.unassignedAllowed;
     const introducer = input('text', { maxlength: 100 });
     const found = input('date');
+    const age = input('text', { maxlength: 60, placeholder: '예: 21' });
+    const residence = input('text', { maxlength: 200, placeholder: '예: 잠실' });
     const propertyPicker=key=>createNotionPropertySelect({root,opts,key,label:{
       sexCode:'성별',preferredPlace:'선호 장소',consultTopic:'컨설팅 주제'}[key]});
     const topic = notion ? propertyPicker('consultTopic') : input('text', { maxlength: 200 });
@@ -1356,6 +1358,7 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
       ...(result ? [field('콜링 결과', result.element)] : []),
       field('연락처', phone, opts.contactKeyAvailable ? '' : '암호화 키를 사용할 수 없습니다.'),
       field('인도자', introducer), field('찾기일', found),
+      field('나이', age), field('거주지', residence),
       ...(notion?[field('성별',sex.element),field('선호 장소',place.element)]:[]),
       field('컨설팅 주제', notion?topic.element:topic),
       field('만픽 확정 날짜', confirmed), field('만픽 정보', info), field('콜링 특이사항', notes),
@@ -1365,6 +1368,7 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
         targetName: name.value.trim(), regionCode: regionCode || null, districtCode: districtCode || null,
         ...(!notion && status.value && { callStatus: status.value }), ...(result?.value && { callResult: result.value }),
         introducerName: introducer.value.trim(), foundDate: found.value || null, consultTopic: topic.value.trim(),
+        ageText: age.value.trim(), residence: residence.value.trim(),
         ...(notion && {sexCode:sex.value,preferredPlace:place.value}),
         manpikConfirmedAt: confirmed.value ? confirmed.value + 'T00:00:00' : null,
         manpikInfo: info.value, notes: notes.value,
@@ -1585,7 +1589,12 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
       // History may refer to another worksheet page. Refresh and compare versions before editing.
       const row = { ...summary };
       historyRows.add(row);
-      return attempts.input(row, code, opener);
+      return attempts.input(row, code, opener, async attempt => {
+        await ctx.api.post(BASE + '/items/with-results', { items: [
+          { id: row.id, rowVersion: row.rowVersion, attempts: [attempt] }
+        ] });
+        return true;
+      });
     },
   };
 }

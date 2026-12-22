@@ -38,6 +38,21 @@ class CallingSheetNotionDbEditServiceTest {
     private final CallingSheetService service = new CallingSheetService(repository, new MemoryReferenceRepository(),
             accounts, vault, unit);
 
+    @Test void manualCreationKeepsAgeAndResidenceInTheWorksheetProjection() {
+        when(repository.assignmentOnly()).thenReturn(true);
+        when(repository.insert(any(), any(), any())).thenAnswer(invocation -> {
+            java.util.function.LongFunction<CallingSheetRepository.Secrets> seal = invocation.getArgument(1);
+            var source = seal.apply(77L).sourceEnc();
+            assertThat(SheetLocalEdits.has(source, "ageText")).isTrue();
+            assertThat(SheetLocalEdits.has(source, "targetName")).isFalse();
+            return SheetLocalEdits.apply(row().with(Map.of(), null, false, null, true, source, 1, "created"));
+        });
+        var saved = service.create(grant(false), Map.of("targetName", "가상 신규", "ageText", "21",
+                "residence", "가상 동네", "regionCode", "R1", "districtCode", "D1"));
+        assertThat(saved.ageText()).isEqualTo("21");
+        assertThat(saved.residence()).isEqualTo("가상 동네");
+    }
+
     @Test void dbAssignmentModeAllowsNotionCellsThroughSourceOverridesInsteadOfWritingLinkedSourceFields() throws Exception {
         when(repository.assignmentOnly()).thenReturn(true);
         var current = row();

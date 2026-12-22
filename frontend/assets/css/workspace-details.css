@@ -127,3 +127,24 @@ dialog.samdong-account {
 .samdong-account .samdong-controls p { margin:0; }
 .samdong-account a.btn { display:inline-flex; align-items:center; text-decoration:none; }
 .samdong-account .btn { min-height:40px; }
+
+/* Shared 24-hour meeting input and touch picker */
+.meeting-clock { min-width:0; }
+.meeting-clock-control { display:grid; grid-template-columns:minmax(0,1fr) 38px; align-items:center; gap:4px; }
+.meeting-clock-control input { width:100%; min-width:0; font-variant-numeric:tabular-nums; }
+button.meeting-clock-open {
+  display:grid; place-items:center; width:38px; min-height:40px; padding:0; cursor:pointer;
+  color:var(--primary); background:var(--surface); border:1px solid var(--line); border-radius:8px;
+}
+.meeting-clock-open span { position:relative; height:18px; width:18px; border:2px solid currentColor; border-radius:50%; }
+.meeting-clock-open span::before { content:""; position:absolute; left:6px; top:2px; width:4px; height:6px; border:solid currentColor; border-width:0 0 2px 2px; }
+dialog.meeting-clock-dialog { width:min(382px,calc(100vw - 24px)); max-height:90dvh; margin:auto; padding:16px; overflow:auto; border:1px solid var(--line); border-radius:16px; }
+.meeting-clock-dialog::backdrop { background:rgb(15 23 42 / .52); }
+.meeting-clock-dialog :is(header,footer) { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.meeting-clock-dialog header strong { font-size:24px; font-variant-numeric:tabular-nums; color:var(--primary); }
+.meeting-clock-dialog p { margin:14px 0 6px; color:var(--muted); font-size:13px; }
+.meeting-clock-hours, .meeting-clock-minutes { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); gap:5px; }
+.meeting-clock-minutes { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.meeting-clock-dialog .btn { padding:5px; min-height:42px; min-width:0; font-size:15px; border-radius:9px; }
+.meeting-clock-dialog footer { margin-top:18px; }
+.meeting-clock-dialog footer .btn { flex:1; }

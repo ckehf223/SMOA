@@ -308,6 +308,32 @@ test('immediate reset uses explicit save wording and persists before closing',as
   resolve(true);await new Promise(done=>setImmediate(done));assert.equal(dialog.open,false);assert.equal(h.saved.length,1);
 });
 
+test('배분 내역은 선택·입력·닫기로 저장하지 않고 결과 저장에만 요청한다', async () => {
+  const h=notion({ctx:{programId:'callingAssign',toast(){},api:{get:async()=>[]}}});
+  const saved=[];
+  async function open() {
+    const dialog=await h.api.input(h.row,'001',null,async value=>{ saved.push(value); return true; });
+    const form=dialog.querySelector('form'), result=form.querySelector('select');
+    result.value='부재';
+    await result.dispatch('change');
+    const notes=form.querySelector('textarea');
+    notes.value='수동 저장';
+    await notes.dispatch('input');
+    await notes.dispatch('blur');
+    assert.equal(h.drafts.size,0);
+    assert.equal(h.writes.length,0);
+    return form;
+  }
+  const first=await open();
+  await first.querySelectorAll('button').find(b=>b.textContent==='닫기').dispatch('click');
+  assert.equal(saved.length,0);
+  await (await open()).dispatch('submit');
+  assert.equal(saved.length,1);
+  assert.equal(saved[0].result,'부재');
+  assert.equal(saved[0].notes,'수동 저장');
+  assert.equal(h.drafts.size,0);
+});
+
 test('history requests use the selected sheet program permission route without falling back',async()=>{
   for(const programId of ['callingSheet','callingSheetNotion']) {
     const requests=[],h=harness({ctx:{programId,toast(){},api:{get:async path=>{requests.push(path);return [];}}}});

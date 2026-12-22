@@ -44,11 +44,11 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
     return { dialog, dismiss, show };
   }
 
-  async function input(row, code, opener) {
+  async function input(row, code, opener, manualSave) {
     if (!opts.canRecordAttempts || row.deleted) return history(row, opener, code);
-    const immediate = saveImmediately() === true;
-    const auto = immediate && ['callingSheetNotion','callingAssign'].includes(ctx.programId);
-    if (auto && beforeResult) {
+    const immediate = !!manualSave || saveImmediately() === true;
+    const auto = !manualSave && immediate && ['callingSheetNotion','callingAssign'].includes(ctx.programId);
+    if ((auto || manualSave) && beforeResult) {
       if (opening?.row===row) return;
       const check=opening={row};
       try {
@@ -101,7 +101,7 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
     const requestId = pending?.requestId || crypto.randomUUID();
     const saveLabel = auto ? '다시 시도' : immediate ? '결과 저장' : '입력 적용';
     const save = h('button', { type: 'submit', class: 'btn primary', text: saveLabel });
-    const cancel = button(auto ? '닫기' : '취소', auto ? () => finish() : dismiss);
+    const cancel = button(auto || manualSave ? '닫기' : '취소', auto ? () => finish() : dismiss);
     const resetLabel = immediate ? '이 차수 초기화 저장' : '이 차수 초기화';
     const reset = stored || auto ? button(resetLabel, () => {
       const count = row.roundAttemptCounts?.[code] || 1;
@@ -118,7 +118,7 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
     async function persist(resetAll = false) {
       if (save.disabled) return;
       const value = resetAll ? {action:'reset',roundCode:code,revision:row.roundRevisions?.[code]} : attempt(read());
-      if (!setDraft(row,code,value)) return;
+      if (!manualSave && !setDraft(row,code,value)) return;
       if (immediate) {
         const controls = [...form.querySelectorAll('input, select, textarea, button')].filter(control => !control.disabled);
         const body = [...form.children].filter(child => child !== messages).map(node => ({ node, inert: node.inert }));
@@ -130,7 +130,7 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
         messages.textContent = resetAll ? '이 차수의 결과를 초기화하고 있습니다.' : '콜링 결과를 저장하고 있습니다.';
         let saved = false;
         try {
-          saved = await saveRow(row) === true;
+          saved = await (manualSave ? manualSave(value) : saveRow(row)) === true;
           if (!saved) clear(messages).append(notice('error', '저장하지 못했습니다. 입력 내용은 유지됩니다. 다시 저장해 주세요.'));
         } catch (err) {
           clear(messages).append(notice('error', errorMessage(err)));
@@ -149,7 +149,8 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
           messages.focus({ preventScroll: true });
           return;
         }
-        dialog.close();
+        dialog.close('saved');
+        if (manualSave) return;
         try { await afterSaved(row); }
         catch (err) { ctx.toast('저장했습니다. 화면을 다시 확인해 주세요. ' + errorMessage(err), 'warn'); }
         return;
@@ -166,7 +167,7 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
       if (auto) return autosave(true);
       await persist();
     } }, h('header', { class: 'calling-sheet-attempt-heading' }, h('h3', { text: title }),
-      h('p', { class: 'muted', text: auto ? '결과를 선택하면 콜링 관리에 바로 저장됩니다. 이후 수정도 같은 기록에 반영됩니다.' : showPopup
+      h('p', { class: 'muted', text: manualSave ? '결과 저장을 눌러야 반영됩니다. 닫으면 입력한 내용은 저장되지 않습니다.' : auto ? '결과를 선택하면 콜링 관리에 바로 저장됩니다. 이후 수정도 같은 기록에 반영됩니다.' : showPopup
         ? stored ? '담당 변경을 반영하고 기존 콜링 기록을 수정합니다.' : '담당 변경을 반영하고 콜링 관리에 새 기록을 추가합니다.'
         : immediate
         ? '결과 저장을 누르면 이 대상자의 변경한 담당과 결과를 함께 저장합니다. 기존 결과는 같은 콜링 기록을 수정합니다.'

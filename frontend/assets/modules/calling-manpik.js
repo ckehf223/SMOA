@@ -4,20 +4,20 @@ import { openMessageDialog } from './calling-message-dialog.js';
 
 const value = text => String(text ?? '').trim().replace(/[\r\n|]+/g, ' ') || '-';
 const shortDate = date => date ? date.slice(5, 10).replace('-', '/') : '-';
-const sex = code => ({ M: '남', F: '여', 남성: '남', 여성: '여' })[code] || code;
+export const sexLabel = code => ({ MM: '남', FM: '여', M: '남', F: '여', 남성: '남', 여성: '여' })[code] || code;
 const age = text => /^\d+$/.test(value(text)) ? value(text) + '살' : text;
 
 function meetingDateTime({ meetingDate: date, meetingTime: time }) {
   const weekday = date ? '일월화수목금토'[new Date(date).getUTCDay()] : '';
   const [hours, minutes] = (time || '').split(':');
   const clock = hours ? Number(hours) + '시' + (Number(minutes) ? ' ' + Number(minutes) + '분' : '') : '';
-  return [date && shortDate(date), weekday, clock].filter(Boolean).join(' ') || '-';
+  return [date && shortDate(date) + '(' + weekday + ')', clock].filter(Boolean).join(' ') || '-';
 }
 
 export function manpikText(row, { availableOnly = false } = {}) {
   const call = row.latestAttempt || {}, details = call.details || {};
   const available = item => !availableOnly || item !== '-';
-  const header = [shortDate(row.foundDate), row.targetName, row.introducerName, sex(row.sexCode), age(row.ageText),
+  const header = [shortDate(row.foundDate), row.targetName, row.introducerName, sexLabel(row.sexCode), age(row.ageText),
     row.residence, details.schoolWork, details.mbti, row.consultTopic].map(value).filter(available).join(' | ');
   const lines = [['일시', meetingDateTime(details)], ['장소', value(details.preferredPlace)],
     ['콜링자', value(row.assignedCallerName?.trim() || call.caller)], ['특이사항', call.notes?.trim() || '-']]

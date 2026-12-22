@@ -42,9 +42,14 @@ class SamdongClient {
     }
 
     record Form(String districtNumber, String targetName, String category, String leader,
-                String districtLeader, String meeting, String text) {
+                String districtLeader, String meeting, String text, Recruitment recruitment) {
         @Override public String toString() { return "SamdongForm"; }
     }
+    record Recruitment(String sex, String age, String last4, String school, String residence, String tool,
+                       String place, String interest, String personality, String style) {
+        @Override public String toString() { return "SamdongRecruitment"; }
+    }
+
     // Use an opaque, stable ID scoped to the current library and signed-in account.
     static String identity(String library, String accountId) {
         try {

@@ -71,7 +71,7 @@ public class CallingSheetService {
     private static final Set<String> ASSIGNMENT_FIELDS = Set.of("rowVersion", "assignedUserId", "notes", "rounds",
             "manpikInfo", "manpikConfirmedAt", "callStatus", "callResult");
     private static final Set<String> MANUAL_FIELDS = Set.of("targetName", "phone", "callStatus", "callResult", "foundDate", "introducerName",
-            "regionCode", "districtCode", "notes", "consultTopic", "manpikInfo", "manpikConfirmedAt", "assignedUserId", "rounds");
+            "regionCode", "districtCode", "ageText", "residence", "notes", "consultTopic", "manpikInfo", "manpikConfirmedAt", "assignedUserId", "rounds");
     private static final Set<String> NOTION_FIELDS = Set.of("rowVersion", "targetName", "phone", "callResult",
             "introducerName", "regionCode", "districtCode", "sexCode", "ageText", "residence", "preferredPlace", "consultTopic",
             "manpikInfo", "manpikConfirmedAt", "assignedUserId", "rounds", "notes", "notesAppend");
@@ -382,7 +382,15 @@ public class CallingSheetService {
             SheetRow created = repository.insert(new NewSheet(values, rounds),
                     id -> {
                         var secrets = sealAll(id, p, null, p.fields.keySet());
-                        if (!notion) return secrets;
+                        if (!notion) {
+                            // Preserve free-form ages and addresses in the same local fields read by the worksheet.
+                            Map<SheetField,Object> profile = new EnumMap<>(SheetField.class);
+                            for (var f : List.of(SheetField.AGE_TEXT, SheetField.RESIDENCE))
+                                if (p.fields.get(f) instanceof String text && !text.isBlank()) profile.put(f, text);
+                            if (profile.isEmpty()) return secrets;
+                            return new Secrets(secrets.phone(), SheetLocalEdits.mark(secrets.sourceEnc(), null, profile,
+                                    false, false, null, null));
+                        }
                         return new Secrets(secrets.phone(), SheetLocalEdits.mark(secrets.sourceEnc(), null, p.fields,
                                 false, p.phonePresent,
                                 secrets.phone() == null ? null : secrets.phone().envelope(), secrets.phone() == null ? null : secrets.phone().last4()));

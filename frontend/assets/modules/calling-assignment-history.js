@@ -1,6 +1,6 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { openMemberPicker } from './member-picker.js';
-import { showAssignmentText, showManpik } from './calling-manpik.js';
+import { sexLabel, showAssignmentText, showManpik } from './calling-manpik.js';
 import { assignmentChange, koreaDay } from './calling-distribute-model.js';
 
 const labels = { pending: '미완료', done: '완료', changed: '변경', reset: '취소' };
@@ -49,6 +49,35 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
       showAssignmentText(root, koreaDay(new Date(x.round.assignedAt)), item, x.round, undefined, ctx, !canRecord && canExport);
     } catch (error) { clear(message).append(notice('error', errorMessage(error))); }
   }
+  async function showTarget({ row, round }) {
+    const dialog = h('dialog', { class: 'panel cd-dialog ca-target-dialog', 'aria-label': '대상자 정보',
+      onclose: () => dialog.remove() });
+    const content = h('div', { role: 'status', text: '대상자 정보를 불러오는 중입니다.' });
+    dialog.append(h('header', { class: 'cd-dialog-head' },
+      h('h3', { text: row.targetName + ' · 대상자 정보' }), button('닫기', () => dialog.close(), 'btn small cd-close')), content);
+    root.append(dialog);
+    dialog.showModal();
+    try {
+      const { item } = await ctx.api.get('/api/programs/' + ctx.programId + '/items/' + row.id + '/worksheet');
+      if (!dialog.open) return;
+      const current = item.roundResults?.[round.code];
+      const details = current?.details || {};
+      const fields = [
+        ['구역', districtName(item)], ['인도자', item.introducerName], ['찾기일', item.foundDate],
+        ['연락처', item.phone || (item.phoneLast4 ? '끝 ' + item.phoneLast4 : '')],
+        ['성별', sexLabel(item.sexCode)], ['나이', item.ageText], ['거주지', item.residence],
+        ['학교/직장정보', details.schoolWork], ['MBTI', details.mbti], ['컨설팅 주제', item.consultTopic],
+        ['선호 장소', details.preferredPlace || item.preferredPlace], ['신청 비고', item.applicationRemarks],
+        ['콜링 특이사항', item.notes], [round.code + '차 콜링자', round.callerName],
+        ...(round.endedAt ? [] : [['결과', current?.result], ['만남 일시', [details.meetingDate, details.meetingTime].filter(Boolean).join(' ')],
+          ['결과 특이사항', current?.notes]])
+      ];
+      clear(content).append(h('dl', { class: 'cd-info' }, fields.map(([key, value]) =>
+        [h('dt', { text: key }), h('dd', { text: value || '—' })]).flat()));
+    } catch (error) {
+      if (dialog.open) clear(content).append(notice('error', errorMessage(error)));
+    }
+  }
   async function exportVisible() {
     const selection = new Map(visible.filter(exportable).map(x => [x.row.id, x.round.code]));
     if (!selection.size || saving) return;
@@ -62,6 +91,7 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
     try {
       const dialog = await openResult(x.row, x.round.code, opener);
       if (dialog?.open) await new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
+      if (dialog?.returnValue !== 'saved') return;
       refresh();
     } catch (error) {
       clear(message).append(notice('error', errorMessage(error)));
@@ -144,11 +174,11 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
       const detail = [districtName(row), row.introducerName && '인도 ' + row.introducerName, x.result].filter(Boolean);
       const checkable = canAssign && !archived;
       const editable = canRecord && !archived && (pending(x) || row.roundResults?.[round.code]);
-      return h('li', { class: 'ca-record' }, h(checkable ? 'label' : 'div', { class: 'cd-row-main' },
+      return h('li', { class: 'ca-record' }, h('div', { class: 'cd-row-main' },
         checkable ? h('input', { type: 'checkbox', 'aria-label': row.targetName + ' ' + round.code + '차 선택',
           checked: picked.has(keyOf(x)), onchange: e => { e.target.checked ? picked.add(keyOf(x)) : picked.delete(keyOf(x)); actions(); } }) : null,
         h('span', { class: 'cd-row-text' },
-          h('strong', { text: row.targetName + ' · ' + round.code + '차' }),
+          button(row.targetName + ' · ' + round.code + '차', () => showTarget(x), 'ca-target-link'),
           h('small', { text: detail.join(' · ') }))),
         h('span', { class: 'cd-row-text' }, h('strong', { text: action }),
           round.assignedAt ? h('small', { text: '배분 ' + dateTime(round.assignedAt).slice(5,16) }) : null,
