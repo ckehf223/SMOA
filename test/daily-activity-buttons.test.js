@@ -6,10 +6,13 @@ import { mount } from '../frontend/assets/modules/daily-evangelism.js';
 class FakeNode {}
 class TextNode extends FakeNode { constructor(value) { super();this.textContent=String(value); } }
 class Element extends FakeNode {
-  constructor(tag) { super();this.tagName=tag;this.children=[];this.attrs=new Map();this.handlers=new Map();this.disabled=false;this.classList=new Set();this.dataset={}; }
+  constructor(tag) { super();this.tagName=tag;this.children=[];this.attrs=new Map();this.handlers=new Map();this.disabled=false;this.classList=new Set();this.dataset={};
+    this.classList.contains=key=>this.classList.has(key)||(this.className||'').split(' ').includes(key);
+  }
   set textContent(value) { this.text=String(value);this.children=[]; }
   get textContent() { return this.text || this.children.map(child=>child.textContent).join(''); }
   append(...children) { this.children.push(...children); }
+  prepend(...children) { this.children.unshift(...children); }
   replaceChildren(...children) { this.children=children; }
   querySelector() { return null; }
   *descendants() {
@@ -31,6 +34,40 @@ globalThis.document={createElement:tag=>new Element(tag),createTextNode:value=>n
 const options=[['1','적극적 활동자'],['2','전도비 후원자'],['3','소극적 활동자'],['4','비활동자']];
 const button=(control,code)=>control.element.children.find(row=>row.getAttribute('data-activity-status')===code);
 const selected=control=>control.element.children.filter(row=>row.getAttribute('aria-pressed')==='true');
+
+test('신카접수·센터등록은 일보 인원과 신규·유지·탈락에서 제외하고 이름으로 후속 상신할 수 있다',async()=>{
+  const container=new Element('main');
+  const date='2026-12-21',scope={regionCode:'R',districtCode:'1'};
+  const districts=[{...scope,name:'가상 구역'}];
+  const stages=[{code:'CB',name:'찾B'},{code:'SC',name:'신카접수'},{code:'SD',name:'센터등록'}];
+  const targets=stages.flatMap(stage=>['NEW','KEEP','DROP'].map(kind=>({
+    personId:stage.code+kind,name:'가상'+stage.code+kind,stageCode:stage.code,stageName:stage.name,
+    status:kind==='DROP'?'DROPPED':'ACTIVE',reportGroup:kind
+  })));
+  targets.push({personId:'other',name:'가상기타',stageCode:'OTHER',stageName:'센터 등록',reportGroup:'KEEP'});
+  const api={get:async url=>url.includes('/confirmations?')?{regions:[{regionCode:'R',districts,name:'지역'}]}
+    :{date,districts,members:[],targets,stages}};
+  await mount({container,api,permissions:{write:true},me:{admin:true},
+    initialQuery:new URLSearchParams({...scope,date,tab:'targets'})});
+  const find=predicate=>[...container.descendants()].find(predicate);
+  const groups=()=>[...container.descendants()].filter(el=>el.className==='daily-stage-results');
+  assert.equal(groups().length,1,container.textContent);
+  assert.match(groups()[0].textContent,/찾B전체 3명신규 1명유지 1명탈락 1명/);
+  assert.doesNotMatch(container.textContent,/신카접수|센터등록|가상SC|가상SD|가상기타/);
+  const search=find(el=>el.getAttribute('name')==='q');
+  function filter(value){search.value=value;search.handlers.get('input')();}
+  filter('가상SC');
+  assert.equal(groups().length,0);
+  assert.doesNotMatch(container.textContent,/가상SC/);
+  filter('가상SCKEEP');
+  assert.equal(groups().length,0);
+  assert.match(container.textContent,/가상SCKEEP · 신카접수 단계 변경/);
+  filter('가상SDDROP');
+  assert.doesNotMatch(container.textContent,/가상SDDROP/);
+  filter('');
+  assert.equal(groups().length,1);
+  assert.deepEqual(stages.map(stage=>stage.code),['CB','SC','SD']);
+});
 
 test('one tap selects one of four activities and does not offer an unrecorded choice',()=>{
   const changes=[],control=activityButtons({name:'가상 구성원',options,value:'4',onchange:value=>changes.push(value)});

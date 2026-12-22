@@ -19,6 +19,9 @@ const changeKind = row => row.action === 'STAGE' && !row.toStage ? 'RETURN' : ro
 const seoulDay = () => new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
 const count = (value) => value == null ? '—' : value.toLocaleString('ko-KR');
 const difference = (value) => value > 0 ? '+' + count(value) : count(value);
+// Keep these destinations in the stage editor, outside the daily roster and its totals.
+const submissionOnly = (code, name) => ['SC', 'SD'].includes(code)
+  || ['신카접수', '수강신청서', '수신서', '센터등록'].includes((name || '').replace(/\s/g, ''));
 const teacherStage = stage => ['CA','HB','HA','YD','BB','BA','BS','SC','SD'].includes(stage?.code)
   || ['찾A','합B','합A','육따','영따','따기','복B','복A','복음방','복신','신카접수','수강신청서','수신서','센터등록']
     .map(value => value.toUpperCase()).includes((stage?.name || '').replace(/\s/g,'').toUpperCase());
@@ -519,7 +522,12 @@ export async function mount(ctx) {
       addTarget.prepend(icon('plus'));
       addTarget.disabled = !context.stages.length || !context.members.length;
     }
-    const rows = context.targets.filter((target) => !focusedTarget || target.personId === focusedTarget).map((target) => {
+    const submissionCodes = new Set(context.stages.filter(stage => submissionOnly(stage.code, stage.name)).map(stage => stage.code));
+    const rosterStages = context.stages.filter(stage => !submissionCodes.has(stage.code));
+    const targets = context.targets.filter(target => !focusedTarget || target.personId === focusedTarget);
+    const outsideRoster = target => submissionCodes.has(target.stageCode) || submissionOnly(target.stageCode, target.stageName);
+    const submitted = canWrite ? targets.filter(target => outsideRoster(target) && target.status !== 'DROPPED') : [];
+    const rows = targets.filter(target => !outsideRoster(target)).map((target) => {
       const dropped = target.status === 'DROPPED';
       const changed = context.changedTargets?.includes(target.personId);
       const requestable=canWrite&&target.stageCode==='CB'&&target.reportGroup==='NEW'&&!dropped;
@@ -543,12 +551,20 @@ export async function mount(ctx) {
       const results = rows.filter(([target]) => anyText(target, search.value, ['name', 'introducer', 'stageName', 'dropReason']));
       resultCount.textContent = `${count(results.length)}명`;
       const kinds = [['NEW','신규'],['KEEP','유지'],['DROP','탈락']];
-      const groups = new Map(context.stages.map(stage => [stage.code, { label: stage.name, rows: [] }]));
+      const groups = new Map(rosterStages.map(stage => [stage.code, { label: stage.name, rows: [] }]));
       for (const [target, row] of results) {
         if (!groups.has(target.stageCode)) groups.set(target.stageCode, {label:target.stageName || '단계 미지정',rows:[]});
         groups.get(target.stageCode).rows.push({row,kind:target.reportGroup || (target.status === 'DROPPED' ? 'DROP' : 'KEEP')});
       }
       clear(destination);
+      // Allow a subsequent SC → SD submission or a correction without a second roster.
+      const query = search.value.trim();
+      const matches = submitted.filter(target => focusedTarget || (query && target.name === query));
+      resultCount.hidden = !results.length && matches.length > 0;
+      for (const target of matches) {
+        const label = [target.name, target.introducer, target.findDate, target.stageName].filter(Boolean).join(' · ');
+        destination.append(action(label + ' 단계 변경', () => editTarget('stage', target), 'small'));
+      }
       for (const group of groups.values()) {
         if (!group.rows.length && (search.value.trim() || focusedTarget)) continue;
         const sections = kinds.map(([code,label]) => ({code,label,entries:group.rows.filter(item=>item.kind === code)}));
@@ -560,7 +576,7 @@ export async function mount(ctx) {
           sections.filter(({entries})=>entries.length).map(({label,entries})=>h('section',{class:'daily-stage-group'},
             h('h4',{text:label + ' ' + count(entries.length) + '명'}), h('ul',{class:'daily-report-list'},entries.map(item=>item.row))))));
       }
-      if (!results.length) destination.append(notice('info', focusedTarget ? '선택한 대상자를 현재 구역에서 찾을 수 없습니다.'
+      if (!results.length && !matches.length) destination.append(notice('info', focusedTarget ? '선택한 대상자를 현재 구역에서 찾을 수 없습니다.'
         : search.value.trim() ? '검색 조건에 맞는 대상자가 없습니다.' : '선택한 구역의 대상자가 없습니다.'));
     }
     search.addEventListener('input', () => {
@@ -579,7 +595,9 @@ export async function mount(ctx) {
     }, 'small') : null;
     return h('section', { class: 'panel' }, heading(focusedTarget ? '선택한 대상자' : '대상자', resultCount, allTargets || addTarget),
       stageNotice, rosterNotice,canWrite?h('p',{class:'muted daily-draft-help',text:targetDraftHelp()}):null, focusedTarget ? null
-        : h('div', { class: 'daily-report-target-search' }, field('대상자 검색', search)), destination);
+        : h('div', { class: 'daily-report-target-search' }, field('대상자 검색', search)),
+      submitted.length && !focusedTarget ? h('p', { class: 'muted', text: '이미 상신한 대상자의 단계를 변경하려면 이름 전체를 검색하세요.' }) : null,
+      destination);
   }
 
   function renderPeriod(period, label, id) {
