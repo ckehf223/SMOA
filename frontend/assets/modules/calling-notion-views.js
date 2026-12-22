@@ -70,12 +70,25 @@ function layout(view) {
   return widths;
 }
 
-// 휴대폰 기본 표에서 삭제할 이름을 함께 확인할 수 있게 한다. 저장된 속성 순서는 유지한다.
+// 기본 휴대폰 표의 이름 위치와 사용자가 정한 속성 순서를 유지하고 관리 열은 끝에 둔다.
 export function withSheetManagement(view, columns, management, narrow) {
   if (!management.length) return columns;
   const name = columns.find(column => column.key === 'targetName');
-  if (!narrow || view.columnLayout?.length || !name) return [...management, ...columns];
-  return [...management, name, ...columns.filter(column => column !== name)];
+  if (!narrow || view.columnLayout?.length || !name) return [...columns, ...management];
+  return [name, ...columns.filter(column => column !== name), ...management];
+}
+
+// 이전 표는 첫 열이 관리였다. 인덱스로 저장된 너비와 순서도 같은 속성을 따라 이동한다.
+export function moveManagementLast(saved, count) {
+  const next = index => Number(index) === 0 ? count - 1 : Number(index) - 1;
+  const remap = values => Object.fromEntries(Object.entries(values || {})
+    .filter(([key]) => Number.isInteger(Number(key)) && key >= 0 && key < count)
+    .map(([key, value]) => [next(key), value]));
+  const order = saved?.order;
+  if (!Array.isArray(order) || order.length !== count || new Set(order).size !== count
+      || !order.every(index => Number.isInteger(index) && index >= 0 && index < count)) return null;
+  return { order: [...order.filter(index => index !== 0).map(next), count - 1],
+    widths: remap(saved.widths), adjustments: remap(saved.adjustments) };
 }
 
 export function notionColumnsFor(view, columns) {

@@ -377,52 +377,9 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
         })));
     }
 
-    /** Called in the assignment transaction after the selected rounds have been archived and removed. */
-    public void clearCancelledResults(AccessGrant requestGrant, SheetRow sheet, List<String> codes) {
-        var grant = requestGrant.restrictedTo("callingManage", ProgramAction.WRITE);
-        if (!canWrite(grant) || !grant.canAll(CallingSheetAccess.ASSIGN_PROGRAM, ProgramAction.ACCESS, ProgramAction.READ, ProgramAction.WRITE))
-            throw ApiException.forbidden("ACCESS_DENIED", "콜링 배분 관리 쓰기 권한이 필요합니다.");
-        if (sheet.rounds().stream().anyMatch(r -> codes.contains(r.code()))) throw stale();
-        var scope = enforcer.effectiveScope(grant);
-        var history = rows(scope, sheet);
-        var removed = history.stream().filter(call -> codes.contains(code(call))).toList();
-        var ids = removed.stream().map(CallingRecord::id).toList();
-        var root = SheetLocalEdits.root(sheet.sourceEnc());
-        var fields = SheetLocalEdits.fields(root);
-        if (fields.has(DETAIL_KEY) && !fields.get(DETAIL_KEY).isObject()) throw stale();
-        if (fields.get(DETAIL_KEY) instanceof ObjectNode details) {
-            details.remove(ids);
-            if (details.isEmpty()) fields.remove(DETAIL_KEY);
-        }
-        var migrated = MigratedRoundResults.read(sheet.sourceEnc());
-        var lastImported = migrated.keySet().stream().max(String::compareTo).orElse("");
-        if (fields.path("_notionRounds").path("r") instanceof ObjectNode results) {
-            results.remove(codes);
-            codes.forEach(migrated::remove);
-        }
-        boolean latestRemoved = !history.isEmpty() && codes.contains(code(history.getFirst()));
-        boolean manualRemoved = latestRemoved && ManualCallingResult.applies(sheet.sourceEnc(),
-                history.getFirst().id(), history.getFirst().rowVersion());
-        if (manualRemoved) fields.remove("_manualCallResult");
-        else if (fields.path("_manualCallResult").path("calls") instanceof ObjectNode versions) versions.remove(ids);
-        for (var record : removed) management.delete(grant, record.id(), record.rowVersion());
-        // A previous manual result or a legacy result for another round must not be overwritten.
-        boolean clearSummary = manualRemoved;
-        if (!ManualCallingResult.present(sheet.sourceEnc())) {
-            clearSummary = codes.contains(lastImported);
-            if (lastImported.isEmpty() && latestRemoved && removed.size() == history.size()) {
-                var remaining = sheetRepository.find(sheet.id(), new ScopeSpec(
-                        scope.type() == com.smoa.permission.ScopeType.ALL, scope.districts()), false).orElseThrow(CallingSheetAttemptsService::stale);
-                clearSummary = codes.stream().map(RoundEntry::defaultLabel).anyMatch(label -> label.equals(remaining.callStatus()));
-            }
-        }
-        var changes = new LinkedHashMap<SheetField,Object>();
-        if (clearSummary) {
-            var prior = migrated.keySet().stream().max(String::compareTo).orElse("");
-            changes.put(SheetField.CALL_RESULT, migrated.getOrDefault(prior, ""));
-            changes.put(SheetField.CALL_STATUS, prior.isEmpty() ? "NEW" : RoundEntry.defaultLabel(prior));
-        }
-        touch(sheet, scope, new CallingSheetRepository.Update(changes, List.of(), List.of(), false, null, true, root.toString()));
+    @Override public boolean hasRoundResults(SheetRow sheet, ScopeSpec scope, List<String> codes) {
+        var dataScope = scope.unassigned() ? DataScope.allListed(scope.districts()) : DataScope.org(scope.districts());
+        return rows(dataScope, sheet).stream().anyMatch(call -> codes.contains(code(call)));
     }
 
     private SheetRow checkedSheet(AccessGrant grant,long id,Long version,String code) {

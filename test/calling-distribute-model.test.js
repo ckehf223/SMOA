@@ -196,12 +196,11 @@ test('진행 현황은 동명이인과 이름만 저장된 건을 구분하고 �
   assert.equal(groups.get('user:legacy').name, '이름 미등록');
 });
 
-test('배분 취소 시 선택한 차수의 통화와 이관 결과만 삭제 요청한다', () => {
-  const row = {id:'1',rowVersion:3,roundRevisions:{1:'rev'},roundMigrated:{2:'부재'}};
-  assert.equal(assignmentChange(row,'1',null).clearResults,true);
-  assert.equal(assignmentChange(row,'2',null).clearResults,true);
-  assert.equal(assignmentChange(row,'3',null).clearResults,undefined);
-  assert.equal(assignmentChange(row,'3','11').clearResults,undefined);
+test('결과가 저장됐거나 이관된 차수와 이후에 배분이 더 있는 차수는 취소하지 않는다', () => {
+  const row = {id:'1', rowVersion:3, roundRevisions:{1:'rev'}, roundMigrated:{2:'부재'}};
+  for (const code of ['1','2']) assert.throws(() => assignmentChange(row,code,null), /완료한 차수/);
+  assert.throws(() => assignmentChange({...row,rounds:[{code:'4',callerName:'가상'}]},'3',null), /완료한 차수/);
+  assert.deepEqual(assignmentChange(row,'3',null), {id:'1', rowVersion:3, roundRevisions:{1:'rev'}, code:'3', remove:true});
 });
 
 test('지난 배분 취소는 같은 대상자의 여러 차수를 한 요청에 담는다', () => {

@@ -35,7 +35,7 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
   exportButton.hidden = true;
   root.append(h('header', { class: 'ca-row' }, h('span', { class: 'ca-title' },
     h('strong', { text: '배분 내역' }),
-    h('small', { text: '배분일·변경일로 조회합니다. 배분 취소 시 해당 차수의 결과도 삭제됩니다.' })),
+    h('small', { text: '미완료 건만 콜링자를 변경하거나 배분을 취소할 수 있습니다.' })),
     canExport ? exportButton : null), message, body);
   function exportable(x) { return x.state === 'done' && x.row.manpikRound === x.round.code; }
   async function preview(x) {
@@ -159,7 +159,7 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
       all.indeterminate = selectedPending > 0 && !all.checked;
       foot.hidden = !picked.size;
       clear(foot).append(h('strong', { text: '선택 ' + picked.size + '건' }),
-        ...(selectedPending === picked.size ? [button('콜링자 변경', e => changeCaller(e.currentTarget), 'btn primary small')] : []),
+        button('콜링자 변경', e => changeCaller(e.currentTarget), 'btn primary small'),
         button('배분 취소', () => apply(null), 'btn small danger'));
     }
     clear(list);
@@ -172,7 +172,7 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
       const archived = round.endedAt;
       const action = round.callerName + (round.nextCaller ? ' → ' + round.nextCaller : '');
       const detail = [districtName(row), row.introducerName && '인도 ' + row.introducerName, x.result].filter(Boolean);
-      const checkable = canAssign && !archived;
+      const checkable = canAssign && !archived && pending(x);
       const editable = canRecord && !archived && (pending(x) || row.roundResults?.[round.code]);
       return h('li', { class: 'ca-record' }, h('div', { class: 'cd-row-main' },
         checkable ? h('input', { type: 'checkbox', 'aria-label': row.targetName + ' ' + round.code + '차 선택',
@@ -187,7 +187,7 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
         h('div', { class: 'ca-record-actions' },
           editable ? button(pending(x) ? '결과 입력' : '결과 수정', e => editResult(x, e.currentTarget), 'btn small primary') : null,
           !archived && (canRecord || canExport) ? button('만픽 추출', () => preview(x)) : null,
-          checkable && pending(x) ? button('콜링자 변경', e => changeCaller(e.currentTarget, x)) : null,
+          checkable ? button('콜링자 변경', e => changeCaller(e.currentTarget, x)) : null,
           checkable ? button('배분 취소', () => apply(null, x), 'btn small danger') : null));
     })));
     actions();
@@ -195,16 +195,12 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
 
   async function apply(member, one) {
     if (saving || !canAssign) return;
-    const chosen = visible.filter(x => !x.round.endedAt && (!member || pending(x)) && (one ? x === one : picked.has(keyOf(x))) && (!member || x.round.callerEmployeeId !== member.id));
+    const chosen = visible.filter(x => !x.round.endedAt && pending(x) && (one ? x === one : picked.has(keyOf(x))) && (!member || x.round.callerEmployeeId !== member.id));
     if (!chosen.length) { clear(message).append(notice('info', '이미 같은 콜링자에게 배분되어 있습니다.')); root.scrollIntoView({ block: 'start' }); return; }
     const operation = member ? '콜링자를 변경' : '배분을 취소';
-    const calls = chosen.reduce((n, x) => n + (x.row.roundAttemptCounts?.[x.round.code] || 0), 0);
-    const imported = chosen.filter(x => x.row.roundMigrated?.[x.round.code]).length;
     const target = one ? one.row.targetName + ' · ' + one.round.code + '차 · ' + one.round.callerName : '선택한 ' + chosen.length + '건';
-    const warning = [calls && '통화 결과 ' + calls + '건', imported && '이관 결과 ' + imported + '건'].filter(Boolean).join(', ');
     const prompt = member ? target + '의 콜링자를 ' + member.name + '(으)로 변경할까요?'
-      : target + ' 배분을 취소할까요?\n' + (warning ? warning + ' 및 해당 통화의 특이사항·만남 정보가 함께 삭제됩니다. 복구할 수 없습니다.\n' : '')
-        + '선택하지 않은 차수와 시트 메모는 유지됩니다.';
+      : target + ' 배분을 취소할까요? 다른 차수와 시트 메모는 유지됩니다.';
     if (!window.confirm(prompt)) return;
     saving = body.inert = true;
     clear(message).append(notice('info', '변경 사항을 저장하고 있습니다.'));

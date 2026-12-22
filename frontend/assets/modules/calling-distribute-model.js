@@ -32,7 +32,7 @@ function assignedRounds(row) {
  */
 export function roundDone(row, code) {
   // roundMigrated: 노션에서 옮긴 차수 결과(통화 기록 없음). 실제 기록과 같이 끝난 차수로 본다.
-  if (row.roundResults?.[code] || row.roundMigrated?.[code]) return true;
+  if (row.roundResults?.[code] || row.roundRevisions?.[code] || row.roundMigrated?.[code]) return true;
   const highest = Math.max(0, ...assignedRounds(row).map(round => Number(round.code)));
   return Number(code) < highest;
 }
@@ -180,8 +180,9 @@ export function previousNotes(row) {
 }
 
 export function assignmentChange(row, code, employeeId) {
+  if (employeeId == null && roundDone(row, code)) throw Error('완료한 차수는 배분을 취소할 수 없습니다.');
   return { id: row.id, rowVersion: row.rowVersion, roundRevisions: row.roundRevisions || {}, code: String(code),
-    ...(employeeId == null ? { remove: true, ...(row.roundRevisions?.[code] || row.roundMigrated?.[code] ? { clearResults: true } : {}) } : { callerEmployeeId: String(employeeId) }) };
+    ...(employeeId == null ? { remove: true } : { callerEmployeeId: String(employeeId) }) };
 }
 
 // Keep cancellations for one sheet in one version-checked write, even at the 100-change boundary.

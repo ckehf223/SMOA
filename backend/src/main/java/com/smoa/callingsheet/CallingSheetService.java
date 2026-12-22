@@ -501,7 +501,7 @@ public class CallingSheetService {
         boolean notion = CallingSheetAccess.notion(grant);
         validateEditPolicy(body, notion, false);
         var calculator = resultProjection == null ? null : resultProjection.getIfAvailable();
-        if (body.containsKey("callResult") && calculator != null) calculator.lockForManualWrite();
+        if (calculator != null && (body.containsKey("callResult") || body.containsKey("rounds"))) calculator.lockForManualWrite();
         SheetRow current = repository.find(id, scope, false)
                 .orElseThrow(() -> ApiException.notFound("자료를 찾을 수 없습니다."));
         // Legacy cells can contain several appended entries. Allow editing the entire existing memo.
@@ -539,6 +539,15 @@ public class CallingSheetService {
         List<RoundEntry> upserts = new ArrayList<>();
         List<String> removals = new ArrayList<>();
         mergeRounds(current.rounds(), p.rounds, upserts, removals, scope);
+        // 시트의 미배정 선택, 일괄 저장, 자동저장에도 배분 취소와 같은 완료 기준을 적용한다.
+        var cancelled = removals.stream().filter(code -> code.matches("[1-5]")).toList();
+        if (!cancelled.isEmpty()) {
+            var migrated = MigratedRoundResults.read(current.sourceEnc());
+            if (cancelled.stream().anyMatch(code -> migrated.containsKey(code) || current.rounds().stream()
+                    .anyMatch(r -> r.code().matches("[1-5]") && r.code().compareTo(code) > 0))
+                    || calculator != null && calculator.hasRoundResults(current, scope, cancelled))
+                throw ApiException.conflict("ROUND_CLOSED", "완료한 차수는 배분을 취소할 수 없습니다.");
+        }
         checkReferences(changes, upserts, p.fields.keySet(), scope);
         if (notion || SheetLocalEdits.has(current.sourceEnc(), "assignedUserId")) fillOwnerName(changes, p.fields.keySet());
         Set<SheetField> touched = changes.keySet();

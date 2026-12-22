@@ -109,7 +109,6 @@ public class CallingAssignmentService {
                 grouped.computeIfAbsent(item.id(), ignored -> new ArrayList<>()).add(item);
             }
             var patches = new ArrayList<Map<String,Object>>();
-            var clear = new LinkedHashMap<Long,List<String>>();
             for (var changes : grouped.values()) {
                 var first = changes.getFirst();
                 if (changes.size() > 1 && (changes.stream().anyMatch(c -> !c.remove())
@@ -124,26 +123,19 @@ public class CallingAssignmentService {
                 for (var item : changes) {
                     String code = item.code();
                     boolean hasResult = item.roundRevisions().containsKey(code) || migrated.containsKey(code);
+                    if (hasResult || row.rounds().stream().anyMatch(r -> r.code().matches("[1-5]") && r.code().compareTo(code) > 0))
+                        throw ApiException.conflict("ROUND_CLOSED", "완료한 차수는 배분을 취소하거나 콜링자를 변경할 수 없습니다.");
                     if (item.remove()) {
                         if (row.rounds().stream().noneMatch(r -> r.code().equals(code)))
                             throw ApiException.conflict("ROUND_CLOSED", "이미 취소한 배분입니다. 배분 내역을 다시 확인하세요.");
-                        if (hasResult) {
-                            if (!item.clearResults()) throw ApiException.conflict("CONFIRM_RESULTS", "결과 삭제를 확인한 뒤 배분을 취소하세요.");
-                            clear.computeIfAbsent(row.id(), ignored -> new ArrayList<>()).add(code);
-                        }
                         rounds.add(Map.of("code", code, "remove", true));
                     } else {
-                        if (hasResult || row.rounds().stream().anyMatch(r -> r.code().matches("[1-5]") && r.code().compareTo(code) > 0))
-                            throw ApiException.conflict("ROUND_CLOSED", "완료한 차수의 콜링자는 변경할 수 없습니다.");
                         rounds.add(Map.of("code", code, "callerEmployeeId", item.callerEmployeeId()));
                     }
                 }
                 patches.add(Map.of("id", first.id(), "rowVersion", first.rowVersion(), "rounds", rounds));
             }
-            for (var updated : sheets.batch(grant, patches)) {
-                var codes = clear.get(updated.id());
-                if (codes != null) calls.clearCancelledResults(grant, updated, codes);
-            }
+            sheets.batch(grant, patches);
             return items.size();
         });
     }

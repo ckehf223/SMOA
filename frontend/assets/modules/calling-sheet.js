@@ -7,7 +7,8 @@ import { createRoundAttempts } from './calling-sheet-attempts.js';
 import { createColumnFilters } from './calling-sheet-filters.js';
 import { openMemberPicker, useMemberPickerStyles } from './member-picker.js';
 import { createCallingMobile } from './calling-sheet-mobile.js';
-import { createNotionState, loadNotionViewLibrary, notionColumnsFor, notionViews, notionColor, withSheetManagement } from './calling-notion-views.js';
+import { ROUND_CODES, roundDone } from './calling-distribute-model.js';
+import { createNotionState, loadNotionViewLibrary, moveManagementLast, notionColumnsFor, notionViews, notionColor, withSheetManagement } from './calling-notion-views.js';
 import { createNotionToolbar } from './calling-notion-toolbar.js';
 import { createResultOptions, createResultSelect } from './calling-result-select.js';
 import { showCallingPopover } from './calling-popover.js';
@@ -883,7 +884,7 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
       text: label, 'aria-label': row.targetName + ' 콜링시트 ' + label,
       onclick: event => void changeDeletion(row, event.currentTarget, inDetail) });
   }
-  const management = canDelete ? [{ key: sheetTrash ? 'sheetTrash' : 'management', label: '관리',
+  const management = canDelete ? [{ key: 'management', label: '관리',
     width: 'manage', pixels: 76, action: true, render: row => deletionButton(row) }] : [];
 
   function editable(key, label, width, max) {
@@ -956,7 +957,7 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
       openMemberPicker({ host: root, compact: true, showPopup: showSheetPopup,
         title: row.targetName + ' · ' + pickerLabel + ' 선택', selected, trigger: edit,
         recentIds: recentCallers,
-        emptyLabel: '미배정', current: selected ? { id: selected, name: displayName(current), group: districtName(row), detail: '현재 담당자' } : null,
+        emptyLabel: ROUND_CODES.includes(code) && roundDone(row, code) ? '' : '미배정', current: selected ? { id: selected, name: displayName(current), group: districtName(row), detail: '현재 담당자' } : null,
         loadOptions: memberChoices, onSelect: picked => {
         const value = picked.id;
         if (value === 'existing') return;
@@ -1039,7 +1040,20 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
     if (!summary && density === 'compact') grid.dataset.tableKey += '-compact';
     // 선택 칸이 붙은 표는 열 수가 달라 콜링시트의 저장된 열 너비·순서와 섞이지 않게 따로 저장한다.
     if (!summary && selection) grid.dataset.tableKey += '-pick';
-    if (!summary && sheetTrash) grid.dataset.tableKey += narrowScreen.matches ? '-trash-mobile' : '-trash-actions';
+    if (!summary && sheetTrash) {
+      // 기존 고정 위치 4칸에는 맨 앞의 관리 열도 들어 있었다.
+      grid.querySelector('table').dataset.gridPinFirst = '3';
+      const previousKey = grid.dataset.tableKey + (narrowScreen.matches ? '-trash-mobile' : '-trash-actions');
+      grid.dataset.tableKey = previousKey + '-last';
+      const storageKey = 'smoa.grid.columns.' + grid.dataset.tableKey;
+      try {
+        if (!localStorage.getItem(storageKey)) {
+          const previous = JSON.parse(localStorage.getItem('smoa.grid.columns.' + previousKey));
+          const moved = moveManagementLast(previous, columns.length);
+          if (moved) localStorage.setItem(storageKey, JSON.stringify(moved));
+        }
+      } catch { /* 저장소가 막혀 있어도 표는 기본 너비로 표시한다. */ }
+    }
     grid.id = ctx.programId + '-sheet-rows';
     const pinControl = summary ? null : pinSettings(grid.querySelector('table'), columns);
     const layoutControl = h('div', { class:'calling-sheet-layout-settings', role:'group', 'aria-label':'목록 표시 방식' },

@@ -1,19 +1,28 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createNotionState, notionColumnsFor, notionViews, notionColor, withSheetManagement } from '../frontend/assets/modules/calling-notion-views.js';
+import { createNotionState, moveManagementLast, notionColumnsFor, notionViews, notionColor, withSheetManagement } from '../frontend/assets/modules/calling-notion-views.js';
 import { createColumnFilters } from '../frontend/assets/modules/calling-sheet-filters.js';
 
 const districts = Array.from({ length: 10 }, (_, i) => ['R1\u001fD' + (i + 1), (i + 1) + '구역']);
 const views = notionViews(districts);
-test('콜링시트의 삭제·복구는 휴대폰 기본 표에서 이름과 나란히 보이고 저장한 속성 순서를 바꾸지 않는다', () => {
+test('콜링시트 삭제·복구는 PC와 휴대폰 표 맨 끝에 표시하며 저장한 속성 순서를 유지한다', () => {
   const original = [{key:'callStatus'}, {key:'foundDate'}, {key:'targetName'}];
-  const action = {key:'sheetTrash'};
+  const action = {key:'management'};
   const custom = {columnLayout:original.map(column => column.key)};
-  assert.deepEqual(withSheetManagement({}, original, [action], true), [action,original[2],original[0],original[1]]);
-  assert.deepEqual(withSheetManagement({}, original, [action], false), [action,...original]);
-  assert.deepEqual(withSheetManagement(custom, original, [action], true), [action,...original]);
+  assert.deepEqual(withSheetManagement({}, original, [action], true), [original[2],original[0],original[1],action]);
+  assert.deepEqual(withSheetManagement({}, original, [action], false), [...original,action]);
+  assert.deepEqual(withSheetManagement(custom, original, [action], true), [...original,action]);
   assert.deepEqual(withSheetManagement({}, original, [], true), original);
   assert.deepEqual(original.map(column => column.key), custom.columnLayout);
+});
+test('관리 열을 마지막으로 옮겨도 기존 표의 속성별 너비와 순서를 보존한다', () => {
+  const saved = {order:[0,1,2,3,5,4,6],widths:{0:76,2:98,6:250},adjustments:{1:-15,5:47}};
+  assert.deepEqual(moveManagementLast(saved,7), {
+    order:[0,1,2,4,3,5,6],widths:{6:76,1:98,5:250},adjustments:{0:-15,4:47}
+  });
+  assert.equal(moveManagementLast(saved,6),null);
+  assert.equal(moveManagementLast(null,7),null);
+  assert.equal(moveManagementLast({order:[0,1,1]},3),null);
 });
 const find = label => views.find(view => view.label === label);
 function matches(label, row) {

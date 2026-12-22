@@ -258,7 +258,7 @@ class CallingDistributeAccessTest extends ApiTestBase {
         assertThat(lead.json(lead.get(item)).at("/item/roundResults/1/notes").asText()).isEqualTo("첫 통화 메모");
     }
 
-    @Test void pastCancellationsRemoveOnlySelectedCallsAndImportedResults() throws Exception {
+    @Test void completedAndImportedResultsBlockSingleAndMixedCancellation() throws Exception {
         var admin = loggedInAdmin();
         var lead = loggedIn(createAccount(createPackage("가상 과거 배분", perms("callingAssign", rw()), org("R1","D1"))));
         var target = create(admin, "가상 과거 배분", "R1");
@@ -294,23 +294,19 @@ class CallingDistributeAccessTest extends ApiTestBase {
         lead.post(path,Map.of("items",List.of(first,first))).andExpect(status().isBadRequest());
         lead.post(path,Map.of("items",List.of(first,change(row,"3","E-VIRT-1")))).andExpect(status().isBadRequest());
         lead.post(path,Map.of("items",List.of(first,change(row,"4",null)))).andExpect(status().isConflict());
-        lead.post(path,Map.of("items",List.of(first,second))).andExpect(status().isOk()).andExpect(jsonPath("$.saved").value(2));
+        lead.post(path,Map.of("items",List.of(first,second))).andExpect(status().isConflict());
+        lead.post(path,Map.of("items",List.of(change(row,"3",null),second))).andExpect(status().isConflict());
+        assertThat(lead.json(lead.get(item)).get("item")).isEqualTo(row);
+        assertThat(lead.json(lead.get(period)).at("/items/0/archived")).isEmpty();
+        lead.post(path,Map.of("items",List.of(change(row,"3",null)))).andExpect(status().isOk());
         var after = lead.json(lead.get(item)).get("item");
-        assertThat(after.path("rounds")).hasSize(1);
-        assertThat(after.at("/rounds/0/code").asText()).isEqualTo("3");
-        assertThat(after.path("roundResults")).isEmpty();
-        assertThat(after.has("roundMigrated")).isFalse();
-        assertThat(after.path("attemptCount").asInt()).isZero();
-        assertThat(after.path("callResult").asText("")).isEmpty();
-        var source = repository.find(id,scope,false).orElseThrow().sourceEnc();
-        assertThat(source).doesNotContain("_callDetails","가상역","기존 메모");
-        assertThat(lead.json(lead.get(period)).at("/items/0/archived")).hasSize(2);
-        lead.post(path,Map.of("items",List.of(first))).andExpect(status().isConflict());
-        lead.post(path,Map.of("items",List.of(change(after,"3",null)))).andExpect(status().isOk());
-        assertThat(lead.json(lead.get(item)).at("/item/rounds")).isEmpty();
+        assertThat(after.path("rounds")).hasSize(2);
+        assertThat(after.at("/roundResults/1")).isEqualTo(row.at("/roundResults/1"));
+        assertThat(after.at("/roundMigrated/2").asText()).isEqualTo("부재");
+        lead.post(path,Map.of("items",List.of(change(after,"2",null)))).andExpect(status().isConflict());
     }
 
-    @Test void cancellationKeepsTheOtherRoundsCallAndMeetingAndReopensOnlyTheCancelledRound() throws Exception {
+    @Test void completedMeetingCannotBeCancelledEvenByOldClientsOrSheetEdits() throws Exception {
         var lead = loggedInAdmin();
         var target = create(lead,"가상 회차 취소","R1");
         String path = ASSIGN + "/assignments", id = target.get("id").asText(), item = ASSIGN + "/items/" + id + "/worksheet";
@@ -332,15 +328,18 @@ class CallingDistributeAccessTest extends ApiTestBase {
         assertThat(row.at("/latestAttempt/result").asText()).isEqualTo("만픽");
         var second = change(row,"2",null);
         second.put("clearResults", true);
-        lead.post(path,Map.of("items",List.of(second))).andExpect(status().isOk());
+        lead.post(path,Map.of("items",List.of(second))).andExpect(status().isConflict());
+        lead.post(path,Map.of("items",List.of(change(row,"2",null)))).andExpect(status().isConflict());
+        for (var base : List.of(NOTION, ASSIGN)) {
+            lead.patch(base + "/items/" + id, Map.of("rowVersion",row.get("rowVersion"),
+                    "rounds",List.of(Map.of("code","2","remove",true)))).andExpect(status().isConflict());
+        }
         var after = lead.json(lead.get(item)).get("item");
-        assertThat(after.path("rounds")).hasSize(1);
-        assertThat(after.at("/roundResults/1")).isEqualTo(row.at("/roundResults/1"));
-        assertThat(after.at("/roundResults/2").isMissingNode()).isTrue();
-        assertThat(after.at("/latestAttempt/details/meetingTime").asText()).isEqualTo("11:30");
-        assertThat(after.path("callResult").asText()).isEqualTo("재통화");
-        lead.post(path, Map.of("items",List.of(change(after,"2","E-VIRT-1")))).andExpect(status().isOk());
-        assertThat(lead.json(lead.get(item)).at("/item/roundResults/2").isMissingNode()).isTrue();
+        assertThat(after.path("rounds")).hasSize(2);
+        assertThat(after.at("/roundResults")).isEqualTo(row.at("/roundResults"));
+        assertThat(after.at("/latestAttempt/details/meetingTime").asText()).isEqualTo("12:30");
+        assertThat(after.at("/latestAttempt/details/preferredPlace").asText()).isEqualTo("장소2");
+        assertThat(after.get("rowVersion")).isEqualTo(row.get("rowVersion"));
     }
 
     @Test void savedCallersArePersonalScopedAndMayBeCleared() throws Exception {

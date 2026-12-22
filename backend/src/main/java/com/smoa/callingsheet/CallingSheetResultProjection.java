@@ -11,6 +11,8 @@ public interface CallingSheetResultProjection {
     /** Attach only details belonging to the visible canonical call records. */
     default void enrich(AccessGrant grant, List<Map<String,Object>> items, List<SheetRow> rows) {}
 
+    boolean hasRoundResults(SheetRow row, ScopeSpec scope, List<String> codes);
+
     /** Called inside the sheet transaction before observing canonical versions for a manual edit. */
     default void lockForManualWrite() {}
 
