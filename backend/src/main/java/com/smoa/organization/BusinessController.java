@@ -188,18 +188,6 @@ public class BusinessController {
         return write.saveMember(CurrentAccount.require(), id, input);
     }
 
-    @PutMapping("/organization/data/members/{id}/usage")
-    public ResponseEntity<Void> changeMemberUsage(@PathVariable String id, @RequestBody BusinessWriteService.MemberUsage input) {
-        write.changeMemberUsage(CurrentAccount.require(), id, input);
-        return ResponseEntity.noContent().build();
-    }
-
-    @DeleteMapping("/organization/data/members/{id}")
-    public ResponseEntity<Void> archiveMember(@PathVariable String id, @RequestParam String version) {
-        write.archiveMember(CurrentAccount.require(), id, version);
-        return ResponseEntity.noContent().build();
-    }
-
     @PostMapping("/goals/data/items")
     public Map<String, String> addGoal(@RequestBody GoalInput input) {
         return write.saveGoal(CurrentAccount.require(), null, input);
@@ -258,7 +246,7 @@ public class BusinessController {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate asOf) throws IOException {
         return export("organization.xlsx", "구성원", rows(organization(filters, regionFilter, asOf), "members"),
                 "name", "이름", "regionName", "지역", "districtName", "구역",
-                "classLabel", "반", "title", "직책", "job", "직업구분", "status", "상태", "useInd", "사용여부",
+                "classLabel", "반", "title", "직책", "job", "직업구분",
                 "effectiveFrom", "사용 시작일", "effectiveTo", "사용 종료일");
     }
 

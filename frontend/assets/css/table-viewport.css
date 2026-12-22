@@ -136,7 +136,7 @@ html .shell-body .table-view-controls[hidden] { display: none; }
    Supply initial widths to the grid so resizing, pinning and saved widths still work. */
 .mobile-record-list thead th { --grid-default-width: 104; }
 .mobile-record-list thead th[data-label="관리"] { --grid-default-width: 154; }
-.organization-roster .mobile-record-list thead th:is([data-label="이름"], [data-label="사용 여부"]) { --grid-default-width: 76; }
+.organization-roster .mobile-record-list thead th[data-label="이름"] { --grid-default-width: 76; }
 .mobile-record-list thead th:is([data-label="활동 메모"], [data-label="특이사항"]) { --grid-default-width: 180; }
 .mobile-record-list .actions > .btn { flex: none; word-break: keep-all; }
 .mobile-record-list tbody :is(td, th) { word-break: keep-all; }

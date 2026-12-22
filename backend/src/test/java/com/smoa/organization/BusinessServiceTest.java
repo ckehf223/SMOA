@@ -33,7 +33,7 @@ import com.smoa.config.LibraryContext;
 import com.smoa.module.mapper.RecordsMapper;
 import com.smoa.organization.BusinessService.Filters;
 import com.smoa.organization.BusinessWriteService.GoalPeriodInput;
-import com.smoa.organization.BusinessWriteService.MemberUsage;
+import com.smoa.organization.BusinessWriteService.MemberInput;
 import com.smoa.organization.persistence.BusinessMapper;
 import com.smoa.permission.DataScope;
 import com.smoa.permission.DistrictKey;
@@ -412,14 +412,15 @@ class BusinessServiceTest {
     private static final String MEMBER_VERSION = "2026-12-02T00:00:00";
     private static final LocalDate START = LocalDate.of(2026, 12, 1);
 
-    private BusinessWriteService memberWriter(String use, String end) {
+    private BusinessWriteService memberWriter(String end) {
+        when(reference.isActive(DISTRICT)).thenReturn(true);
         when(reference.activeDistricts()).thenReturn(Set.of(DISTRICT));
         when(reference.hasRosterSort()).thenReturn(true);
         when(mapper.selectOrganizationMembers(anyMap())).thenReturn(List.of(Map.ofEntries(
                 Map.entry("id", "1"), Map.entry("name", "가상구성원"), Map.entry("storedCode", "A"),
                 Map.entry("regionCode", "R1"), Map.entry("districtCode", "D1"), Map.entry("className", "3"),
                 Map.entry("title", "T"), Map.entry("job", "1"), Map.entry("memo", "기존"), Map.entry("rosterSortNo", 7),
-                Map.entry("useInd", use), Map.entry("effectiveFrom", "20261201"), Map.entry("effectiveTo", end),
+                Map.entry("effectiveFrom", "20261201"), Map.entry("effectiveTo", end),
                 Map.entry("nextEffectiveFrom", "20270101"), Map.entry("version", MEMBER_VERSION))));
         return new BusinessWriteService(mapper, service, mock(RecordsMapper.class), mock(RecordRepository.class),
                 library, new ScopeEnforcer(reference), mock(com.smoa.dailyevangelism.DailyEvangelismService.class));
@@ -427,82 +428,79 @@ class BusinessServiceTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void datedRosterSupportsAllActiveAndInactiveWithoutReturningInternalFields() {
+    void organizationAlwaysRequiresAnInclusiveDateEvenWithLegacyUseFilterOrNoDate() {
         when(library.id()).thenReturn("test-library");
         when(reference.activeDistricts()).thenReturn(Set.of(DISTRICT));
         when(mapper.selectOrganizationMembers(anyMap())).thenAnswer(call -> {
             Map<String, Object> query = call.getArgument(0);
-            assertThat(query).containsEntry("memberAsOf", "20261222").containsEntry("districts", Set.of(DISTRICT));
-            var active = Map.<String, Object>of("id", "1", "useInd", "Y");
-            var ended = Map.<String, Object>of("id", "2", "useInd", "N", "memo", "hidden", "nextEffectiveFrom", "20270101");
-            return Boolean.TRUE.equals(query.get("strictRosterDate")) ? List.of(active) : List.of(active, ended);
+            assertThat(query).containsEntry("strictRosterDate", true).containsEntry("districts", Set.of(DISTRICT));
+            assertThat(query.get("memberAsOf").toString()).matches("[0-9]{8}");
+            return List.of(Map.of("id", "1", "status", "2", "useInd", "Y", "memo", "hidden",
+                    "effectiveFrom", "20261201", "effectiveTo", "20261222"));
         });
-        for (String use : List.of("", "Y", "N")) {
-            var query = new Filters(null, null, null, null, null, null, null, null, null, null, null, null, use, null);
-            var result = service.organization(grant(), query, null, LocalDate.of(2026, 12, 22));
-            var members = (List<Map<String, Object>>) result.get("members");
-            assertThat(members).extracting(row -> row.get("useInd"))
-                    .containsExactlyElementsOf(use.isEmpty() ? List.of("Y", "N") : List.of(use));
-            assertThat(members).allSatisfy(row -> assertThat(row).doesNotContainKeys("memo", "nextEffectiveFrom"));
-        }
+        var query = new Filters(null, null, null, null, null, null, null, null, null, null, null, null, "N", null);
+        var result = service.organization(grant(), query, null, LocalDate.of(2026, 12, 22));
+        var members = (List<Map<String, Object>>) result.get("members");
+        assertThat(members).hasSize(1);
+        assertThat(members.getFirst()).containsEntry("effectiveTo", "20261222")
+                .doesNotContainKeys("status", "useInd", "memo", "nextEffectiveFrom");
+        verify(mapper).selectOrganizationMembers(org.mockito.ArgumentMatchers.argThat(row ->
+                "20261222".equals(row.get("memberAsOf"))));
+        service.organization(grant(), query, null, null);
+        verify(mapper, times(2)).selectOrganizationMembers(anyMap());
+    }
+
+    private static MemberInput period(LocalDate start, LocalDate end, boolean add) {
+        return new MemberInput("가상구성원", "A", "R1", "D1", "3", "T", "1", MEMBER_VERSION, start, end, START, add);
     }
 
     @Test
-    void disablingEndsTheSelectedMembershipOnThePrecedingDay() {
-        var write = memberWriter("Y", "20261231");
-        when(mapper.updateMembershipEnd(anyMap())).thenAnswer(call -> {
-            Map<String, Object> row = call.getArgument(0);
-            assertThat(row).containsEntry("districts", Set.of(DISTRICT)).containsEntry("memberAsOf", "20261222")
-                    .containsEntry("id", "1").containsEntry("effectiveFrom", "20261201").containsEntry("revisedEnd", "20261221");
-            return 1;
-        });
-        write.changeMemberUsage(grant(), "1", new MemberUsage("N", START.plusDays(21), START, MEMBER_VERSION));
-        verify(mapper).updateMembershipEnd(anyMap());
+    void editingPeriodUsesTheOriginalDatedRevisionAndUpdatesOnlyThatRow() {
+        var write = memberWriter("99991231");
+        when(mapper.updateMember(anyMap())).thenReturn(1);
+        write.saveMember(grant(), "1", period(START, START.plusDays(20), false));
+        verify(mapper).updateMember(org.mockito.ArgumentMatchers.argThat(row ->
+                "20261201".equals(row.get("exactMembership")) && "20261221".equals(row.get("newEffectiveTo"))));
         verify(mapper, never()).insertMember(anyMap());
     }
 
     @Test
-    void resumingAfterAGapPreservesMetadataAndStopsBeforeTheNextTransfer() {
-        var write = memberWriter("N", "20261210");
-        when(mapper.insertMember(anyMap())).thenAnswer(call -> {
-            Map<String, Object> row = call.getArgument(0);
-            assertThat(row).containsEntry("id", "1").containsEntry("memberAsOf", "20261222")
-                    .containsEntry("newEffectiveTo", "20261231").containsEntry("newRegion", "R1")
-                    .containsEntry("newDistrict", "D1").containsEntry("code", "A").containsEntry("className", "3")
-                    .containsEntry("title", "T").containsEntry("job", "1").containsEntry("memo", "기존")
-                    .containsEntry("rosterSort", true).containsEntry("rosterSortNo", 7);
-            return 1;
-        });
-        write.changeMemberUsage(grant(), "1", new MemberUsage("Y", START.plusDays(21), START, MEMBER_VERSION));
+    void additionalPeriodPreservesEarlierHistoryAndClosesAnOpenPeriodOnThePrecedingDay() {
+        var write = memberWriter("99991231");
+        when(mapper.updateMembershipEnd(anyMap())).thenReturn(1);
+        when(mapper.insertMember(anyMap())).thenReturn(1);
+        write.saveMember(grant(), "1", period(START.plusDays(21), START.plusDays(30), true));
+        verify(mapper).updateMembershipEnd(org.mockito.ArgumentMatchers.argThat(row ->
+                "20261221".equals(row.get("revisedEnd")) && "20261201".equals(row.get("effectiveFrom"))));
+        verify(mapper).insertMember(org.mockito.ArgumentMatchers.argThat(row ->
+                "1".equals(row.get("id")) && "20261222".equals(row.get("memberAsOf"))
+                && "20261231".equals(row.get("newEffectiveTo")) && "기존".equals(row.get("memo"))
+                && Integer.valueOf(7).equals(row.get("rosterSortNo"))));
+        verify(mapper, never()).updateMember(anyMap());
+    }
+
+    @Test
+    void aBreakBetweenMembershipsIsPreservedEvenWhenTheDistrictStaysTheSame() {
+        var write = memberWriter("20261210");
+        when(mapper.insertMember(anyMap())).thenReturn(1);
+        write.saveMember(grant(), "1", period(START.plusDays(21), START.plusDays(30), true));
         verify(mapper).insertMember(anyMap());
         verify(mapper, never()).updateMembershipEnd(anyMap());
+        verify(mapper, never()).updateMember(anyMap());
     }
 
     @Test
-    void reactivatingOnTheFirstInactiveDayRestoresTheExistingPeriod() {
-        var write = memberWriter("N", "20261221");
-        when(mapper.updateMembershipEnd(anyMap())).thenReturn(1);
-        write.changeMemberUsage(grant(), "1", new MemberUsage("Y", START.plusDays(21), START, MEMBER_VERSION));
-        verify(mapper).updateMembershipEnd(org.mockito.ArgumentMatchers.argThat(row ->
-                "20261231".equals(row.get("revisedEnd")) && "20261201".equals(row.get("effectiveFrom"))));
-        verify(mapper, never()).insertMember(anyMap());
-    }
-
-    @Test
-    void usageCannotChangeAnotherPeriodStaleStateOrOverlappingDates() {
-        var write = memberWriter("Y", "20261231");
-        for (var request : List.of(new MemberUsage("N", START, START, MEMBER_VERSION),
-                new MemberUsage("Y", START.plusDays(1), START, MEMBER_VERSION),
-                new MemberUsage("N", START.plusDays(1), START.minusMonths(1), MEMBER_VERSION),
-                new MemberUsage("N", START.plusDays(1), START, "stale"),
-                new MemberUsage("N", null, START, MEMBER_VERSION))) {
-            assertThatThrownBy(() -> write.changeMemberUsage(grant(), "1", request)).isInstanceOf(ApiException.class);
+    void invalidAndOverlappingMembershipPeriodsAreRejectedBeforeWriting() {
+        var write = memberWriter("20261210");
+        for (var input : List.of(period(START, START, true), period(START, START.minusDays(1), false),
+                period(null, START, false), period(START, null, false))) {
+            assertThatThrownBy(() -> write.saveMember(grant(), "1", input)).isInstanceOf(ApiException.class);
         }
-        memberWriter("N", "20261210");
         when(mapper.countMembershipOverlap(anyMap())).thenReturn(1);
-        assertThatThrownBy(() -> write.changeMemberUsage(grant(), "1",
-                new MemberUsage("Y", START.plusDays(21), START, MEMBER_VERSION))).isInstanceOf(ApiException.class);
+        assertThatThrownBy(() -> write.saveMember(grant(), "1", period(START.plusDays(1), START.plusDays(20), true)))
+                .isInstanceOf(ApiException.class).hasMessageContaining("겹칩니다");
         verify(mapper, never()).updateMembershipEnd(anyMap());
+        verify(mapper, never()).updateMember(anyMap());
         verify(mapper, never()).insertMember(anyMap());
     }
 

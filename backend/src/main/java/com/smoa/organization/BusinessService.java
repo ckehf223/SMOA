@@ -128,7 +128,6 @@ public class BusinessService {
         memberCodes.stream().filter(row -> "PS02".equals(text(row, "groupCode")))
                 .forEach(row -> classLabels.put(text(row, "code"), text(row, "name")));
         String search = Objects.toString(optional(filters.q(), 120), "").toLowerCase(Locale.ROOT);
-        String use = optional(filters.use(), 1);
         var query = query(grant, filters);
         query.put("rosterSort", hasRosterSort());
         String region = optional(regionFilter, 60);
@@ -136,18 +135,15 @@ public class BusinessService {
             throw ApiException.forbidden("OUT_OF_SCOPE", "접근할 수 없는 지역입니다.");
         }
         query.put("regionFilter", region);
-        if (asOf != null) {
-            query.put("memberAsOf", asOf.format(ROSTER_DATE));
-            query.put("strictRosterDate", "Y".equals(use));
-        }
+        if (asOf != null) query.put("memberAsOf", asOf.format(ROSTER_DATE));
+        query.put("strictRosterDate", true);
         var members = mapper.selectOrganizationMembers(query).stream()
-                .filter(row -> use == null || use.equals(text(row, "useInd")))
                 .filter(row -> search.isEmpty() || List.of("name", "code", "className", "districtName").stream()
                         .anyMatch(field -> text(row, field).toLowerCase(Locale.ROOT).contains(search))
                         || classLabels.getOrDefault(text(row, "className"), "").toLowerCase(Locale.ROOT).contains(search))
                 .map(row -> {
                     var member = new LinkedHashMap<>(row);
-                    List.of("storedCode", "nextEffectiveFrom", "memo", "rosterSortNo")
+                    List.of("storedCode", "nextEffectiveFrom", "memo", "rosterSortNo", "status", "useInd")
                             .forEach(member::remove);
                     return member;
                 })

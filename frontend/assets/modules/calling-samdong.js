@@ -78,10 +78,6 @@ export function samdongActions(ctx, row, options) {
         field('구역장', leader), h('div', { class: 'cd-samdong-pair cd-samdong-schedule' }, field('만남일자', day), picker.element),
         h('div', { class:'cd-samdong-pair' }, field('찾기도구', tool), field('원하는 상담사 스타일', style)),
         title,
-        h('small', { text: '새 그룹에 제목·사진 적용 후 만픽 정보 → 상담사 모집문 → 콜링 체크리스트 순서로 게시됩니다.' }),
-        h('small', { text: '특이사항과 상담사 모집 정보가 그룹에 공개됩니다. 연락처는 ' +
-          (defaults.phoneLast4 ? '끝 네 자리(' + defaults.phoneLast4 + ')만 표시합니다.' : '등록된 번호가 없어 빈칸으로 표시합니다.') }),
-        h('small', { text: '콜링자는 해당 차수의 배분 기준입니다. 인도자와 만남 일시(한국 시간)는 원본 기록을 바꾸지 않고 이번 양식에만 반영합니다.' }),
         h('div', { class: 'actions' }, confirm, button('취소', close)));
       clear(actions).append(panel, status);
       panel.scrollIntoView({ block: 'nearest' });
@@ -107,7 +103,6 @@ export function samdongActions(ctx, row, options) {
             text: '삼동이 열기', target: '_blank', rel: 'noopener noreferrer' });
           clear(actions).append(notice('success', '삼동이에 보냈습니다. 텔레그램에서 그룹 만들기를 눌러 주세요.'),
             h('div', { class: 'actions' }, link, button('다시 준비', close)));
-          link.click();
         } catch (error) {
           clear(status).append(notice('error', errorMessage(error)));
           status.scrollIntoView({ block: 'nearest' });
