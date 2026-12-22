@@ -68,7 +68,7 @@ test('the independent route uses its own registered module and page without chan
   assert.equal(MODULES.callingSheet,'/assets/modules/calling-sheet.js');
   const me=fixture();assert.deepEqual(menuTree(me.menus)[0].children.map(item=>item.programId),['callingSheet','callingSheetNotion']);
   const html=await readFile(new URL('../frontend/pages/callingSheetNotion.html',import.meta.url),'utf8');
-  assert.match(html,/data-program-id="callingSheetNotion"/);assert.match(html,/콜링시트\(노션\)/);
+  assert.match(html,/data-program-id="callingSheetNotion"/);assert.match(html,/<h1 class="page-title">콜링시트<\/h1>/);
 });
 
 test('shared records keep per-menu query state independent',()=>{

@@ -35,6 +35,12 @@ public class CallingAssignmentService {
         this.attempts = attempts;
     }
 
+    List<Map<String,Object>> manpik(AccessGrant grant, Map<String,String> params, Map<String,String> selection) {
+        var calls = attempts.getIfAvailable();
+        return calls == null ? sheets.manpik(grant, params, selection)
+                : calls.worksheetRead(() -> sheets.manpik(grant, params, selection));
+    }
+
     private static String teamKey(AccessGrant grant) {
         return "CALLING_TEAM_" + UUID.nameUUIDFromBytes(grant.accountId().getBytes(StandardCharsets.UTF_8));
     }
@@ -48,7 +54,7 @@ public class CallingAssignmentService {
 
     public Map<String,Object> saveDefaults(AccessGrant grant, List<String> ids) {
         if (!grant.canAll(CallingSheetAccess.ASSIGN_PROGRAM, ProgramAction.ACCESS, ProgramAction.READ, ProgramAction.WRITE))
-            throw ApiException.forbidden("ACCESS_DENIED", "콜링 배분하기 쓰기 권한이 필요합니다.");
+            throw ApiException.forbidden("ACCESS_DENIED", "콜링 배분 관리 쓰기 권한이 필요합니다.");
         if (ids == null || ids.size() > 500 || ids.stream().anyMatch(id -> id == null || !id.matches("[a-zA-Z0-9_.-]{1,60}"))
                 || ids.stream().distinct().count() != ids.size())
             throw ApiException.badRequest("INVALID_TEAM", "기본 콜링자 명단을 확인하세요.");
@@ -89,7 +95,7 @@ public class CallingAssignmentService {
     /** The sheet version and all outcome versions must still match the displayed selection. */
     public int save(AccessGrant grant, List<Change> items) {
         if (!grant.canAll(CallingSheetAccess.ASSIGN_PROGRAM, ProgramAction.ACCESS, ProgramAction.READ, ProgramAction.WRITE))
-            throw ApiException.forbidden("ACCESS_DENIED", "콜링 배분하기 쓰기 권한이 필요합니다.");
+            throw ApiException.forbidden("ACCESS_DENIED", "콜링 배분 관리 쓰기 권한이 필요합니다.");
         if (items == null || items.isEmpty() || items.size() > CallingSheetService.MAX_BATCH)
             throw ApiException.badRequest("INVALID_BATCH", "한 번에 1~100건까지 배분할 수 있습니다.");
         var calls = calls();

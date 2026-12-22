@@ -12,7 +12,7 @@ public class CallingAssignProgramModule implements ProgramModule {
     public static final String PROGRAM_ID = "callingAssign";
 
     @Override public String id() { return PROGRAM_ID; }
-    @Override public String title() { return "콜링 배분하기"; }
+    @Override public String title() { return "콜링 배분 관리"; }
     @Override public Set<String> defaultProgramIds() { return Set.of(PROGRAM_ID); }
     @Override public Set<String> connectedProgramIds() { return Set.of(PROGRAM_ID); }
     @Override public String frontendScript() { return "/assets/modules/calling-assign.js"; }

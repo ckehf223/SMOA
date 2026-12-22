@@ -6,8 +6,8 @@ import { openMemberPicker } from './member-picker.js';
 import { callingMessage, koreaDay, myTasks } from './calling-distribute-model.js';
 import { openMessageDialog } from './calling-message-dialog.js';
 
-// 콜링 배분(콜링자용): 공용 콜링 계정으로 들어와 자기 이름을 골라 맡은 건을 차례로 처리한다.
-// 배분은 팀장용 "콜링 배분하기" 메뉴에서 한다. 결과는 콜링시트와 같은 기록이며 권한·구역은 이 메뉴의 것만 쓴다.
+// 내 콜링(콜링자용): 공용 콜링 계정으로 들어와 자기 이름을 골라 맡은 건을 차례로 처리한다.
+// 배분은 팀장용 "콜링 배분 관리" 메뉴에서 한다. 결과는 콜링시트와 같은 기록이며 권한·구역은 이 메뉴의 것만 쓴다.
 const SHEET = '/api/programs/callingDistribute';
 const STORE = 'smoa.calling-distribute.v1';
 const PAGE_SIZE = 200;
@@ -27,7 +27,7 @@ function progressBar(pct, wide = false) {
 const hour = () => String(new Date(Date.now() + 9 * 3600_000).getUTCHours()).padStart(2, '0');
 
 export async function mount(ctx) {
-  if (ctx.programId !== 'callingDistribute') throw Error('콜링 배분 메뉴를 다시 열어 주세요.');
+  if (ctx.programId !== 'callingDistribute') throw Error('내 콜링 메뉴를 다시 열어 주세요.');
   if (!document.querySelector('link[href="/assets/css/calling-distribute.css"]'))
     document.head.append(h('link', { rel: 'stylesheet', href: '/assets/css/calling-distribute.css' }));
   const root = ctx.container;
@@ -37,7 +37,7 @@ export async function mount(ctx) {
   try { opts = await ctx.api.get(`${SHEET}/options`); }
   catch (error) {
     clear(root).append(notice('error', error.status === 403
-      ? '콜링 배분 메뉴 권한이 필요합니다.' : errorMessage(error)));
+      ? '내 콜링 메뉴 권한이 필요합니다.' : errorMessage(error)));
     return;
   }
   const resultOptions = await ctx.api.get(`${SHEET}/result-options`).then(v => v.options || []).catch(() => opts.results || []);
@@ -100,7 +100,7 @@ const PER_PAGE = 10;
       } }));
     const box = h('div', { class: 'cd-list-area' });
     host.append(head, tabs, tools, box);
-    if (!canRecord) host.prepend(notice('warn', '이 계정은 콜링 배분 쓰기 권한이 없어 조회만 할 수 있습니다.'));
+    if (!canRecord) host.prepend(notice('warn', '이 계정은 내 콜링 쓰기 권한이 없어 조회만 할 수 있습니다.'));
     let view = 'all';
     let page = 1;
     let tasks = [];

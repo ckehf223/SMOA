@@ -65,7 +65,7 @@ public class CallingSheetAutosaveService {
     public Response save(AccessGrant requestGrant, long id, Input input) {
         if (!CallingSheetAccess.notion(requestGrant)
                 || !requestGrant.canAll(CallingSheetService.PROGRAM_ID, ProgramAction.ACCESS, ProgramAction.READ, ProgramAction.WRITE))
-            throw ApiException.forbidden("ACCESS_DENIED", "콜링시트(노션) 쓰기 권한이 필요합니다.");
+            throw ApiException.forbidden("ACCESS_DENIED", "콜링시트 쓰기 권한이 필요합니다.");
         if (input == null || input.rowVersion() == null || input.rowVersion() < 1
                 || input.fields().keySet().stream().anyMatch(Set.of("id", "rowVersion", "rounds", "attempts")::contains)
                 || input.fields().isEmpty() && input.rounds().isEmpty() && input.attempts().isEmpty()

@@ -306,7 +306,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
     public Map<String,Object> correctCallerResult(AccessGrant requestGrant, CallerCorrection input) {
         var grant = requestGrant.restrictedTo(CallingSheetAccess.DISTRIBUTE_PROGRAM, ProgramAction.READ);
         if (!canWrite(grant) || !grant.canAll(CallingSheetAccess.DISTRIBUTE_PROGRAM, ProgramAction.ACCESS, ProgramAction.READ, ProgramAction.WRITE))
-            throw ApiException.forbidden("ACCESS_DENIED", "콜링 배분 쓰기 권한이 필요합니다.");
+            throw ApiException.forbidden("ACCESS_DENIED", "내 콜링 쓰기 권한이 필요합니다.");
         if (input == null || input.id() == null || input.id() < 1 || input.roundCode() == null || !input.roundCode().matches("[1-5]")
                 || input.callingId() == null || input.callingVersion() == null
                 || !("edit".equals(input.action()) || "reset".equals(input.action())))
@@ -381,7 +381,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
     public void clearCancelledResults(AccessGrant requestGrant, SheetRow sheet, List<String> codes) {
         var grant = requestGrant.restrictedTo("callingManage", ProgramAction.WRITE);
         if (!canWrite(grant) || !grant.canAll(CallingSheetAccess.ASSIGN_PROGRAM, ProgramAction.ACCESS, ProgramAction.READ, ProgramAction.WRITE))
-            throw ApiException.forbidden("ACCESS_DENIED", "콜링 배분하기 쓰기 권한이 필요합니다.");
+            throw ApiException.forbidden("ACCESS_DENIED", "콜링 배분 관리 쓰기 권한이 필요합니다.");
         if (sheet.rounds().stream().anyMatch(r -> codes.contains(r.code()))) throw stale();
         var scope = enforcer.effectiveScope(grant);
         var history = rows(scope, sheet);

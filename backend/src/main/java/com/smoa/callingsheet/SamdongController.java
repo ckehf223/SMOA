@@ -66,7 +66,7 @@ class SamdongController {
     }
 
     @PostMapping({"/api/programs/{program:callingAssign|callingDistribute}/samdong/{id}",
-            "/api/programs/{program:callingSheet|callingSheetNotion|callingAssign}/export/samdong/{id}"})
+            "/api/programs/{program:callingAssign}/export/samdong/{id}"})
     ResponseEntity<?> prepare(@PathVariable String program, @PathVariable long id, @RequestBody Input input,
             HttpServletRequest request) {
         var current = CurrentAccount.require();

@@ -301,7 +301,7 @@ function markLocation(item) {
   group.hidden = false;
   document.getElementById('crumb-separator').hidden = false;
   document.getElementById('crumb').textContent = item.name;
-  document.title = 'SMOA';
+  document.title = item.name + ' · SMOA';
 }
 
 async function refreshMenus() {
@@ -373,6 +373,8 @@ async function openProgram(programId, retry = false) {
     const html = await response.text();
     if (!isCurrent()) return;
     const doc = new DOMParser().parseFromString(html, 'text/html'); // 가져온 화면 조각을 문서에 표시한다
+    const title = doc.querySelector('.program-page .page-head .page-title');
+    if (title) title.textContent = item.name;
     clear(mainEl);
     for (const node of Array.from(doc.body.childNodes)) mainEl.append(document.importNode(node, true));
     const body = mainEl.querySelector('.program-body');

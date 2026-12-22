@@ -60,7 +60,7 @@ test('each sheet loads options through its own permission route and a denial nev
     await assert.rejects(mountSheet(ctx,{notion:programId==='callingSheetNotion'}),error=>error===denied);
     assert.deepEqual(calls,[`/api/programs/${programId}/options`,'/api/auth/calendar']);
   }
-  await assert.rejects(mountNotion({programId:'callingSheet'}),/노션/);
+  await assert.rejects(mountNotion({programId:'callingSheet'}),/콜링시트 메뉴/);
 });
 
 test('column value reads follow the selected program, including when the server refuses the request',async()=>{

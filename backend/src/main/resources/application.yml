@@ -204,7 +204,7 @@ smoa:
       module: callingSheetNotion
       sort-order: 116
     - program-id: callingAssign
-      name: "콜링 배분하기"
+      name: "콜링 배분 관리"
       group: "콜링 / 콜링 업무"
       category: BUSINESS
       actions: [read, write, export]
@@ -212,7 +212,7 @@ smoa:
       module: callingAssign
       sort-order: 117
     - program-id: callingDistribute
-      name: "콜링 배분"
+      name: "내 콜링"
       group: "콜링 / 콜링 업무"
       category: BUSINESS
       actions: [read, write]

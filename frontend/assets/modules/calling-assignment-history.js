@@ -34,7 +34,7 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
   const exportButton = button('만픽 추출', () => exportVisible(), 'btn small primary');
   exportButton.hidden = true;
   root.append(h('header', { class: 'ca-row' }, h('span', { class: 'ca-title' },
-    h('strong', { text: '콜링 배분 내역' }),
+    h('strong', { text: '배분 내역' }),
     h('small', { text: '배분일·변경일로 조회합니다. 배분 취소 시 해당 차수의 결과도 삭제됩니다.' })),
     canExport ? exportButton : null), message, body);
   function exportable(x) { return x.state === 'done' && x.row.manpikRound === x.round.code; }

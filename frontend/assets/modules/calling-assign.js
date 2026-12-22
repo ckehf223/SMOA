@@ -7,7 +7,7 @@ import {
 import { mountAssignmentHistory } from './calling-assignment-history.js';
 import { openMessageDialog } from './calling-message-dialog.js';
 
-// 콜링 배분하기(팀장): 콜링시트와 같은 보기·필터 화면에서 배분할 대상을 체크한 뒤,
+// 콜링 배분 관리(팀장): 콜링시트와 같은 보기·필터 화면에서 배분할 대상을 체크한 뒤,
 // 오늘 참여하는 콜링자에게 나눠 차수 담당으로 확정한다. 권한·구역은 이 메뉴의 것만 쓴다.
 const BASE = '/api/programs/callingAssign';
 const STORE = 'smoa.calling-assign.v1';
@@ -24,7 +24,7 @@ function progressBar(pct) {
 }
 
 export async function mount(ctx) {
-  if (ctx.programId !== 'callingAssign') throw Error('콜링 배분하기 메뉴를 다시 열어 주세요.');
+  if (ctx.programId !== 'callingAssign') throw Error('콜링 배분 관리 메뉴를 다시 열어 주세요.');
   for (const href of ['/assets/css/calling-sheet.css', '/assets/css/calling-sheet-notion.css', '/assets/css/calling-distribute.css'])
     if (!document.querySelector(`link[href="${href}"]`)) document.head.append(h('link', { rel: 'stylesheet', href }));
   const root = ctx.container;
@@ -32,10 +32,10 @@ export async function mount(ctx) {
   const bar = h('section', { class: 'ca-bar panel', 'aria-label': '배분' });
   const sheetHost = h('div', { class: 'ca-sheet' });
   const selectionBar = h('div', { class: 'ca-selection', role: 'region', 'aria-label': '선택한 대상', hidden: true });
-  const assignmentTab = btn('콜링 배분', () => changeTab(false));
-  const historyTab = btn('콜링 배분 내역', () => changeTab(true));
-  const historyHost = h('section', { class: 'ca-history panel', hidden: true, 'aria-label': '콜링 배분 내역' });
-  const tabs = h('nav', { class: 'ca-tabs', 'aria-label': '콜링 배분 화면' }, assignmentTab, historyTab);
+  const assignmentTab = btn('배분하기', () => changeTab(false));
+  const historyTab = btn('배분 내역', () => changeTab(true));
+  const historyHost = h('section', { class: 'ca-history panel', hidden: true, 'aria-label': '배분 내역' });
+  const tabs = h('nav', { class: 'ca-tabs', 'aria-label': '콜링 배분 관리' }, assignmentTab, historyTab);
   historyTab.disabled = true;
   assignmentTab.setAttribute('aria-current', 'page');
   root.append(tabs, bar, historyHost, sheetHost, selectionBar);
@@ -43,7 +43,7 @@ export async function mount(ctx) {
   let opts;
   try { opts = await ctx.api.get(`${BASE}/options`); }
   catch (error) {
-    clear(root).append(notice('error', error.status === 403 ? '콜링 배분하기 메뉴 권한이 필요합니다.' : errorMessage(error)));
+    clear(root).append(notice('error', error.status === 403 ? '콜링 배분 관리 메뉴 권한이 필요합니다.' : errorMessage(error)));
     return;
   }
   const districtNames = new Map((opts.districts || []).map(d => [`${d.regionCode}|${d.districtCode}`, d.name]));
@@ -158,7 +158,7 @@ export async function mount(ctx) {
           h('button', { type: 'button', class: 'btn primary', disabled: !ready, onclick: openAssign,
             text: picked.size ? `선택한 ${picked.size}건 배분` : '표에서 대상을 체크하세요' }))),
       chips,
-      ...(canAssign ? [] : [notice('warn', '이 계정은 콜링 배분하기 쓰기 권한이 없어 조회만 할 수 있습니다.')]));
+      ...(canAssign ? [] : [notice('warn', '이 계정은 콜링 배분 관리 쓰기 권한이 없어 조회만 할 수 있습니다.')]));
     // 노션처럼 행을 고르면 아래에 선택 막대가 떠서 바로 배분할 수 있다.
     clear(selectionBar).append(h('span', { class: 'ca-selection-count' }, h('strong', { text: `${picked.size}명` }), ' 선택됨'),
       h('button', { type: 'button', class: 'ca-selection-action', text: '배분 미리보기', disabled: !ready, onclick: openAssign }),

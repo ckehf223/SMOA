@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -19,7 +20,7 @@ import com.smoa.security.CurrentAccount;
 import jakarta.servlet.http.HttpServletRequest;
 
 @RestController
-@RequestMapping("/api/programs/callingAssign/assignments")
+@RequestMapping("/api/programs/callingAssign")
 public class CallingAssignmentController {
     public record Batch(List<CallingAssignmentService.Change> items) {}
     private final CallingAssignmentService service;
@@ -28,29 +29,37 @@ public class CallingAssignmentController {
         this.service = service;
     }
 
+    @RequestMapping(value = "/export/manpik", method = {RequestMethod.GET, RequestMethod.POST})
+    public ResponseEntity<List<Map<String,Object>>> manpik(@RequestParam Map<String,String> params,
+            @RequestBody(required = false) Map<String,String> selection, HttpServletRequest request) {
+        var grant = CallingSheetAccess.forRequest(CurrentAccount.require(), request)
+                .restrictedTo(CallingSheetService.PROGRAM_ID, ProgramAction.READ);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.manpik(grant, params, selection));
+    }
+
     public record Team(List<String> ids) {}
 
-    @GetMapping("/defaults")
+    @GetMapping("/assignments/defaults")
     public ResponseEntity<Map<String,Object>> defaults(HttpServletRequest request) {
         var grant = CallingSheetAccess.forRequest(CurrentAccount.require(), request);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.defaults(grant));
     }
 
-    @PutMapping("/defaults")
+    @PutMapping("/assignments/defaults")
     public Map<String,Object> defaults(@RequestBody Team team, HttpServletRequest request) {
         var grant = CallingSheetAccess.forRequest(CurrentAccount.require(), request)
                 .restrictedTo(CallingSheetAccess.ASSIGN_PROGRAM, ProgramAction.READ);
         return service.saveDefaults(grant, team.ids());
     }
 
-    @GetMapping
+    @GetMapping("/assignments")
     public ResponseEntity<Map<String,Object>> history(@RequestParam String assignedFrom, @RequestParam String assignedTo,
             @RequestParam(defaultValue = "1") int page, HttpServletRequest request) {
         var grant = CallingSheetAccess.forRequest(CurrentAccount.require(), request);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.history(grant, assignedFrom, assignedTo, page));
     }
 
-    @PostMapping
+    @PostMapping("/assignments")
     public Map<String,Integer> save(@RequestBody Batch body, HttpServletRequest request) {
         var grant = CallingSheetAccess.forRequest(CurrentAccount.require(), request)
                 .restrictedTo(CallingSheetAccess.ASSIGN_PROGRAM, ProgramAction.READ);

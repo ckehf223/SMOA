@@ -80,7 +80,7 @@ public class CallingNotionPreferencesService {
     private static void require(AccessGrant grant,boolean write) {
         if(grant==null||!grant.canAll(CallingSheetAccess.NOTION_PROGRAM,ProgramAction.ACCESS,ProgramAction.READ)
                 ||write&&!grant.can(CallingSheetAccess.NOTION_PROGRAM,ProgramAction.WRITE))
-            throw ApiException.forbidden("ACCESS_DENIED","콜링시트(노션) 조회 또는 편집 권한이 필요합니다.");
+            throw ApiException.forbidden("ACCESS_DENIED","콜링시트 조회 또는 편집 권한이 필요합니다.");
     }
 
     private static ArrayNode options(JsonNode node) {

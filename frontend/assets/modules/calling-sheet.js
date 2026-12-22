@@ -1,4 +1,3 @@
-import { showManpik } from './calling-manpik.js';
 import { clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { calendarPeriod } from './report-view.js';
@@ -419,12 +418,7 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
     if (autosave?.pending && !await finishEdits()) return;
     await ctx.api.download(`${BASE}/export/items.xlsx?${parameters(applied)}`, '콜링시트.xlsx');
   })) : null;
-  const exportManpik = exportResults && opts.roundResultsEnabled ? button('만픽 추출', () => guarded(async () => {
-    if (autosave?.pending && !await finishEdits()) return;
-    if (!autosave && drafts.size) return ctx.toast('변경 내용을 먼저 저장하세요.', 'warn');
-    await showManpik({ ctx, root, query: parameters(applied), day: today });
-  })) : null;
-  const exportControls = exportResults ? h('div', { class: 'row calling-sheet-exports' }, exportManpik, exportResults) : null;
+  const exportControls = exportResults ? h('div', { class: 'row calling-sheet-exports' }, exportResults) : null;
   const filters = h('form', { class: 'panel calling-sheet-filters', novalidate: true,
     onsubmit: (event) => { event.preventDefault(); apply(); } },
     h('div', { class: 'calling-sheet-basic-fields',id:filterBasicsId }, basicFields.map(([label, key]) => field(label, controls[key])), assigneeField),

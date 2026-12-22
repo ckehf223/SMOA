@@ -31,7 +31,7 @@ public final class CallingSheetAccess {
         // selected by the security filter (including export and write helpers).
         var bound = grant.forProgram(target.programId(), target.action());
         if (CallingSheetService.PROGRAM_ID.equals(target.programId())) return bound;
-        // 콜링 배분하기: 콜링시트(노션)와 같은 화면을 이 메뉴의 권한·구역만으로 쓴다.
+        // 콜링 배분 관리: 콜링시트(노션)와 같은 화면을 이 메뉴의 권한·구역만으로 쓴다.
         // 차수 결과 저장도 이 메뉴 권한으로 하도록 콜링 관리 권한까지 이 요청 안에서만 대체한다.
         if (ASSIGN_PROGRAM.equals(target.programId()))
             return substitute(bound, ASSIGN_PROGRAM, CallingSheetService.PROGRAM_ID, NOTION_PROGRAM, MANAGE_PROGRAM);
@@ -51,7 +51,7 @@ public final class CallingSheetAccess {
     }
 
     /**
-     * 콜링 배분 메뉴 요청: 그 메뉴의 권한·구역만으로 시트 조회, 차수 담당, 차수 결과 저장을 하도록
+     * 내 콜링 메뉴 요청: 그 메뉴의 권한·구역만으로 시트 조회, 차수 담당, 차수 결과 저장을 하도록
      * 이 요청 안에서만 콜링시트·콜링 관리 권한을 배분 메뉴 권한으로 대체한다(합치지 않는다).
      * 허용 경로는 {@link CallingDistributeController} 가 정하며 내보내기는 없다.
      */
@@ -59,7 +59,7 @@ public final class CallingSheetAccess {
         var target = ProgramAuthorizationManagers.programRequest(request);
         if (target == null || !DISTRIBUTE_PROGRAM.equals(target.programId()) || target.action() == ProgramAction.EXPORT
                 || !grant.canAll(DISTRIBUTE_PROGRAM, ProgramAction.ACCESS, ProgramAction.READ, target.action())) {
-            throw ApiException.forbidden("ACCESS_DENIED", "콜링 배분 메뉴의 권한이 필요합니다.");
+            throw ApiException.forbidden("ACCESS_DENIED", "내 콜링 메뉴의 권한이 필요합니다.");
         }
         return substitute(grant.forProgram(DISTRIBUTE_PROGRAM, target.action()), DISTRIBUTE_PROGRAM,
                 CallingSheetService.PROGRAM_ID, NOTION_PROGRAM, MANAGE_PROGRAM);

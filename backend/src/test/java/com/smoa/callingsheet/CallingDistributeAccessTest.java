@@ -22,7 +22,7 @@ import com.smoa.permission.DistrictKey;
 import com.smoa.support.ApiTestBase;
 import com.smoa.support.TestClient;
 
-/** 콜링 배분(콜링자)·콜링 배분하기(팀장) 메뉴는 각자의 권한만으로 동작하고, 서로와 콜링시트의 API는 열지 않는다. */
+/** 내 콜링(콜링자)·콜링 배분 관리(팀장) 메뉴는 각자의 권한만으로 동작하고, 서로와 콜링시트의 API는 열지 않는다. */
 @ActiveProfiles({"local-memory", "calling-round-preview"})
 class CallingDistributeAccessTest extends ApiTestBase {
     @Autowired CallingSheetRepository repository;
@@ -51,6 +51,17 @@ class CallingDistributeAccessTest extends ApiTestBase {
                 "rounds", List.of(Map.of("code", "1", "callerEmployeeId", "E-VIRT-1")))));
     }
 
+    @Test void sheetsKeepExcelButHaveNoManpikOrSamdongRoutes() throws Exception {
+        var admin = loggedInAdmin();
+        for (var sheet : List.of(NOTION, "/api/programs/callingSheet")) {
+            admin.get(sheet + "/export/items.xlsx?q=" + tag).andExpect(status().isOk());
+            admin.get(sheet + "/export/manpik").andExpect(status().isNotFound());
+            admin.post(sheet + "/export/manpik", Map.of()).andExpect(status().isNotFound());
+            admin.post(sheet + "/export/samdong/1", Map.of("action", "defaults", "rowVersion", 1))
+                    .andExpect(status().isNotFound());
+        }
+    }
+
     @Test void callerMenuWritePermissionAloneRecordsResultsWithinItsDistricts() throws Exception {
         var admin = loggedInAdmin();
         var caller = loggedIn(createAccount(createPackage("가상 콜링팀", perms("callingDistribute", rw()), org("R1", "D1"))));
@@ -58,7 +69,8 @@ class CallingDistributeAccessTest extends ApiTestBase {
         create(admin, "가상 다른 구역", "R2");
 
         caller.get("/api/auth/me").andExpect(jsonPath("$.menus.length()").value(1))
-                .andExpect(jsonPath("$.menus[0].programId").value("callingDistribute"));
+                .andExpect(jsonPath("$.menus[0].programId").value("callingDistribute"))
+                .andExpect(jsonPath("$.menus[0].name").value("내 콜링"));
         caller.get("/pages/callingDistribute.html").andExpect(status().isOk());
         caller.get(BASE + "/options").andExpect(status().isOk()).andExpect(jsonPath("$.canRecordAttempts").value(true));
         for (String path : List.of("/result-options", "/members?limit=5")) caller.get(BASE + path).andExpect(status().isOk());
@@ -181,7 +193,8 @@ class CallingDistributeAccessTest extends ApiTestBase {
         var mine = create(admin, "가상 팀장 대상", "R1");
         create(admin, "가상 팀장 다른 구역", "R2");
         lead.get("/api/auth/me").andExpect(jsonPath("$.menus.length()").value(1))
-                .andExpect(jsonPath("$.menus[0].programId").value("callingAssign"));
+                .andExpect(jsonPath("$.menus[0].programId").value("callingAssign"))
+                .andExpect(jsonPath("$.menus[0].name").value("콜링 배분 관리"));
         lead.get("/pages/callingAssign.html").andExpect(status().isOk());
         lead.get(ASSIGN + "/options").andExpect(jsonPath("$.canWrite").value(true))
                 .andExpect(jsonPath("$.canRecordAttempts").value(true));
