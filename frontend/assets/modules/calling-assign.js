@@ -2,7 +2,7 @@ import { clear, errorMessage, h, notice, select, toast } from '../js/ui.js';
 import { mount as mountSheet } from './calling-sheet.js';
 import { openMemberPicker } from './member-picker.js';
 import {
-  assignmentChange, previousNotes, callingMessage, candidatePriority, assignmentBatches, classifyCandidate, countByPerson, distribute, koreaDay, assignmentEntries, teamStatus,
+  assignmentChange, previousNotes, callingMessage, candidatePriority, assignmentBatches, classifyCandidate, countByPerson, distribute, koreaDay, assignmentEntries, assignmentProgress, teamStatus,
 } from './calling-distribute-model.js';
 import { mountAssignmentHistory } from './calling-assignment-history.js';
 import { openMessageDialog } from './calling-message-dialog.js';
@@ -111,11 +111,10 @@ export async function mount(ctx) {
     return teamStatus(people, people.length ? await entries(from, today) : []);
   }
   // 콜링자별 배분 문자(인도자/대상자). 해당 기간에 배분된 건 전체.
-  function teamMessages(people, byPerson) {
-    return people.map(person => {
-      const s = byPerson.get(person.id);
-      const list = s ? [...s.pending, ...s.done].sort((a, b) => String(a.row.foundDate || '').localeCompare(String(b.row.foundDate || ''))) : [];
-      return { name: person.name, text: list.length ? callingMessage({ callerName: person.name, entries: list.map(x => ({ roundCode: x.task.roundCode,
+  function teamMessages(byPerson) {
+    return [...byPerson.values()].map(({ name, pending, done }) => {
+      const list = [...pending, ...done].sort((a, b) => String(a.row.foundDate || '').localeCompare(String(b.row.foundDate || '')));
+      return { name, text: list.length ? callingMessage({ callerName: name, entries: list.map(x => ({ roundCode: x.task.roundCode,
         district: districtName(x.row), introducer: x.row.introducerName, target: x.row.targetName })) }) : '' };
     }).filter(m => m.text);
   }
@@ -309,7 +308,7 @@ export async function mount(ctx) {
         dialog.close();
         // 배분한 콜링자에게 보낼 문자: 오늘 배분된 건 전체를 콜링자별로 묶는다.
         const got = [...new Set(state.preview.assignments.values())].map(id => people.get(id)).filter(Boolean);
-        loadTeamStatus(got, today).then(byPerson => openMessageDialog(root, { title: '배분 문자', day: today, messages: teamMessages(got, byPerson) }))
+        loadTeamStatus(got, today).then(byPerson => openMessageDialog(root, { title: '배분 문자', day: today, messages: teamMessages(byPerson) }))
           .catch(error => toast(`배분 문자를 만들지 못했습니다. 진행 현황에서 다시 만들 수 있습니다. ${errorMessage(error)}`, 'error'));
       } catch (error) {
         const message = error.status === 409 ? '다른 사람이 그 사이 일부 행을 바꿨습니다. 다시 열어 확인해 주세요.' : errorMessage(error);
@@ -331,43 +330,50 @@ export async function mount(ctx) {
 
   // ---------------- 진행 현황 ----------------
   function openProgress() {
-    const people = team();
-    const period = select([['0', '오늘 배분'], ['2', '최근 3일'], ['6', '최근 7일']], read(STORE).progressDays || '0');
+    const period = select([['0', '오늘 배분'], ['2', '최근 3일'], ['6', '최근 7일']], '0');
     const box = h('div');
-    const dialog = h('dialog', { class: 'panel cd-dialog ca-dialog', onclose: () => dialog.remove() },
+    let generation = 0;
+    let byPerson = new Map();
+    const messages = btn('배분 문자', () => openMessageDialog(root, {
+      title: '배분 문자', day: today, messages: teamMessages(byPerson),
+    }));
+    const dialog = h('dialog', { class: 'panel cd-dialog ca-dialog', 'aria-label': '진행 현황', onclose: () => dialog.remove() },
       h('header', { class: 'cd-dialog-head' }, h('h3', { text: '진행 현황' }), btn('닫기', () => dialog.close(), 'btn small cd-close')),
       h('div', { class: 'cd-filters' }, h('label', { class: 'field' }, h('span', { class: 'field-label', text: '기간' }), period),
-        btn('새로고침', () => render(), 'btn'), btn('배분 문자', () => lastByPerson
-          ? openMessageDialog(root, { title: '배분 문자', day: today, messages: teamMessages(people, lastByPerson) })
-          : toast('현황을 불러온 뒤 다시 눌러 주세요.', 'error'), 'btn')), box);
-    let lastByPerson = null;
+        btn('새로고침', render), messages), box);
     root.append(dialog);
     dialog.showModal();
-    period.onchange = () => { try { localStorage.setItem(STORE, JSON.stringify({ progressDays: period.value })); } catch {} render(); };
+    period.onchange = render;
     async function render() {
-      if (!people.length) { clear(box).append(notice('info', '오늘 참여하는 콜링자를 먼저 추가하세요.')); return; }
+      const token = ++generation;
+      messages.disabled = true;
       clear(box).append(notice('info', '현황을 불러오는 중입니다.'));
-      let byPerson;
-      try { byPerson = await loadTeamStatus(people, koreaDay(new Date(today), -Number(period.value))); }
-      catch (error) { clear(box).append(notice('error', errorMessage(error))); return; }
-      lastByPerson = byPerson;
+      try {
+        const items = await entries(koreaDay(new Date(today), -Number(period.value)), today);
+        if (token !== generation || !dialog.open) return;
+        byPerson = assignmentProgress(items);
+      } catch (error) {
+        if (token === generation && dialog.open) clear(box).append(notice('error', errorMessage(error)));
+        return;
+      }
       let total = 0, done = 0;
-      for (const s of byPerson.values()) { total += s.pending.length + s.done.length; done += s.done.length; }
+      for (const s of byPerson.values()) { total += s.count; done += s.done.length; }
+      messages.disabled = !total;
       const rate = total ? Math.round(done * 100 / total) : 0;
       clear(box).append(h('div', { class: 'cd-kpis' },
         h('div', {}, h('small', { text: '배분' }), h('strong', { text: total })),
         h('div', {}, h('small', { text: '완료' }), h('strong', { text: done })),
         h('div', {}, h('small', { text: '남음' }), h('strong', { text: total - done })),
         h('div', {}, h('small', { text: '진행률' }), h('strong', { text: `${rate}%` }))));
-      for (const person of people) {
-        const s = byPerson.get(person.id);
-        const count = s.pending.length + s.done.length;
-        const pct = count ? Math.round(s.done.length * 100 / count) : 0;
+      if (!total) box.append(notice('info', '선택한 기간에 배분된 건이 없습니다.'));
+      for (const s of byPerson.values()) {
+        const pct = Math.round(s.done.length * 100 / s.count);
         const pick = new Set();
-        const moveTo = select([['', '선택한 건을…'], ['__remove', '담당 회수(비우기)'], ...people.filter(p => p.id !== person.id).map(p => [p.id, `${p.name}에게 이관`])], '');
+        const recipients = team().filter(p => p.id !== s.employeeId);
+        const moveTo = select([['', '선택한 건을…'], ['__remove', '담당 회수(비우기)'], ...recipients.map(p => [p.id, `${p.name}에게 이관`])], '');
         const apply = btn('적용', async () => {
           if (!pick.size || !moveTo.value) return toast('옮길 건과 대상을 고르세요.', 'error');
-          const target = people.find(p => p.id === moveTo.value);
+          const target = recipients.find(p => p.id === moveTo.value);
           const changes = s.pending.filter(x => pick.has(x.row.id)).map(x =>
             assignmentChange(x.row, x.task.roundCode, target?.id));
           if (!window.confirm(`${changes.length}건을 ${target ? `${target.name}에게 이관` : '회수'}할까요? 완료한 건은 그대로 둡니다.`)) return;
@@ -376,13 +382,14 @@ export async function mount(ctx) {
         }, 'btn small');
         apply.disabled = !canAssign;
         box.append(h('details', { class: 'cd-progress panel' },
-          h('summary', {}, h('strong', { text: person.name }), progressBar(pct),
-            h('span', { class: 'cd-progress-num', text: `${s.done.length}/${count} · 남은 ${s.pending.length}` })),
+          h('summary', {}, h('strong', { text: s.name }), progressBar(pct),
+            h('span', { class: 'cd-progress-num', text: `${s.done.length}/${s.count} · 남은 ${s.pending.length}` })),
           s.pending.length && canAssign ? h('div', { class: 'cd-move' }, moveTo, apply) : null,
           h('ul', { class: 'cd-rows' }, [...s.pending, ...s.done].map(x => h('li', { class: 'cd-row' + (x.task.done ? ' is-done' : '') },
             h('label', { class: 'cd-row-main' },
               x.task.done ? h('span', { class: 'cd-tag cd-tag-done', text: '완료' })
-                : h('input', { type: 'checkbox', onchange: e => e.target.checked ? pick.add(x.row.id) : pick.delete(x.row.id) }),
+                : canAssign ? h('input', { type: 'checkbox', onchange: e => e.target.checked ? pick.add(x.row.id) : pick.delete(x.row.id) })
+                  : h('span', { class: 'cd-tag', text: '미완료' }),
               h('span', { class: 'cd-row-text' }, h('strong', { text: x.row.targetName }),
                 h('small', { text: `${label(x.task.roundCode)} · ${districtName(x.row)}${x.task.result ? ` · ${x.task.result.result}` : x.row.callResult ? ` · 이전 결과 ${x.row.callResult}` : ''}` }))))))));
       }

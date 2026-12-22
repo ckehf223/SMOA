@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  assignmentBatches, assignmentChange, assignmentEntries, teamStatus, previousNotes, candidatePriority, chunk, classifyCandidate, countByPerson, distribute, isFinalResult, koreaDay, myTask, myTasks, roundDone,
+  assignmentBatches, assignmentChange, assignmentEntries, assignmentProgress, teamStatus, previousNotes, candidatePriority, chunk, classifyCandidate, countByPerson, distribute, isFinalResult, koreaDay, myTask, myTasks, roundDone,
 } from '../frontend/assets/modules/calling-distribute-model.js';
 
 const round = (code, name, id) => ({ code, callerName: name, callerEmployeeId: id });
@@ -155,6 +155,45 @@ test('오늘 배분은 차수별 완료·미완료를 합산하고 어제와 변
   assert.equal(status.get('1').done.length,1);
   assert.equal(status.get('1').pending.length,1);
   assert.equal(status.get('2').count,0);
+});
+
+test('진행 현황은 선택 명단이 비거나 일부만 있어도 해당 기간의 모든 유효 차수를 집계한다', () => {
+  const day = '2026-12-22', assignedAt = '2026-12-21T15:00:00Z';
+  const rows = [
+    { id: 'a', rounds: [{ ...round('1','가','1'), assignedAt }, { ...round('2','나','2'), assignedAt }],
+      roundResults: { 1: { result: '부재' } } },
+    { id: 'b', rounds: [{ ...round('1','가','1'), assignedAt: '2026-12-21T14:59:59Z' },
+      { ...round('2','기존담당',null), assignedAt: '2026-12-22T14:59:59Z' }], roundMigrated: { 2: '거절' } },
+    { id: 'c', rounds: [{ ...round('1','나','2'), assignedAt: '2026-12-22T15:00:00Z' }],
+      archived: [{ ...round('1','다','3'), assignedAt, endedAt: assignedAt, nextCaller: '나' },
+        { ...round('2','라','4'), assignedAt, endedAt: assignedAt }] }
+  ];
+  const entries = assignmentEntries(rows, day, day);
+  assert.equal(teamStatus([], entries).size, 0);
+  const partial = teamStatus([{id:'1',name:'가'},{id:'3',name:'다'}], entries);
+  assert.equal(partial.get('1').count, 1);
+  assert.equal(partial.get('3').count, 0);
+  const progress = assignmentProgress(entries);
+  assert.equal(progress.size, 3);
+  assert.equal(progress.get('1').done[0].task.roundCode, '1');
+  assert.equal(progress.get('2').pending[0].task.roundCode, '2');
+  assert.equal(progress.get('name:기존담당').done[0].task.result.result, '거절');
+  assert.equal([...progress.values()].reduce((n,g)=>n+g.count,0), 3);
+  assert.equal(assignmentProgress(entries.filter(e=>e.round.endedAt)).size, 0);
+  assert.equal(assignmentProgress(assignmentEntries(rows, '2026-12-20', day)).get('1').count, 2);
+});
+
+test('진행 현황은 동명이인과 이름만 저장된 건을 구분하고 계정만 연결된 배분도 포함한다', () => {
+  const day = '2026-12-22', assignedAt = '2026-12-22T01:00:00Z';
+  const rows = [round('1','동명','11'), round('1','동명','22'), round('1','동명',null),
+    round('1',' 동명 ',null), { code: '1', callerUserId: 'legacy' }].map((r, i) =>
+      ({id:String(i),rounds:[{...r,assignedAt}]}));
+  const groups = assignmentProgress(assignmentEntries(rows,day,day));
+  assert.equal(groups.size, 4);
+  assert.equal(groups.get('11').count, 1);
+  assert.equal(groups.get('22').count, 1);
+  assert.equal(groups.get('name:동명').count, 2);
+  assert.equal(groups.get('user:legacy').name, '이름 미등록');
 });
 
 test('배분 취소 시 선택한 차수의 통화와 이관 결과만 삭제 요청한다', () => {

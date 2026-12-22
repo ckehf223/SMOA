@@ -8,7 +8,7 @@ const CALLBACK_WORDS = ['재콜', '재통화', '회신'];
 
 const squash = value => String(value ?? '').replace(/\s+/g, '');
 const caller = round => String(round?.callerName ?? '').trim();
-const hasCaller = round => Boolean(caller(round) || round?.callerEmployeeId);
+const hasCaller = round => Boolean(caller(round) || round?.callerEmployeeId || round?.callerUserId);
 
 export function isFinalResult(result) {
   const key = squash(result);
@@ -218,17 +218,39 @@ export function assignmentEntries(rows, from, to) {
   return items.sort((a, b) => b.time.localeCompare(a.time));
 }
 
-// 완료 여부와 관계없이 해당 기간의 유효한 배분을 차수마다 한 번씩 센다.
+function addAssignment(info, { row, round, state, result }) {
+  info.count++;
+  info[state].push({ row, task: { roundCode: round.code, done: state === 'done', result: result ? { result } : null } });
+}
+
+// 진행 현황은 실제 배분에서 담당자를 찾는다. 이름만 남은 건은 동명이인에게 임의로 합치지 않는다.
+export function assignmentProgress(entries) {
+  const groups = new Map();
+  for (const entry of entries) {
+    const { round, state } = entry;
+    if (state !== 'done' && state !== 'pending') continue;
+    const employeeId = String(round.callerEmployeeId ?? '');
+    const name = caller(round);
+    const key = employeeId || (round.callerUserId ? 'user:' + round.callerUserId : 'name:' + name);
+    if (!groups.has(key)) groups.set(key, { employeeId, name, count: 0, pending: [], done: [] });
+    const info = groups.get(key);
+    if (!info.name) info.name = name;
+    addAssignment(info, entry);
+  }
+  for (const info of groups.values()) if (!info.name) info.name = '이름 미등록';
+  return groups;
+}
+
+// 배분 미리보기와 오늘 콜링자별 부하 계산은 선택한 명단을 기준으로 유지한다.
 export function teamStatus(people, entries) {
-  const result = new Map(people.map(p => [p.id, { count: 0, pending: [], done: [] }]));
-  for (const { row, round, state, result: outcome } of entries) {
+  const result = new Map(people.map(p => [p.id, { name: p.name, count: 0, pending: [], done: [] }]));
+  for (const entry of entries) {
+    const { round, state } = entry;
     if (state !== 'done' && state !== 'pending') continue;
     const matches = round.callerEmployeeId ? null : people.filter(p => p.name === round.callerName);
     const id = matches ? (matches.length === 1 ? matches[0].id : null) : String(round.callerEmployeeId);
     const info = result.get(id);
-    if (!info) continue;
-    info.count++;
-    info[state].push({ row, task: { roundCode: round.code, done: state === 'done', result: outcome ? { result: outcome } : null } });
+    if (info) addAssignment(info, entry);
   }
   return result;
 }
