@@ -7,7 +7,7 @@ const button = (text, onclick, className = 'btn') => h('button', { type: 'button
 /** A short work list and one person workspace share the worksheet's draft map. */
 export function createCallingMobile({ root, opts, rounds, districtName, getDraft, draftCount, isSaving, showPopup, narrowScreen,
   getQuery, isFresh, refresh, renderField, renderAssignment, renderManualResult, attempts, saveRow, removeRow,
-  notion=false,saveStatus,getDisplayRow=row=>row }) {
+  notion=false,saveStatus,getDisplayRow=row=>row,rowAction }) {
   let rows = [], dialog, currentId, selectedRound, body, footer, heading, position, previous, next, close;
   const state = row => {
     const value=callingRowState(row,getDraft(row),rounds);
@@ -37,7 +37,8 @@ export function createCallingMobile({ root, opts, rounds, districtName, getDraft
         open.dataset.mobileTargetId = String(row.id);
         open.setAttribute('aria-label', row.targetName + ' 콜링 열기');
         paintRow(open, row);
-        return h('article', { class: 'calling-work-item', role: 'listitem' }, open);
+        return h('article', { class: 'calling-work-item' + (rowAction ? ' has-row-action' : ''), role: 'listitem' },
+          open, rowAction ? rowAction(row) : null);
       }) : h('p', { class: 'calling-work-empty muted', text: emptyText }));
   }
 

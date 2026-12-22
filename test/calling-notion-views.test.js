@@ -1,10 +1,20 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createNotionState, notionColumnsFor, notionViews, notionColor } from '../frontend/assets/modules/calling-notion-views.js';
+import { createNotionState, notionColumnsFor, notionViews, notionColor, withSheetManagement } from '../frontend/assets/modules/calling-notion-views.js';
 import { createColumnFilters } from '../frontend/assets/modules/calling-sheet-filters.js';
 
 const districts = Array.from({ length: 10 }, (_, i) => ['R1\u001fD' + (i + 1), (i + 1) + '구역']);
 const views = notionViews(districts);
+test('콜링시트의 삭제·복구는 휴대폰 기본 표에서 이름과 나란히 보이고 저장한 속성 순서를 바꾸지 않는다', () => {
+  const original = [{key:'callStatus'}, {key:'foundDate'}, {key:'targetName'}];
+  const action = {key:'sheetTrash'};
+  const custom = {columnLayout:original.map(column => column.key)};
+  assert.deepEqual(withSheetManagement({}, original, [action], true), [action,original[2],original[0],original[1]]);
+  assert.deepEqual(withSheetManagement({}, original, [action], false), [action,...original]);
+  assert.deepEqual(withSheetManagement(custom, original, [action], true), [action,...original]);
+  assert.deepEqual(withSheetManagement({}, original, [], true), original);
+  assert.deepEqual(original.map(column => column.key), custom.columnLayout);
+});
 const find = label => views.find(view => view.label === label);
 function matches(label, row) {
   return Object.entries(find(label).columns).every(([key, rule]) =>

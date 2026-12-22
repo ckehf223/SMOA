@@ -70,6 +70,14 @@ function layout(view) {
   return widths;
 }
 
+// 휴대폰 기본 표에서 삭제할 이름을 함께 확인할 수 있게 한다. 저장된 속성 순서는 유지한다.
+export function withSheetManagement(view, columns, management, narrow) {
+  if (!management.length) return columns;
+  const name = columns.find(column => column.key === 'targetName');
+  if (!narrow || view.columnLayout?.length || !name) return [...management, ...columns];
+  return [...management, name, ...columns.filter(column => column !== name)];
+}
+
 export function notionColumnsFor(view, columns) {
   const available = new Map(columns.filter(column => column.key !== 'assignedUserName').map(column => [column.key, column]));
   const withHistory = keys => {

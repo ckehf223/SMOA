@@ -7,7 +7,7 @@ import { createRoundAttempts } from './calling-sheet-attempts.js';
 import { createColumnFilters } from './calling-sheet-filters.js';
 import { openMemberPicker, useMemberPickerStyles } from './member-picker.js';
 import { createCallingMobile } from './calling-sheet-mobile.js';
-import { createNotionState, loadNotionViewLibrary, notionColumnsFor, notionViews, notionColor } from './calling-notion-views.js';
+import { createNotionState, loadNotionViewLibrary, notionColumnsFor, notionViews, notionColor, withSheetManagement } from './calling-notion-views.js';
 import { createNotionToolbar } from './calling-notion-toolbar.js';
 import { createResultOptions, createResultSelect } from './calling-result-select.js';
 import { showCallingPopover } from './calling-popover.js';
@@ -166,6 +166,7 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
   root.classList.toggle('calling-sheet-round-preview', opts.roundResultsEnabled === true);
   const assignmentOnly = opts.assignmentOnly === true;
   const canDelete = opts.canDelete === true || (opts.canDelete == null && opts.canWrite && !assignmentOnly);
+  const sheetTrash = ctx.programId === 'callingSheetNotion' && canDelete;
   const deletionPending = new Set();
   root.classList.toggle('calling-sheet-assignment-mode', assignmentOnly);
   const otherStatuses = [...new Set((opts.statuses || []).map(statusValue))]
@@ -852,7 +853,7 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
   if (notion) {
     notionToolbar = createNotionToolbar({ root, controls, columns: notionColumns, headerFilters, apply, resetFilters,
       chooseMember, clearMember: () => { selectedMember = null; }, getMember: () => selectedMember,
-      views: mainViews, getView: () => activeView, activate, today, calendar, canDelete,
+      views: mainViews, getView: () => activeView, activate, today, calendar, canDelete, sheetTrash,
       viewLibrary: {getViews:()=>mainViews,saveCurrent:saveNotionView,
         get writable(){return viewLibrary.writable;},
         refreshViews:async()=>{await viewLibrary.refresh();refreshNotionViews();},
@@ -876,7 +877,14 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
   if (notion) viewButtons.get(activeView)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (attempts && opts.roundResultsPreview) root.prepend(notice('info', '개발 미리보기 · 가상 데이터 전용입니다. 차수별 결과 입력을 확인할 수 있으며 서버를 종료하면 초기화됩니다.'));
 
-  const management=canDelete?[{key:'management',label:'관리',width:'manage',render:r=>h('button',{type:'button',class:r.deleted?'btn small':'btn small danger',text:r.deleted?'복구':'삭제','aria-label':r.targetName+(r.deleted?' 콜링시트 복구':' 콜링시트 삭제'),onclick:event=>void changeDeletion(r,event.currentTarget)})}]:[];
+  function deletionButton(row, inDetail = false) {
+    const label = row.deleted ? '복구' : '삭제';
+    return h('button', { type: 'button', class: 'btn small sheet-row-trash' + (row.deleted ? '' : ' danger'),
+      text: label, 'aria-label': row.targetName + ' 콜링시트 ' + label,
+      onclick: event => void changeDeletion(row, event.currentTarget, inDetail) });
+  }
+  const management = canDelete ? [{ key: sheetTrash ? 'sheetTrash' : 'management', label: '관리',
+    width: 'manage', pixels: 76, action: true, render: row => deletionButton(row) }] : [];
 
   function editable(key, label, width, max) {
     const date = key === 'manpikConfirmedAt';
@@ -981,7 +989,7 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
 
   function renderList(result, focusTarget, scroll) {
     visibleResult = result;
-    const columns = notion ? notionColumnsFor(activeView, notionColumns)
+    const visibleColumns = notion ? notionColumnsFor(activeView, notionColumns)
       .map(column => ({...column,pixels:Math.max(column.key.startsWith('round-') ? 260 : column.key === 'callResult' ? 200 : 0,
         density === 'compact' ? column.pixels : Math.round(column.pixels * 1.2))}))
       : [...primary, ...extra,...management];
@@ -1007,8 +1015,12 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
       notion,saveStatus,getDisplayRow:row=>notionEditors?.displayRow(row)||row,
       renderField: (key, row) => notion?notionEditors.render(row,key):primary.find(column => column.key === key).render(row), renderAssignment: roundAssignmentCell,
       renderManualResult: notion ? manualResult.render : null,
+      rowAction: sheetTrash ? deletionButton : null,
       attempts, saveRow: row => persist(row.id), removeRow: canDelete ? (row, trigger) => changeDeletion(row, trigger) : null });
     mobileWorkspace.setRows(result.items);
+    // 관리 열은 저장된 보기의 속성 목록과 분리해 숨김 설정과 무관하게 표시한다.
+    const columns = sheetTrash && !summary
+      ? withSheetManagement(activeView, visibleColumns, management, narrowScreen.matches) : visibleColumns;
     const grid = summary ? mobileWorkspace.list(result.items, emptyText) : sheetTable(columns, result.items, emptyText, opts.sortKeys, applied, key => {
       const dir = applied.sort === key && applied.dir === 'asc' ? 'desc' : 'asc';
       controls.sort.value = key;
@@ -1027,6 +1039,7 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
     if (!summary && density === 'compact') grid.dataset.tableKey += '-compact';
     // 선택 칸이 붙은 표는 열 수가 달라 콜링시트의 저장된 열 너비·순서와 섞이지 않게 따로 저장한다.
     if (!summary && selection) grid.dataset.tableKey += '-pick';
+    if (!summary && sheetTrash) grid.dataset.tableKey += narrowScreen.matches ? '-trash-mobile' : '-trash-actions';
     grid.id = ctx.programId + '-sheet-rows';
     const pinControl = summary ? null : pinSettings(grid.querySelector('table'), columns);
     const layoutControl = h('div', { class:'calling-sheet-layout-settings', role:'group', 'aria-label':'목록 표시 방식' },
@@ -1265,7 +1278,7 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
       field('콜링 상태',notionEditors.render(row,'callStatus')),
       notionEditableFields.map(([key,label])=>field(label,notionEditors.render(row,key))),
       roundOptions.map(round=>field(roundHeading(round),roundCell(row,round)))),
-      h('div',{class:'notion-cell-footer'},saveStatus?.create(),button('닫기',closeEditor)));
+      h('div',{class:'notion-cell-footer'},saveStatus?.create(),sheetTrash ? deletionButton(row, true) : null,button('닫기',closeEditor)));
     openEditor(row.targetName+' · 모든 속성',form);
   }
 
@@ -1274,8 +1287,10 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
     if(autosave?.pending && !await finishEdits())return;
     if(drafts.has(row.id)) {ctx.toast('이 행의 수정 내용을 먼저 저장하거나 되돌린 뒤 삭제해 주세요.','warn');return;}
     const restore=Boolean(row.deleted);
-    if(!confirmAction(restore?`${row.targetName} 콜링시트를 복구하시겠습니까?`:
-      `${row.targetName} 콜링시트를 휴지통으로 이동하시겠습니까? 원신청서·대상자·콜링 이력은 보관되며, 휴지통에서 복구할 수 있습니다.`))return;
+    const target = [row.targetName, districtName(row), row.introducerName && '인도자 ' + row.introducerName,
+      row.foundDate && '찾기일 ' + row.foundDate].filter(Boolean).join(' · ');
+    if (!confirmAction(target + '\n\n' + (restore ? '이 콜링시트를 복구할까요?' :
+      '이 콜링시트를 휴지통으로 이동할까요? 원신청서·대상자·콜링 이력은 보관되며, 휴지통에서 복구할 수 있습니다.'))) return;
     deletionPending.add(row.id);trigger.disabled=true;
     try{
       const version='?rowVersion='+encodeURIComponent(row.rowVersion);

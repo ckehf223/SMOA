@@ -157,6 +157,12 @@ html .shell-body .calling-sheet-module.calling-sheet-notion .calling-sheet-views
   scrollbar-width: none;
 }
 .calling-sheet-notion .notion-count { flex: none; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.calling-sheet-notion .sheet-trash-toggle { flex: none; min-height: 36px; white-space: nowrap; }
+.calling-sheet-notion .sheet-trash-toggle[aria-pressed="true"] { color: var(--primary); border-color: currentColor; }
+.calling-sheet-notion .calling-work-item.has-row-action {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 6px; padding-right: 6px;
+}
+.calling-sheet-notion .calling-work-item.has-row-action > .notion-save-error { grid-column: 1 / -1; }
 .calling-sheet-notion .notion-action {
   display: inline-flex;
   justify-content: center;
@@ -374,6 +380,11 @@ html .shell-body .calling-sheet-notion .calling-sheet-grid .smoa-date-control > 
   text-align: left;
 }
 .calling-sheet-module.calling-sheet-notion .calling-sheet-grid tbody .btn:hover { background: var(--notion-hover); }
+.calling-sheet-module.calling-sheet-notion .calling-sheet-grid tbody .btn.sheet-row-trash {
+  min-width: 44px; min-height: 36px; text-align: center; white-space: nowrap;
+  color: var(--primary); border-color: var(--line);
+}
+.calling-sheet-module.calling-sheet-notion .calling-sheet-grid tbody .btn.sheet-row-trash.danger { color: var(--danger, #b42318); }
 .calling-sheet-notion .calling-notion-tag {
   display: inline-block;
   width: fit-content;

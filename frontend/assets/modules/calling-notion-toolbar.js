@@ -75,7 +75,7 @@ const glyphOf = key => key === 'foundDate' || key === 'createdFrom' ? 'clock'
 const selectedText = control => control.selectedOptions?.[0]?.textContent || control.value.trim();
 
 export function createNotionToolbar({ root, controls, columns, headerFilters, apply, resetFilters, getMember,
-    chooseMember, clearMember, views, getView, activate, today, calendar, canDelete, viewLibrary }) {
+    chooseMember, clearMember, views, getView, activate, today, calendar, canDelete, sheetTrash, viewLibrary }) {
   const labels = new Map(columns.map(column => [column.key, column.label]));
   const writableViews = () => viewLibrary && (typeof viewLibrary.writable === 'function'
     ? viewLibrary.writable() : viewLibrary.writable !== false);
@@ -376,7 +376,9 @@ export function createNotionToolbar({ root, controls, columns, headerFilters, ap
     saveViewButton);
   const chips = h('div', { class: 'notion-chips', role: 'group', 'aria-label': '조회 조건' });
   const count = h('span', { class: 'notion-count', role: 'status' });
-  const bar = h('div', { class: 'notion-filter-bar' }, searchBar, chips, count);
+  const trashToggle = sheetTrash ? h('button', { type: 'button', class: 'btn small sheet-trash-toggle',
+    text: '휴지통', onclick: event => editFilter('trash', event.currentTarget) }) : null;
+  const bar = h('div', { class: 'notion-filter-bar' }, searchBar, chips, count, trashToggle);
   function chip(key, label, value, edit, remove, glyph = glyphOf(key)) {
     const caption = value ? label + ' · ' + value : label;
     const button = action(caption, event => edit(event.currentTarget), glyph);
@@ -391,6 +393,10 @@ export function createNotionToolbar({ root, controls, columns, headerFilters, ap
   }
   function refresh() {
     clearTimeout(timer);
+    if (trashToggle) {
+      trashToggle.textContent = controls.trash.checked ? '휴지통 닫기' : '휴지통';
+      trashToggle.setAttribute('aria-pressed', String(controls.trash.checked));
+    }
     const view = getView();
     if(saveViewButton)saveViewButton.hidden=!writableViews();
     const columns = headerFilters.snapshot();
