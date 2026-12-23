@@ -70,7 +70,7 @@ class ActivityRosterOrderTest {
         var mapper=mock(DailyEvangelismMapper.class);var library=mock(LibraryContext.class);when(library.id()).thenReturn("fixture");
         when(mapper.roster(anyMap())).thenReturn(staff().stream().map(row->Map.<String,Object>of("employeeId",row.id(),"name",row.name(),
                 "className",row.className(),"titleName",java.util.Objects.toString(row.titleName(),""))).toList());
-        var repo=new MyBatisDailyEvangelismRepository(mapper,library,mock(ReferenceRepository.class),null,null,null);
+        var repo=new MyBatisDailyEvangelismRepository(mapper,library,mock(ReferenceRepository.class),null,null,null,event -> {});
         assertThat(repo.roster(KEY,DAY)).extracting(Employee::id).containsExactly(6L,1L,2L,3L,5L,7L,8L);
     }
 

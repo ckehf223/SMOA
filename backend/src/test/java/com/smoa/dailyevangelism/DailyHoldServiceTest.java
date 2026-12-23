@@ -300,7 +300,7 @@ class DailyHoldServiceTest {
         var different=Map.<String,Object>of("SHEET_ID",92L,"PHONE_ENC",vault.sealText("01099991234",com.smoa.callingsheet.CallingSheetAad.phone("SYSTEM",92)));
         when(deletion.unlinkedSheets(anyMap())).thenReturn(List.of(same,different));
         var actualCheck=new MyBatisDailyEvangelismRepository(mock(DailyEvangelismMapper.class),library,
-                mock(com.smoa.reference.ReferenceRepository.class),mock(com.smoa.module.mapper.RecordsMapper.class),deletion,vault);
+                mock(com.smoa.reference.ReferenceRepository.class),mock(com.smoa.module.mapper.RecordsMapper.class),deletion,vault,event -> {});
         var checkedRecords=mock(DailyEvangelismRepository.class,org.mockito.AdditionalAnswers.delegatesTo(repo));
         doAnswer(c->actualCheck.verifiedUnlinkedSheetIds(c.getArgument(0))).when(checkedRecords).verifiedUnlinkedSheetIds(anyLong());
         var checkedService=new DailyHoldService(mapper,checkedRecords,daily,drafts,json,vault,library);

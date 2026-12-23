@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
 
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Repository;
@@ -37,9 +38,12 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
     private final com.smoa.module.mapper.RecordsMapper recordMapper;
     private final DailyDeletionMapper deletionMapper;
     private final com.smoa.crypto.ContactVault vault;
+    private final ApplicationEventPublisher events;
 
     MyBatisDailyEvangelismRepository(DailyEvangelismMapper mapper, LibraryContext library, ReferenceRepository reference,
-            com.smoa.module.mapper.RecordsMapper recordMapper, DailyDeletionMapper deletionMapper,com.smoa.crypto.ContactVault vault) {
+            com.smoa.module.mapper.RecordsMapper recordMapper, DailyDeletionMapper deletionMapper,com.smoa.crypto.ContactVault vault,
+            ApplicationEventPublisher events) {
+        this.events = events;
         this.vault=vault;
         this.mapper = mapper;
         this.recordMapper = recordMapper;
@@ -217,7 +221,8 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
     }
 
     @Override public void cancelConfirmation(DistrictKey scope, LocalDate day, AuditStamp stamp) {
-        mapper.deleteDraft(snapshotQuery(scope,day,day));
+        if (mapper.deleteDraft(snapshotQuery(scope,day,day)) > 0)
+            events.publishEvent(new DailyConfirmationSignal.Changed());
     }
     private Map<String,Object> finalizationQuery(String region, LocalDate day) {
         return storedDayQuery(new DistrictKey(region,"ALL"),day,day,"DF1_");
@@ -254,7 +259,8 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
             throw new IllegalStateException("일보를 확정할 수 없습니다.",e);
         }
         row.put("stamp",stamp);
-        mapper.insertConfirmation(row);
+        if (mapper.insertConfirmation(row) > 0)
+            events.publishEvent(new DailyConfirmationSignal.Changed());
     }
 
     @Override

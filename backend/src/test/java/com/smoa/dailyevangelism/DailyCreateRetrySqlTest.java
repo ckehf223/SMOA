@@ -37,7 +37,7 @@ class DailyCreateRetrySqlTest {
         var mapper=mock(DailyEvangelismMapper.class);var library=mock(LibraryContext.class);
         when(library.id()).thenReturn("fixture");
         when(mapper.insertCreateRequest(anyMap())).thenThrow(new DuplicateKeyException("fixture duplicate"));
-        var repo=new MyBatisDailyEvangelismRepository(mapper,library,null,null,null,null);
+        var repo=new MyBatisDailyEvangelismRepository(mapper,library,null,null,null,null,event -> {});
         assertThatThrownBy(()->repo.recordCreateRequest("DC1_"+"a".repeat(64),"{}",AuditStamp.system()))
                 .isInstanceOf(ApiException.class).extracting("code").isEqualTo("REPORT_CREATE_REQUEST_CONFLICT");
     }
