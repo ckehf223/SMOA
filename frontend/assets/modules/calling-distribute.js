@@ -68,9 +68,11 @@ export async function mount(ctx) {
   async function mineTab(host) {
     let me = load().me || null;
     const stored = load();
+    const canPreview = canRecord || opts.canExport;
     const COLUMNS = [['status', '상태'], ['round', '차수'], ['name', '대상자'], ['age', '나이'], ['residence', '거주지'], ['notes', '콜링 특이사항'],
-  ['district', '구역'], ['introducer', '인도자'], ['result', '결과']];
-const PER_PAGE = 10;
+      ['district', '구역'], ['introducer', '인도자'], ['result', '이전 결과']];
+    if (canPreview) COLUMNS.push(['manpik', '만픽 추출']);
+    const PER_PAGE = 10;
     const from = h('input', { type: 'date', value: stored.mineFrom || koreaDay(new Date(), -6), 'aria-label': '배분일 시작' });
     const to = h('input', { type: 'date', value: stored.mineTo || today, 'aria-label': '배분일 끝' });
     const name = h('input', { type: 'search', maxlength: 100, placeholder: '대상자 이름 검색', autocomplete: 'off', 'aria-label': '대상자 이름 검색' });
@@ -106,7 +108,6 @@ const PER_PAGE = 10;
     let tasks = [];
     let shown = [];
     let request = 0;
-    const canPreview = canRecord || opts.canExport;
     const assignmentOf = x => x.row.rounds.find(r => String(r.code) === x.task.roundCode);
     const canCorrect = x => canRecord && !!x.task.result?.id && x.row.correctableRounds?.includes(x.task.roundCode);
     function markQuick() {
@@ -173,7 +174,7 @@ const PER_PAGE = 10;
       clear(tabs).append(kpi('all', '전체', named.length), kpi('pending', '미진행', pending), kpi('done', '완료', done));
       const start = (page - 1) * PER_PAGE;
       const rows = shown.slice(start, start + PER_PAGE);
-      const result = x => x.task.done ? (x.task.result?.result || x.row.callResult || '') : x.row.callResult ? `이전 ${x.row.callResult}` : '';
+      const result = x => (x.task.done && x.task.result?.result) || x.row.callResult || '';
       clear(box).append(...[rows.length ? h('div', { class: 'cd-table-wrap' }, h('table', { class: 'cd-table', id: 'cd-mine-rows' },
           h('thead', {}, h('tr', {}, COLUMNS.map(([key, title]) => h('th', { scope: 'col', class: `cd-c-${key}`, text: title })))),
           h('tbody', {}, rows.map((x, offset) => { const index = start + offset; return h('tr', { tabindex: 0,
@@ -187,11 +188,11 @@ const PER_PAGE = 10;
             h('td', { class: 'cd-c-notes', text: x.row.notes || '', title: x.row.notes || '' }),
             h('td', { class: 'cd-c-district', text: districtName(x.row) }),
             h('td', { class: 'cd-c-introducer', text: x.row.introducerName || '' }),
-            h('td', { class: 'cd-c-result' }, result(x), canCorrect(x) ? h('span', { class: 'cd-edit-result', text: '결과 수정' }) : null,
-              canPreview ? btn('만픽 추출', e => {
-                e.stopPropagation();
-                showAssignmentText(root, today, x.row, assignmentOf(x), undefined, ctx);
-              }, 'btn small cd-manpik') : null),
+            h('td', { class: 'cd-c-result' }, result(x), canCorrect(x) ? h('span', { class: 'cd-edit-result', text: '결과 수정' }) : null),
+            canPreview ? h('td', { class: 'cd-c-manpik' }, btn('만픽 추출', e => {
+              e.stopPropagation();
+              showAssignmentText(root, today, x.row, assignmentOf(x), undefined, ctx);
+            }, 'btn small cd-manpik')) : null,
             h('td', { class: 'cd-meta-line', 'aria-hidden': 'true', text: [x.row.ageText, x.row.residence, districtName(x.row), x.row.introducerName].filter(Boolean).join(' · ') })); }))))
           : h('div', { class: 'cd-empty', text: term ? '이름이 맞는 대상이 없습니다.' : view === 'all' ? '이 기간에 선택한 콜링자에게 배분된 건이 없습니다.' : '해당하는 건이 없습니다.' }),
         shown.length ? h('div', { class: 'cd-pager' },
