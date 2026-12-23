@@ -28,7 +28,7 @@ html.theme-switching *::backdrop {
   --card-inset: clamp(14px, 1.4vw, 20px);
   --danger: #b3261e;
   --ok: #17794a;
-  --focus: #f2a900;
+  --focus: var(--design-nav-marker, #2357b0);
 
   /* 2026-12 디자인 개선: 글꼴·모서리·그림자·움직임 공통 토큰. 색은 아래 팔레트가 정한다. */
   --font-display: var(--font-sans);

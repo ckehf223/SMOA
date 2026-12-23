@@ -292,8 +292,18 @@
 .calling-distribute .cd-table .grid-heading .ico { width:14px; height:14px; }
 .calling-distribute .cd-table.smoa-grid > tbody > tr { cursor:pointer; }
 .calling-distribute .cd-table.smoa-grid > tbody > tr:last-child > :is(th,td) { border-bottom:0; }
-.calling-distribute .cd-table.smoa-grid > tbody > tr:is(:hover,:focus-visible) > :is(th,td) {
+.calling-distribute .cd-table.smoa-grid > tbody > tr:hover > :is(th,td) {
   background:color-mix(in srgb, var(--text) 3%, var(--panel));
+}
+/* Esc로 결과 창을 닫아도 포커스는 행에 돌아온다. 고대비 모드에서는 기본 윤곽선을 유지한다. */
+@media (forced-colors: none) {
+  .calling-distribute .cd-table.smoa-grid > tbody > tr:focus-visible { outline:none; }
+  .calling-distribute .cd-table.smoa-grid > tbody > tr:focus-visible > :is(th,td) {
+    background:color-mix(in srgb, var(--notion-blue) 7%, var(--panel));
+  }
+  .calling-distribute .cd-table.smoa-grid > tbody > tr:focus-visible > :nth-child(1 of :not([hidden])) {
+    box-shadow:inset 3px 0 var(--notion-blue);
+  }
 }
 .calling-distribute .cd-name {
   display:inline-flex; align-items:center; gap:6px; max-width:100%; min-height:28px; padding:0; border:0;
