@@ -459,7 +459,22 @@
 .calling-distribute .cd-info { padding: 4px 12px; border-radius: 8px; background: var(--cn-soft); }
 
 /* 콜링 배분하기 막대: 카드처럼, 콜링자 알약은 테마 색 */
-.calling-assign .ca-bar { border: 1px solid var(--cn-line-strong); border-radius: 12px; background: var(--cn-surface); box-shadow: var(--cn-card-shadow); }
+.calling-assign .ca-bar,
+.calling-assign .ca-sheet:not(.ca-history-open) {
+  border: 1px solid var(--cn-line-strong);
+  border-radius: 12px;
+  background: var(--cn-surface);
+  box-shadow: var(--cn-card-shadow);
+}
+.calling-assign .ca-sheet:not(.ca-history-open) { padding: 14px 16px; }
+/* 시트의 자체 선 색상과 구분해 바깥 테두리만 다크 테마 패널에 맞춘다. */
+:root[data-theme="dark"] .calling-assign .ca-sheet:not(.ca-history-open) {
+  border-color: color-mix(in srgb, var(--cn-line-strong) 80%, var(--design-nav-marker));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 4.5%), var(--shadow-sm);
+}
+@media (max-width: 640px) {
+  .calling-assign .ca-sheet:not(.ca-history-open) { padding: 10px 8px; }
+}
 .calling-assign .ca-person { border-color: var(--cn-line-strong); background: var(--cn-soft); }
 .calling-assign .ca-person small { background: color-mix(in srgb, var(--primary) 14%, var(--panel)); color: var(--primary); font-weight: 600; }
 .calling-assign .ca-selection { border: 1px solid var(--cn-line-strong); }
