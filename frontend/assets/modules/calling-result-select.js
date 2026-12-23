@@ -30,7 +30,7 @@ export function fixedResultSelect(store, value = '', label = '콜링 결과', re
 /** A visible select button and a native value input share existing form validation/draft handling. */
 export function createResultSelect({ root, store, value = '', label = '콜링 결과', required = false,
   disabled = false, gridCell = false, onChange = () => {}, colorOf = notionColor,
-  confirmSelection = false, searchPlaceholder = '옵션 검색' }) {
+  searchPlaceholder = '옵션 검색' }) {
   let current = normalize(value), dialog;
   const listId = 'calling-result-options-' + ++nextId;
   // A native select keeps required validation and existing form/input hooks intact.
@@ -65,27 +65,20 @@ export function createResultSelect({ root, store, value = '', label = '콜링 �
   native.addEventListener('focus', () => button.focus());
   function open() {
     if (native.disabled || button.disabled || dialog?.open) return;
-    let selected = current, menu;
-    const commit = () => { if (selected !== current) choose(selected); menu.close(); };
     const pick = text => {
-      selected = text;
-      if (!confirmSelection) return commit();
-      save.disabled = selected === current;
-      draw();
-      save.focus();
+      if (text !== current) choose(text);
+      menu.close();
     };
     const search = h('input', { type: 'search', maxlength: 100, autocomplete: 'off',
       placeholder: searchPlaceholder, 'aria-label': label + ' 옵션 검색' });
     const list = h('div', { id: listId, role: 'listbox', class: 'calling-result-option-list', 'aria-label': label + ' 옵션' });
     const feedback = h('p', { class: 'calling-result-feedback muted', role: 'status' });
-    const save = h('button', { type: 'button', class: 'btn small primary', text: '결과 저장', disabled: true, onclick: commit });
     const close = () => menu.close();
     const remove = h('button', { type: 'button', class: 'calling-result-clear', text: '선택 해제',
       hidden: required || !current, onclick: () => pick('') });
     const dismiss = h('button', { type: 'button', class: 'calling-result-dismiss', 'aria-label': '닫기', onclick: close }, icon('close'));
-    menu = h('dialog', { class: 'calling-result-menu calling-result-menu-compact', 'aria-label': label + ' 선택' },
-      h('div', { class: 'calling-result-search-row' }, search, dismiss), list, feedback,
-      confirmSelection ? h('div', { class: 'calling-result-actions' }, remove, save) : remove);
+    const menu = h('dialog', { class: 'calling-result-menu calling-result-menu-compact', 'aria-label': label + ' 선택' },
+      h('div', { class: 'calling-result-search-row' }, search, dismiss), list, feedback, remove);
     dialog = menu;
     const buttons = () => [...list.querySelectorAll('[role="option"]')];
     function draw() {
@@ -95,9 +88,9 @@ export function createResultSelect({ root, store, value = '', label = '콜링 �
       clear(list);
       for (const text of filtered) {
         const option = h('button', { type: 'button', role: 'option', tabindex: -1,
-          class: 'calling-result-option', 'aria-selected': String(selected === text),
+          class: 'calling-result-option', 'aria-selected': String(current === text),
           onclick: () => pick(text) },
-        h('span', { class: 'calling-notion-tag ' + colorOf(text), text }), selected === text ? icon('check') : null);
+        h('span', { class: 'calling-notion-tag ' + colorOf(text), text }), current === text ? icon('check') : null);
         option.addEventListener('keydown', event => {
           const entries = buttons(), index = entries.indexOf(option);
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -108,8 +101,7 @@ export function createResultSelect({ root, store, value = '', label = '콜링 �
         });
         list.append(option);
       }
-      feedback.textContent = confirmSelection && selected !== current ? (selected || '선택 해제')
-        : filtered.length ? '' : '일치하는 옵션이 없습니다.';
+      feedback.textContent = filtered.length ? '' : '일치하는 옵션이 없습니다.';
     }
     search.addEventListener('input', draw);
     search.addEventListener('keydown', event => {

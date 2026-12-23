@@ -291,7 +291,7 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
     return trigger;
   }
 
-  function resultCell(row) {
+  function resultCell(row, control = null) {
     const latest = row.latestAttempt;
     const manual = latest && (row.callResult || '') !== (latest.result || '');
     const detail = manual ? '직접 입력 결과' : latest ? `${latest.roundLabel} · ${stamp(latest)}`
@@ -299,7 +299,7 @@ export function createRoundAttempts({ ctx, opts, root, getAssigned, getDraft, se
     const trigger = button(`${inlineHistory() ? '전체 이력' : '이력'} ${row.attemptCount || 0}건`,
       event => history(row, event.currentTarget), 'btn small calling-sheet-history-button');
     if (inlineHistory()) trigger.setAttribute('aria-expanded', 'false');
-    return h('div', { class: 'calling-sheet-latest-result', title: [row.callResult || '결과 미입력', detail].filter(Boolean).join(' · ') }, h('strong', { text: row.callResult || '결과 미입력' }),
+    return h('div', { class: 'calling-sheet-latest-result', title: [row.callResult || '결과 미입력', detail].filter(Boolean).join(' · ') }, control || h('strong', { text: row.callResult || '결과 미입력' }),
       detail ? h('small', { class: 'muted', text: detail }) : null,
       trigger);
   }

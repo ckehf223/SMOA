@@ -83,6 +83,26 @@ export function myTask(row, memberId, memberName) {
   return myTasks(row, memberId, memberName).at(-1) || null;
 }
 
+// 이전 결과는 해당 차수보다 앞선 최근 기록이다. 시트 전체의 최신 통화는 다른 차수일 수 있다.
+export function previousResult(row, task) {
+  const latest = row.latestAttempt;
+  if (!task.done && row.callResult && (!latest || Number(latest.roundCode) < Number(task.roundCode)))
+    return row.callResult;
+  for (let n = Number(task.roundCode) - 1; n >= 1; --n) {
+    const prior = row.roundResults?.[n]?.result || row.roundMigrated?.[n];
+    if (prior) return prior;
+  }
+  for (const code of ['001', '6', '0']) {
+    const prior = row.roundResults?.[code]?.result || row.roundMigrated?.[code];
+    if (prior) return prior;
+  }
+  return '';
+}
+
+export function isManpikResult(result) {
+  return ['만픽', '만남픽스'].includes(squash(result));
+}
+
 /**
  * 선택한 대상을 콜링자에게 나눈다.
  * people: [{id, name, load(오늘 배분 건수), fixed: 이 사람에게 고정할 항목 id 목록}]

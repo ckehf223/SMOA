@@ -4,7 +4,7 @@ import { createResultOptions, createResultSelect } from './calling-result-select
 import { clear, errorMessage, h, notice, toast } from '../js/ui.js';
 import { tablePagination } from '../js/table-viewport.js';
 import { openMemberPicker } from './member-picker.js';
-import { callingMessage, koreaDay, myTasks } from './calling-distribute-model.js';
+import { callingMessage, isManpikResult, koreaDay, myTasks, previousResult } from './calling-distribute-model.js';
 import { openResultMessageDialog } from './calling-message-dialog.js';
 
 // 내 콜링(콜링자용): 공용 콜링 계정으로 들어와 자기 이름을 골라 맡은 건을 차례로 처리한다.
@@ -71,9 +71,12 @@ export async function mount(ctx) {
     let me = load().me || null;
     const stored = load();
     const canPreview = canRecord || opts.canExport;
-    const COLUMNS = [['status', '상태'], ['round', '차수'], ['name', '대상자'], ['age', '나이'], ['residence', '거주지'], ['notes', '콜링 특이사항'],
-      ['district', '구역'], ['introducer', '인도자'], ['result', '이전 결과']];
-    if (canPreview) COLUMNS.push(['manpik', '만픽 추출']);
+    const COLUMNS = [
+      ['status','상태',74], ['round','차수',60], ['name','대상자',138], ['result','이번 결과',132],
+      ['previous','이전 결과',128], ['result-notes','결과 특이사항',188], ['age','나이',58],
+      ['residence','거주지',124], ['notes','콜링 특이사항',182], ['district','구역',86], ['introducer','인도자',106],
+    ];
+    if (canPreview) COLUMNS.push(['manpik','만픽 추출',108]);
     const PER_PAGE = 10;
     const from = h('input', { type: 'date', value: stored.mineFrom || koreaDay(new Date(), -6), 'aria-label': '배분일 시작' });
     const to = h('input', { type: 'date', value: stored.mineTo || today, 'aria-label': '배분일 끝' });
@@ -180,37 +183,63 @@ export async function mount(ctx) {
       clear(tabs).append(kpi('all', '전체', named.length), kpi('pending', '미진행', pending), kpi('done', '완료', done));
       const start = (page - 1) * PER_PAGE;
       const rows = shown.slice(start, start + PER_PAGE);
-      const result = x => (x.task.done && x.task.result?.result) || x.row.callResult || '';
-      clear(box).append(...[rows.length ? h('div', { class: 'cd-table-wrap' }, h('table', { class: 'cd-table', id: 'cd-mine-rows' },
-          h('thead', {}, h('tr', {}, COLUMNS.map(([key, title]) => h('th', { scope: 'col', class: `cd-c-${key}`, text: title })))),
+      const oldScroll = box.querySelector('.cd-table-wrap')?.scrollLeft || 0;
+      const viewport = h('div', { class:'table-wrap cd-table-wrap', 'data-table-paging':'external',
+        'data-table-key':'callingDistribute.mine.v2' + (canPreview ? '.preview' : ''), tabindex:0,
+        role:'region', 'aria-label':'내 콜링 목록' });
+      const headers = COLUMNS.map(([key, title, width]) => {
+        const header = h('th', { scope:'col', class:'cd-c-' + key, text:title,
+          'data-grid-column-key':key, 'data-grid-no-sort':true });
+        header.style.setProperty('--cd-column-width', String(width));
+        return header;
+      });
+      viewport.append(h('table', { class:'cd-table', id:'cd-mine-rows' },
+          h('thead', {}, h('tr', {}, headers)),
           h('tbody', {}, rows.map((x, offset) => { const index = start + offset; return h('tr', { tabindex: 0,
             onclick: () => openTask(index), onkeydown: e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openTask(index); } } },
             h('td', { class: `cd-c-status ${x.task.done ? 'is-done' : 'is-todo'}`, text: x.task.done ? '완료' : '미진행' }),
             h('td', { class: 'cd-c-round', text: label(x.task.roundCode) }),
             h('th', { scope: 'row', class: 'cd-c-name' }, h('button', { type: 'button', class: 'cd-name', text: x.row.targetName || '(이름 없음)',
               'aria-label': `${x.row.targetName} ${label(x.task.roundCode)} ${canCorrect(x) ? "결과 수정" : x.task.done ? "결과 보기" : "결과 입력"}`, onclick: e => { e.stopPropagation(); openTask(index); } })),
+            h('td', { class:'cd-c-result', text:x.task.result?.result || '' }),
+            h('td', { class:'cd-c-previous', text:previousResult(x.row, x.task) }),
+            h('td', { class:'cd-c-result-notes', text:x.task.result?.notes || '', title:x.task.result?.notes || '' }),
             h('td', { class: 'cd-c-age', text: x.row.ageText || '' }),
             h('td', { class: 'cd-c-residence', text: x.row.residence || '' }),
             h('td', { class: 'cd-c-notes', text: x.row.notes || '', title: x.row.notes || '' }),
             h('td', { class: 'cd-c-district', text: districtName(x.row) }),
             h('td', { class: 'cd-c-introducer', text: x.row.introducerName || '' }),
-            h('td', { class: 'cd-c-result' }, result(x), canCorrect(x) ? h('span', { class: 'cd-edit-result', text: '결과 수정' }) : null),
-            canPreview ? h('td', { class: 'cd-c-manpik' }, btn('만픽 추출', e => {
-              e.stopPropagation();
-              showAssignmentText(root, today, x.row, assignmentOf(x), undefined, ctx);
-            }, 'btn small cd-manpik')) : null,
-            h('td', { class: 'cd-meta-line', 'aria-hidden': 'true', text: [x.row.ageText, x.row.residence, districtName(x.row), x.row.introducerName].filter(Boolean).join(' · ') })); }))))
+            canPreview ? h('td', { class:'cd-c-manpik', onclick:e=>e.stopPropagation() }, previewButton(x)) : null);
+          }))));
+      clear(box).append(...[viewport, rows.length ? null
           : h('div', { class: 'cd-empty', text: term ? '이름이 맞는 대상이 없습니다.' : view === 'all' ? '이 기간에 선택한 콜링자에게 배분된 건이 없습니다.' : '해당하는 건이 없습니다.' }),
         shown.length ? h('div', { class: 'cd-pager' },
           h('small', { class: 'cd-pager-count', text: `${shown.length}건 중 ${start + 1}–${Math.min(start + PER_PAGE, shown.length)}` }),
           tablePagination({ page, pages, controls: 'cd-mine-rows', label: '내 콜링 페이지', onPage: value => { page = value; draw(); } })) : null].filter(Boolean));
+      if (oldScroll) requestAnimationFrame(() => { viewport.scrollLeft = oldScroll; });
+    }
+    function previewButton(x, fields) {
+      const available = () => isManpikResult(x.task.result?.result) &&
+        (!fields || isManpikResult(fields.resultPicker.value));
+      const preview = btn('만픽 추출', e => {
+        e.stopPropagation();
+        if (!available()) return;
+        showAssignmentText(root, today, x.row, assignmentOf(x), fields?.read(), ctx);
+      }, 'btn small cd-manpik');
+      const update = () => {
+        preview.disabled = !available();
+        preview.title = preview.disabled ? '이 차수에 만픽 결과를 저장한 뒤 추출할 수 있습니다.' : '이 차수의 만픽 정보 추출';
+      };
+      fields?.resultPicker.control.addEventListener('change', update);
+      update();
+      return preview;
     }
     function openTask(index) {
       const x = shown[index];
       if (!x) return;
       const row = x.row, code = x.task.roundCode;
       const requestId = crypto.randomUUID();
-      const history = Object.values(row.roundResults || {}).sort((a, b) => String(b.date + b.time).localeCompare(String(a.date + a.time)));
+      const history = Object.values(row.roundResults || {}).filter(call => call !== x.task.result).sort((a, b) => String(b.date + b.time).localeCompare(String(a.date + a.time)));
       const existing = x.task.result;
       const editing = canCorrect(x);
       const readOnly = !canRecord || (x.task.done && !editing);
@@ -223,19 +252,18 @@ export async function mount(ctx) {
         'aria-label': row.targetName + ' · ' + label(code) + ' 결과', onclose: () => dialog.remove() });
       const prior = h('div', { class: 'calling-sheet-attempt-prior' },
         h('dl', { class: 'cd-info' }, [['구역', districtName(row)], ['연락처', row.phone || (row.phoneLast4 ? `끝 ${row.phoneLast4}` : '')], ['인도자', row.introducerName], ['찾기일', row.foundDate], ['나이', row.ageText], ['거주지', row.residence],
-          ['비고', row.applicationRemarks], ['특이사항', row.notes], ['현재 결과', row.callResult]]
+          ['비고', row.applicationRemarks], ['특이사항', row.notes], ['이전 결과', previousResult(row, x.task)]]
           .filter(([, v]) => v).flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })])),
         history.length ? h('details', { class: 'cd-history' }, h('summary', { text: `이전 통화 ${history.length}건` }),
           h('ul', {}, history.map(r => h('li', { text: `${r.date} ${r.time || ''} · ${r.roundLabel} · ${r.caller} · ${r.result}${r.details?.meetingDate || r.details?.meetingTime ? ' · ' + ['만남', r.details.meetingDate, r.details.meetingTime].filter(Boolean).join(' ') : ''}${r.notes ? ` · ${r.notes}` : ''}` })))) : null,
         readOnly && canRecord ? notice('info', existing?.migrated
           ? '이관한 결과에는 연결된 통화 기록이 없습니다.'
           : '이 차수에 수정할 통화 기록이 없습니다.') : null,
-        canPreview ? btn('만픽 추출', () => showAssignmentText(root, today, row, assignmentOf(x),
-          { caller: existing?.caller, notes: fields.notes.value, details: fields.read().details }, ctx), 'btn small cd-manpik') : null,
+        canPreview ? previewButton(x, fields) : null,
         editing ? btn('결과 초기화', () => submit(false, true), 'btn small danger') : null);
       const form = attemptForm({
         title: row.targetName + ' · ' + label(code) + ' 결과 ' + (editing ? '수정' : readOnly ? '보기' : '입력'),
-        fields, prior, messages: message, readOnly,
+        fields, prior, messages: message, readOnly, infoFirst:true,
         onsubmit: event => { event.preventDefault(); void submit(false); },
         actions: [
           readOnly ? null : h('button', { type:'submit', class:'btn primary', text:'결과 저장' }),
@@ -250,7 +278,7 @@ export async function mount(ctx) {
       let busy = false;
       dialog.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
       dialog.showModal();
-      if (!readOnly) fields.resultPicker.focus();
+      dialog.scrollTop = 0;
       async function submit(next, reset = false) {
         if (busy || readOnly || (reset && !editing)) return;
         if (!reset && !form.reportValidity()) return;

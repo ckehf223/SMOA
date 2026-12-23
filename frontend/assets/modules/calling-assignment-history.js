@@ -1,7 +1,7 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { openMemberPicker } from './member-picker.js';
 import { sexLabel, showAssignmentText, showManpik } from './calling-manpik.js';
-import { assignmentChange, koreaDay } from './calling-distribute-model.js';
+import { assignmentChange, isManpikResult, koreaDay } from './calling-distribute-model.js';
 
 const labels = { pending: '미완료', done: '완료' };
 const button = (text, onclick, cls = 'btn small') => h('button', { type: 'button', class: cls, text, onclick });
@@ -38,11 +38,11 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
   exportButton.hidden = true;
   root.append(h('header', { class: 'ca-row' }, h('span', { class: 'ca-title' },
     h('strong', { text: '배분 내역' }),
-    h('small', { text: '미완료 건만 콜링자를 변경하거나 배분을 취소할 수 있습니다.' })),
+    h('small', { text: canAssign ? '배분일은 완료 건도 수정할 수 있습니다. 콜링자 변경과 배분 취소는 미완료 건만 가능합니다.' : '배분일 기준으로 표시합니다.' })),
     canExport ? exportButton : null), message, body);
   function exportable(x) { return x.state === 'done' && x.row.manpikRound === x.round.code; }
   async function preview(x) {
-    if (saving) return;
+    if (saving || !isManpikResult(x.result)) return;
     const token = generation;
     try {
       const { item } = await ctx.api.get('/api/programs/' + ctx.programId + '/items/' + x.row.id + '/worksheet');
@@ -51,6 +51,51 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
         return load(notice('warn', '배분이나 결과가 바뀌었습니다. 새 내역에서 다시 추출하세요.'));
       showAssignmentText(root, koreaDay(new Date(x.round.assignedAt)), item, x.round, undefined, ctx, !canRecord && canExport);
     } catch (error) { clear(message).append(notice('error', errorMessage(error))); }
+  }
+  function editDate({ row, round }) {
+    if (!canAssign || saving) return;
+    const current = koreaDay(new Date(round.assignedAt));
+    const date = h('input', { type:'date', required:true, min:'1900-01-01', max:'2100-12-31', value:current, 'aria-label':'새 배분일' });
+    const dialog = h('dialog', { class:'panel cd-dialog ca-date-dialog', 'aria-label':'배분일 수정' });
+    const error = h('p', { role:'alert' });
+    const cancel = button('취소', () => dialog.close(), 'btn');
+    const save = h('button', { type:'submit', class:'btn primary', text:'배분일 저장' });
+    const form = h('form', {},
+      h('h3', { text:'배분일 수정' }),
+      h('strong', { text:[row.targetName, round.code + '차', round.callerName].join(' · ') }),
+      h('p', { class:'muted', text:'현재 배분일 ' + current + ' · 배분 시각과 실제 통화일은 유지됩니다.' }),
+      field('새 배분일', date), error, h('div', { class:'row' }, cancel, save));
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (saving || !form.reportValidity()) return;
+      const assignedDate = date.value;
+      if (assignedDate === current) { dialog.close(); return; }
+      saving = cancel.disabled = save.disabled = date.disabled = true;
+      save.textContent = '저장 중…';
+      error.textContent = '';
+      let feedback;
+      try {
+        await ctx.api.put('/api/programs/' + ctx.programId + '/assignments/date',
+          { id:row.id, code:round.code, rowVersion:row.rowVersion, assignedDate });
+        const outside = assignedDate < from.value || assignedDate > to.value;
+        feedback = notice('info', '배분일을 ' + assignedDate + '로 변경했습니다.' +
+          (outside ? ' 현재 조회 기간 밖이라 목록에서 제외됩니다.' : ''));
+      } catch (e) {
+        if (e.status !== 409 && e.status !== 404) { error.textContent = errorMessage(e); return; }
+        feedback = notice('warn','배분이 변경되어 저장하지 못했습니다. 최신 내역을 확인하세요.');
+      } finally {
+        saving = cancel.disabled = save.disabled = date.disabled = false;
+        save.textContent = '배분일 저장';
+      }
+      dialog.close();
+      refresh();
+      await load(feedback);
+    });
+    dialog.addEventListener('cancel', e => { if (saving) e.preventDefault(); });
+    dialog.addEventListener('close', () => dialog.remove(), { once:true });
+    dialog.append(form);
+    root.append(dialog);
+    dialog.showModal();
   }
   async function showHistory({ row, round }) {
     const title = row.targetName + ' · ' + round.code + '차 배분 이력';
@@ -211,11 +256,15 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
           button(row.targetName + ' · ' + round.code + '차', () => showTarget(x), 'ca-target-link'),
           h('small', { text: detail.join(' · ') }))),
         h('span', { class: 'cd-row-text' }, h('strong', { text: round.callerName }),
-          round.assignedAt ? h('small', { text: '배분 ' + dateTime(round.assignedAt).slice(5,16) }) : null),
+          round.assignedAt && canAssign ? h('button', { type:'button', class:'ca-date-edit', 'aria-haspopup':'dialog',
+            'aria-label':row.targetName + ' ' + round.code + '차 배분일 수정', onclick:()=>editDate(x) },
+            '배분 ' + dateTime(round.assignedAt).slice(5,16), h('span', { text:'수정' }))
+            : round.assignedAt ? h('small', { text:'배분 ' + dateTime(round.assignedAt).slice(5,16) }) : null),
         h('span', { class: 'cd-tag cd-tag-' + x.state, text: labels[x.state] }),
         h('div', { class: 'ca-record-actions' },
           editable ? button(pending(x) ? '결과 입력' : '결과 수정', e => editResult(x, e.currentTarget), 'btn small primary') : null,
-          canRecord || canExport ? button('만픽 추출', () => preview(x)) : null,
+          canRecord || canExport ? h('button', { type:'button', class:'btn small cd-manpik', text:'만픽 추출',
+            disabled:!isManpikResult(x.result), onclick:()=>preview(x) }) : null,
           checkable ? button('콜링자 변경', e => changeCaller(e.currentTarget, x)) : null,
           checkable ? button('배분 취소', () => apply(null, x), 'btn small danger') : null),
         h('button', { type: 'button', class: 'btn small ca-log-button', text: '이력', 'aria-haspopup': 'dialog',

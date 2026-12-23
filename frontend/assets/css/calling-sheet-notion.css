@@ -535,8 +535,6 @@ html .shell-body .calling-sheet-notion .notion-popup.notion-popup-wide:modal { w
 }
 
 .calling-sheet-notion .calling-result-control { position:relative; display:block; min-width:0; width:100%; }
-.calling-sheet-notion .calling-result-actions { display:flex; justify-content:flex-end; align-items:center; gap:8px; margin-top:6px; }
-.calling-sheet-notion .calling-result-actions .btn { flex:none; }
 .calling-sheet-notion .calling-result-native-value {
   position:absolute !important; width:1px !important; height:1px !important; min-width:0 !important; min-height:0 !important;
   margin:0 !important; padding:0 !important; opacity:0; overflow:hidden; clip-path:inset(50%); pointer-events:none;

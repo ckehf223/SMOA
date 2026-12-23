@@ -56,6 +56,7 @@ public interface CallingSheetMapper {
     int setDeleted(Map<String, Object> row);
 
     int upsertRound(Map<String, Object> row);
+    int changeAssignmentDate(Map<String, Object> row);
 
     int deleteRound(@Param("sheetId") long sheetId, @Param("code") String code);
 }

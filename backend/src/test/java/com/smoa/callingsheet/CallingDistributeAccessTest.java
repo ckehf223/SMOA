@@ -381,6 +381,54 @@ class CallingDistributeAccessTest extends ApiTestBase {
         assertThat(history).extracting(AssignmentHistory.Entry::code).containsExactly("2");
     }
 
+    @Test void correctOnlyTheSelectedAssignmentDayAcrossKoreanMidnightEvenAfterCompletion() throws Exception {
+        var admin = loggedInAdmin();
+        var lead = loggedIn(createAccount(createPackage("가상 날짜 수정", perms("callingAssign", rw()), org("R1","D1"))));
+        var reader = loggedIn(createAccount(createPackage("가상 날짜 조회", perms("callingAssign", ro()), org("R1","D1"))));
+        var target = create(admin, "가상 날짜", "R1");
+        long id = target.path("id").asLong();
+        var scope = new ScopeSpec(false, Set.of(new DistrictKey("R1","D1")));
+        var stamp = new AuditStamp("test","test","127.0.0.1",LocalDate.of(2026,12,22).atTime(15,12,34));
+        var upsert = new CallingSheetRepository.Update(Map.of(),
+                List.of(new RoundEntry("1","1차",null,"가상현재","E-VIRT-1")), List.of(),false,null,false,null);
+        repository.update(id,upsert,target.path("rowVersion").asLong(),scope,stamp);
+        String item = ASSIGN + "/items/" + id + "/worksheet", url = ASSIGN + "/assignments/date";
+        var row = lead.json(lead.get(item)).path("item");
+        var input = new LinkedHashMap<String,Object>();
+        input.put("id",id); input.put("rowVersion",row.get("rowVersion")); input.put("code","1");
+        input.put("assignedDate","2026-12-22");
+        reader.put(url,input).andExpect(status().isForbidden());
+        input.put("id",create(admin,"가상 외부 날짜","R2").path("id").asLong());
+        lead.put(url,input).andExpect(status().isNotFound());
+        input.put("id",id); input.put("assignedDate","2026-02-30");
+        lead.put(url,input).andExpect(status().isBadRequest());
+        input.put("assignedDate","2026-12-22"); input.put("code","2");
+        lead.put(url,input).andExpect(status().isConflict());
+        input.put("code","1");
+        lead.put(url,input).andExpect(status().isOk()).andExpect(jsonPath("$.assignedAt").value("2026-12-21T15:12:34Z"));
+        lead.put(url,input).andExpect(status().isConflict());
+        row = lead.json(lead.get(item)).path("item");
+        lead.post(ASSIGN + "/items/with-results", Map.of("items",List.of(Map.of("id",id,
+                "rowVersion",row.get("rowVersion"),"attempts",List.of(attempt("create")))))).andExpect(status().isOk());
+        row = lead.json(lead.get(item)).path("item");
+        lead.post(ASSIGN + "/assignments", Map.of("items",List.of(change(row,"2","E-VIRT-2")))).andExpect(status().isOk());
+        row = lead.json(lead.get(item)).path("item");
+        input.put("rowVersion",row.get("rowVersion")); input.put("assignedDate","2026-12-16");
+        lead.put(url,input).andExpect(status().isOk());
+        var after = lead.json(lead.get(item)).path("item");
+        assertThat(after.at("/rounds/0/assignedAt").asText()).isEqualTo("2026-12-15T15:12:34Z");
+        assertThat(after.at("/rounds/0/callerEmployeeId")).isEqualTo(row.at("/rounds/0/callerEmployeeId"));
+        assertThat(after.at("/rounds/1")).isEqualTo(row.at("/rounds/1"));
+        assertThat(after.path("roundResults")).isEqualTo(row.path("roundResults"));
+        assertThat(after.at("/roundResults/1/date").asText()).isEqualTo("2026-12-17");
+        admin.post(BASE + "/samdong/" + id, Map.of("action","defaults","roundCode","1",
+                "rowVersion",after.get("rowVersion"),"attemptId",after.at("/roundResults/1/id").asText(),
+                "attemptVersion",after.at("/roundResults/1/rowVersion").asText())).andExpect(status().isConflict());
+        var mine = BASE + "/worksheet?callerEmployeeId=E-VIRT-1&q=" + tag;
+        admin.get(mine + "&assignedFrom=2026-12-16&assignedTo=2026-12-16").andExpect(jsonPath("$.total").value(1));
+        admin.get(mine + "&assignedFrom=2026-12-22&assignedTo=2026-12-22").andExpect(jsonPath("$.total").value(0));
+    }
+
     @Test void roundHistoryShowsOnlyTheSelectedCurrentRoundAndChecksScopeAndVersion() throws Exception {
         var admin = loggedInAdmin();
         var reader = loggedIn(createAccount(createPackage("가상 이력 조회", perms("callingAssign", ro()), org("R1","D1"))));
@@ -547,6 +595,15 @@ class CallingDistributeAccessTest extends ApiTestBase {
         caller.post(route, request).andExpect(status().isConflict());
         var item = admin.json(admin.get(ASSIGN + "/items/" + id + "/worksheet")).path("item");
         request.put("rowVersion", item.path("rowVersion").asLong());
+        caller.post(route, request).andExpect(status().isConflict());
+        var attempt = attempt("create");
+        attempt.put("result","만픽");
+        caller.post(BASE + "/results", Map.of("items",List.of(Map.of("id",id,"rowVersion",item.get("rowVersion"),
+                "attempts",List.of(attempt))))).andExpect(status().isOk());
+        item = admin.json(admin.get(ASSIGN + "/items/" + id + "/worksheet")).path("item");
+        request.put("rowVersion", item.path("rowVersion").asLong());
+        request.put("attemptId",item.at("/roundResults/1/id").asText());
+        request.put("attemptVersion",item.at("/roundResults/1/rowVersion").asText());
         caller.post(route, request).andExpect(status().isOk()).andExpect(jsonPath("$.districtNumber").isString())
                 .andExpect(jsonPath("$.districtLeader").isString()).andExpect(jsonPath("$.phone").doesNotExist());
         request.put("action", "prepare");

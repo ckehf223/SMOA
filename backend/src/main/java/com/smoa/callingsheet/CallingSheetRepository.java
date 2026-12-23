@@ -118,6 +118,9 @@ public interface CallingSheetRepository {
 
     Result update(long id, Update update, long expectedVersion, ScopeSpec scope, AuditStamp stamp);
 
+    boolean changeAssignmentDate(long id, String code, java.time.LocalDateTime assignedUtc, long expectedVersion,
+            ScopeSpec scope, AuditStamp stamp);
+
     Result setDeleted(long id, boolean deleted, long expectedVersion, ScopeSpec scope, AuditStamp stamp);
 
     /** 범위 안에서 쓰인 서로 다른 값(필터 선택지). field = callStatus | callResult. */

@@ -1,6 +1,8 @@
 package com.smoa.callingsheet;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -101,6 +103,26 @@ public class CallingAssignmentService {
             throw CallingSheetService.versionConflict();
         return AssignmentHistory.entries(row.sourceEnc(), code).stream()
                 .map(e -> new HistoryEvent(e.callerName(), e.assignedAt(), e.endedAt(), e.nextCaller())).toList();
+    }
+
+    public record DateChange(Long id, Long rowVersion, String code, String assignedDate) {}
+
+    public String changeDate(AccessGrant grant, DateChange input) {
+        if (!grant.canAll(CallingSheetAccess.ASSIGN_PROGRAM, ProgramAction.ACCESS, ProgramAction.READ, ProgramAction.WRITE))
+            throw ApiException.forbidden("ACCESS_DENIED", "콜링 배분 관리 쓰기 권한이 필요합니다.");
+        if (input == null || input.id() == null || input.id() < 1 || input.rowVersion() == null || input.rowVersion() < 1
+                || input.code() == null || !input.code().matches("[1-5]") || input.assignedDate() == null)
+            throw ApiException.badRequest("INVALID_ASSIGNMENT", "대상과 차수, 배분일을 확인하세요.");
+        LocalDate date;
+        try {
+            date = LocalDate.parse(input.assignedDate());
+        } catch (DateTimeParseException ex) {
+            throw ApiException.badRequest("INVALID_ASSIGNMENT_DATE", "배분일을 확인하세요.");
+        }
+        if (date.getYear() < 1900 || date.getYear() > 2100)
+            throw ApiException.badRequest("INVALID_ASSIGNMENT_DATE", "배분일을 확인하세요.");
+        return calls().atomicWorksheetWrite(false, () ->
+                sheets.correctAssignedDate(grant, input.id(), input.rowVersion(), input.code(), date));
     }
 
     /** The sheet version and all outcome versions must still match the displayed selection. */

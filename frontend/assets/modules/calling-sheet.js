@@ -791,7 +791,7 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
     } },
     { key: 'phone', label: '연락처', width: 'phone', render: phoneCell },
     attempts ? { key: 'callStatus', label: '콜링 상태', width: 'status', render: r => statusLabel(r.callStatus) } : editable('callStatus', '콜링 상태', 'status', 20),
-    attempts ? { key: 'callResult', label: '최신 콜링 결과', width: 'text', render: attempts.resultCell } : editable('callResult', '콜링 결과', 'text', 100),
+    { key: 'callResult', label: '콜링 결과', width: 'text', render: sheetResultCell },
     { key: 'district', label: '구역', width: 'district', render: districtName },
     short('introducerName', '인도자', 'name'), short('foundDate', '찾기일', 'date'),
     short('sexCode', '성별', 'number'), short('ageText', '나이', 'number'), short('residence', '거주지', 'text'),
@@ -806,8 +806,8 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
   ];
 
   const baseColumns = new Map(primary.map(column => [column.key, column]));
-  const manualResult = notion?{key:'callResult',label:'콜링 결과',width:'text',render:(row,gridCell=false)=>notionEditors.render(row,'callResult',{gridCell})}
-    :editable('callResult','콜링 결과','text',100);
+  const manualResult = notion ? { key:'callResult', label:'콜링 결과', width:'text',
+    render:(row,gridCell=false)=>notionEditors.render(row,'callResult',{gridCell}) } : baseColumns.get('callResult');
   const notionColumns = notion ? [
     baseColumns.get('callStatus'),
     { ...baseColumns.get('foundDate'), render: row => {
@@ -909,20 +909,17 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
         if (!fields || !Object.hasOwn(fields, key)) return original;
         return controlValue(fields[key]);
       };
-      const picker = key === 'callResult' ? resultControl(currentValue(),row.targetName+' '+label,false,gridCell) : null;
-      const control = picker ? picker.control : status ? statusSelect(row[key])
+      const control = status ? statusSelect(row[key])
         : date ? input('date') : key === 'notes' ? notesInput() : notion && key === 'manpikInfo'
           ? h('textarea',{class:'calling-sheet-notes-input',rows:1,maxlength:max,value:currentValue()})
           : input('text', { maxlength: max, autocomplete: 'off' });
       control.classList.add('calling-sheet-inline-input');
       control.setAttribute('aria-label', row.targetName + ' ' + label);
       control.value = currentValue();
-      if (picker) picker.value = currentValue();
       control.addEventListener(status ? 'change' : 'input', () => {
         const draft = draftFor(row);
         if (!draft) {
-          if (picker) picker.value = currentValue();
-          else control.value = currentValue();
+          control.value = currentValue();
           return;
         }
         const next = control.value;
@@ -939,8 +936,41 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
         control.addEventListener('input',grow);
         requestAnimationFrame(grow);
       }
-      return picker?.element || control;
+      return control;
     }};
+  }
+
+  function sheetResultCell(row) {
+    const original = row.callResult || '';
+    if (!opts.canWrite || row.deleted) return attempts ? attempts.resultCell(row) : original;
+    const { control } = resultControl(original, row.targetName + ' 콜링 결과');
+    control.classList.add('calling-sheet-inline-input');
+    control.addEventListener('change', async () => {
+      if (control.value === original) return;
+      if (saving || !worksheetFresh) { control.value = original; return; }
+      const draft = drafts.get(row.id);
+      const scroll = gridPosition();
+      saving = true;
+      listHost.inert = true;
+      updateActions();
+      try {
+        // 일반 시트에서 작성 중인 메모와 담당자 변경은 기존 저장 버튼에 남겨 둔다.
+        const saved = await ctx.api.patch(`${BASE}/items/${row.id}`, {
+          rowVersion: row.rowVersion, callResult: control.value,
+        });
+        if (draft && draft.rowVersion === row.rowVersion && saved.rowVersion != null) draft.rowVersion = saved.rowVersion;
+        ctx.toast('콜링 결과를 저장했습니다.', 'success');
+        await load('save', scroll, true);
+      } catch (err) {
+        control.value = original;
+        ctx.toast(errorMessage(err), 'error');
+      } finally {
+        saving = false;
+        listHost.inert = false;
+        updateActions();
+      }
+    });
+    return attempts ? attempts.resultCell(row, control) : control;
   }
 
   function roundCell(row, round) {

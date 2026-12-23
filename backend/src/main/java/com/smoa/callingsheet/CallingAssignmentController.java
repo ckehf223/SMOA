@@ -66,6 +66,13 @@ public class CallingAssignmentController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.roundHistory(grant, id, code, rowVersion));
     }
 
+    @PutMapping("/assignments/date")
+    public Map<String,String> changeDate(@RequestBody CallingAssignmentService.DateChange body, HttpServletRequest request) {
+        var grant = CallingSheetAccess.forRequest(CurrentAccount.require(), request)
+                .restrictedTo(CallingSheetAccess.ASSIGN_PROGRAM, ProgramAction.READ);
+        return Map.of("assignedAt", service.changeDate(grant, body));
+    }
+
     @PostMapping("/assignments")
     public Map<String,Integer> save(@RequestBody Batch body, HttpServletRequest request) {
         var grant = CallingSheetAccess.forRequest(CurrentAccount.require(), request)

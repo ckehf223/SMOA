@@ -266,6 +266,10 @@ class CallingSheetSqlContractTest {
         BoundSql update = sql("upsertRound", Map.of());
         assertThat(normalized(update)).contains("CALL_EMPL_ID", "CALL_EMPL_ID = VALUES(CALL_EMPL_ID)");
         assertThat(parameters(update)).contains("callerEmployeeId");
+        var date = sql("changeAssignmentDate", Map.of());
+        assertThat(normalized(date)).contains("UPDATE CALLING_ASSIGN", "SYS_MUSR_DTTM = ?", "WHERE SHEET_ID = ? AND CALL_SEQ = ?")
+                .doesNotContain("CALL_USER_NAME", "CALL_EMPL_ID", "SYS_RUSR_DTTM", "INSERT");
+        assertThat(parameters(date)).containsExactly("assignedUtc","sysUserId","sysIp","id","code");
     }
 
     @Test

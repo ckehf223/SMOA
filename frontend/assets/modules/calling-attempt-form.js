@@ -39,10 +39,10 @@ export function attemptFields({ roundLabel, assigned, previous, createResultCont
   return { elements, read, resultPicker, hour, caller, date, notes };
 }
 
-export function attemptForm({ title, messages, fields, prior, actions, onsubmit, readOnly = false }) {
+export function attemptForm({ title, messages, fields, prior, actions, onsubmit, readOnly = false, infoFirst = false }) {
   return h('form', { onsubmit },
     h('header', { class: 'calling-sheet-attempt-heading' }, h('h3', { text: title }),
       readOnly ? null : h('p', { class: 'muted', text: '결과 저장을 눌러야 반영됩니다. 닫으면 입력한 내용은 저장되지 않습니다.' })),
-    messages, fields.elements, prior,
+    infoFirst ? prior : null, messages, fields.elements, infoFirst ? null : prior,
     h('div', { class: 'row calling-sheet-attempt-actions' }, actions));
 }

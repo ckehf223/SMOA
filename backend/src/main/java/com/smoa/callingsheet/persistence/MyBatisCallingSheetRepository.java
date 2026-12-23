@@ -140,6 +140,24 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
     }
 
     @Override
+    @Transactional
+    public boolean changeAssignmentDate(long id, String code, java.time.LocalDateTime assignedUtc,
+            long expectedVersion, ScopeSpec scope, AuditStamp stamp) {
+        var values = writeParams(stamp);
+        values.put("id", id);
+        values.put("scopeUnassigned", scope.unassigned());
+        values.put("districts", scope.districtPairs());
+        values.put("expectedVersion", expectedVersion);
+        values.put("changed", List.of());
+        if (mapper.updateSheet(values) != 1) return false;
+        values.put("code", code);
+        values.put("assignedUtc", assignedUtc);
+        if (mapper.changeAssignmentDate(values) != 1)
+            throw ApiException.conflict("ASSIGNMENT_CHANGED", "배분이 바뀌었습니다. 배분 내역을 다시 확인하세요.");
+        return true;
+    }
+
+    @Override
     public List<String> distinctValues(String field, ScopeSpec scope, int limit) {
         return switch (field) {
             case "callStatus" -> mapper.selectDistinctStatuses(scope.unassigned(), scope.districtPairs(), limit);

@@ -2,8 +2,11 @@ package com.smoa.callingsheet;
 
 import static com.smoa.callingsheet.SheetRow.inlineNotes;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -267,6 +270,24 @@ public class CallingSheetService {
             }
         }
         return String.join(" / ", numbers.values());
+    }
+
+    // A date correction is independent of reassignment. Keep the Korean time of day, even across midnight UTC.
+    String correctAssignedDate(AccessGrant grant, long id, long version, String code, LocalDate date) {
+        requireAction(grant, ProgramAction.WRITE);
+        var scope = ScopeSpec.of(grant, reference);
+        repository.lockForWrite();
+        var row = repository.find(id, scope, false)
+                .orElseThrow(() -> ApiException.notFound("배분을 찾을 수 없습니다."));
+        if (row.rowVersion() != version) throw versionConflict();
+        var round = row.rounds().stream().filter(r -> r.code().equals(code) && r.assignedAt() != null)
+                .findFirst().orElseThrow(CallingSheetService::versionConflict);
+        var original = Instant.parse(round.assignedAt()).atZone(ZoneId.of("Asia/Seoul"));
+        if (original.toLocalDate().equals(date)) return round.assignedAt();
+        var utc = date.atTime(original.toLocalTime()).atZone(original.getZone()).toInstant();
+        if (!repository.changeAssignmentDate(id, code, LocalDateTime.ofInstant(utc, ZoneOffset.UTC),
+                version, scope, AuditStamp.current())) throw versionConflict();
+        return utc.toString();
     }
 
     public SheetRow get(AccessGrant grant, long id, boolean includeDeleted) {

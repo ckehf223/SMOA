@@ -1,6 +1,7 @@
 import { h, toast } from '../js/ui.js';
 import { samdongActions } from './calling-samdong.js';
 import { openMessageDialog } from './calling-message-dialog.js';
+import { isManpikResult } from './calling-distribute-model.js';
 
 const value = text => String(text ?? '').trim().replace(/[\r\n|]+/g, ' ') || '-';
 const shortDate = date => date ? date.slice(5, 10).replace('-', '/') : '-';
@@ -33,6 +34,8 @@ export function assignmentText(row, round, draft) {
 
 export function showAssignmentText(root, day, row, round, draft, ctx, useExport = false) {
   const stored = row.roundResults?.[round.code];
+  if (!isManpikResult(stored?.result || row.roundMigrated?.[round.code])
+      || (draft && !isManpikResult(draft.result))) return;
   const text = assignmentText(row, round, draft);
   const message = (details, introducerName) => assignmentText({ ...row, introducerName }, round, { ...(draft || stored), details });
   return openMessageDialog(root, { title: '만픽 추출', day, prefix: '만픽',

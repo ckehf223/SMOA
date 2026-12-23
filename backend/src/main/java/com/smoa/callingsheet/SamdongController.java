@@ -116,6 +116,9 @@ class SamdongController {
                     && (r.callerEmployeeId() != null || r.callerName() != null && !r.callerName().isBlank())))
                 throw CallingSheetService.versionConflict();
             call = item.get("roundResults") instanceof Map<?,?> rounds ? rounds.get(input.roundCode()) : null;
+            String result = call instanceof Map<?,?> saved ? (String) saved.get("result")
+                    : MigratedRoundResults.read(row.sourceEnc()).get(input.roundCode());
+            if (!CallingSheetService.isManpik(result)) throw CallingSheetService.versionConflict();
         } else {
             if (CallingSheetAccess.DISTRIBUTE_PROGRAM.equals(program) || !CallingSheetService.isManpik(row.callResult()))
                 throw CallingSheetService.versionConflict();

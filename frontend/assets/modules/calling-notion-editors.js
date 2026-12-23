@@ -245,7 +245,7 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
       const label=fields.get(key).label;
       const picker=optionFields.has(key)?createNotionPropertySelect({root,opts,key,value:text(value(row,key)),gridCell,
         label:row.targetName+' '+label,onChange:next=>commit(row,key,next)}):
-        createResultSelect({root,store:resultOptions,value:text(value(row,key)),gridCell,confirmSelection:true,
+        createResultSelect({root,store:resultOptions,value:text(value(row,key)),gridCell,
           label:row.targetName+' '+label,onChange:next=>commit(row,key,next)});
       picker.control.setAttribute('data-notion-field',key);
       return watch(row,picker.element,()=>{

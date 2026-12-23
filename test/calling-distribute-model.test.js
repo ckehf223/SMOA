@@ -1,10 +1,28 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  previousResult, isManpikResult,
   assignmentBatches, assignmentChange, assignmentEntries, assignmentProgress, assignPreviewToCaller, teamStatus, previousNotes, candidatePriority, chunk, classifyCandidate, countByPerson, distribute, isFinalResult, koreaDay, myTask, myTasks, roundDone,
 } from '../frontend/assets/modules/calling-distribute-model.js';
 
 const round = (code, name, id) => ({ code, callerName: name, callerEmployeeId: id });
+
+test('내 콜링은 이번 결과와 직전 차수의 결과를 분리하고 이후 차수의 결과를 섞지 않는다', () => {
+  const row = { rounds:['1','2','3'].map(code=>round(code,'가상','11')),
+    callResult:'만픽', latestAttempt:{roundCode:'3'}, roundMigrated:{1:'과거 결과'},
+    roundResults:{2:{result:'거절',notes:'가상 메모'},3:{result:'만픽'}} };
+  const tasks=myTasks(row,'11','가상');
+  assert.deepEqual(tasks.map(task=>previousResult(row,task)),['','과거 결과','거절']);
+  assert.deepEqual(tasks.map(task=>task.result.result),['과거 결과','거절','만픽']);
+  assert.equal(tasks[1].result.notes,'가상 메모');
+  assert.equal(previousResult({callResult:'수기 표기'},{done:false,roundCode:'2'}),'수기 표기');
+  assert.equal(previousResult({roundResults:{'001':{result:'부재'}}},{done:true,roundCode:'1'}),'부재');
+});
+
+test('만픽 추출은 해당 차수에 저장된 만픽과 기존 만남픽스 표기만 허용한다',()=>{
+  for(const value of ['만픽','만남픽스','만남 픽스']) assert.equal(isManpikResult(value),true);
+  for(const value of [undefined,'','거절','부재','만픽 취소','재콜링 요청']) assert.equal(isManpikResult(value),false);
+});
 
 test('신규·다음 회차·미완료·제외를 구분한다', () => {
   assert.deepEqual(classifyCandidate({ rounds: [], callResult: '' }).reason, 'new');

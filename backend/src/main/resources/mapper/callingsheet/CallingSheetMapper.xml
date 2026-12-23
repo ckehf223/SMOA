@@ -604,6 +604,13 @@
             SYS_MUSR_ID = VALUES(SYS_MUSR_ID), SYS_MUSR_IP = VALUES(SYS_MUSR_IP), SYS_MUSR_DTTM = VALUES(SYS_MUSR_DTTM)
     </insert>
 
+    <!-- The parent records the actual edit time. Only the selected round's assignment timestamp moves. -->
+    <update id="changeAssignmentDate">
+        UPDATE CALLING_ASSIGN
+           SET SYS_MUSR_DTTM = #{assignedUtc}, SYS_MUSR_ID = #{sysUserId}, SYS_MUSR_IP = #{sysIp}
+         WHERE SHEET_ID = #{id} AND CALL_SEQ = #{code}
+    </update>
+
     <!-- Called after the scoped parent update in the same transaction. -->
     <delete id="deleteRound">
         DELETE FROM CALLING_ASSIGN WHERE SHEET_ID = #{sheetId} AND CALL_SEQ = #{code}

@@ -217,6 +217,17 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
     }
 
     @Override
+    public synchronized boolean changeAssignmentDate(long id, String code, java.time.LocalDateTime assignedUtc,
+            long expectedVersion, ScopeSpec scope, AuditStamp stamp) {
+        if (find(id, scope, false).isEmpty()) return false;
+        var cur = rows.get(id);
+        if (cur.rowVersion() != expectedVersion || cur.rounds().stream().noneMatch(r -> r.code().equals(code))) return false;
+        var rounds = cur.rounds().stream().map(r -> r.code().equals(code) ? r.withAssignedAt(UTC.format(assignedUtc)) : r).toList();
+        rows.put(id, cur.with(Map.of(), rounds, false, null, false, null, expectedVersion + 1, UTC.format(stamp.utcNow())));
+        return true;
+    }
+
+    @Override
     public synchronized Result setDeleted(long id, boolean deleted, long expectedVersion, ScopeSpec scope,
             AuditStamp stamp) {
         Optional<SheetRow> found = find(id, scope, true);
