@@ -206,7 +206,7 @@ export function assignmentBatches(changes) {
   return batches;
 }
 
-// A sheet can have several different callers and days. Apply the period to each round separately.
+// 현재 배분일이 조회 기간에 속하는 대상·차수만 한 번씩 센다. 담당 변경은 해당 행의 이력으로만 표시한다.
 export function assignmentEntries(rows, from, to) {
   const items = [];
   const within = time => time && koreaDay(new Date(time)) >= from && koreaDay(new Date(time)) <= to;
@@ -214,12 +214,8 @@ export function assignmentEntries(rows, from, to) {
     for (const round of assignedRounds(row)) {
       if (!within(round.assignedAt)) continue;
       const result = row.roundResults?.[round.code]?.result || row.roundMigrated?.[round.code] || '';
-      items.push({ row, round, time: round.assignedAt, result, state: roundDone(row, round.code) ? 'done' : 'pending' });
-    }
-    for (const round of row.archived || []) {
-      if (!round.nextCaller || (!within(round.endedAt) && !within(round.assignedAt))) continue;
-      items.push({ row, round, time: within(round.endedAt) ? round.endedAt : round.assignedAt,
-        state: 'changed' });
+      const hasChanges = (row.archived || []).some(e => e.code === round.code && e.nextCaller);
+      items.push({ row, round, time: round.assignedAt, result, state: roundDone(row, round.code) ? 'done' : 'pending', hasChanges });
     }
   }
   return items.sort((a, b) => b.time.localeCompare(a.time));

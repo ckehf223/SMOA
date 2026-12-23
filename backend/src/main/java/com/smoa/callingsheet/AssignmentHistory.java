@@ -43,13 +43,18 @@ final class AssignmentHistory {
     }
 
     static List<Entry> entries(String source) {
+        return entries(source, null);
+    }
+
+    // 목록과 집계에서는 취소를 제외한다. 상세 팝업만 선택한 차수의 기존 취소 기록을 함께 읽는다.
+    static List<Entry> entries(String source, String detailCode) {
         var entries = new ArrayList<Entry>();
         if (source == null || !source.contains(KEY)) return entries;
         for (var node : SheetLocalEdits.root(source).path("f").path(KEY)) {
-            // 예전 취소 기록은 원본에 그대로 두고 배분 내역에서는 제외한다.
             String nextCaller = node.path("nextCaller").asText("");
-            if (nextCaller.isBlank()) continue;
             String code = node.path("code").asText("");
+            if (detailCode != null && !detailCode.equals(code)) continue;
+            if (nextCaller.isBlank() && (detailCode == null || node.path("endedAt").asText("").isBlank())) continue;
             if (code.matches("[1-5]")) entries.add(new Entry(code, node.path("callerEmployeeId").asText(null),
                     PhoneMasker.maskForDisplay(node.path("callerName").asText("")), node.path("assignedAt").asText(null),
                     node.path("endedAt").asText(null), PhoneMasker.maskForDisplay(nextCaller)));

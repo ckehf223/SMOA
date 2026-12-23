@@ -92,6 +92,17 @@ public class CallingAssignmentService {
         });
     }
 
+    public record HistoryEvent(String callerName, String assignedAt, String endedAt, String nextCaller) {}
+
+    List<HistoryEvent> roundHistory(AccessGrant grant, long id, String code, long rowVersion) {
+        if (!code.matches("[1-5]")) throw ApiException.badRequest("INVALID_ASSIGNMENT", "배분 차수를 확인하세요.");
+        var row = sheets.get(grant, id, false);
+        if (row.rowVersion() != rowVersion || row.rounds().stream().noneMatch(round -> code.equals(round.code())))
+            throw CallingSheetService.versionConflict();
+        return AssignmentHistory.entries(row.sourceEnc(), code).stream()
+                .map(e -> new HistoryEvent(e.callerName(), e.assignedAt(), e.endedAt(), e.nextCaller())).toList();
+    }
+
     /** The sheet version and all outcome versions must still match the displayed selection. */
     public int save(AccessGrant grant, List<Change> items) {
         if (!grant.canAll(CallingSheetAccess.ASSIGN_PROGRAM, ProgramAction.ACCESS, ProgramAction.READ, ProgramAction.WRITE))

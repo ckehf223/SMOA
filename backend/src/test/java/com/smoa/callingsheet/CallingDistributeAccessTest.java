@@ -369,6 +369,42 @@ class CallingDistributeAccessTest extends ApiTestBase {
         assertThat(history).extracting(AssignmentHistory.Entry::code).containsExactly("2");
     }
 
+    @Test void roundHistoryShowsOnlyTheSelectedCurrentRoundAndChecksScopeAndVersion() throws Exception {
+        var admin = loggedInAdmin();
+        var reader = loggedIn(createAccount(createPackage("가상 이력 조회", perms("callingAssign", ro()), org("R1","D1"))));
+        var outside = loggedIn(createAccount(createPackage("가상 외부 이력", perms("callingAssign", ro()), org("R2","D1"))));
+        var caller = loggedIn(createAccount(createPackage("가상 콜링 전용", perms("callingDistribute", ro()), org("R1","D1"))));
+        var target = create(admin, "가상 이력 대상", "R1");
+        long id = target.path("id").asLong();
+        var scope = new ScopeSpec(false, Set.of(new DistrictKey("R1","D1")));
+        var row = repository.find(id, scope, false).orElseThrow();
+        String source = """
+                {"f":{"_assignmentHistory":[
+                  {"code":"1","callerName":"다른차수","nextCaller":"다른담당"},
+                  {"code":"2","callerName":"가상취소","endedAt":"2026-12-20T01:00:00Z"},
+                  {"code":"2","callerName":"가상이전","callerEmployeeId":"E-VIRT-1","nextCaller":"가상현재",
+                   "assignedAt":"2026-12-21T01:00:00Z","endedAt":"2026-12-22T01:00:00Z"}
+                ]}}
+                """;
+        var update = new CallingSheetRepository.Update(Map.of(),
+                List.of(new RoundEntry("2","2차",null,"가상현재","E-VIRT-2")), List.of(), false, null, true, source);
+        var stamp = new AuditStamp("test", "test", "127.0.0.1", LocalDate.now().atTime(1,0));
+        assertThat(repository.update(id,update,row.rowVersion(),scope,stamp).outcome()).isEqualTo(CallingSheetRepository.Outcome.OK);
+        var current = repository.find(id,scope,false).orElseThrow();
+        String path = ASSIGN + "/assignments/history?id=" + id + "&rowVersion=" + current.rowVersion() + "&code=";
+        var events = reader.json(reader.get(path + "2").andExpect(status().isOk()));
+        assertThat(events).hasSize(2);
+        assertThat(events.at("/0/callerName").asText()).isEqualTo("가상취소");
+        assertThat(events.at("/1/nextCaller").asText()).isEqualTo("가상현재");
+        assertThat(events.get(1).has("callerEmployeeId")).isFalse();
+        reader.get(path + "0").andExpect(status().isBadRequest());
+        reader.get(path + "1").andExpect(status().isConflict());
+        reader.get(ASSIGN + "/assignments/history?id=" + id + "&code=2&rowVersion=" + row.rowVersion())
+                .andExpect(status().isConflict());
+        outside.get(path + "2").andExpect(status().isNotFound());
+        caller.get(path + "2").andExpect(status().isForbidden());
+    }
+
     @Test void completedAndImportedResultsBlockSingleAndMixedCancellation() throws Exception {
         var admin = loggedInAdmin();
         var lead = loggedIn(createAccount(createPackage("가상 과거 배분", perms("callingAssign", rw()), org("R1","D1"))));

@@ -156,10 +156,24 @@ test('배분 내역은 한국 날짜와 차수별로 나누고, 기존 취소 �
   const row={id:'9',rowVersion:7,roundRevisions:{1:'rev'},rounds:[{...round('1','A','11'),assignedAt:before},
     {...round('2','A','11'),assignedAt}],archived:[{code:'2',callerName:'B',assignedAt:before,endedAt:assignedAt,nextCaller:'A'},
       {code:'2',callerName:'C',assignedAt:before,endedAt:assignedAt}],roundResults:{1:{result:'부재'}}};
-  assert.deepEqual(assignmentEntries([row],'2026-12-21','2026-12-21').map(x=>x.state),['pending','changed']);
-  assert.equal(assignmentEntries([row],'2026-12-20','2026-12-20')[0].state,'done');
+  const current = assignmentEntries([row],'2026-12-21','2026-12-21');
+  assert.deepEqual(current.map(x=>[x.state,x.hasChanges,x.round.callerName]),[['pending',true,'A']]);
+  assert.deepEqual(assignmentEntries([row],'2026-12-20','2026-12-20').map(x=>[x.state,x.hasChanges]),[['done',false]]);
   assert.deepEqual(assignmentChange(row,'2',null),{id:'9',rowVersion:7,roundRevisions:{1:'rev'},code:'2',remove:true});
   assert.deepEqual(assignmentChange(row,'2','12'),{id:'9',rowVersion:7,roundRevisions:{1:'rev'},code:'2',callerEmployeeId:'12'});
+});
+
+test('담당자가 여러 번 바뀌어도 현재 배분만 남고 취소한 차수는 이력만으로 다시 나오지 않는다', () => {
+  const day = '2026-12-23', assignedAt = day+'T01:00:00Z';
+  const archived = [
+    {code:'1', callerName:'가', nextCaller:'나', assignedAt, endedAt:assignedAt},
+    {code:'1', callerName:'나', nextCaller:'다', assignedAt, endedAt:assignedAt},
+    {code:'2', callerName:'라', assignedAt, endedAt:assignedAt}
+  ];
+  const row = {id:'1', archived, rounds:[{...round('1','다','3'),assignedAt},{...round('2','마','5'),assignedAt}]};
+  const items = assignmentEntries([row,{id:'2',archived,rounds:[]}],day,day);
+  assert.deepEqual(items.map(x=>[x.round.code,x.round.callerName,x.hasChanges]),[['1','다',true],['2','마',false]]);
+  assert.deepEqual(assignmentEntries([{...row,rounds:[]}],day,day),[]);
 });
 
 test('오늘 배분은 차수별 완료·미완료를 합산하고 어제와 변경·취소 기록을 제외한다', () => {

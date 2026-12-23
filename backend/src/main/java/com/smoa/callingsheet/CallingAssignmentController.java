@@ -59,6 +59,13 @@ public class CallingAssignmentController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.history(grant, assignedFrom, assignedTo, page));
     }
 
+    @GetMapping("/assignments/history")
+    public ResponseEntity<List<CallingAssignmentService.HistoryEvent>> roundHistory(@RequestParam long id,
+            @RequestParam String code, @RequestParam long rowVersion, HttpServletRequest request) {
+        var grant = CallingSheetAccess.forRequest(CurrentAccount.require(), request);
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.roundHistory(grant, id, code, rowVersion));
+    }
+
     @PostMapping("/assignments")
     public Map<String,Integer> save(@RequestBody Batch body, HttpServletRequest request) {
         var grant = CallingSheetAccess.forRequest(CurrentAccount.require(), request)
