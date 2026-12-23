@@ -32,9 +32,11 @@ class CallingNotionPreferencesApiTest extends ApiTestBase {
         reader.get("/api/programs/callingSheetNotion/items?regionCode=R1&districtCode=D1").andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
         var defaults=writer.json(writer.get(BASE+"/result-options").andExpect(status().isOk()));
         var options=new java.util.ArrayList<String>();defaults.path("options").forEach(n->options.add(n.asText()));options.add("가상 새 옵션");
-        writer.put(BASE+"/result-options",Map.of("revision",defaults.path("revision").asText(),"options",options)).andExpect(status().isOk());
+        writer.put(BASE+"/result-options",Map.of("revision",defaults.path("revision").asText(),"options",options)).andExpect(status().isForbidden());
         var fromOther=reader.json(reader.get(BASE+"/result-options").andExpect(status().isOk()));
-        assertThat(fromOther.path("options").toString()).contains("가상 새 옵션");
+        assertThat(fromOther.path("options")).isEqualTo(defaults.path("options"));
+        assertThat(fromOther.path("options").toString()).isEqualTo("[\"부재\",\"거절\",\"차단\",\"환비\",\"거비\",\"인비\",\"재콜링 요청\",\"차후 재콜링\",\"문자티엠\",\"구역자체콜링\",\"개인콜링\",\"기타\",\"만픽\"]");
+        assertThat(fromOther.path("writable").asBoolean()).isFalse();
         admin.get("/api/programs/callingSheet/items/"+sheet.path("id").asText()).andExpect(status().isOk())
                 .andExpect(jsonPath("$.rowVersion").value(sheet.path("rowVersion").asLong())).andExpect(jsonPath("$.callResult").value("부재"));
         admin.get("/api/programs/callingManage/page?search=가상 공용 설정 보존").andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
@@ -58,11 +60,10 @@ class CallingNotionPreferencesApiTest extends ApiTestBase {
         var writer=loggedInAdmin();
         var first=writer.json(writer.put(BASE+"/views",Map.of("revision","default","views",List.of(view("custom-one","가상 첫 보기")))).andExpect(status().isOk()));
         writer.put(BASE+"/views",Map.of("revision","default","views",List.of())).andExpect(status().isConflict());
-        writer.put(BASE+"/result-options",Map.of("revision","default","options",List.of(" 부재 ","부재","가상 옵션"))).andExpect(status().isOk())
-                .andExpect(jsonPath("$.options.length()").value(2));
+        writer.put(BASE+"/result-options",Map.of("revision","default","options",List.of(" 부재 ","부재","가상 옵션"))).andExpect(status().isForbidden());
         writer.put(BASE+"/views",Map.of("revision",first.path("revision").asText(),"views",List.of())).andExpect(status().isOk())
                 .andExpect(jsonPath("$.views").isEmpty());
-        writer.get(BASE+"/result-options").andExpect(jsonPath("$.options[1]").value("가상 옵션"));
+        writer.get(BASE+"/result-options").andExpect(jsonPath("$.options[1]").value("거절"));
     }
 
     @Test void malformedOrPermissionBearingPayloadIsRejectedAtomically() throws Exception {
@@ -73,11 +74,11 @@ class CallingNotionPreferencesApiTest extends ApiTestBase {
         withGrant.put("saved",Map.of("query",Map.of("scope","ALL"),"columns",Map.of(),"member",Map.of("id","1","name","가상")));
         writer.put(BASE+"/views",Map.of("revision","default","views",List.of(withGrant))).andExpect(status().isBadRequest());
         for(Object options:List.of(List.of(""),List.of("가".repeat(101)),List.of("가상 연락 010-0000-0000"),"not-an-array"))
-            writer.put(BASE+"/result-options",Map.of("revision","default","options",options)).andExpect(status().isBadRequest());
+            writer.put(BASE+"/result-options",Map.of("revision","default","options",options)).andExpect(status().isForbidden());
         writer.put(BASE+"/views",Map.of("revision","default","views",List.of(view("custom-good","가상 정상 보기")),"libraryId","OTHER"))
                 .andExpect(status().isBadRequest());
         writer.get(BASE+"/views").andExpect(jsonPath("$.revision").value("default")).andExpect(jsonPath("$.views").isEmpty());
-        writer.get(BASE+"/result-options").andExpect(jsonPath("$.revision").value("default"));
+        writer.get(BASE+"/result-options").andExpect(jsonPath("$.writable").value(false));
     }
 
     @Test void advancedRulesAndSortsAreValidatedBeforeSaving() throws Exception {

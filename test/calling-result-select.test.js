@@ -2,76 +2,22 @@ import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 import { createResultOptions, createResultSelect } from '../frontend/assets/modules/calling-result-select.js';
 
-function server({options=['부재'],writable=true}={}) {
-  let state={revision:'r1',options:[...options],writable},writes=[];
-  return {
-    api:{get:async path=>{assert.equal(path,'/api/programs/callingSheetNotion/notion/result-options');return structuredClone(state);},put:async(path,body)=>{
-      writes.push({path,body:structuredClone(body)});
-      assert.equal(body.revision,state.revision);
-      state={...state,revision:'r'+(Number(state.revision.slice(1))+1),options:[...body.options]};
-      return structuredClone(state);
-    }}, writes, set:next=>{state=next;}, get:()=>state,
-  };
-}
-
-test('existing row labels stay selectable without publishing them when a new shared option is added',async()=>{
-  const fake=server();
-  const store=await createResultOptions({api:fake.api,initial:['기존 원문 결과','부재']});
-  assert.deepEqual(store.list(),['부재','기존 원문 결과']);
-  assert.equal(await store.add('  새 옵션  '),'새 옵션');
-  assert.equal(fake.writes[0].path,'/api/programs/callingSheetNotion/notion/result-options');
-  assert.deepEqual(fake.writes[0].body.options,['부재','새 옵션']);
-  assert.deepEqual(store.list(),['부재','새 옵션','기존 원문 결과']);
+test('최초 설정의 공통코드만 사용하며 이전 값과 수기 입력은 선택지에 추가되지 않는다', async()=>{
+  const store=await createResultOptions({codes:['부재','거절','만픽','부재','  ']});
+  const options=store.list();options.push('예전 값');
+  assert.deepEqual(store.list(),['부재','거절','만픽']);
+  assert.equal(store.codesOnly,true);assert.equal(store.writable,false);assert.equal(store.add,undefined);
 });
 
-test('queued duplicate and concurrent additions do not lose options or reuse stale revisions',async()=>{
-  const fake=server(),store=await createResultOptions({api:fake.api});
-  await Promise.all([store.add('재통화'),store.add('재통화'),store.add('만픽')]);
-  assert.equal(fake.writes.length,2);
-  assert.deepEqual(fake.writes.map(write=>write.body.revision),['r1','r2']);
-  assert.deepEqual(fake.get().options,['부재','재통화','만픽']);
+test('이전 서버 응답은 한 번만 읽고 쓰기 권한이 있어도 입력 폼에서 추가할 수 없다',async()=>{
+  let reads=0;
+  const store=await createResultOptions({api:{get:async()=>{reads++;return {options:['차단','기타'],writable:true};}}});
+  assert.equal(reads,1);assert.deepEqual(store.list(),['차단','기타']);assert.equal(store.writable,false);
 });
 
-test('a shared revision conflict refreshes and merges another user addition before one retry',async()=>{
-  const fake=server();let count=0;
-  const api={get:fake.api.get,put:async(path,body)=>{
-    if(++count===1){fake.set({revision:'r2',options:['부재','다른 사용자 옵션'],writable:true});throw Object.assign(Error('다른 사용자가 변경했습니다.'),{status:409});}
-    return fake.api.put(path,body);
-  }};
-  const store=await createResultOptions({api,initial:['기존 원문']});
-  await store.add('내 새 옵션');
-  assert.equal(count,2);
-  assert.deepEqual(fake.writes[0].body,{revision:'r2',options:['부재','다른 사용자 옵션','내 새 옵션']});
-});
-
-test('a failed add leaves displayed options unchanged and a later retry still works',async()=>{
-  const fake=server();let fail=true;
-  const api={get:fake.api.get,put:async(...args)=>{if(fail)throw Error('가상 저장 실패');return fake.api.put(...args);}};
-  const store=await createResultOptions({api});
-  await assert.rejects(store.add('추가할 옵션'),/가상 저장 실패/);
-  assert.deepEqual(store.list(),['부재']);
-  fail=false;await store.add('추가할 옵션');
-  assert.deepEqual(store.list(),['부재','추가할 옵션']);
-});
-
-test('read-only users can read options but cannot add or silently change shared settings',async()=>{
-  const fake=server({writable:false}),store=await createResultOptions({api:fake.api});
-  assert.equal(store.writable,false);
-  await assert.rejects(store.add('새 옵션'),/권한/);
-  assert.equal(fake.writes.length,0);
-});
-
-test('invalid option lengths and full shared lists fail before writes',async()=>{
-  const fake=server({options:Array.from({length:100},(_,i)=>'옵션'+i)}),store=await createResultOptions({api:fake.api});
-  await assert.rejects(store.add('   '),/1~100/);
-  await assert.rejects(store.add('가'.repeat(101)),/1~100/);
-  await assert.rejects(store.add('101번째'),/100개/);
-  assert.equal(fake.writes.length,0);
-});
-
-test('a malformed or failed options load does not pretend that browser defaults were saved',async()=>{
-  await assert.rejects(createResultOptions({api:{get:async()=>({options:['부재']})},initial:['부재']}),/불러오지/);
-  await assert.rejects(createResultOptions({api:{get:async()=>{throw Error('가상 조회 오류');}}}),/조회 오류/);
+test('공통코드 조회 실패 시 과거 결과 또는 직접 입력으로 우회하지 않는다',async()=>{
+  await assert.rejects(createResultOptions({codes:[]}),/공통코드/);
+  await assert.rejects(createResultOptions({api:{get:async()=>{throw Error('연결 오류');}}}),/연결 오류/);
 });
 
 class NodeDouble {}

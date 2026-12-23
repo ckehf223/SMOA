@@ -44,10 +44,16 @@ class CallingSheetSqlContractTest {
         p.put("f",Map.of("notion",true,"assignmentActive",true,"callerEmployeeId","42"));
         assertThat(normalized(sql("countSheets",p))).contains("CALLING_ASSIGN M","_dailyDeletion","duplicateOf","PDEL1_")
                 .doesNotContain("JOIN CALLING A","JOIN USERMSTR","NR ON");
-        for(String key:List.of("qLike","callResultLike","callStatus")){
-            p.put("f",Map.of("notion",true,key,"NEW"));
-            assertThat(normalized(sql("countSheets",p))).contains("JOIN CALLING A","JOIN USERMSTR","NR ON");
-        }
+        p.put("f",Map.of("notion",true,"qLike","NEW"));
+        assertThat(normalized(sql("countSheets",p))).contains("JOIN CALLING A","JOIN USERMSTR","NR ON");
+        p.put("f",Map.of("notion",true,"callStatus","3차"));
+        assertThat(normalized(sql("countSheets",p))).contains("NR ON").doesNotContain("JOIN CALLING A","JOIN USERMSTR");
+        p.put("f",Map.of("notion",true,"callResultLike","%부재%"));
+        assertThat(normalized(sql("countSheets",p))).contains("JOIN CALLING A").doesNotContain("NR ON","JOIN USERMSTR");
+        p.put("f",Map.of("notion",true,"sort","foundDate"));
+        var page = normalized(sql("selectSheets",p));
+        assertThat(page).contains("COUNT(*) OVER () AS pageTotal", "LIMIT ? OFFSET ?", "P JOIN CALLING_SHEET S");
+        assertThat(page.substring(0, page.indexOf("LIMIT ?"))).doesNotContain("JOIN CALLING A","JOIN USERMSTR","NR ON");
     }
 
     @Test

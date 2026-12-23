@@ -383,11 +383,15 @@ html .shell-body .calling-sheet-module .calling-sheet-grid .smoa-date-control > 
 }
 .calling-sheet-dialog.calling-sheet-editor { width: min(45rem, calc(100vw - 24px)); }
 .calling-sheet-dialog::backdrop { background: rgb(10 25 45 / 55%); }
-.calling-sheet-dialog.calling-sheet-attempt-dialog { width: min(42rem, calc(100vw - 24px)); }
+.calling-sheet-dialog.calling-sheet-attempt-dialog { width: min(490px, calc(100vw - 24px)); scroll-padding-block:16px 84px; }
+.calling-sheet-attempt-dialog .calling-sheet-attempt-heading h3 { font-size:15px; font-weight:600; }
 .calling-sheet-attempt-heading h3 { margin: 0 0 6px; }
 .calling-sheet-attempt-heading p, .calling-sheet-attempt-help { margin: 0; line-height: 1.6; }
 .calling-sheet-exports { display:flex; gap:6px; flex-wrap:wrap; }
 .calling-sheet-attempt-dialog .calling-detail-fields { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:8px 12px; }
+.calling-sheet-attempt-dialog .calling-detail-fields[hidden] { display:none; }
+.calling-sheet-attempt-dialog .calling-sheet-attempt-fields > .field { min-width:0; margin:0; }
+.calling-sheet-attempt-dialog .calling-sheet-attempt-actions { position:sticky; bottom:0; z-index:2; background:var(--panel); padding-block:8px; flex-wrap:wrap; }
 .calling-sheet-attempt-dialog .calling-detail-fields .field { margin:0; min-width:0; }
 .calling-sheet-attempt-dialog .calling-detail-fields .field:last-child { grid-column:1 / -1; }
 .calling-sheet-attempt-dialog .calling-detail-fields input { width:100%; min-width:0; }

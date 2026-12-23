@@ -58,9 +58,25 @@ test('each sheet loads options through its own permission route and a denial nev
     const calls=[],denied=Object.assign(Error('가상 권한 없음'),{status:403});
     const ctx={programId,container:root(),api:{get:async path=>{calls.push(path);if(path==='/api/auth/calendar')return {};throw denied;}}};
     await assert.rejects(mountSheet(ctx,{notion:programId==='callingSheetNotion'}),error=>error===denied);
-    assert.deepEqual(calls,[`/api/programs/${programId}/options`,'/api/auth/calendar']);
+    assert.deepEqual(calls,[`/api/programs/${programId}/options`,'/api/auth/calendar',
+      ...(programId==='callingSheetNotion'?[`/api/programs/${programId}/notion/views`]:[])]);
   }
   await assert.rejects(mountNotion({programId:'callingSheet'}),/콜링시트 메뉴/);
+});
+
+test('한 필터 창의 전체 선택지는 입력할 때 재조회하지 않고 창을 다시 열면 최신 값으로 조회한다',async()=>{
+  const calls=[],container=root(),trigger=new ElementDouble('button');container.append(trigger);
+  const filters=createColumnFilters({ctx:{programId:'callingSheet',api:{get:async (path,{signal})=>{
+    calls.push(signal);return {items:[{value:'과거 결과',count:3},{value:'부재',count:1}],truncated:false};
+  }}},root:container,getQuery:()=>({}),onChange(){},labelValue:(_,value)=>value});
+  filters.open('callResult','결과',trigger);await new Promise(done=>setImmediate(done));
+  const search=container.querySelector('input');
+  search.value='과거';await search.dispatch('input');
+  assert.match(container.textContent,/과거 결과/);assert.doesNotMatch(container.textContent,/부재/);
+  assert.equal(calls.length,1);
+  container.querySelector('dialog').close();assert.equal(calls[0].aborted,true);
+  filters.open('callResult','결과',trigger);await new Promise(done=>setImmediate(done));
+  assert.equal(calls.length,2);assert.match(container.textContent,/부재/);container.querySelector('dialog').close();
 });
 
 test('column value reads follow the selected program, including when the server refuses the request',async()=>{

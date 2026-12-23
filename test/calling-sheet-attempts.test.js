@@ -80,195 +80,69 @@ test('Notion refreshes the row before opening, ignores a second click and skips 
   const next=h.open();
   h.row.roundResults['001']={id:'91',rowVersion:3,date:'2026-12-13',time:'13:00',caller:'가상 담당자',result:'만픽'};
   release(true);
-  const {result,dialog}=await next;assert.equal(result.value,'만픽');
+  const {result,form,dialog}=await next;assert.equal(result.value,'만픽');
   result.value='부재';await result.dispatch('change');
+  assert.equal(h.writes.length,0);
+  await form.dispatch('submit');
   assert.equal(h.writes[0].action,'edit');assert.equal(h.writes[0].callingId,'91');assert.equal(h.writes[0].callingVersion,3);
   dialog.close();
 });
 
-test('Notion chooses once, repaints round/history, and amends the returned ID on later changes',async()=>{
-  const h=notion(),round=h.api.roundCell(h.row,{code:'001',label:'당일콜링'},new Element('select')),history=h.api.historyButton(h.row);
-  h.root.append(round,history);
-  const {form,dialog,result,notes,save}=await h.open();
-  assert.equal(save.hidden,true);
-  notes.value='가상 메모';await notes.dispatch('input');await notes.dispatch('blur');
-  assert.equal(h.writes.length,0);
-  result.value='재통화';await result.dispatch('change');
-  assert.equal(h.writes.length,1);assert.equal(h.writes[0].action,'create');
-  assert.equal(h.writes[0].notes,'가상 메모');assert.ok(h.writes[0].requestId);
-  assert.match(round.textContent,/재통화/);assert.match(history.title,/1건/);
-  assert.equal(dialog.open,true);assert.match(form.textContent,/저장됨/);
-  await result.dispatch('change');await notes.dispatch('blur');await form.dispatch('submit');
-  assert.equal(h.writes.length,1);
-  const caller=form.querySelectorAll('input').find(node=>node.value==='가상 담당자');
-  caller.value='수정 담당자';await caller.dispatch('input');await caller.dispatch('blur');
-  const date=form.querySelectorAll('input').find(node=>node.getAttribute('type')==='date');
-  date.value='2026-12-15';await date.dispatch('change');
-  const hour=form.querySelectorAll('input').find(node=>node.getAttribute('inputmode')==='numeric');
-  hour.value='7';await hour.dispatch('input');await hour.dispatch('blur');
-  assert.equal(h.writes.length,4);
-  assert.deepEqual(h.writes.slice(1).map(item=>[item.action,item.callingId,item.callingVersion]),
-    [['edit','C42',1],['edit','C42',2],['edit','C42',3]]);
-  assert.equal(h.writes.at(-1).time,'07:00');assert.equal(h.writes.at(-1).caller,'수정 담당자');
-  assert.equal(h.writes.at(-1).date,'2026-12-15');
-  await form.querySelectorAll('button').find(node=>node.textContent==='닫기').dispatch('click');
-  assert.equal(dialog.open,false);assert.equal(h.writes.length,4);
-});
-
-test('in-flight result and IME edits coalesce into one update of the new record, even on closing',async()=>{
-  const writes=[];let release;
-  const h=notion({saveRow:async()=>{
-    writes.push(h.drafts.get('001'));
-    if(writes.length===1)await new Promise(resolve=>{release=resolve;});
-    h.commit();return true;
-  }});
-  const {form,dialog,result,notes}=await h.open();
-  result.value='부재';const first=result.dispatch('change');
-  result.value='재통화';await result.dispatch('change');
-  await notes.dispatch('compositionstart');notes.value='ㄱ';await notes.dispatch('input');await notes.dispatch('blur');
-  notes.value='가상 메모';await notes.dispatch('compositionend');
-  await form.querySelectorAll('button').find(node=>node.textContent==='닫기').dispatch('click');
-  assert.equal(dialog.open,true);assert.equal(writes.length,1);
-  release();await first;await new Promise(resolve=>setImmediate(resolve));
-  assert.equal(dialog.open,false);assert.equal(writes.length,2);
-  assert.equal(writes[1].action,'edit');assert.equal(writes[1].callingId,'C42');
-  assert.equal(writes[1].result,'재통화');assert.equal(writes[1].notes,'가상 메모');
-});
-
-test('Notion retains the original uncertain submission and prevents a replay from redirecting another edit',async()=>{
-  const writes=[];
-  const h=notion({attemptProblem:()=> 'uncertain',isAttemptReplay:()=>true,saveRow:async()=>{
-    writes.push(h.drafts.get('001'));if(writes.length===1)return false;
-    h.commit('later');return true;
-  }});
-  const {form,dialog,result,notes,save}=await h.open();
-  result.value='부재';await result.dispatch('change');
-  assert.ok(dialog.open);assert.ok(!save.hidden);assert.equal(result.disabled,true);assert.ok(notes.readOnly);
-  assert.match(form.textContent,/응답을 확인하지 못했습니다/);
-  await notes.dispatch('blur');assert.equal(writes.length,1);
-  await form.dispatch('submit');
-  assert.equal(writes.length,2);assert.strictEqual(writes[0],writes[1]);assert.ok(save.hidden);
-  assert.equal(result.disabled,true);assert.match(form.textContent,/이력을 확인한 뒤/);
-  await form.dispatch('submit');assert.equal(writes.length,2);
-  dialog.close();
-});
-
-test('a fresh acknowledged retry allows later edits of the same calling ID',async()=>{
-  const writes=[];
-  const h=notion({attemptProblem:()=> 'uncertain',saveRow:async()=>{
-    writes.push(h.drafts.get('001'));if(writes.length===1)return false;
-    h.commit();return true;
-  }});
-  const {form,dialog,result,notes}=await h.open();
-  result.value='부재';await result.dispatch('change');
-  assert.ok(result.disabled);await form.dispatch('submit');assert.equal(result.disabled,false);
-  notes.value='확인 후 수정';await notes.dispatch('input');await notes.dispatch('blur');
-  assert.equal(writes.length,3);assert.strictEqual(writes[0],writes[1]);
-  assert.equal(writes[2].action,'edit');assert.equal(writes[2].callingId,'C42');
-  dialog.close();
-});
-
-test('a rejected input can be corrected in the same Notion dialog',async()=>{
-  const writes=[];
-  const h=notion({attemptProblem:()=> 'invalid',saveRow:async()=>{
-    writes.push(h.drafts.get('001'));if(writes.length===1)return false;
-    h.commit();return true;
-  }});
-  const {dialog,result,save}=await h.open();
-  result.value='변경 전';await result.dispatch('change');
-  assert.ok(dialog.open);assert.ok(save.hidden);assert.equal(result.disabled,false);
-  result.value='변경 후';await result.dispatch('change');
-  assert.equal(writes.length,2);assert.equal(writes[0].requestId,writes[1].requestId);
-  assert.equal(h.row.roundResults['001'].result,'변경 후');
-  dialog.close();
-});
-
-test('Notion conflict keeps the attempted result available in the sheet without a blind retry',async()=>{
-  let writes=0;
-  const h=notion({attemptProblem:()=> 'conflict',saveRow:async()=>{writes++;return false;}});
-  const {form,dialog,result,save}=await h.open();
-  result.value='부재';await result.dispatch('change');
-  assert.ok(dialog.open);assert.ok(save.hidden);assert.match(form.textContent,/다른 사용자/);
-  await form.dispatch('submit');assert.equal(writes,1);
-  await form.querySelectorAll('button').find(node=>node.textContent==='닫기').dispatch('click');
-  assert.equal(dialog.open,false);assert.equal(h.drafts.get('001').result,'부재');
-});
-
-test('Notion navigation guard preserves incomplete fields and commits pending timer edits without closing',async()=>{
-  const h=notion();
-  const {dialog,result,notes}=await h.open();
+test('결과를 고르고 특이사항 입력 후 이동하거나 닫아도 저장하거나 대기열에 넣지 않는다',async()=>{
+  const h=notion(),{form,dialog,result,notes}=await h.open();
   assert.equal(h.api.hasPending(),false);
-  notes.value='첫 입력';await notes.dispatch('input');
+  result.value='부재';await result.dispatch('change');
+  notes.value='가상 특이사항';
+  for(const event of ['compositionstart','input','compositionend','blur'])await notes.dispatch(event);
   assert.equal(h.api.hasPending(),true);
   assert.equal(await h.api.flushPending(),false);
-  assert.equal(h.writes.length,0);assert.ok(dialog.open);
-  result.value='재통화';await result.dispatch('change');
-  assert.equal(h.api.hasPending(),false);
-  notes.value='이어진 입력';await notes.dispatch('input');
-  assert.equal(h.api.hasPending(),true);
-  assert.equal(await h.api.flushPending(),true);
-  assert.equal(h.api.hasPending(),false);assert.ok(dialog.open);
-  assert.equal(h.writes.length,2);assert.equal(h.writes.at(-1).notes,'이어진 입력');
-  dialog.close();
+  assert.equal(h.writes.length,0);assert.equal(h.drafts.size,0);
+  await form.querySelectorAll('button').find(b=>b.textContent==='닫기').dispatch('click');
+  assert.equal(dialog.open,false);
+  assert.equal(h.api.hasPending(),false);assert.equal(h.writes.length,0);
+  const reopened=await h.open();
+  assert.equal(reopened.result.value,'');assert.equal(reopened.notes.value,'');
+  reopened.dialog.close();
 });
 
-test('Notion navigation waits for a pending create before amending it with later typing',async()=>{
-  const writes=[];let release;
-  const h=notion({saveRow:async()=>{
-    writes.push(h.drafts.get('001'));
-    if(writes.length===1)await new Promise(resolve=>{release=resolve;});
+test('명시적으로 저장한 결과만 반영하고 다시 저장하면 동일한 통화의 버전을 갱신한다',async()=>{
+  const h=notion(),first=await h.open();
+  await first.form.dispatch('submit');assert.equal(h.writes.length,0);
+  first.result.value='부재';await first.result.dispatch('change');
+  first.notes.value='가상 메모';await first.form.dispatch('submit');
+  assert.equal(h.writes.length,1);assert.equal(h.writes[0].action,'create');
+  assert.equal(first.dialog.open,false);
+  h.row.roundResults['001'].time='14:31';
+  const edit=await h.open();
+  assert.equal(edit.notes.value,'가상 메모');
+  edit.result.value='거절';await edit.result.dispatch('change');assert.equal(h.writes.length,1);
+  await edit.form.dispatch('submit');
+  assert.equal(h.writes[1].action,'edit');assert.equal(h.writes[1].callingId,'C42');
+  assert.equal(h.writes[1].callingVersion,1);assert.equal(h.writes[1].time,'14:31');
+});
+
+test('저장 응답 유실 시 원래 요청만 재시도한다', async()=>{
+  let problem;
+  const h=notion({attemptProblem:()=>problem,saveRow:async()=>{
+    h.writes.push(h.drafts.get('001'));
+    if(!problem){problem='uncertain';return false;}
     h.commit();return true;
   }});
-  const {dialog,result,notes}=await h.open();
-  result.value='부재';const first=result.dispatch('change');
-  notes.value='이후 수정';await notes.dispatch('input');
-  const finish=h.api.flushPending();
-  assert.equal(writes.length,1);assert.equal(h.api.hasPending(),true);
-  release();await first;assert.equal(await finish,true);
-  assert.equal(writes.length,2);assert.equal(writes[1].action,'edit');
-  assert.equal(writes[1].notes,'이후 수정');assert.equal(h.api.hasPending(),false);
-  assert.equal(dialog.open,true);dialog.close();
+  const {form,dialog,result,save}=await h.open();
+  result.value='부재';await form.dispatch('submit');
+  assert.equal(dialog.open,true);assert.equal(result.disabled,true);
+  assert.equal(save.textContent,'다시 시도');
+  await form.dispatch('submit');
+  assert.equal(h.writes.length,2);assert.equal(h.writes[0],h.writes[1]);assert.equal(dialog.open,false);
 });
 
-test('Notion prevents invalid callers from saving and retains minutes on a non-time edit',async()=>{
-  const h=notion();
-  h.row.roundResults['001']={id:'C42',rowVersion:5,date:'2026-12-14',time:'09:35',caller:'가상 담당자',result:'부재'};
-  const {form,result,dialog}=await h.open();
-  const caller=form.querySelectorAll('input').find(node=>node.value==='가상 담당자');
-  caller.value=' ';result.value='재통화';await result.dispatch('change');
-  assert.equal(h.writes.length,0);assert.equal(await h.api.flushPending(),false);
-  caller.value='다른 담당자';await caller.dispatch('input');await caller.dispatch('blur');
-  assert.equal(h.writes.length,1);assert.equal(h.writes[0].time,'09:35');dialog.close();
-});
-
-test('Notion keeps an explicit confirmation for deleting the entire round after a newly saved result',async()=>{
-  const h=notion();
-  const {form,result,dialog}=await h.open();
-  const reset=form.querySelectorAll('button').find(node=>node.textContent==='이 차수 초기화 저장');
-  assert.equal(reset.hidden,true);
-  result.value='부재';await result.dispatch('change');
-  assert.equal(reset.hidden,false);
-  const previous=window.confirm;
-  try {
-    window.confirm=()=>false;
-    await reset.dispatch('click');assert.equal(h.writes.length,1);assert.equal(dialog.open,true);
-    window.confirm=previous;
-    await reset.dispatch('click');await new Promise(resolve=>setImmediate(resolve));
-    assert.equal(h.writes.length,2);assert.equal(h.writes[1].action,'reset');
-    assert.equal(h.writes[1].revision,'rev');assert.equal(dialog.open,false);
-  }finally{window.confirm=previous;}
-});
-
-test('Notion never applies subsequent notes to a different latest result after backdating a call',async()=>{
-  const h=notion();
-  h.row.roundResults['001']={id:'old',rowVersion:4,date:'2026-12-14',time:'09:00',caller:'가상 담당자',result:'부재'};
-  const {form,dialog,notes}=await h.open();
-  const date=form.querySelectorAll('input').find(node=>node.getAttribute('type')==='date');
-  date.value='2026-12-01';await date.dispatch('change');
-  assert.equal(h.writes[0].callingId,'old');assert.equal(h.writes[0].callingVersion,4);
-  assert.ok(notes.readOnly);assert.match(form.textContent,/이력을 확인한 뒤/);
-  notes.value='저장하지 않을 메모';await notes.dispatch('blur');
-  assert.equal(h.writes.length,1);dialog.close();
+test('버전 충돌은 새 결과로 덮어쓰지 않고 최신 상태 확인을 안내한다',async()=>{
+  const h=notion({attemptProblem:()=> 'conflict',saveRow:async()=>false});
+  const {form,dialog,result,save}=await h.open();
+  result.value='거절';await form.dispatch('submit');
+  assert.equal(dialog.open,true);assert.equal(save.hidden,true);
+  assert.equal(h.drafts.get('001').result,'거절');assert.match(form.textContent,/최신 상태/);
+  dialog.close();
 });
 
 test('immediate save stays open while pending, preserves values/request ID after failure, and closes only after retry succeeds',async()=>{
@@ -343,31 +217,28 @@ test('history requests use the selected sheet program permission route without f
   }
 });
 
-test('추가 정보는 같은 통화의 재수정·비우기에도 유지되고 다른 차수에 복사되지 않는다', async () => {
+test('만픽에서만 다섯 필드를 사용하고 다른 결과를 선택하면 입력값을 즉시 비운다', async () => {
   const h=notion();
-  const {form,result,dialog}=await h.open();
-  const get=(node,name)=>node.querySelectorAll('input').find(input=>input.getAttribute('aria-label')===name);
-  get(form,'만남 일자').value='2026-12-25';
-  get(form,'만남 시간').value='14:30';
-  get(form,'선호 장소').value='역 앞';
-  get(form,'학교/직장정보').value='대학원';
-  get(form,'MBTI').value='ENFP';
+  const names=['만남 일자','만남 시간','선호 장소','학교/직장정보','MBTI'];
+  const controls=form=>names.map(name=>form.querySelectorAll('input').find(input=>input.getAttribute('aria-label')===name));
+  const {form,result}=await h.open();
+  const inputs=controls(form);
+  assert.ok(inputs.every(input=>input.disabled));
   result.value='만픽';await result.dispatch('change');
+  assert.ok(inputs.every(input=>!input.disabled));
+  const values=['2026-12-25','14:30','역 앞','대학원','ENFP'];
+  inputs.forEach((input,i)=>{input.value=values[i];});
+  await form.dispatch('submit');
   assert.deepEqual(h.writes[0].details,{meetingDate:'2026-12-25',meetingTime:'14:30',preferredPlace:'역 앞',schoolWork:'대학원',mbti:'ENFP'});
-  dialog.close();
-  const edit=await h.open(), place=get(edit.form,'선호 장소');
-  assert.equal(place.value,'역 앞');
-  place.value='';await place.dispatch('input');await place.dispatch('blur');
+  const edit=await h.open();
+  assert.deepEqual(controls(edit.form).map(input=>input.value),values);
+  edit.result.value='부재';await edit.result.dispatch('change');
+  assert.ok(controls(edit.form).every(input=>input.disabled&&input.value===''));
+  edit.result.value='만픽';await edit.result.dispatch('change');
+  assert.ok(controls(edit.form).every(input=>!input.disabled&&input.value===''));
+  edit.result.value='거절';await edit.result.dispatch('change');
+  assert.equal(h.writes.length,1);
+  await edit.form.dispatch('submit');
   assert.equal(h.writes[1].action,'edit');
-  assert.deepEqual(h.writes[1].details,{meetingDate:'2026-12-25',meetingTime:'14:30',preferredPlace:'',schoolWork:'대학원',mbti:'ENFP'});
-  assert.equal(get(edit.form,'만남 일자').value,'2026-12-25');
-  const time = get(edit.form,'만남 시간');
-  assert.equal(time.value,'14:30');
-  time.value='';await time.dispatch('change');
-  assert.equal(h.writes[2].details.meetingTime,'');
-  edit.dialog.close();
-  h.row.roundResults={};
-  const next=await h.open();
-  assert.equal(get(next.form,'MBTI').value,'');
-  next.dialog.close();
+  assert.deepEqual(h.writes[1].details,{meetingDate:'',meetingTime:'',preferredPlace:'',schoolWork:'',mbti:''});
 });

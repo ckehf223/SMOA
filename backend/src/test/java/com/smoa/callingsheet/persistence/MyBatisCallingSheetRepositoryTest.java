@@ -104,8 +104,11 @@ class MyBatisCallingSheetRepositoryTest {
         repository.search(query, scope);
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, Object>> filters = ArgumentCaptor.forClass(Map.class);
-        verify(mapper).countSheets(filters.capture(), org.mockito.ArgumentMatchers.eq(false),
-                org.mockito.ArgumentMatchers.eq(scope.districtPairs()));
+        verify(mapper).selectSheets(filters.capture(), org.mockito.ArgumentMatchers.eq(false),
+                org.mockito.ArgumentMatchers.eq(scope.districtPairs()),
+                org.mockito.ArgumentMatchers.eq(0), org.mockito.ArgumentMatchers.eq(25));
+        verify(mapper, never()).countSheets(anyMap(), org.mockito.ArgumentMatchers.anyBoolean(),
+                org.mockito.ArgumentMatchers.anyList());
         assertThat(filters.getValue().get("callResultLike")).isEqualTo("%연결 100!%!_완료!!%");
         assertThat(filters.getValue()).doesNotContainKey("callResult");
     }

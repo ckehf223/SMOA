@@ -67,9 +67,11 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
     public Page search(SheetQuery query, ScopeSpec scope) {
         Map<String, Object> filters = filters(query);
         var districts = scope.districtPairs();
-        long count = mapper.countSheets(filters, scope.unassigned(), districts);
-        if (count <= query.offset()) return new Page(List.of(), count);
         var rows = mapper.selectSheets(filters, scope.unassigned(), districts, query.offset(), query.size());
+        // A page past the end has no row to carry the window count.
+        if (rows.isEmpty()) return new Page(List.of(),
+                query.offset() == 0 ? 0 : mapper.countSheets(filters, scope.unassigned(), districts));
+        long count = num(rows.getFirst().get("pageTotal"));
         return new Page(withRounds(rows, scope).stream().map(row -> query.notion() ? row.withNotionStatus() : row).toList(), count);
     }
 

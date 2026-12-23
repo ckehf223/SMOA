@@ -5,7 +5,7 @@ import java.security.MessageDigest;
 import java.time.LocalDate;
 import java.util.HashSet;
 import java.util.HexFormat;
-import java.util.LinkedHashSet;
+import com.smoa.reference.ReferenceRepository;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -23,7 +23,7 @@ import com.smoa.program.ProgramAction;
 /** Shared UI configuration. Record visibility is always decided by the normal sheet APIs. */
 @Service
 public class CallingNotionPreferencesService {
-    static final String VIEWS = "CALLING_NOTION_VIEWS_V1", OPTIONS = "CALLING_NOTION_RESULTS_V1";
+    static final String VIEWS = "CALLING_NOTION_VIEWS_V1";
     private static final ObjectMapper JSON = new ObjectMapper();
     // Display layout only. Filter and sort keys remain validated by their own allow-lists.
     private static final Set<String> LAYOUT_KEYS = Set.of("callStatus","foundDate","callResult","history","targetName","phone",
@@ -32,15 +32,24 @@ public class CallingNotionPreferencesService {
     private static final Set<String> QUERY_KEYS = Set.of("q","targetName","introducerName","callerEmployeeId","district",
             "callStatus","callResult","foundFrom","foundTo","createdFrom","assigned","manpik","roundCode","roundState",
             "phoneLast4","sort","dir","trash","rules","sortBy");
-    private static final List<String> DEFAULT_OPTIONS = List.of("부재","만남픽스","구역자체콜링","재콜링 요청","다른 번호",
-            "비합","거절","차단","수능","장기건","문자티엠","회신기다리는중","차후 재콜링","확인필요","다음주 재콜링","만픽","재통화");
     private final NotionPreferenceRepository repository;
-    public CallingNotionPreferencesService(NotionPreferenceRepository repository) { this.repository=repository; }
+    private final ReferenceRepository reference;
+    public CallingNotionPreferencesService(NotionPreferenceRepository repository, ReferenceRepository reference) {
+        this.repository = repository;
+        this.reference = reference;
+    }
 
     public Map<String,Object> readViews(AccessGrant grant) { require(grant,false);return read(grant,VIEWS,"views"); }
-    public Map<String,Object> readOptions(AccessGrant grant) { require(grant,false);return read(grant,OPTIONS,"options"); }
+    public Map<String,Object> readOptions(AccessGrant grant) {
+        require(grant,false);
+        var values = CallingResultCodes.options(reference);
+        return Map.of("revision",revision(JSON.valueToTree(values).toString()),"options",values,"writable",false);
+    }
     public Map<String,Object> saveViews(AccessGrant grant,JsonNode body) { return save(grant,VIEWS,"views",body); }
-    public Map<String,Object> saveOptions(AccessGrant grant,JsonNode body) { return save(grant,OPTIONS,"options",body); }
+    public Map<String,Object> saveOptions(AccessGrant grant,JsonNode body) {
+        require(grant,true);
+        throw ApiException.forbidden("RESULT_CODES_ONLY", "콜링 결과는 공통코드의 콜링 결과(CA02)에서 관리해 주세요.");
+    }
 
     private Map<String,Object> read(AccessGrant grant,String code,String key) {
         String raw=repository.read(code);
@@ -51,7 +60,7 @@ public class CallingNotionPreferencesService {
         only(body,Set.of("revision",key));
         String revision=text(body.get("revision"),64,false);
         if(!revision.equals("default")&&!revision.matches("[a-f0-9]{64}"))throw invalid();
-        ArrayNode normalized=code.equals(VIEWS)?views(body.get(key)):options(body.get(key));
+        ArrayNode normalized=views(body.get(key));
         String encoded=normalized.toString();
         if(encoded.getBytes(StandardCharsets.UTF_8).length>200000)throw invalid();
         return repository.serialized(()->{
@@ -63,8 +72,8 @@ public class CallingNotionPreferencesService {
         });
     }
     private ArrayNode data(String code,String raw) {
-        if(raw==null)return code.equals(VIEWS)?JSON.createArrayNode():JSON.valueToTree(DEFAULT_OPTIONS);
-        try { return code.equals(VIEWS)?views(JSON.readTree(raw)):options(JSON.readTree(raw)); }
+        if(raw==null)return JSON.createArrayNode();
+        try { return views(JSON.readTree(raw)); }
         catch(JsonProcessingException|ApiException error) {
             throw ApiException.conflict("SHARED_NOTION_CONFIG_UNAVAILABLE","저장된 공용 설정을 확인할 수 없습니다. 관리자에게 문의해 주세요.");
         }
@@ -83,12 +92,6 @@ public class CallingNotionPreferencesService {
             throw ApiException.forbidden("ACCESS_DENIED","콜링시트 조회 또는 편집 권한이 필요합니다.");
     }
 
-    private static ArrayNode options(JsonNode node) {
-        if(node==null||!node.isArray()||node.size()>100)throw invalid();
-        var result=JSON.createArrayNode();var used=new LinkedHashSet<String>();
-        for(var value:node){String label=label(value,100);if(used.add(label))result.add(label);}
-        return result;
-    }
     private static ArrayNode views(JsonNode node) {
         if(node==null||!node.isArray()||node.size()>30||node.toString().getBytes(StandardCharsets.UTF_8).length>200000)throw invalid();
         var result=JSON.createArrayNode();var ids=new HashSet<String>();

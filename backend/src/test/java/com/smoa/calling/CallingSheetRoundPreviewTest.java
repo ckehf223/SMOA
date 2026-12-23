@@ -155,7 +155,7 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
         writer.patch(path, Map.of("rowVersion", edited.path("rowVersion").asLong(), "rounds",
                 java.util.List.of(Map.of("code", "5", "callerEmployeeId", "E-VIRT-2"))))
                 .andExpect(status().isOk());
-        post(admin, item(admin,id), "2", "2026-12-16", "11:00", "재통화");
+        post(admin, item(admin,id), "2", "2026-12-16", "11:00", "차후 재콜링");
         for (String endpoint : java.util.List.of("/items", "/worksheet", "/stats"))
             writer.get(NOTION + endpoint + "?q=가상 노션 셀 편집 후&callStatus=5차")
                     .andExpect(status().isOk()).andExpect(jsonPath("$.total").value(1));
@@ -245,10 +245,10 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
     void resettingOrDeletingHistoricalCallsDoesNotResurrectTheirResultOverAManualDecision() throws Exception {
         var admin=loggedInAdmin();
         var sheet=admin.json(admin.post(BASE+"/items",Map.of("targetName","가상 수동 결과 보존","regionCode","R1","districtCode","D1",
-                "callStatus","1차","callResult","옛 원본" )).andExpect(status().isCreated()));
+                "callStatus","1차","callResult","거절" )).andExpect(status().isCreated()));
         String id=sheet.path("id").asText();
         post(admin,sheet,"1","2026-12-15","11:00","부재");
-        post(admin,item(admin,id),"2","2026-12-15","12:00","재통화");
+        post(admin,item(admin,id),"2","2026-12-15","12:00","차후 재콜링");
         sheet=item(admin,id);
         admin.patch(BASE+"/items/"+id,Map.of("rowVersion",sheet.path("rowVersion").asLong(),"callResult","구역자체콜링"))
                 .andExpect(status().isOk());
@@ -262,20 +262,14 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
     }
 
     @Test
-    void sheetCoordinatorCanSetResultWithoutCallingPermissionAndMaskedReentryKeepsSealedSource() throws Exception {
+    void sheetCoordinatorUsesCodesOnlyAndCannotCreateFreeTextResults() throws Exception {
         var admin=loggedInAdmin();var sheet=create(admin,"가상 시트 담당 결과","R1");
         String id=sheet.path("id").asText();
         var coordinator=loggedIn(createAccount(createPackage("결과 조정",perms("callingSheet",full()),org("R1","D1"))));
         coordinator.patch(BASE+"/items/"+id,Map.of("rowVersion",sheet.path("rowVersion").asLong(),"callResult","확인 010-0000-4321"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.callResult").value("확인 ***-****-4321"));
-        var source=new com.fasterxml.jackson.databind.ObjectMapper().readTree(sheetRows.raw(Long.parseLong(id)).orElseThrow().sourceEnc());
-        var sealed=source.path("f").path("callResult").deepCopy();
-        assertThat(sealed.isArray()).isTrue();assertThat(sealed.size()).isEqualTo(1);
-        sheet=item(admin,id);
-        coordinator.patch(BASE+"/items/"+id,Map.of("rowVersion",sheet.path("rowVersion").asLong(),"callResult",sheet.path("callResult").asText()))
-                .andExpect(status().isOk());
-        source=new com.fasterxml.jackson.databind.ObjectMapper().readTree(sheetRows.raw(Long.parseLong(id)).orElseThrow().sourceEnc());
-        assertThat(source.path("f").path("callResult")).isEqualTo(sealed);
+                .andExpect(status().isBadRequest());
+        coordinator.patch(BASE+"/items/"+id,Map.of("rowVersion",sheet.path("rowVersion").asLong(),"callResult","환비"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.callResult").value("환비"));
         admin.get(MANAGE+"/page?search=가상 시트 담당 결과").andExpect(jsonPath("$.total").value(0));
     }
 
@@ -317,10 +311,10 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
         assertThat(page.path("notes").asText()).isEqualTo("함께 저장한 메모");
         var prior=page.path("roundResults").path("001");
         var edit=Map.of("action","edit","roundCode","001","callingId",prior.path("id").asText(),"callingVersion",prior.path("rowVersion").asLong(),
-                "date","2026-12-09","time","18:00","caller","가상 콜링자","result","재통화");
+                "date","2026-12-09","time","18:00","caller","가상 콜링자","result","거절");
         admin.post(BASE+"/items/with-results",Map.of("items",java.util.List.of(Map.of("id",id,"rowVersion",page.path("rowVersion").asLong(),
                 "fields",Map.of("notes","수정도 함께"),"attempts",java.util.List.of(edit))))).andExpect(status().isOk());
-        admin.get(MANAGE+"/items/"+prior.path("id").asText()).andExpect(jsonPath("$.result").value("재통화"));
+        admin.get(MANAGE+"/items/"+prior.path("id").asText()).andExpect(jsonPath("$.result").value("거절"));
         page=admin.json(admin.get(BASE+"/worksheet?q=가상 통합 저장").andExpect(status().isOk())).path("items").get(0);
         var reset=Map.of("action","reset","roundCode","001","revision",page.path("roundRevisions").path("001").asText());
         admin.post(BASE+"/items/with-results",Map.of("items",java.util.List.of(Map.of("id",id,"rowVersion",page.path("rowVersion").asLong(),
@@ -356,7 +350,7 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
         var sheet=create(admin,"가상 수정 초기화","R1");
         String id=sheet.path("id").asText();
         post(admin,sheet,"1","2026-12-08","17:23","부재");
-        post(admin,item(admin,id),"1","2026-12-09","23:00","재통화");
+        post(admin,item(admin,id),"1","2026-12-09","23:00","차후 재콜링");
         post(admin,item(admin,id),"001","2026-12-08","18:00","만픽");
         var page=admin.json(admin.get(BASE+"/worksheet?q=가상 수정 초기화").andExpect(status().isOk())).path("items").get(0);
         var prior=page.path("roundResults").path("1");
@@ -364,10 +358,10 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
         var edit=new LinkedHashMap<String,Object>();
         edit.put("rowVersion",page.path("rowVersion").asLong());edit.put("roundCode","1");edit.put("callingId",callId);
         edit.put("callingVersion",prior.path("rowVersion").asLong());edit.put("date","2026-12-09");edit.put("time","17:23");
-        edit.put("caller","가상 수정자");edit.put("result","연결 확인");edit.put("notes","수정 특이사항");
+        edit.put("caller","가상 수정자");edit.put("result","개인콜링");edit.put("notes","수정 특이사항");
         admin.put(BASE+"/items/"+id+"/attempts",edit).andExpect(status().isOk());
         admin.put(BASE+"/items/"+id+"/attempts",edit).andExpect(status().isConflict());
-        admin.get(MANAGE+"/items/"+callId).andExpect(jsonPath("$.resultText").value("연결 확인"))
+        admin.get(MANAGE+"/items/"+callId).andExpect(jsonPath("$.resultText").value("개인콜링"))
                 .andExpect(jsonPath("$.time").value("17:23"));
         page=admin.json(admin.get(BASE+"/worksheet?q=가상 수정 초기화").andExpect(status().isOk())).path("items").get(0);
         assertThat(page.path("attemptCount").asInt()).isEqualTo(3);
@@ -395,7 +389,7 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
     void clearingLastRoundDoesNotResurrectItsLegacyResultOrChangeAssignments() throws Exception {
         var admin=loggedInAdmin();
         var sheet=admin.json(admin.post(BASE+"/items",Map.of("targetName","가상 초기화 원본","regionCode","R1","districtCode","D1",
-                "callStatus","1차","callResult","기존 차수 결과","rounds",java.util.List.of(Map.of("code","1","callerName","가상 담당자"))))
+                "callStatus","1차","callResult","거절","rounds",java.util.List.of(Map.of("code","1","callerName","가상 담당자"))))
                 .andExpect(status().isCreated()));
         String id=sheet.path("id").asText();
         post(admin,sheet,"1","2026-12-09","17:23","부재");
@@ -439,7 +433,7 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
         var admin = loggedInAdmin();
         var sheet = create(admin, "가상 동기화 흐름", "R1");
         String id = sheet.path("id").asText();
-        admin.patch(BASE + "/items/" + id, Map.of("rowVersion",sheet.path("rowVersion").asLong(),"callResult","이전 원본","notes","공통 메모"))
+        admin.patch(BASE + "/items/" + id, Map.of("rowVersion",sheet.path("rowVersion").asLong(),"callResult","차단","notes","공통 메모"))
                 .andExpect(status().isOk());
         sheet = item(admin,id);
         var originalRequest = body(sheet,"1","2026-12-03","10:00","부재");
@@ -463,7 +457,7 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
         }
         var changed=admin.json(admin.get(MANAGE+"/items/"+callingId).andExpect(status().isOk()));
         admin.delete(MANAGE+"/items/"+callingId+"?rowVersion="+changed.path("rowVersion").asText()).andExpect(status().isNoContent());
-        admin.get(BASE+"/items/"+id).andExpect(jsonPath("$.callResult").value("이전 원본"))
+        admin.get(BASE+"/items/"+id).andExpect(jsonPath("$.callResult").value("차단"))
                 .andExpect(jsonPath("$.notes").value("공통 메모"));
         admin.get(BASE+"/items/"+id+"/attempts").andExpect(jsonPath("$.length()").value(0));
         admin.post(BASE+"/items/"+id+"/attempts",originalRequest).andExpect(status().isConflict());
@@ -492,13 +486,13 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
         sheet = item(admin, id);
         post(admin, sheet, "2", "2026-12-03", "11:00", "만픽");
         sheet = item(admin, id);
-        post(admin, sheet, "5", "2026-12-02", "18:00", "재통화");
+        post(admin, sheet, "5", "2026-12-02", "18:00", "차후 재콜링");
         sheet = item(admin, id);
         assertThat(sheet.path("callResult").asText()).isEqualTo("만픽");
         assertThat(sheet.path("callStatus").asText()).isEqualTo("2차");
-        post(admin, sheet, "0", "2026-12-03", "11:00", "연결 후 일정 확인");
+        post(admin, sheet, "0", "2026-12-03", "11:00", "재콜링 요청");
         sheet = item(admin, id);
-        assertThat(sheet.path("callResult").asText()).isEqualTo("연결 후 일정 확인");
+        assertThat(sheet.path("callResult").asText()).isEqualTo("재콜링 요청");
         assertThat(sheet.path("callStatus").asText()).isEqualTo("NEW");
         admin.get(BASE + "/worksheet?q=가상 차수 흐름").andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].attemptCount").value(4))
@@ -509,9 +503,9 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
                 .andExpect(jsonPath("$.total").value(4));
         admin.get(BASE + "/items/" + id + "/attempts").andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", "no-store"))
-                .andExpect(jsonPath("$[0].result").value("연결 후 일정 확인"))
+                .andExpect(jsonPath("$[0].result").value("재콜링 요청"))
                 .andExpect(jsonPath("$[3].roundCode").value("5"));
-        admin.get(BASE + "/items?callResult=일정&q=가상 차수 흐름").andExpect(jsonPath("$.total").value(1));
+        admin.get(BASE + "/items?callResult=요청&q=가상 차수 흐름").andExpect(jsonPath("$.total").value(1));
     }
 
     @Test
@@ -531,8 +525,8 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
         stale.put("requestId", UUID.randomUUID().toString());
         admin.post(path, stale).andExpect(status().isConflict());
         sheet = item(admin, sheet.path("id").asText());
-        post(admin, sheet, "1", "2026-12-03", "10:00", "재통화");
-        admin.get(path).andExpect(jsonPath("$.length()").value(2)).andExpect(jsonPath("$[0].result").value("재통화"));
+        post(admin, sheet, "1", "2026-12-03", "10:00", "차후 재콜링");
+        admin.get(path).andExpect(jsonPath("$.length()").value(2)).andExpect(jsonPath("$[0].result").value("차후 재콜링"));
         admin.get(MANAGE + "/page?search=가상 중복 요청").andExpect(jsonPath("$.total").value(2));
     }
 
@@ -696,11 +690,13 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
         admin.get(path).andExpect(jsonPath("$.length()").value(0));
         admin.get(MANAGE + "/page?search=가상 검증 흐름").andExpect(jsonPath("$.total").value(0));
         var valid = new LinkedHashMap<>(body(sheet, "5", "2026-12-03", "", "전화 010-0000-1234 확인"));
+        admin.post(path, valid).andExpect(status().isBadRequest());
+        valid.put("result", "기타");
         valid.put("notes", "메모 010-0000-1234");
         var receipt = admin.json(admin.post(path, valid).andExpect(status().isCreated()));
         admin.get(MANAGE + "/items/" + receipt.path("callingId").asText()).andExpect(status().isOk())
                 .andExpect(jsonPath("$.roundLabel").value("5차"))
-                .andExpect(jsonPath("$.resultText").value("전화 ***-****-1234 확인"))
+                .andExpect(jsonPath("$.resultText").value("기타"))
                 .andExpect(jsonPath("$.notes").value("메모 ***-****-1234"));
     }
 

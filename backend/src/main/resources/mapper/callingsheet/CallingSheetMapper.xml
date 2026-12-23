@@ -122,8 +122,10 @@
         DATE_FORMAT(S.SYS_MUSR_DTTM, '%Y-%m-%dT%H:%i:%sZ') AS updatedAt
     </sql>
 
-    <sql id="fromSheets">
-        FROM CALLING_SHEET S LEFT JOIN USERMSTR U ON U.USER_ID = <include refid="displayAssignedUserId"/>
+    <sql id="ownerJoin">
+        LEFT JOIN USERMSTR U ON U.USER_ID = <include refid="displayAssignedUserId"/>
+    </sql>
+    <sql id="roundJoin">
         <if test="_parameter.containsKey(&quot;f&quot;) and f != null and f.notion">
             LEFT JOIN (
                 SELECT SHEET_ID, CONCAT(MAX(CALL_SEQ), '차') AS statusLabel
@@ -132,12 +134,44 @@
                  GROUP BY SHEET_ID
             ) NR ON NR.SHEET_ID = S.SHEET_ID
         </if>
+    </sql>
+    <sql id="lastResultJoin">
         LEFT JOIN CALLING A ON A.CALL_ID = (
             SELECT C.CALL_ID FROM CALLING_SHEET_CALL L JOIN CALLING C ON C.CALL_ID = L.CALL_ID
              WHERE L.SHEET_ID = S.SHEET_ID
                AND C.ORG_MSTR_CODE &lt;=&gt; S.ORG_MSTR_CODE AND C.ORG_CODE &lt;=&gt; S.ORG_CODE
              ORDER BY C.BASE_DATE DESC, RPAD(NULLIF(C.CALL_TIME, ''), 6, '0') DESC, C.CALL_ID DESC LIMIT 1
         )
+    </sql>
+    <sql id="sheetJoins">
+        <include refid="ownerJoin"/>
+        <include refid="roundJoin"/>
+        <include refid="lastResultJoin"/>
+    </sql>
+    <sql id="fromSheets">
+        FROM CALLING_SHEET S
+        <include refid="sheetJoins"/>
+    </sql>
+
+    <!-- Only join tables used by the filter, sort or requested column. All access checks remain in filters. -->
+    <sql id="filteredSheets">
+        <bind name="fieldsUsed" value="(f.columns == null ? {} : f.columns.{key})"/>
+        <bind name="rulesUsed" value="(f.rules == null ? {} : f.rules.conditions.{key})"/>
+        <bind name="sortUsed" value="(f.sortBy == null or f.sortBy.isEmpty() ? {f.sort} : f.sortBy.{key})"/>
+        <bind name="requestedKey" value="_parameter.containsKey('column') and column != null ? column.key : null"/>
+        <bind name="byStatus" value="f.callStatus != null or requestedKey == 'callStatus' or fieldsUsed.contains('callStatus')
+                or rulesUsed.contains('callStatus') or sortUsed.contains('callStatus')"/>
+        FROM CALLING_SHEET S
+        <if test="f.qLike != null or requestedKey == 'assignedUserName' or fieldsUsed.contains('assignedUserName')
+                or rulesUsed.contains('assignedUserName') or sortUsed.contains('assignedUserName')">
+            <include refid="ownerJoin"/>
+        </if>
+        <if test="f.qLike != null or byStatus"><include refid="roundJoin"/></if>
+        <if test="f.qLike != null or (byStatus and !f.notion) or f.callResultLike != null or requestedKey == 'callResult'
+                or fieldsUsed.contains('callResult') or rulesUsed.contains('callResult') or sortUsed.contains('callResult')">
+            <include refid="lastResultJoin"/>
+        </if>
+        <include refid="filters"/>
     </sql>
 
     <!-- APPLICATION_ID is a global UUID. Calling sheets have no LIB_ID; do not assume the encryption compatibility key SYSTEM is the qualification storage key. -->
@@ -343,14 +377,7 @@
 
     <sql id="direction"><choose><when test="f.desc">DESC</when><otherwise>ASC</otherwise></choose></sql>
 
-    <select id="selectSheets" resultType="map">
-        SELECT <include refid="columns"/>,
-               CASE WHEN JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits') OR JSON_EXISTS(S.SOURCE_ENC, '$.f._notionRounds')
-                    OR JSON_EXISTS(S.SOURCE_ENC, '$.f._callDetails')
-                    <if test="f.assignmentHistory">OR JSON_EXISTS(S.SOURCE_ENC, '$.f._assignmentHistory')</if>
-                    THEN S.SOURCE_ENC END AS sourceEnc
-        <include refid="fromSheets"/>
-        <include refid="filters"/>
+    <sql id="sheetOrder">
          ORDER BY
         <choose>
         <when test="f.sortBy != null and !f.sortBy.isEmpty()">
@@ -398,29 +425,36 @@
         <include refid="direction"/>
         </otherwise>
         </choose>, S.SHEET_ID DESC
-        LIMIT #{limit} OFFSET #{offset}
+    </sql>
+
+    <!-- Count the narrow filtered keys once. Resolve full records and latest results only for the page. -->
+    <select id="selectSheets" resultType="map">
+        SELECT <include refid="columns"/>,
+               CASE WHEN JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits') OR JSON_EXISTS(S.SOURCE_ENC, '$.f._notionRounds')
+                    OR JSON_EXISTS(S.SOURCE_ENC, '$.f._callDetails')
+                    <if test="f.assignmentHistory">OR JSON_EXISTS(S.SOURCE_ENC, '$.f._assignmentHistory')</if>
+                    THEN S.SOURCE_ENC END AS sourceEnc,
+               P.pageTotal AS pageTotal
+          FROM (
+            SELECT S.SHEET_ID, COUNT(*) OVER () AS pageTotal
+            <include refid="filteredSheets"/>
+            <include refid="sheetOrder"/>
+            LIMIT #{limit} OFFSET #{offset}
+          ) P JOIN CALLING_SHEET S ON S.SHEET_ID = P.SHEET_ID
+        <include refid="sheetJoins"/>
+        <include refid="sheetOrder"/>
     </select>
 
     <sql id="multiDirection"><choose><when test="sortEntry.desc">DESC</when><otherwise>ASC</otherwise></choose></sql>
 
     <select id="countSheets" resultType="long">
         SELECT COUNT(*)
-        <!-- Simple paging and caller filters use only S. Complex filters can reference U/A/NR. -->
-        <choose>
-            <when test="f.qLike == null and f.callStatus == null and f.callResultLike == null
-                       and (f.columns == null or f.columns.isEmpty())
-                       and (f.rules == null or f.rules.conditions.isEmpty())">
-                FROM CALLING_SHEET S
-            </when>
-            <otherwise><include refid="fromSheets"/></otherwise>
-        </choose>
-        <include refid="filters"/>
+        <include refid="filteredSheets"/>
     </select>
 
     <select id="selectColumnValues" resultType="map">
         SELECT <include refid="columnValue"/> COLLATE utf8mb4_bin AS value, COUNT(*) AS cnt
-        <include refid="fromSheets"/>
-        <include refid="filters"/>
+        <include refid="filteredSheets"/>
         <if test="valueSearch != null">AND <include refid="columnValue"/> LIKE #{valueSearch} ESCAPE '!'</if>
         GROUP BY value ORDER BY value LIMIT #{limit}
     </select>

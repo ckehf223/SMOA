@@ -162,10 +162,23 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
       const current=value(row,'notes');
       if(control.value!==current){control.value=current;grow(control);}
     }));
-    requestAnimationFrame(()=>grow(control));
+    grow(control);
     return wrapper;
   }
-  function grow(control){if(control.isConnected){control.style.height='auto';control.style.height=control.scrollHeight+'px';}}
+  // Reset all heights before measuring. Interleaving writes and scrollHeight would lay out the table once per cell.
+  const pendingHeights = new Set();
+  function grow(control) {
+    const scheduled = pendingHeights.size > 0;
+    pendingHeights.add(control);
+    if (scheduled) return;
+    requestAnimationFrame(() => {
+      const cells = [...pendingHeights].filter(cell => cell.isConnected);
+      pendingHeights.clear();
+      for (const cell of cells) cell.style.height = 'auto';
+      const heights = cells.map(cell => cell.scrollHeight);
+      cells.forEach((cell, index) => { cell.style.height = heights[index] + 'px'; });
+    });
+  }
   function open(row,key,trigger){
     const control=makeControl(row,key),initial=control.value,immediate=discrete(control,key);
     const dialog=h('dialog',{class:'notion-popup notion-cell-popup','aria-label':fields.get(key).label+' 수정'});
@@ -232,7 +245,7 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
       const label=fields.get(key).label;
       const picker=optionFields.has(key)?createNotionPropertySelect({root,opts,key,value:text(value(row,key)),gridCell,
         label:row.targetName+' '+label,onChange:next=>commit(row,key,next)}):
-        createResultSelect({root,store:resultOptions,value:text(value(row,key)),gridCell,
+        createResultSelect({root,store:resultOptions,value:text(value(row,key)),gridCell,confirmSelection:true,
           label:row.targetName+' '+label,onChange:next=>commit(row,key,next)});
       picker.control.setAttribute('data-notion-field',key);
       return watch(row,picker.element,()=>{
@@ -245,7 +258,7 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
     if(!gridCell||key==='manpikInfo'){
       const control=makeControl(row,key,gridCell);
       bindInline(row,key,control);
-      if(key==='manpikInfo'){control.title=control.value;requestAnimationFrame(()=>grow(control));}
+      if(key==='manpikInfo'){control.title=control.value;grow(control);}
       return watch(row,control,()=>{
         control.setAttribute('aria-label',text(value(row,'targetName'))+' '+fields.get(key).label);
         if(!discrete(control,key)&&control===document.activeElement)return;

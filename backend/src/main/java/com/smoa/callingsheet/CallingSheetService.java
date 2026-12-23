@@ -134,7 +134,9 @@ public class CallingSheetService {
         }
         result.put("statuses", statuses);
         if (CallingSheetAccess.notion(grant)) result.put("propertyOptions", NotionPropertyOptions.options());
-        result.put("results", repository.distinctValues("callResult", scope, 200));
+        var resultCodes = CallingResultCodes.options(reference);
+        result.put("results", resultCodes);
+        result.put("resultCodes", resultCodes);
         boolean write = grant.can(PROGRAM_ID, ProgramAction.WRITE);
         boolean assignmentOnly = repository.assignmentOnly();
         result.put("assignmentOnly", assignmentOnly);
@@ -295,6 +297,12 @@ public class CallingSheetService {
         return rows;
     }
 
+    public void checkResultCode(String value, String existing) {
+        if (value == null || value.isBlank() || value.equals(existing)) return;
+        if (!CallingResultCodes.options(reference).contains(value))
+            throw ApiException.badRequest("INVALID_CALL_RESULT", "등록된 콜링 결과를 선택해 주세요. 목록이 바뀌었다면 새로고침해 주세요.");
+    }
+
     public static boolean isManpik(String result) {
         return result != null && Set.of("만픽", "만남픽스").contains(result.replace(" ", ""));
     }
@@ -351,6 +359,7 @@ public class CallingSheetService {
         validateEditPolicy(body, notion, true);
         if (notion) NotionPropertyOptions.validate(body, null);
         Parsed p = parse(body, true, SheetField.NOTES.max());
+        checkResultCode((String) p.fields.get(SheetField.CALL_RESULT), null);
         if (notion && p.fields.get(SheetField.SEX_CODE) instanceof String sex) p.fields.put(SheetField.SEX_CODE, SheetColumnFilter.normalize("sexCode", sex));
         if (p.notesAppend != null) appendNotes(p, "");
         if (repository.assignmentOnly()) {
@@ -525,6 +534,7 @@ public class CallingSheetService {
         // Explicitly entering the same visible text is still a manual result decision.
         // A later notes/assignment edit must never renew this decision by accident.
         boolean manualResult = p.fields.containsKey(SheetField.CALL_RESULT);
+        if (manualResult) checkResultCode((String) p.fields.get(SheetField.CALL_RESULT), current.callResult());
         if (manualResult) changes.put(SheetField.CALL_RESULT, p.fields.get(SheetField.CALL_RESULT));
         if (notion) p.fields.forEach((field,value) -> { if (SheetLocalEdits.FIELDS.contains(field)) changes.put(field,value); });
         if (changes.containsKey(SheetField.TARGET_NAME) && isBlank((String) changes.get(SheetField.TARGET_NAME))) {

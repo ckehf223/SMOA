@@ -100,6 +100,7 @@
                    WHEN 'PS02' THEN '반'
                    WHEN 'PS03' THEN '직업구분'
                    WHEN 'JD01' THEN '전도 단계'
+                   WHEN 'CA02' THEN '콜링 결과'
                    ELSE PATTERN_ID
                END AS name, 'Y' AS useInd
           FROM CDBASE

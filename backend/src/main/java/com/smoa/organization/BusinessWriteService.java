@@ -34,6 +34,7 @@ import com.smoa.permission.DistrictKey;
 import com.smoa.permission.ScopeType;
 import com.smoa.program.ProgramAction;
 import com.smoa.callingsheet.RoundEntry;
+import com.smoa.callingsheet.CallingResultCodes;
 import com.smoa.records.HistoryEntry;
 import com.smoa.records.RecordRepository;
 import com.smoa.scope.ScopeEnforcer;
@@ -88,6 +89,15 @@ public class BusinessWriteService {
         row.put("group", group);
         row.put("code", code);
         row.put("name", required(input.name(), 100, "코드명"));
+        if (CallingResultCodes.GROUP.equalsIgnoreCase(group)) {
+            String name = (String) row.get("name");
+            if (CallingResultCodes.MEETING_CODE.equals(code) != CallingResultCodes.MEETING.equals(name))
+                throw ApiException.badRequest("INVALID_MEETING_CODE", "만픽은 CA02의 013 코드를 사용해 주세요.");
+            if (mapper.selectCodes(Map.of()).stream().anyMatch(item ->
+                    CallingResultCodes.GROUP.equalsIgnoreCase(text(item, "groupCode"))
+                    && !code.equalsIgnoreCase(text(item, "code")) && name.equals(text(item, "name"))))
+                throw ApiException.conflict("CODE_EXISTS", "이미 등록된 콜링 결과입니다.");
+        }
         row.put("sortOrder", input.sortOrder());
         row.put("version", input.version());
         row.put("stamp", AuditStamp.current());
@@ -115,6 +125,8 @@ public class BusinessWriteService {
         if (!version.equals(text(current, "version"))) checkRows(0);
         if ("CA01".equals(group) && RoundEntry.DEFAULT_CODES.contains(code))
             throw ApiException.conflict("REQUIRED_CODE", "기본 콜링 차수는 삭제할 수 없습니다.");
+        if (CallingResultCodes.GROUP.equals(group) && CallingResultCodes.MEETING_CODE.equals(code))
+            throw ApiException.conflict("REQUIRED_CODE", "만남 정보를 입력하는 만픽 코드는 삭제할 수 없습니다.");
         row.put("name", current.get("name"));
         if (mapper.countCodeReferences(row) > 0)
             throw ApiException.conflict("CODE_IN_USE", "업무 자료에서 사용 중인 코드입니다. 참조 자료를 먼저 정리해 주세요.");

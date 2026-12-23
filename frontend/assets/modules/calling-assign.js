@@ -1,5 +1,5 @@
 import { clear, errorMessage, h, notice, select, toast } from '../js/ui.js';
-import { mount as mountSheet } from './calling-sheet.js';
+import { loadSheetSettings, mount as mountSheet } from './calling-sheet.js';
 import { openMemberPicker } from './member-picker.js';
 import {
   assignmentChange, assignPreviewToCaller, previousNotes, callingMessage, candidatePriority, assignmentBatches, classifyCandidate, countByPerson, distribute, koreaDay, assignmentEntries, assignmentProgress, teamStatus,
@@ -40,12 +40,13 @@ export async function mount(ctx) {
   assignmentTab.setAttribute('aria-current', 'page');
   root.append(tabs, bar, historyHost, sheetHost, selectionBar);
 
-  let opts;
-  try { opts = await ctx.api.get(`${BASE}/options`); }
+  let initialSettings;
+  try { initialSettings = await loadSheetSettings(ctx, true); }
   catch (error) {
     clear(root).append(notice('error', error.status === 403 ? '콜링 배분 관리 메뉴 권한이 필요합니다.' : errorMessage(error)));
     return;
   }
+  const [opts] = initialSettings;
   const districtNames = new Map((opts.districts || []).map(d => [`${d.regionCode}|${d.districtCode}`, d.name]));
   const districtName = row => districtNames.get(`${row.regionCode}|${row.districtCode}`) || '구역 미지정';
   const canAssign = opts.canWrite === true;
@@ -415,7 +416,7 @@ export async function mount(ctx) {
   renderBar();
   void defaults('init');
   // 콜링시트와 같은 헤더·보기·필터·표를 이 메뉴의 권한으로 띄운다. 조회할 때마다 조건과 건수를 받아 배분에 쓴다.
-  sheet = await mountSheet({ ...ctx, container: sheetHost }, { notion: true, initialOptions: opts, allowCreate: false, allowExport: false,
+  sheet = await mountSheet({ ...ctx, container: sheetHost }, { notion: true, initialSettings, allowCreate: false, allowExport: false,
     onRoundsSaved: refreshStatus,
     selection: {
       has: id => picked.has(String(id)),

@@ -83,6 +83,11 @@ class CallingDistributeAccessTest extends ApiTestBase {
         caller.get(BASE + "/export/items.xlsx").andExpect(status().isForbidden());
 
         var assigned = admin.json(admin.post(NOTION + "/items/batch", assignment(mine)).andExpect(status().isOk())).path("items").get(0);
+        var invalid = attempt("create");
+        invalid.put("result","가상 과거 결과");
+        caller.post(BASE + "/results", Map.of("items", List.of(Map.of("id",assigned.path("id").asText(),
+                "rowVersion",assigned.path("rowVersion").asLong(),"attempts",List.of(invalid)))))
+                .andExpect(status().isBadRequest());
         var save = Map.of("items", List.of(Map.of("id", assigned.path("id").asText(), "rowVersion", assigned.path("rowVersion").asLong(),
                 "attempts", List.of(attempt("create")))));
         caller.post(BASE + "/results", save).andExpect(status().isOk());
@@ -151,8 +156,7 @@ class CallingDistributeAccessTest extends ApiTestBase {
         caller.post(BASE + "/results", Map.of("items",List.of(Map.of("id",assigned.get("id"),"rowVersion",assigned.get("rowVersion"),
                 "attempts",List.of(attempt))))).andExpect(status().isOk());
         var row = caller.json(caller.get(query)).at("/items/0");
-        assertThat(row.at("/roundResults/1/details/meetingTime").asText()).isEqualTo("17:30");
-        assertThat(row.at("/roundResults/1/details/meetingDate").asText()).isEqualTo("2026-12-24");
+        assertThat(row.at("/roundResults/1").has("details")).isFalse();
         assertThat(row.at("/correctableRounds/0").asText()).isEqualTo("1");
         assertThat(other.json(other.get(query)).at("/items/0/correctableRounds/0").asText()).isEqualTo("1");
         assertThat(viewer.json(viewer.get(query)).at("/items/0").has("correctableRounds")).isFalse();
@@ -187,6 +191,14 @@ class CallingDistributeAccessTest extends ApiTestBase {
         assertThat(after.at("/roundResults/1/notes").asText()).isEqualTo("새 메모");
         change.put("rowVersion",after.get("rowVersion"));
         caller.post(path,change).andExpect(status().isConflict());
+        change.put("callingVersion",after.at("/roundResults/1/rowVersion"));
+        change.put("action","edit");
+        change.put("result","부재");
+        other.post(path,change).andExpect(status().isOk());
+        after = caller.json(caller.get(query)).at("/items/0");
+        assertThat(after.at("/roundResults/1").has("details")).isFalse();
+        assertThat(after.at("/roundResults/1/result").asText()).isEqualTo("부재");
+        change.put("action","reset"); change.put("rowVersion",after.get("rowVersion"));
         change.put("callingVersion",after.at("/roundResults/1/rowVersion"));
         viewer.post(path,change).andExpect(status().isForbidden());
         outside.post(path,change).andExpect(status().isNotFound());
@@ -467,7 +479,7 @@ class CallingDistributeAccessTest extends ApiTestBase {
                     "rounds",List.of(Map.of("code",code,"callerEmployeeId","E-VIRT-1")), "attempts",List.of(call))))).andExpect(status().isOk());
             if (code.equals("1")) {
                 var first = lead.json(lead.get(item)).get("item");
-                lead.patch(NOTION + "/items/" + id, Map.of("rowVersion",first.get("rowVersion"),"callResult","재통화"))
+                lead.patch(NOTION + "/items/" + id, Map.of("rowVersion",first.get("rowVersion"),"callResult","차후 재콜링"))
                         .andExpect(status().isOk());
             }
             row = lead.json(lead.get(item)).get("item");
@@ -560,7 +572,7 @@ class CallingDistributeAccessTest extends ApiTestBase {
         lead.post(ASSIGN + "/assignments", Map.of("items", List.of(change(row,"1","E-VIRT-1")))).andExpect(status().isOk());
         row = lead.json(lead.get(path + "/worksheet")).path("item");
         var call = attempt("create");
-        call.put("result","만남픽스"); call.put("notes","약속 메모");
+        call.put("result","만픽"); call.put("notes","약속 메모");
         call.put("details", Map.of("preferredPlace","역 입구", "schoolWork","학교 010-1234-5678", "mbti","INFP", "meetingDate","2026-12-20","meetingTime","12:30"));
         var body = Map.of("operationId", UUID.randomUUID().toString(), "rowVersion", row.path("rowVersion").asLong(),
                 "roundRevisions", Map.of(), "attempts", List.of(call));

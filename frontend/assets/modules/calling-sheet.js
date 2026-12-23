@@ -10,7 +10,7 @@ import { createCallingMobile } from './calling-sheet-mobile.js';
 import { ROUND_CODES, roundDone } from './calling-distribute-model.js';
 import { appendManagementColumn, createNotionState, loadNotionViewLibrary, moveManagementLast, notionColumnsFor, notionViews, notionColor, withSheetManagement } from './calling-notion-views.js';
 import { createNotionToolbar } from './calling-notion-toolbar.js';
-import { createResultOptions, createResultSelect } from './calling-result-select.js';
+import { createResultOptions, createResultSelect, fixedResultSelect } from './calling-result-select.js';
 import { showCallingPopover } from './calling-popover.js';
 import { callingSheetApiBase } from './calling-sheet-api.js';
 import { flattenNoteInput, inlineSheetNotes } from './calling-sheet-state.js';
@@ -109,7 +109,16 @@ function sheetTable(columns, rows, emptyText, sortKeys, applied, sort, headerFil
  * onWorksheet: 조회 조건·건수·현재 페이지 행을 받는다. selection: {has(id), set(rows, checked)}로 행 선택 칸을 붙인다.
  * allowCreate: false면 새로 만들기 버튼을 두지 않는다.
  */
-export async function mount(ctx, { notion = false, initialOptions = null, onWorksheet = null, onRoundsSaved = null, selection = null, allowCreate = true, allowExport = true } = {}) {
+export function loadSheetSettings(ctx, notion) {
+  const base = callingSheetApiBase(ctx.programId);
+  return Promise.all([
+    ctx.api.get(base + '/options'),
+    ctx.api.get('/api/auth/calendar').catch(() => ({})),
+    notion ? loadNotionViewLibrary({ api:ctx.api, columnKeys:NOTION_COLUMN_KEYS, endpoint:base + '/notion/views' }) : null,
+  ]);
+}
+
+export async function mount(ctx, { notion = false, initialSettings = null, onWorksheet = null, onRoundsSaved = null, selection = null, allowCreate = true, allowExport = true } = {}) {
   const BASE=callingSheetApiBase(ctx.programId);
   const root = ctx.container;
   const showSheetPopup = notion ? showCallingPopover : undefined;
@@ -122,11 +131,11 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
     document.head.append(h('link', { rel: 'stylesheet', href: '/assets/css/calling-sheet.css' }));
   }
   root.append(notice('info', '콜링시트 설정을 불러오는 중입니다.'));
-  const [opts,calendar] = await Promise.all([initialOptions ?? ctx.api.get(`${BASE}/options`),ctx.api.get('/api/auth/calendar').catch(()=>({}))]);
-  const [viewLibrary,resultOptions] = notion ? await Promise.all([
-    loadNotionViewLibrary({api:ctx.api,columnKeys:NOTION_COLUMN_KEYS,endpoint:BASE+'/notion/views'}),
-    createResultOptions({api:ctx.api,initial:opts.results,base:BASE+'/notion/result-options'}),
-  ]) : [null,null];
+  const [opts,calendar,viewLibrary] = initialSettings ?? await loadSheetSettings(ctx, notion);
+  const resultOptions = await createResultOptions({api:ctx.api,codes:opts.resultCodes,base:BASE+'/notion/result-options'});
+  const resultControl = (value, label, required = false, gridCell = false) => notion
+    ? createResultSelect({root,store:resultOptions,value,label,required,gridCell})
+    : fixedResultSelect(resultOptions,value,label,required);
   opts.sortKeys = opts.sortKeys.filter(key => key !== 'assignedUserName');
   opts.fields = opts.fields.filter(({key}) => key !== 'assignedUserId' && key !== 'assignedUserName');
   const sameDayFirst = rounds => [...rounds].sort((a,b) => Number(b.code === '001') - Number(a.code === '001'));
@@ -233,6 +242,8 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
   const pageSizeKey = notion ? 'callingSheetNotion.items' : 'callingSheet.items';
   let pageSize = readTablePageSize(pageSizeKey, narrowScreen.matches ? 10 : 25);
   let request = 0;
+  let listRequest;
+  ctx.signal?.addEventListener('abort', () => { ++request; listRequest?.abort(); }, { once:true });
   let applied = {};
   const savedColumns = Object.fromEntries(Object.entries(ctx.viewState?.get('sheet-columns',{}) || {})
     .filter(([key]) => key !== 'assignedUserName'));
@@ -312,6 +323,7 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
     if (activeView.key === 'mine' && !selectedMember?.id) {
       setFilterExpanded(true);
       ++request;
+      listRequest?.abort();
       visibleResult = null;
       if (exportControls) exportControls.inert = true;
       clear(listHost).append(notice('info', '콜링자를 선택하면 해당 콜링 내역을 조회합니다.'));
@@ -443,7 +455,6 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
   const drafts = new Map();
   let worksheetFresh = true;
   let mobileWorkspace;
-  const replays = new WeakSet();
   let reconcileTimer, lastReconcile=0;
   // A completed edit may remove a row from a filtered view. Keep it in place
   // through the editing session and coalesce those list refreshes while idle.
@@ -475,11 +486,8 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
   }
   const autosave = notion && opts.canWrite ? createNotionAutosave({
     api:ctx.api,base:BASE,drafts,paint:paintChanges,
-    committed(row,body,replayed) {
+    committed(row,body) {
       if(body.rounds.length) { rememberCallers(body.rounds); onRoundsSaved?.(); }
-      if(body.attempts.length) {
-        if(replayed)replays.add(row);else replays.delete(row);
-      }
       if(body.attempts.length)mobileWorkspace?.assignmentChanged(row);
       scheduleReconcile(body);
     },
@@ -553,10 +561,10 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
   }
   const attempts = opts.roundResultsEnabled ? createRoundAttempts({ ctx, opts, root,
     beforeResult:autosave?beforeResult:null,
-    isAttemptReplay:row=>replays.has(row),attemptProblem:row=>autosave?.entry(row.id)?.problem?.kind,
+    attemptProblem:row=>autosave?.entry(row.id)?.problem?.kind,
     showPopup: showSheetPopup,
-    createResultControl: notion ? (value,label) => createResultSelect({root,store:resultOptions,value,label,required:true}) : null,
-    saveImmediately: () => notion || narrowScreen.matches,
+    createResultControl: (value,label) => resultControl(value,label,true),
+    saveImmediately: () => true,
     inlineHistory: () => narrowScreen.matches,
     saveRow: row => persist(row.id), afterSaved: row => mobileWorkspace?.afterSaved(row),
     getAssigned: (row,code) => drafts.get(row.id)?.rounds.get(code) || row.rounds.find(round => round.code === code),
@@ -655,7 +663,6 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
     register.prepend(icon('plus'));
     updateActions();
   }
-  const listOptions = (id, values) => h('datalist', { id }, values.map((value) => h('option', { value })));
   let editorTrigger = null;
 
   async function guarded(operation, host = null) {
@@ -684,7 +691,9 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
 
   async function loadWorksheet(focusTarget, scroll, saved) {
     const token = ++request;
+    listRequest?.abort();
     if(autosave?.pending && (!await finishEdits() || token!==request))return false;
+    listRequest = new AbortController();
     clearTimeout(reconcileTimer);reconcileTimer=null;
     const startVersion=autosave?.generation;
     const chart = activeView.mode === 'chart';
@@ -703,7 +712,7 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
       clear(listHost).append(h('div', { role: 'status' }, notice('info', '콜링시트를 조회하고 있습니다.')));
     }
     try {
-      const result = await ctx.api.get(`${BASE}/${chart ? 'stats' : 'worksheet'}?${query}`);
+      const result = await ctx.api.get(`${BASE}/${chart ? 'stats' : 'worksheet'}?${query}`, { signal:listRequest.signal });
       if (token !== request || !root.isConnected) return false;
       if(autosave && (autosave.generation!==startVersion ||
           background && root.querySelector('dialog[open],input:focus,textarea:focus,select:focus') ||
@@ -873,8 +882,7 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
   if (notion) notionViewsHost.append(viewGroup('빠른 조회',mainViews,false));
   clear(root).append(h('nav', { class: 'panel calling-sheet-views', 'aria-label': '콜링시트 보기' },
     notion ? notionViewsHost : viewGroup('빠른 조회', mainViews, false), notionToolbar?.tools),
-    notionToolbar?.bar || filters, editorHost, listHost, ...(notion?[]:[mobileSaveBar]),
-    listOptions('calling-sheet-results', opts.results));
+    notionToolbar?.bar || filters, editorHost, listHost, ...(notion?[]:[mobileSaveBar]));
   if (notion) viewButtons.get(activeView)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (attempts && opts.roundResultsPreview) root.prepend(notice('info', '개발 미리보기 · 가상 데이터 전용입니다. 차수별 결과 입력을 확인할 수 있으며 서버를 종료하면 초기화됩니다.'));
 
@@ -890,7 +898,6 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
   function editable(key, label, width, max) {
     const date = key === 'manpikConfirmedAt';
     const status = key === 'callStatus';
-    const list = key === 'callResult' ? 'calling-sheet-results' : null;
     const display = value => key === 'notes' ? inlineSheetNotes(value)
       : date ? (value || '').slice(0, 10) : (status ? statusLabel(value) : value) || '';
     return { key, label, width, render: (row, gridCell = false) => {
@@ -902,12 +909,11 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
         if (!fields || !Object.hasOwn(fields, key)) return original;
         return controlValue(fields[key]);
       };
-      const picker = notion && key === 'callResult' ? createResultSelect({root,store:resultOptions,gridCell,
-        value:currentValue(),label:row.targetName+' '+label}) : null;
+      const picker = key === 'callResult' ? resultControl(currentValue(),row.targetName+' '+label,false,gridCell) : null;
       const control = picker ? picker.control : status ? statusSelect(row[key])
         : date ? input('date') : key === 'notes' ? notesInput() : notion && key === 'manpikInfo'
           ? h('textarea',{class:'calling-sheet-notes-input',rows:1,maxlength:max,value:currentValue()})
-          : input('text', { maxlength: max, list, autocomplete: 'off' });
+          : input('text', { maxlength: max, autocomplete: 'off' });
       control.classList.add('calling-sheet-inline-input');
       control.setAttribute('aria-label', row.targetName + ' ' + label);
       control.value = currentValue();
@@ -972,11 +978,10 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
           draft.rounds.set(code, next ? { code, callerName: next.name, callerEmployeeId: next.id } : { code, remove: true });
         }
         changed(row, draft);
-        for (const cell of root.querySelectorAll('[data-calling-round]')) {
-          if (cell.dataset.callingRound === code && cell.dataset.callingRow === String(row.id)) {
-            cell.textContent = draftName() || emptyLabel;
-            cell.title = draftName() || '담당자 선택';
-          }
+        for (const cell of root.querySelectorAll('[data-calling-round][data-calling-row="'+row.id+'"]')) {
+          if (cell.dataset.callingRound !== code) continue;
+          cell.textContent = draftName() || emptyLabel;
+          cell.title = draftName() || '담당자 선택';
         }
         mobileWorkspace?.assignmentChanged(row);
       } });
@@ -1439,8 +1444,8 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
   function showAssignments(row) {
     if(notion){showNotionDetails(row);return;}
     const status = statusSelect(row.callStatus);
-    const resultPicker = notion ? createResultSelect({root,store:resultOptions,value:row.callResult || '',label:'콜링 결과 직접 입력'}) : null;
-    const result = resultPicker?.control || input('text', { maxlength: 100, list: 'calling-sheet-results', value: row.callResult || '' });
+    const resultPicker = resultControl(row.callResult || '', '콜링 결과 직접 입력');
+    const result = resultPicker.control;
     const notes = notesInput(row.notes || '');
     const confirmed = input('date', { value: (row.manpikConfirmedAt || '').slice(0, 10) });
     const info = input('text', { maxlength: 1000, value: row.manpikInfo || '' });
@@ -1540,8 +1545,8 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
     let resultPicker;
     for (const { key, kind, max } of opts.fields.filter(({ key }) => !excluded.has(key))) {
       const value = previous[key] ?? '';
-      if (notion && key === 'callResult') {
-        resultPicker = createResultSelect({root,store:resultOptions,value});
+      if (key === 'callResult') {
+        resultPicker = resultControl(value,'콜링 결과');
         fields.set(key, resultPicker.control);
         continue;
       }
@@ -1549,7 +1554,6 @@ export async function mount(ctx, { notion = false, initialOptions = null, onWork
         : kind === 'TEXT' ? h('textarea', { rows: 3, maxlength: max, text: value })
         : input({ DATE: 'date', DATETIME: 'datetime-local' }[kind] || 'text', {
           value, maxlength: max, step: kind === 'DATETIME' ? 1 : null, required: key === 'targetName',
-          list: key === 'callResult' ? 'calling-sheet-results' : null,
         }));
     }
     const target = lookup('targets', previous.targetId, (name) => {

@@ -16,7 +16,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.smoa.audit.AuditStamp;
 import com.smoa.callingsheet.CallingSheetAad;
+import com.smoa.callingsheet.CallingSheetRepository.NewSheet;
+import com.smoa.callingsheet.SheetField;
 import com.smoa.callingsheet.CallingSheetXlsx;
 import com.smoa.callingsheet.memory.MemoryCallingSheetRepository;
 import com.smoa.crypto.ContactVault;
@@ -205,15 +208,22 @@ class CallingSheetApiTest extends ApiTestBase {
                 .andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].callStatus").value("2차"));
     }
 
+    // 이전 표기는 신규 입력 API를 통하지 않고 이미 저장된 자료로 준비한다.
+    private void existingResult(String region, String result) {
+        sheets.insert(new NewSheet(Map.of(SheetField.TARGET_NAME,"가상 결과 " + result,
+                SheetField.REGION_CODE,region,SheetField.DISTRICT_CODE,"D1",
+                SheetField.CALL_STATUS,"신규",SheetField.CALL_RESULT,result),List.of()),null,AuditStamp.system());
+    }
+
     @Test
     void 콜링결과_부분검색은_목록_시트_집계_엑셀에_같이_적용하고_특수문자는_그대로_찾는다() throws Exception {
         TestClient admin = loggedInAdmin();
         for (String result : List.of("재통화 예정", "통화 완료", "연결 100%_완료!", "Call back")) {
-            admin.post(ITEMS, Map.of("targetName", "가상 결과 " + result, "regionCode", "R1", "districtCode", "D1",
-                    "callResult", result)).andExpect(status().isCreated());
+            existingResult("R1",result);
         }
-        admin.post(ITEMS, Map.of("targetName", "범위 밖", "regionCode", "R2", "districtCode", "D1",
-                "callResult", "재통화 예정")).andExpect(status().isCreated());
+        existingResult("R2","재통화 예정");
+        admin.post(ITEMS, Map.of("targetName", "가상 신규", "regionCode", "R1", "districtCode", "D1",
+                "callResult", "재통화 예정")).andExpect(status().isBadRequest());
         create(admin, "R1", "결과 미입력");
         TestClient restricted = loggedIn(createAccount(createPackage("결과검색", perms("callingSheet", full()), org("R1", "D1"))));
         for (String endpoint : List.of(ITEMS, BASE + "/worksheet", BASE + "/stats")) {
@@ -235,11 +245,8 @@ class CallingSheetApiTest extends ApiTestBase {
     @Test
     void 헤더필터는_페이지밖값과_빈칸을_포함하고_여러열을_목록집계엑셀에_함께적용한다() throws Exception {
         var admin=loggedInAdmin();
-        for (String result:List.of("완료","부재","")) admin.post(ITEMS,Map.of("targetName","필터 가상 "+result,
-                "regionCode","R1","districtCode","D1","callResult",result,"callStatus","신규"))
-                .andExpect(status().isCreated());
-        admin.post(ITEMS,Map.of("targetName","권한밖 가상","regionCode","R2","districtCode","D1","callResult","비공개"))
-                .andExpect(status().isCreated());
+        for (String result:List.of("완료","부재","")) existingResult("R1",result);
+        existingResult("R2","비공개");
         var client=loggedIn(createAccount(createPackage("열필터",perms("callingSheet",full()),org("R1","D1"))));
         client.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get(BASE+"/column-values")
                 .param("column","callResult").param("size","1"))

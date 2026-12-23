@@ -36,6 +36,7 @@ export function createColumnFilters({ctx,root,getQuery,onChange,labelValue,initi
     const current = filters.get(key) || {exclude:!notion,values:[]};
     const byLabel = notion && (key === 'district' || key === 'callStatus');
     let exclude = current.exclude, selected = new Set(current.values), sequence = 0, timer, disposed = false, cached;
+    let valuesRequest, completeList;
     const title = h('h3',{id:'calling-column-filter-title',text:label+' 필터'});
     const search = h('input',{type:'search',placeholder:'값 검색',maxlength:100,'aria-label':label+' 필터 값 검색',autocomplete:'off'});
     if (byLabel && filters.has(key) && !current.exclude && !selected.size) search.value=defaultSearch(key);
@@ -95,11 +96,16 @@ export function createColumnFilters({ctx,root,getQuery,onChange,labelValue,initi
     }
     async function fetchValues() {
       const token=++sequence;
+      valuesRequest?.abort();
+      valuesRequest = new AbortController();
+      const term = byLabel ? '' : search.value.trim();
       status.textContent='전체 조회 결과에서 값을 불러오는 중…';list.setAttribute('aria-busy','true');
       try {
-        const result=await ctx.api.get(callingSheetApiBase(ctx.programId)+'/column-values?'+new URLSearchParams({...getQuery(),column:key,valueSearch:byLabel?'':search.value.trim()}));
+        const result=await ctx.api.get(callingSheetApiBase(ctx.programId)+'/column-values?'+new URLSearchParams({...getQuery(),column:key,valueSearch:term}),{signal:valuesRequest.signal});
         if(disposed||token!==sequence)return;
         const items = [...result.items];
+        // The complete list belongs to this open dialog only. Reopening it always reads fresh counts.
+        if (!term && !result.truncated && !byLabel) completeList = result.items;
         if (notion && (byLabel || !search.value.trim())) {
           for (const value of selected) if (!items.some(item=>item.value===value)) items.unshift({value,count:0});
         }
@@ -113,8 +119,18 @@ export function createColumnFilters({ctx,root,getQuery,onChange,labelValue,initi
       } finally {if(!disposed&&token===sequence)list.removeAttribute('aria-busy');}
     }
     search.addEventListener('input',()=>{
-      if (byLabel && cached) { drawLabels(); return; }
-      clearTimeout(timer);++sequence;timer=setTimeout(fetchValues,200);
+      if (byLabel) { if (cached) drawLabels(); return; }
+      clearTimeout(timer);
+      if (completeList) {
+        const term = search.value.trim().toLocaleLowerCase();
+        const items = completeList.filter(item=>item.value.toLocaleLowerCase().includes(term));
+        if (!term && notion) for (const value of selected)
+          if (!items.some(item=>item.value===value)) items.unshift({value,count:0});
+        draw(items);
+        status.textContent=items.length?'값 옆의 숫자는 다른 조회 조건에 맞는 건수입니다.':'조건에 맞는 값이 없습니다.';
+        return;
+      }
+      ++sequence;valuesRequest?.abort();timer=setTimeout(fetchValues,200);
     });
     if (byLabel) search.addEventListener('keydown',event=>{
       if (event.key==='Enter' && !event.isComposing) { event.preventDefault(); apply.click(); }
@@ -135,7 +151,7 @@ export function createColumnFilters({ctx,root,getQuery,onChange,labelValue,initi
       dialog.style.left=Math.max(8,Math.min(anchor.right-box.width,innerWidth-box.width-8))+'px';
       dialog.style.top=Math.max(8,Math.min(anchor.bottom+4,innerHeight-box.height-8))+'px';
     }
-    dialog.addEventListener('close',()=>{disposed=true;++sequence;clearTimeout(timer);window.removeEventListener('resize',position);dialog.remove();if(trigger.isConnected)trigger.focus({preventScroll:true});},{once:true});
+    dialog.addEventListener('close',()=>{disposed=true;++sequence;valuesRequest?.abort();clearTimeout(timer);window.removeEventListener('resize',position);dialog.remove();if(trigger.isConnected)trigger.focus({preventScroll:true});},{once:true});
     root.append(dialog);describe();if(mode)syncMode();apply.disabled=true;
     if(notion)showCallingPopover(dialog,trigger);
     else {dialog.showModal();position();requestAnimationFrame(position);window.addEventListener('resize',position);}

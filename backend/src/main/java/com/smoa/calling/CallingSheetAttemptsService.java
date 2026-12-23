@@ -254,6 +254,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
             LocalTime time = CallingRules.time(input.time());
             String caller = CallingRules.mask(CallingRules.text(input.caller(), 100, "콜링자", true));
             String result = CallingRules.text(input.result(), 100, "콜링 결과", true);
+            sheets.checkResultCode(result, null);
             String notes = CallingRules.mask(CallingRules.text(input.notes(), 2000, "콜링 특이사항", false));
             var subject = new Subject(sheet.targetId() == null ? null : sheet.targetId().toString(), sheet.targetName(),
                     null, sheet.introducerName(), SheetLocalEdits.securityDistrict(sheet), null,
@@ -270,7 +271,8 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
             try {
                 calling.linkSheetCall(new CallingRepository.SheetLink(id, callingId, input.requestId(), grant.accountId(), hash));
                 // Touch the version without replacing the preserved legacy status/result. Reads derive current results from CALLING.
-                var update = update(sheet, Map.of(), List.of(callingId), details, false);
+                var update = update(sheet, Map.of(), List.of(callingId),
+                        CallingResultCodes.MEETING.equals(result) ? details : null, false);
                 var sheetScope = new ScopeSpec(scope.type() == com.smoa.permission.ScopeType.ALL, scope.districts());
                 var changed = sheetRepository.update(id, update, sheet.rowVersion(), sheetScope, AuditStamp.current());
                 if (changed.outcome() != CallingSheetRepository.Outcome.OK)
@@ -385,9 +387,15 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
             var date = CallingRules.date(input.date(),true);
             if(date.getYear()<1900||date.getYear()>2100) throw CallingRules.invalid("콜링 날짜를 확인해 주세요.");
             CallingRules.text(input.notes(),2000,"콜링 특이사항",false);
+            String result = CallingRules.text(input.result(), 100, "콜링 결과", true);
+            String previous = latest.outcome().display();
+            sheets.checkResultCode(result, previous);
             management.save(grant,latest.id(),new CallingService.Input(null,input.date(),input.time(),input.caller(),
-                    latest.round().label(),input.result(),input.notes(),input.callingVersion()));
-            touch(sheet, scope, update(sheet, Map.of(), List.of(latest.id()), details, false));
+                    latest.round().label(),result,input.notes(),input.callingVersion()));
+            // 과거 표기를 유지한 메모 수정은 기존 세부정보를 보존한다. 다른 결과로 바꾸면 일정까지 지운다.
+            boolean meeting = CallingResultCodes.MEETING.equals(result);
+            touch(sheet, scope, update(sheet, Map.of(), List.of(latest.id()), meeting ? details : null,
+                    !meeting && !result.equals(previous)));
             return Map.of("callingId",latest.id(),"updated",true);
         })));
     }

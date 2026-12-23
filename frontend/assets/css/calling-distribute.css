@@ -5,6 +5,12 @@
 .calling-distribute .cd-tab[aria-selected="true"] { color: var(--primary); border-bottom-color: var(--primary); }
 .calling-distribute .cd-body { min-width: 0; grid-template-columns: minmax(0, 1fr); }
 .calling-distribute .cd-list-area { min-width: 0; }
+.calling-distribute .cd-editor-host { display:contents; }
+.calling-distribute .cd-personal-attempt { scroll-padding-bottom:132px; }
+.calling-distribute .cd-personal-attempt .cd-info { margin:0; }
+.calling-distribute .cd-personal-attempt .btn.danger { color:var(--danger); }
+.calling-distribute .cd-personal-attempt .calling-sheet-attempt-actions { gap:6px; }
+.calling-distribute .cd-personal-attempt [role="status"] { color:var(--danger); }
 .calling-distribute .cd-help { margin: 0 0 10px; }
 .calling-distribute .cd-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-bottom: 10px; }
 .calling-distribute .cd-filters .field { margin: 0; min-width: 140px; }

@@ -66,7 +66,7 @@ export function meetingClock(value = '', required = false) {
   return { input, element, read: () => normalizeMeetingTime(input.value) };
 }
 
-export function callDetails(initial = {}) {
+export function callDetails(initial = {}, result) {
   const build = (label, value, maxlength) => h('input', { type: 'text', maxlength, value: value || '',
     'aria-label': label, autocomplete: 'off' });
   const date = h('input', { type: 'date', 'aria-label': '만남 일자', value: initial.meetingDate || '', min: '1900-01-01', max: '2100-12-31' });
@@ -75,12 +75,25 @@ export function callDetails(initial = {}) {
   const place = build('선호 장소', initial.preferredPlace, 200);
   const school = build('학교/직장정보', initial.schoolWork, 200);
   const mbti = build('MBTI', initial.mbti, 30);
+  const element = h('div', { class: 'calling-detail-fields' },
+    field('만남 일자', date), clock.element,
+    field('선호 장소', place), field('MBTI', mbti), field('학교/직장정보', school));
+  const controls = [date, time, place, mbti, school];
+  function sync() {
+    element.hidden = result.value !== '만픽';
+    for (const input of controls) {
+      input.disabled = element.hidden;
+      if (element.hidden) {
+        input.value = '';
+        input.setCustomValidity?.('');
+      }
+    }
+    if (element.hidden) date.dispatchEvent?.(new Event('input', { bubbles: true }));
+  }
+  result.addEventListener('change', sync);
+  sync();
   return {
-    element: h('div', { class: 'calling-detail-fields' },
-      field('만남 일자', date), clock.element,
-      field('선호 장소', place), field('MBTI', mbti), field('학교/직장정보', school)),
-    controls: [date, time, place, mbti, school],
-    schedule: [date, time],
+    element,
     read: () => ({ meetingDate: date.value, meetingTime: clock.read(), preferredPlace: place.value.trim(), schoolWork: school.value.trim(), mbti: mbti.value.trim() }),
   };
 }
