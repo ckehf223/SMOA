@@ -6,6 +6,7 @@ import { icon } from '../js/icons.js';
 import { notionColor } from './calling-notion-views.js';
 import { tablePagination } from '../js/table-viewport.js';
 import { openMemberPicker } from './member-picker.js';
+import { showCallingPopover } from './calling-popover.js';
 import { callingMessage, isManpikResult, koreaDay, myTasks, previousResult } from './calling-distribute-model.js';
 import { openResultMessageDialog } from './calling-message-dialog.js';
 
@@ -57,7 +58,8 @@ export async function mount(ctx) {
       detail: districtNames.get(`${row.regionCode}|${row.districtCode}`) || '' }));
   }
   function pickMember({ title, trigger, selected = '', onSelect }) {
-    openMemberPicker({ host: root, title, trigger, selected, emptyLabel: '', loadOptions: members, onSelect, compact: true });
+    openMemberPicker({ host: editorHost, title, trigger, selected, emptyLabel: '', loadOptions: members, onSelect,
+      compact: true, showPopup: showCallingPopover });
   }
   async function worksheet(query, signal) {
     const items = [];

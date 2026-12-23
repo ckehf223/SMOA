@@ -207,7 +207,7 @@ html .shell-body .calling-sheet-module.calling-sheet-notion .calling-sheet-views
   padding-left: 7px;
   color: var(--muted);
 }
-.calling-sheet-notion .notion-search:focus-within { border-color: var(--notion-blue); box-shadow: 0 0 0 2px var(--notion-selected); }
+.calling-sheet-notion .notion-search:has(> input:focus) { border-color: var(--notion-blue); box-shadow: 0 0 0 2px var(--notion-selected); }
 .calling-sheet-notion .notion-search > input[type="search"] {
   flex: 1;
   width: 100%;
@@ -592,7 +592,7 @@ html .shell-body .calling-sheet-module.calling-sheet-notion dialog.calling-ancho
   flex: 1; box-sizing: border-box; min-width: 0; min-height: 34px; padding: 4px 6px; font-size: 13px;
   border: 0; background: transparent; box-shadow: none; outline: none;
 }
-.calling-sheet-notion .calling-result-search-row:focus-within { border-color: var(--notion-blue); }
+.calling-sheet-notion .calling-result-search-row:has(> input:focus) { border-color: var(--notion-blue); }
 .calling-sheet-notion .calling-result-menu :is(.calling-result-dismiss,.calling-result-clear,.calling-result-add,.calling-result-option) {
   display:flex; align-items:center; gap:7px; box-sizing:border-box; min-width:0; border:0; border-radius:5px;
   padding:5px 8px; background:transparent; color:var(--text); font:inherit; text-align:left; cursor:pointer;

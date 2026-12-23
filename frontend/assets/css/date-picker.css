@@ -11,7 +11,7 @@
   border-radius: var(--radius);
   background: var(--design-control, var(--panel));
 }
-.smoa-date-control:focus-within {
+.smoa-date-control:has(> .smoa-date-text:focus) {
   border-color: var(--primary);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 16%, transparent);
   outline: 0;

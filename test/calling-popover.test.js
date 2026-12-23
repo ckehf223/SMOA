@@ -89,7 +89,7 @@ function runtime({anchor=rect(400,650,100,30),height=250,width=320}={}) {
       Math.min(this.naturalWidth,parseFloat(this.style.maxWidth)||Infinity),
       Math.min(this.naturalHeight,parseFloat(this.style.maxHeight)||Infinity));}
   });
-  return {dialog,trigger,win,observers,frames,
+  return {dialog,trigger,win,observers,frames,handle:new Target(),
     move(value){anchor=value;},
     resize(){observers[0].fn();},
     step(){const pending=[...frames.values()];frames.clear();for(const fn of pending)fn();}
@@ -146,6 +146,26 @@ test('a loading member picker reserves usable list space instead of opening a ti
   assert.equal(env.dialog.style.top,initialTop);
   assert.equal(env.dialog.getBoundingClientRect().height,420);
   assert.ok(env.dialog.getBoundingClientRect().bottom<=600);
+});
+
+test('member picker drag stays on screen and suppresses touch scrolling only during a header drag',()=>{
+  const {dialog,trigger,handle}=runtime({width:350,height:420});
+  Object.assign(handle,{classList:{add(){},remove(){}},setPointerCapture(){}});
+  dialog.querySelector=()=>handle;
+  showCallingPopover(dialog,trigger,{maxHeight:420,placementHeight:420});
+  let blocked=0;
+  const touch=()=>handle.fire('touchmove',{cancelable:true,preventDefault(){blocked++;}});
+  const pointer={pointerId:1,button:0,clientX:405,clientY:242,preventDefault(){}};
+  handle.fire('pointerdown',{...pointer,target:{closest:()=>true}});
+  touch();assert.equal(blocked,0);
+  handle.fire('pointerdown',pointer);
+  handle.fire('pointermove',{...pointer,clientX:1800,clientY:1200});
+  touch();assert.equal(blocked,1);
+  assert.equal(dialog.dataset.popoverPlacement,'manual');
+  assert.equal(dialog.style.left,'842px');assert.equal(dialog.style.top,'372px');
+  handle.fire('pointerup',pointer);
+  touch();assert.equal(blocked,1);
+  dialog.close();assert.equal(handle.listenerCount(),0);
 });
 
 test('viewport changes reposition; close, navigation, and disconnection release every listener',()=>{

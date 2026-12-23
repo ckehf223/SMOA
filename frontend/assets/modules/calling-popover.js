@@ -60,6 +60,7 @@ export function showCallingPopover(dialog,trigger,options={}) {
     visual?.removeEventListener('resize',invalidate);visual?.removeEventListener('scroll',invalidate);
     if(handle){
       stopDrag();handle.removeEventListener('pointerdown',startDrag);handle.removeEventListener('pointermove',moveDrag);
+      handle.removeEventListener('touchmove',preventDragScroll);
       handle.removeEventListener('pointerup',stopDrag);handle.removeEventListener('pointercancel',stopDrag);
       handle.removeEventListener('lostpointercapture',stopDrag);handle.classList.remove('calling-popover-drag-handle');
     }
@@ -80,6 +81,10 @@ export function showCallingPopover(dialog,trigger,options={}) {
     if(!drag||event.pointerId!==drag.pointerId)return;
     manual={left:drag.left+event.clientX-drag.x,top:drag.top+event.clientY-drag.y};
     measure=true;update();event.preventDefault();
+  }
+  // 제목을 빠르게 끌 때 브라우저의 관성 스크롤이 다음 탭을 가로채지 않게 한다.
+  function preventDragScroll(event){
+    if(drag&&event.cancelable)event.preventDefault();
   }
   function stopDrag(){
     if(!drag)return;const pointerId=drag.pointerId;drag=null;
@@ -127,6 +132,7 @@ export function showCallingPopover(dialog,trigger,options={}) {
   if(handle){
     handle.classList.add('calling-popover-drag-handle');
     handle.addEventListener('pointerdown',startDrag);handle.addEventListener('pointermove',moveDrag);
+    handle.addEventListener('touchmove',preventDragScroll,{passive:false});
     handle.addEventListener('pointerup',stopDrag);handle.addEventListener('pointercancel',stopDrag);
     handle.addEventListener('lostpointercapture',stopDrag);
   }

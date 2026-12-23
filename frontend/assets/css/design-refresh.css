@@ -289,6 +289,10 @@ html[data-density] .shell-body .calling-module { --calling-inset: var(--card-ins
 :root[data-theme="dark"] .shell-body :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea):focus-visible {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--design-action) 30%, transparent), 0 0 16px color-mix(in srgb, var(--design-action) 22%, transparent);
 }
+/* 아이콘과 입력칸을 한 테두리로 묶은 곳은 바깥 상자에만 포커스를 표시한다. */
+:root .shell-body :is(.cd-name-search, .notion-search, .calling-result-search-row, .smoa-date-control):focus-within > input:focus-visible {
+  box-shadow: none;
+}
 :root[data-theme="dark"] .workbench-scoreboard { border-color: color-mix(in srgb, var(--design-score-line) 30%, transparent); }
 :root[data-theme="dark"] ::selection { background: color-mix(in srgb, var(--design-action) 38%, var(--panel)); }
 

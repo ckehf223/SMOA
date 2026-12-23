@@ -1,5 +1,4 @@
 import { clear, confirmAction, errorMessage, field, h, notice, select, table } from '../js/ui.js';
-import { ApiError, refreshCsrf } from '../js/api.js';
 import { readTablePageSize, tablePageSizeSelect, tablePagination } from '../js/table-viewport.js';
 import { preserveScrollPosition } from '../js/scroll-position.js';
 import { mobileRecordList } from './mobile-record-list.js';
@@ -516,118 +515,6 @@ function recordTable(ctx, rows, options, formHost, reload) {
   return rows.length ? mobileRecordList(grid, 2) : grid;
 }
 
-async function uploadPreview(file, migration) {
-  if (!file || file.size > 1000000 || !file.name.toLowerCase().endsWith('.xlsx')) {
-    throw new Error('1MB 이하의 XLSX 파일을 선택해 주세요.');
-  }
-  const { header, token } = await refreshCsrf();
-  const body = new FormData();
-  body.set('file', file);
-  const response = await fetch(manage + '/import/preview?migration=' + migration, {
-    method: 'POST', credentials: 'same-origin', body, headers: { Accept: 'application/json', [header]: token },
-  });
-  if (response.status === 401) window.dispatchEvent(new CustomEvent('smoa:unauthorized'));
-  if (!response.ok) {
-    const failure = await response.json().catch(() => ({}));
-    throw new ApiError(response.status, failure.code, failure.message || '엑셀을 읽지 못했습니다.');
-  }
-  return response.json();
-}
-
-function importEditor(ctx, mode, host, refresh) {
-  const xlsx = mode !== 'report';
-  const title = { normal: '엑셀 가져오기', migration: 'MIG 엑셀 가져오기', report: '콜링 일보 가져오기' }[mode];
-  const source = xlsx ? h('input', { type: 'file', accept: '.xlsx', required: true })
-    : h('textarea', { rows: 8, maxlength: 500000, placeholder: '콜링 배분 일보를 붙여넣으세요.', required: true });
-  const date = xlsx ? null : h('input', { type: 'date' });
-  const year = xlsx ? null : h('input', { type: 'text', inputmode: 'numeric', maxlength: 4, pattern: '[1-9][0-9]{3}' });
-  const caller = xlsx ? null : h('input', { type: 'text', maxlength: 100 });
-  const previewBox = h('div', { class: 'calling-preview', 'aria-live': 'polite' });
-  const previewButton = h('button', { class: 'btn primary', type: 'submit', text: '미리보기' });
-  const invalidate = () => clear(previewBox);
-  for (const control of [source, date, year, caller].filter(Boolean)) {
-    control.addEventListener(xlsx ? 'change' : 'input', invalidate);
-  }
-  function renderPreview(data) {
-    const actions = h('div', { class: 'actions' });
-    const applyStatus = h('div', { role: 'status', tabindex: '-1' });
-    if (data.canApply) {
-      const apply = button('콜링 기록 등록', async () => {
-        if (apply.disabled) return;
-        if (!confirmAction(number(data.validCount) + '개의 콜링 기록을 등록할까요?')) return;
-        const dialog = form.closest('dialog');
-        const enabled = [...dialog.querySelectorAll('input, select, textarea, button')].filter(control => !control.disabled);
-        form.dataset.saving = 'true';
-        enabled.forEach(control => { control.disabled = true; });
-        apply.textContent = '등록 중…';
-        applyStatus.textContent = '미리보기의 콜링 기록을 등록하고 있습니다.';
-        let result;
-        try {
-          result = await ctx.api.post(manage + '/import/apply', { token: data.token });
-        } catch (error) {
-          clear(applyStatus).append(notice('error', errorMessage(error)));
-          applyStatus.focus();
-          return;
-        } finally {
-          delete form.dataset.saving;
-          enabled.forEach(control => { control.disabled = false; });
-          apply.textContent = '콜링 기록 등록';
-        }
-        dialog.close();
-        ctx.toast('콜링 기록 ' + number(result.added) + '건을 등록했습니다. 중복 ' + number(result.skipped) + '건.', 'ok');
-        await refresh();
-      }, 'primary');
-      actions.append(apply);
-    }
-    if (data.canExport) actions.append(button('일보 엑셀 저장', run(ctx, () =>
-      ctx.api.download(manage + '/export/import/' + encodeURIComponent(data.token) + '.xlsx', 'SMOA-콜링-일보.xlsx'))));
-    const errors = data.errors.map(e => h('li', { text: e.sheet + ' ' + e.row + '행 · ' + e.message }));
-    const warnings = data.warnings.map(w => h('li', { text: w }));
-    const figures = [
-      ['전체', data.totalRows], ['등록 가능', data.validCount], ['중복', data.duplicateCount],
-      ['미연결', data.unlinkedCount], ['오류', data.errorCount],
-    ];
-    clear(previewBox).append(...[
-      h('h3', { text: '가져오기 미리보기' }),
-      h('dl', { class: 'calling-preview-counts' }, figures.map(([label, count]) =>
-        h('div', {}, h('dt', { text: label }), h('dd', { text: number(count) + '건' })))),
-      errors.length ? h('div', { class: 'notice error' }, h('strong', { text: '확인이 필요한 행' }), h('ul', {}, errors)) : null,
-      warnings.length ? h('div', { class: 'notice warn' }, h('strong', { text: '일보 표기와 상세 건수 확인' }), h('ul', {}, warnings)) : null,
-      data.rows.length ? table([
-        { key: 'personName', label: '대상자명' }, { key: 'introducer', label: '인도자' }, { key: 'districtName', label: '구역' },
-        { key: 'caller', label: '콜링자' }, { key: 'date', label: '날짜' }, { key: 'time', label: '시간' },
-        { key: 'roundLabel', label: '차수' }, { key: 'resultText', label: '결과' },
-        { label: '특이사항', render: (r) => h('div', { class: 'calling-record-notes', text: r.notes || '' }) },
-      ], data.rows) : null,
-      data.validCount > data.rows.length ? h('p', { class: 'muted', text: '미리보기에는 처음 ' + number(data.rows.length) + '건이 표시됩니다.' }) : null,
-      applyStatus,
-      actions,
-    ].filter(Boolean));
-  }
-  const form = h('form', { class: 'calling-import', onsubmit: async (event) => {
-    event.preventDefault();
-    if (previewButton.disabled) return;
-    previewButton.disabled = true;
-    clear(previewBox).append(notice('info', '콜링 입력 자료를 확인하고 있습니다.'));
-    const current = [source, date, year, caller].filter(Boolean);
-    current.forEach(el => { el.disabled = true; });
-    try {
-      const result = xlsx ? await uploadPreview(source.files[0], mode === 'migration')
-        : await ctx.api.post(manage + '/import/report/preview', { text: source.value, date: date.value, year: year.value, caller: caller.value });
-      renderPreview(result);
-    } catch (error) { clear(previewBox).append(notice('error', errorMessage(error))); }
-    finally {
-      previewButton.disabled = false;
-      current.forEach(el => { el.disabled = false; });
-    }
-  } },
-  !xlsx ? h('div', { class: 'calling-field-grid' }, field('기본 날짜', date), field('기본 연도', year), field('기본 콜링자', caller)) : null,
-  xlsx ? field('콜링 엑셀', source, 'XLSX 1MB, 최대 2,000행') : field('콜링 일보 원문', source),
-  h('div', { class: 'actions calling-dialog-foot' }, button('닫기', () => form.closest('dialog').close(), 'ghost'), previewButton),
-  previewBox);
-  openEditor(host, title, form, source);
-}
-
 function statsPanel(summary) {
   const { totals, lag } = summary;
   const metrics = [
@@ -756,7 +643,6 @@ export async function mount(ctx) {
       const lastOffset = Math.max(0, Math.ceil(page.total / page.limit) - 1) * page.limit;
       if (offset > lastOffset) return load(lastOffset, reuse, params, keepSizeFocus, focusPage);
       committed = params;
-      if (exportResults) exportResults.disabled = false;
       const grid = recordTable(ctx, page.items, options, formHost, refresh);
       grid.dataset.tablePaging = 'external';
       grid.id = 'calling-history-results';
@@ -800,13 +686,9 @@ export async function mount(ctx) {
     }
     if (requestId === activeRequest) await load(0, true);
   };
-  const exportResults = ctx.permissions.export ? actionButton(stats ? '집계 엑셀' : '조회 결과 엑셀', 'download', run(ctx, () =>
-    ctx.api.download(apiRoot + '/export/xlsx?' + committed, stats ? 'SMOA-콜링-현황.xlsx' : 'SMOA-콜링-기록.xlsx'))) : null;
+  const exportResults = stats && ctx.permissions.export ? actionButton('집계 엑셀', 'download', run(ctx, () =>
+    ctx.api.download(apiRoot + '/export/xlsx?' + committed, 'SMOA-콜링-현황.xlsx'))) : null;
   const actions = h('div', { class: 'actions calling-actions' },
-    !stats && (ctx.permissions.write || ctx.permissions.export) ? actionButton('입력 양식', 'download', run(ctx, () =>
-      ctx.api.download(manage + '/template.xlsx', 'SMOA-콜링-입력양식.xlsx'))) : null,
-    ...(!stats && ctx.permissions.write ? [['report', '콜링 일보 가져오기'], ['normal', '엑셀 가져오기'], ['migration', 'MIG 엑셀 가져오기']]
-      .map(([mode, title]) => actionButton(title, 'upload', () => importEditor(ctx, mode, formHost, refresh))) : []),
     exportResults,
     !stats && ctx.permissions.write ? actionButton('콜링 기록 추가', 'plus', () => formMaker(ctx, options, formHost, null, refresh), 'primary') : null);
   if (ctx.pageActions) ctx.pageActions.replaceChildren(...actions.children);
