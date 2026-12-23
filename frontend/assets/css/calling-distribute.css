@@ -409,7 +409,7 @@
   .calling-distribute .cd-table-wrap { border-radius: 8px; }
 }
 
-/* 세 탭이 같은 머리글과 열 너비를 공유한다. 작은 화면도 표 안에서 가로로 이동한다. */
+/* 세 탭이 열 설정을 공유한다. 작은 화면도 표 안에서 가로로 이동한다. */
 .calling-distribute .cd-table tbody tr, .calling-distribute .cd-table tbody tr.is-done { background: transparent; }
 .calling-distribute .cd-table tbody tr:hover { background: var(--cn-hover); }
 .calling-distribute .cd-table-wrap.table-wrap { max-width:100%; min-width:0; overflow-x:auto; }
@@ -418,7 +418,7 @@
 @media (max-width:640px) {
   .calling-distribute .cd-table th.cd-c-status { --grid-default-width:60; }
   .calling-distribute .cd-table th.cd-c-name { --grid-default-width:88; }
-  .calling-distribute .cd-table th.cd-c-result { --grid-default-width:84; }
+  .calling-distribute .cd-table th:is(.cd-c-result,.cd-c-previous) { --grid-default-width:84; }
 }
 .calling-distribute .cd-table .cd-name { max-width:100%; white-space:normal; overflow-wrap:anywhere; }
 .calling-distribute .cd-table tbody :is(.cd-c-notes,.cd-c-result-notes) { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }

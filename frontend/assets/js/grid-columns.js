@@ -2,6 +2,21 @@ function indices(start, count) {
   return Array.from({ length: count }, (_, index) => start + index);
 }
 
+// A zero width marks a hidden column. Allocate whole pixels without accumulating rounding errors.
+export function fillGridSpace(widths, spare, fixed) {
+  if (spare <= 0) return;
+  const visible = widths.map((_, i) => i).filter(i => widths[i] > 0);
+  const automatic = visible.filter(i => !fixed.has(i));
+  const flexible = automatic.length ? automatic : visible;
+  let weight = flexible.reduce((sum, i) => sum + widths[i], 0);
+  for (const i of flexible) {
+    const extra = Math.round(spare * widths[i] / weight);
+    weight -= widths[i];
+    widths[i] += extra;
+    spare -= extra;
+  }
+}
+
 // Move the original elements. Sort buttons, input values and event listeners stay on their cells.
 function place(parent, nodes, cursor) {
   for (const node of nodes) {
@@ -187,6 +202,8 @@ export function createGridColumns(table) {
     const rest = order.filter((i) => !leaves.includes(i));
     // Crossing an adjacent group may require passing several leaves together.
     for (let at = order.indexOf(moving[0]) + delta; at >= 0 && at <= rest.length; at += delta) {
+      const crossed = rest[delta < 0 ? at : at - 1];
+      if (columns.cols[crossed]?.hidden) continue;
       if (apply([...rest.slice(0, at), ...moving, ...rest.slice(at)])) return true;
     }
     return false;

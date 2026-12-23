@@ -187,13 +187,15 @@ export async function mount(ctx) {
       const viewport = h('div', { class:'table-wrap cd-table-wrap', 'data-table-paging':'external',
         'data-table-key':'callingDistribute.mine.v2' + (canPreview ? '.preview' : ''), tabindex:0,
         role:'region', 'aria-label':'내 콜링 목록' });
+      // 숨겨진 열도 원래 순번을 유지해 다른 탭의 열 너비와 이동 설정을 공유한다.
+      const hiddenResult = view === 'pending' ? 'result' : view === 'done' ? 'previous' : null;
       const headers = COLUMNS.map(([key, title, width]) => {
         const header = h('th', { scope:'col', class:'cd-c-' + key, text:title,
-          'data-grid-column-key':key, 'data-grid-no-sort':true });
+          hidden:key === hiddenResult, 'data-grid-column-key':key, 'data-grid-no-sort':true });
         header.style.setProperty('--cd-column-width', String(width));
         return header;
       });
-      viewport.append(h('table', { class:'cd-table', id:'cd-mine-rows' },
+      viewport.append(h('table', { class:'cd-table', id:'cd-mine-rows', 'data-grid-fill':true },
           h('thead', {}, h('tr', {}, headers)),
           h('tbody', {}, rows.map((x, offset) => { const index = start + offset; return h('tr', { tabindex: 0,
             onclick: () => openTask(index), onkeydown: e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openTask(index); } } },
@@ -201,8 +203,8 @@ export async function mount(ctx) {
             h('td', { class: 'cd-c-round', text: label(x.task.roundCode) }),
             h('th', { scope: 'row', class: 'cd-c-name' }, h('button', { type: 'button', class: 'cd-name', text: x.row.targetName || '(이름 없음)',
               'aria-label': `${x.row.targetName} ${label(x.task.roundCode)} ${canCorrect(x) ? "결과 수정" : x.task.done ? "결과 보기" : "결과 입력"}`, onclick: e => { e.stopPropagation(); openTask(index); } })),
-            h('td', { class:'cd-c-result', text:x.task.result?.result || '' }),
-            h('td', { class:'cd-c-previous', text:previousResult(x.row, x.task) }),
+            h('td', { class:'cd-c-result', hidden:hiddenResult === 'result', text:x.task.result?.result || '' }),
+            h('td', { class:'cd-c-previous', hidden:hiddenResult === 'previous', text:previousResult(x.row, x.task) }),
             h('td', { class:'cd-c-result-notes', text:x.task.result?.notes || '', title:x.task.result?.notes || '' }),
             h('td', { class: 'cd-c-age', text: x.row.ageText || '' }),
             h('td', { class: 'cd-c-residence', text: x.row.residence || '' }),

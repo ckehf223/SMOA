@@ -1,4 +1,4 @@
-import { createGridColumns } from './grid-columns.js';
+import { createGridColumns, fillGridSpace } from './grid-columns.js';
 import { createHeaderSort } from './grid-sort.js';
 import { gridPinning } from './grid-pinning.js';
 
@@ -9,6 +9,12 @@ const clamp = (width) => Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, Math.round(widt
 
 export function attachHeaderGrid(table, key) {
   const model = createGridColumns(table);
+  const fill = table.hasAttribute('data-grid-fill');
+  if (fill) {
+    for (const [cell, ids] of model.headers) {
+      if (cell.hidden && ids.length === 1) model.cols[ids[0]].hidden = true;
+    }
+  }
   const sorting = createHeaderSort(table, model);
   const pinnedCount = table.hasAttribute('data-grid-pin-first') ? Math.max(1, Number(table.dataset.gridPinFirst) || 1) : 0;
   const storageKey = table.dataset.reportColumnsKey || 'smoa.grid.columns.' + key;
@@ -65,31 +71,22 @@ export function attachHeaderGrid(table, key) {
     fittedWidths = model.cols.map((_, i) => widths.get(i) ?? defaults[i] ?? MIN_DEFAULT_WIDTH);
     const preferred = fittedWidths.reduce((sum, width) => sum + width, 0);
     // Collapsed tables add their outer border to the sum of the col widths.
-    let spare = Math.max(0, Math.floor(available) - preferred - collapsedBorder);
-    if (spare) {
-      const columns = fittedWidths.map((_, i) => i);
-      const automatic = columns.filter(i => !widths.has(i));
-      const flexible = automatic.length ? automatic : columns;
-      let weight = flexible.reduce((sum, i) => sum + fittedWidths[i], 0);
-      for (const i of flexible) {
-        const extra = Math.round(spare * fittedWidths[i] / weight);
-        weight -= fittedWidths[i];
-        fittedWidths[i] += extra;
-        spare -= extra;
-      }
-    }
-    // Drag adjustments are applied after fitting so their cost never comes out of neighboring columns.
+    fillGridSpace(fittedWidths, Math.floor(available) - preferred - collapsedBorder, widths);
+    // Fit against the same baseline on all tabs, then reclaim hidden and reduced widths.
     let change = 0;
     renderedWidths = fittedWidths.map((width, i) => {
-      const resized = adjustments.has(i) ? clamp(width + adjustments.get(i)) : width;
+      const resized = fill && model.cols[i].hidden ? 0 :
+        adjustments.has(i) ? clamp(width + adjustments.get(i)) : width;
       change += resized - width;
       return resized;
     });
+    const tableWidth = Math.max(preferred, available) + change;
+    if (fill) fillGridSpace(renderedWidths, Math.floor(available) - Math.floor(tableWidth), adjustments);
     model.cols.forEach((col, i) => {
       const css = renderedWidths[i] + 'px';
       if (col.style.width !== css) col.style.width = css;
     });
-    table.style.width = Math.max(preferred, available) + change + 'px';
+    table.style.width = (fill ? Math.max(available, tableWidth) : tableWidth) + 'px';
     // Leave room to read moving columns on narrow screens; the mobile card view
     // remains the default. Column identities/order stay fixed at every width.
     const configurable = table.hasAttribute('data-grid-pin-through');
@@ -116,7 +113,7 @@ export function attachHeaderGrid(table, key) {
         table.dispatchEvent(new CustomEvent('grid-pin-layout', { detail: state }));
       }
     }
-    const lastColumn = model.order.at(-1);
+    const lastColumn = fill ? model.order.findLast(i => renderedWidths[i] > 0) : model.order.at(-1);
     for (const [cell, { handle }] of headings) {
       const ids = model.headers.get(cell);
       if (!ids) continue;
@@ -215,7 +212,7 @@ export function attachHeaderGrid(table, key) {
       const resized = clamp(next[i] + remaining);
       remaining -= resized - next[i];
       const adjustment = resized - fittedWidths[id];
-      if (adjustment) adjustments.set(id, adjustment);
+      if (adjustment || fill) adjustments.set(id, adjustment);
       else adjustments.delete(id);
     });
     layout();
@@ -280,6 +277,7 @@ export function attachHeaderGrid(table, key) {
     if (!resizing && event.target.closest('input, select, a, button:not(.report-column-sort, .grid-sort-button, [data-column-filter-key])')) return;
     const startX = event.clientX, startScroll = viewport.scrollLeft;
     const prior = ids.map(id => adjustments.get(id));
+    const startWidths = fill && resizing ? sizes(ids) : null;
     const controller = new AbortController();
     const options = { signal: controller.signal };
     let dragging = false, target, side, frame = 0, x = startX, y = event.clientY;
@@ -318,7 +316,7 @@ export function attachHeaderGrid(table, key) {
         cell.classList.add('grid-active-column');
       }
       if (resizing) {
-        const original = ids.map((id, i) => prior[i] === undefined ? fittedWidths[id] : clamp(fittedWidths[id] + prior[i]));
+        const original = startWidths || ids.map((id, i) => prior[i] === undefined ? fittedWidths[id] : clamp(fittedWidths[id] + prior[i]));
         resize(ids, original, x - startX + (pinned ? 0 : viewport.scrollLeft - startScroll));
       } else { pick(); if (!frame) frame = requestAnimationFrame(autoScroll); }
       if (e.cancelable) e.preventDefault();
