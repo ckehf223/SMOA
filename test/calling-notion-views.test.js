@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createNotionState, moveManagementLast, notionColumnsFor, notionViews, notionColor, withSheetManagement } from '../frontend/assets/modules/calling-notion-views.js';
+import { appendManagementColumn, createNotionState, moveManagementLast, notionColumnsFor, notionViews, notionColor, withSheetManagement } from '../frontend/assets/modules/calling-notion-views.js';
 import { createColumnFilters } from '../frontend/assets/modules/calling-sheet-filters.js';
 
 const districts = Array.from({ length: 10 }, (_, i) => ['R1\u001fD' + (i + 1), (i + 1) + '구역']);
@@ -14,6 +14,14 @@ test('콜링시트 삭제·복구는 PC와 휴대폰 표 맨 끝에 표시하며
   assert.deepEqual(withSheetManagement(custom, original, [action], true), [...original,action]);
   assert.deepEqual(withSheetManagement({}, original, [], true), original);
   assert.deepEqual(original.map(column => column.key), custom.columnLayout);
+});
+test('배분 표에 관리 열을 추가할 때 선택 칸과 이미 옮긴 열의 너비와 순서를 보존한다', () => {
+  const saved = {order:[0,1,3,2],widths:{0:60,3:140},adjustments:{1:18}};
+  assert.deepEqual(appendManagementColumn(saved,4), {...saved,order:[0,1,3,2,4]});
+  assert.deepEqual(saved.order,[0,1,3,2]);
+  assert.equal(appendManagementColumn(saved,3),null);
+  assert.equal(appendManagementColumn({order:[0,1,1]},3),null);
+  assert.equal(appendManagementColumn(null,3),null);
 });
 test('관리 열을 마지막으로 옮겨도 기존 표의 속성별 너비와 순서를 보존한다', () => {
   const saved = {order:[0,1,2,3,5,4,6],widths:{0:76,2:98,6:250},adjustments:{1:-15,5:47}};

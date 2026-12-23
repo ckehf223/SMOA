@@ -117,6 +117,12 @@ export function distribute(items, people, { useLoad = true } = {}) {
   return { assignments, unassigned };
 }
 
+/** 미리보기에 남아 있는 대상만 같은 콜링자에게 지정한다. */
+export function assignPreviewToCaller(assignments, people, callerId) {
+  if (!callerId || !people.some(person => String(person.id) === callerId)) return;
+  for (const id of assignments.keys()) assignments.set(id, callerId);
+}
+
 /** 미리보기 집계: 사람별 추가 건수. */
 export function countByPerson(assignments) {
   const counts = new Map();
@@ -211,9 +217,9 @@ export function assignmentEntries(rows, from, to) {
       items.push({ row, round, time: round.assignedAt, result, state: roundDone(row, round.code) ? 'done' : 'pending' });
     }
     for (const round of row.archived || []) {
-      if (!within(round.endedAt) && !within(round.assignedAt)) continue;
+      if (!round.nextCaller || (!within(round.endedAt) && !within(round.assignedAt))) continue;
       items.push({ row, round, time: within(round.endedAt) ? round.endedAt : round.assignedAt,
-        state: round.nextCaller ? 'changed' : 'reset' });
+        state: 'changed' });
     }
   }
   return items.sort((a, b) => b.time.localeCompare(a.time));

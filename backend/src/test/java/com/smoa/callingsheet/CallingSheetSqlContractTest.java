@@ -314,6 +314,7 @@ class CallingSheetSqlContractTest {
             params.put("f", Map.of("assignmentActive", true, "assignmentHistory", true, "assignedFrom", "2026-12-19T15:00:00",
                     "assignedUntil", "2026-12-20T15:00:00", "historyFrom", "2026-12-19T15:00:00Z", "historyUntil", "2026-12-20T15:00:00Z"));
             assertThat(normalized(sql(id,params))).contains("CALLING_ASSIGN M", "_assignmentHistory[*]",
+                    "PATH '$.nextCaller'", "TRIM(PREV_ASSIGN.next_caller) <> '' AND ((",
                     "PREV_ASSIGN.started >= ?", "PREV_ASSIGN.ended < ?", "_dailyDeletion");
             if ("selectSheets".equals(id)) assertThat(normalized(sql(id,params))).contains(
                     "JSON_EXISTS(S.SOURCE_ENC, '$.f._assignmentHistory')", "JSON_EXISTS(S.SOURCE_ENC, '$.f._callDetails')");

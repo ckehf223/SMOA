@@ -252,9 +252,11 @@
                 OR (S.SYS_MUSR_DTTM &gt;= #{f.assignedFrom} AND EXISTS (
                     SELECT 1 FROM JSON_TABLE(IF(JSON_VALID(S.SOURCE_ENC),S.SOURCE_ENC,'{}'),
                         '$.f._assignmentHistory[*]' COLUMNS(
-                            started VARCHAR(20) PATH '$.assignedAt', ended VARCHAR(20) PATH '$.endedAt')) PREV_ASSIGN
-                    WHERE (PREV_ASSIGN.started &gt;= #{f.historyFrom} AND PREV_ASSIGN.started &lt; #{f.historyUntil})
-                       OR (PREV_ASSIGN.ended &gt;= #{f.historyFrom} AND PREV_ASSIGN.ended &lt; #{f.historyUntil})
+                            started VARCHAR(20) PATH '$.assignedAt', ended VARCHAR(20) PATH '$.endedAt',
+                            next_caller VARCHAR(255) PATH '$.nextCaller')) PREV_ASSIGN
+                    WHERE TRIM(PREV_ASSIGN.next_caller) &lt;&gt; ''
+                      AND ((PREV_ASSIGN.started &gt;= #{f.historyFrom} AND PREV_ASSIGN.started &lt; #{f.historyUntil})
+                        OR (PREV_ASSIGN.ended &gt;= #{f.historyFrom} AND PREV_ASSIGN.ended &lt; #{f.historyUntil}))
                 ))
             </if>
             )

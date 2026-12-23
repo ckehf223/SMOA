@@ -2,7 +2,7 @@ import { clear, errorMessage, h, notice, select, toast } from '../js/ui.js';
 import { mount as mountSheet } from './calling-sheet.js';
 import { openMemberPicker } from './member-picker.js';
 import {
-  assignmentChange, previousNotes, callingMessage, candidatePriority, assignmentBatches, classifyCandidate, countByPerson, distribute, koreaDay, assignmentEntries, assignmentProgress, teamStatus,
+  assignmentChange, assignPreviewToCaller, previousNotes, callingMessage, candidatePriority, assignmentBatches, classifyCandidate, countByPerson, distribute, koreaDay, assignmentEntries, assignmentProgress, teamStatus,
 } from './calling-distribute-model.js';
 import { mountAssignmentHistory } from './calling-assignment-history.js';
 import { openMessageDialog } from './calling-message-dialog.js';
@@ -280,6 +280,20 @@ export async function mount(ctx) {
           h('small', { text: '이번 배분 +' + (counts.get(p.id) || 0) + '건' })))));
       if (state.preview.unassigned.length) previewBox.append(notice('warn', `${state.preview.unassigned.length}건은 이번 배분에서 뺐습니다.`));
       const options = people.map(p => [p.id, p.name]);
+      const { assignments } = state.preview;
+      if (assignments.size) {
+        const current = counts.size === 1 ? counts.keys().next().value : '';
+        const caller = select([['', '콜링자 선택'], ...options], current, { 'aria-label': '일괄 지정할 콜링자' });
+        const applyAll = btn(`${assignments.size}건 일괄 적용`, () => {
+          assignPreviewToCaller(assignments, people, caller.value);
+          renderPreview();
+          previewBox.querySelector('.ca-bulk select')?.focus({ preventScroll: true });
+        }, 'btn small primary');
+        applyAll.disabled = true;
+        caller.onchange = () => { applyAll.disabled = !caller.value || caller.value === current; };
+        previewBox.append(h('div', { class: 'ca-bulk' },
+          h('strong', { text: '콜링자 일괄 지정' }), caller, applyAll));
+      }
       previewBox.append(h('ul', { class: 'cd-rows' }, [...state.preview.assignments.entries()].map(([id, personId]) => {
         const x = byId.get(id);
         const choose = select([...options, ['', '이번에 빼기']], personId, { 'aria-label': `${x.row.targetName} 담당` });
@@ -300,7 +314,7 @@ export async function mount(ctx) {
         assignmentChange(byId.get(id).row, byId.get(id).info.roundCode, people.get(personId).id));
       if (!changes.length) return;
       if (!window.confirm(`${changes.length}건의 차수 담당을 지정할까요?`)) return;
-      foot.querySelectorAll('button').forEach(b => { b.disabled = true; });
+      dialog.inert = true;
       try {
         const done = await saveRounds(changes);
         toast(`${done}건을 배분했습니다.`, 'ok');
@@ -314,16 +328,17 @@ export async function mount(ctx) {
         const message = error.status === 409 ? '다른 사람이 그 사이 일부 행을 바꿨습니다. 다시 열어 확인해 주세요.' : errorMessage(error);
         toast(error.saved ? `${error.saved}건은 저장됐고 나머지는 저장하지 못했습니다. ${message}` : message, 'error');
         if (error.saved || error.status === 409) { picked.clear(); dialog.close(); }
-        else foot.querySelectorAll('button').forEach(b => { b.disabled = false; });
-      }
+      } finally { dialog.inert = false; }
       sheet?.reload();
       refreshStatus();
     }
     function renderFoot() {
       const selected = state.rows.filter(x => state.selected.has(x.row.id) && x.info.reason !== 'excluded').length;
-      clear(foot).append(h('span', { class: 'cd-sticky-count', text: `선택 ${selected}건 · 콜링자 ${team().length}명` }),
+      const count = state.preview?.assignments.size ?? selected;
+      clear(foot).append(h('span', { class: 'cd-sticky-count', text: `선택 ${count}건 · 콜링자 ${team().length}명` }),
         state.preview
-          ? h('span', { class: 'cd-sticky-actions' }, btn('다시 계산', buildPreview), btn(`${state.preview.assignments.size}건 확정`, confirm, 'btn primary'))
+          ? h('span', { class: 'cd-sticky-actions' }, btn('다시 계산', buildPreview),
+            h('button', { type: 'button', class: 'btn primary', disabled: !count, text: `${count}건 확정`, onclick: confirm }))
           : btn('미리보기', () => selected ? buildPreview() : toast('배분할 대상을 선택하세요.', 'error'), 'btn primary'));
     }
   }

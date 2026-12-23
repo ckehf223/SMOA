@@ -78,6 +78,14 @@ export function withSheetManagement(view, columns, management, narrow) {
   return [name, ...columns.filter(column => column !== name), ...management];
 }
 
+// 배분 표는 맨 앞 선택 칸을 포함한 기존 순서와 너비를 유지하고, 맨 뒤에 관리 열을 하나 더 둔다.
+export function appendManagementColumn(saved, previousCount) {
+  const order = saved?.order;
+  if (!Array.isArray(order) || order.length !== previousCount || new Set(order).size !== previousCount
+      || !order.every(index => Number.isInteger(index) && index >= 0 && index < previousCount)) return null;
+  return { ...saved, order: [...order, previousCount] };
+}
+
 // 이전 표는 첫 열이 관리였다. 인덱스로 저장된 너비와 순서도 같은 속성을 따라 이동한다.
 export function moveManagementLast(saved, count) {
   const next = index => Number(index) === 0 ? count - 1 : Number(index) - 1;

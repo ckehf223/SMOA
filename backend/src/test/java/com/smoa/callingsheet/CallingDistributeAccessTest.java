@@ -253,6 +253,32 @@ class CallingDistributeAccessTest extends ApiTestBase {
                 "rowVersion", assigned.path("rowVersion").asLong(), "attempts", List.of(attempt("create")))))).andExpect(status().isOk());
     }
 
+    @Test void assignmentMenuMovesSharedSheetToTrashAndRestoresWithOwnWriteScope() throws Exception {
+        var admin = loggedInAdmin();
+        var lead = loggedIn(createAccount(createPackage("가상 배분 쓰기", perms("callingAssign", rw()), org("R1","D1"))));
+        var viewer = loggedIn(createAccount(createPackage("가상 배분 조회", perms("callingAssign", ro()), org("R1","D1"))));
+        var mine = create(admin, "가상 복구 대상", "R1");
+        var other = create(admin, "가상 범위 밖", "R2");
+        String path = ASSIGN + "/items/" + mine.get("id").asText();
+        String version = "?rowVersion=" + mine.get("rowVersion").asText();
+        lead.get(ASSIGN + "/options").andExpect(jsonPath("$.canDelete").value(true));
+        viewer.get(ASSIGN + "/options").andExpect(jsonPath("$.canDelete").value(false));
+        viewer.delete(path + version).andExpect(status().isForbidden());
+        lead.delete(ASSIGN + "/items/" + other.get("id").asText() + "?rowVersion=" + other.get("rowVersion").asText())
+                .andExpect(status().isNotFound());
+        lead.post(ASSIGN + "/items/batch", assignment(mine)).andExpect(status().isOk());
+        lead.delete(path + version).andExpect(status().isConflict());
+        var assigned = lead.json(lead.get(path + "/worksheet")).get("item");
+        var deleted = lead.json(lead.delete(path + "?rowVersion=" + assigned.get("rowVersion").asText())
+                .andExpect(status().isOk()).andExpect(jsonPath("$.deleted").value(true)));
+        lead.get(ASSIGN + "/worksheet?q=" + tag).andExpect(jsonPath("$.total").value(0));
+        admin.get(NOTION + "/worksheet?trash=true&q=" + tag).andExpect(jsonPath("$.total").value(1));
+        String restore = path + "/undelete?rowVersion=" + deleted.get("rowVersion").asText();
+        viewer.post(restore, Map.of()).andExpect(status().isForbidden());
+        lead.post(restore, Map.of()).andExpect(status().isOk()).andExpect(jsonPath("$.deleted").value(false));
+        lead.get(path + "/worksheet").andExpect(jsonPath("$.item.rounds[0].callerEmployeeId").value("E-VIRT-1"));
+    }
+
     private static Map<String,Object> change(JsonNode row, String code, String member) {
         var item = new LinkedHashMap<String,Object>();
         item.put("id", row.path("id").asText()); item.put("rowVersion", row.path("rowVersion").asLong());
@@ -261,7 +287,7 @@ class CallingDistributeAccessTest extends ApiTestBase {
         return item;
     }
 
-    @Test void assignmentManagementRetainsHistoryAndProtectsCompletedRoundsAndOtherDistricts() throws Exception {
+    @Test void assignmentCancellationLeavesNoHistoryAndProtectsCompletedRoundsAndOtherDistricts() throws Exception {
         var admin = loggedInAdmin();
         var lead = loggedIn(createAccount(createPackage("가상 내역", perms("callingAssign", rw()), org("R1","D1"))));
         String path = ASSIGN + "/assignments";
@@ -294,9 +320,53 @@ class CallingDistributeAccessTest extends ApiTestBase {
         var rows = lead.json(lead.get(path + "?assignedFrom=" + today + "&assignedTo=" + today).andExpect(status().isOk())).path("items");
         var saved = java.util.stream.StreamSupport.stream(rows.spliterator(),false).filter(r -> id.equals(r.path("id").asText())).findFirst().orElseThrow();
         assertThat(saved.path("rounds")).hasSize(1);
-        assertThat(saved.at("/archived/0/code").asText()).isEqualTo("2");
+        assertThat(saved.path("archived")).isEmpty();
         assertThat(saved.has("phone")).isFalse();
         assertThat(lead.json(lead.get(item)).at("/item/roundResults/1/notes").asText()).isEqualTo("첫 통화 메모");
+    }
+
+    @Test void bulkCancelClearsOnlyPendingAssignmentsWithoutWritingArchiveEntries() throws Exception {
+        var lead = loggedInAdmin();
+        var one = create(lead, "가상 취소 하나", "R1");
+        var two = create(lead, "가상 취소 둘", "R1");
+        long first = one.get("id").asLong(), second = two.get("id").asLong();
+        String path = ASSIGN + "/assignments";
+        var scope = new ScopeSpec(false, Set.of(new DistrictKey("R1", "D1")));
+        String today = lead.json(lead.get(ASSIGN + "/options")).get("today").asText();
+        String period = path + "?assignedFrom=" + today + "&assignedTo=" + today;
+        lead.post(path, Map.of("items", List.of(change(one,"1","E-VIRT-1"), change(two,"1","E-VIRT-1"))))
+                .andExpect(status().isOk());
+        String firstView = ASSIGN + "/items/" + first + "/worksheet";
+        String secondView = ASSIGN + "/items/" + second + "/worksheet";
+        var a = lead.json(lead.get(firstView)).get("item");
+        var b = lead.json(lead.get(secondView)).get("item");
+        lead.post(path, Map.of("items", List.of(change(b,"1","E-VIRT-2")))).andExpect(status().isOk());
+        b = lead.json(lead.get(secondView)).get("item");
+        String original = repository.find(first,scope,false).orElseThrow().sourceEnc();
+        String reassigned = repository.find(second,scope,false).orElseThrow().sourceEnc();
+        assertThat(AssignmentHistory.entries(reassigned)).hasSize(1);
+        lead.post(path, Map.of("items", List.of(change(a,"1",null), change(b,"1",null)))).andExpect(status().isOk());
+
+        for (long id : List.of(first, second)) {
+            var after = repository.find(id,scope,false).orElseThrow();
+            assertThat(after.rounds()).isEmpty();
+            assertThat(after.sourceEnc()).isEqualTo(id == first ? original : reassigned);
+        }
+        var rows = lead.json(lead.get(period).andExpect(status().isOk())).get("items");
+        assertThat(rows).noneMatch(row -> row.path("id").asLong() == first);
+        assertThat(rows).anyMatch(row -> row.path("id").asLong() == second
+                && row.path("archived").size() == 1 && row.at("/archived/0/nextCaller").isTextual());
+        var cancelled = lead.json(lead.get(firstView)).get("item");
+        lead.post(path, Map.of("items", List.of(change(cancelled,"1","E-VIRT-2")))).andExpect(status().isOk());
+        assertThat(lead.json(lead.get(firstView)).at("/item/rounds/0/code").asText()).isEqualTo("1");
+    }
+
+    @Test void legacyCancellationsDoNotAppearAlongsideCallerChanges() {
+        var history = AssignmentHistory.entries("""
+                {"f":{"_assignmentHistory":[{"code":"1","callerName":"가상취소"},
+                    {"code":"2","callerName":"가상이전","nextCaller":"가상변경"}]}}
+                """);
+        assertThat(history).extracting(AssignmentHistory.Entry::code).containsExactly("2");
     }
 
     @Test void completedAndImportedResultsBlockSingleAndMixedCancellation() throws Exception {

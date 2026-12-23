@@ -3,7 +3,7 @@ import { openMemberPicker } from './member-picker.js';
 import { sexLabel, showAssignmentText, showManpik } from './calling-manpik.js';
 import { assignmentChange, koreaDay } from './calling-distribute-model.js';
 
-const labels = { pending: '미완료', done: '완료', changed: '변경', reset: '취소' };
+const labels = { pending: '미완료', done: '완료', changed: '변경' };
 const button = (text, onclick, cls = 'btn small') => h('button', { type: 'button', class: cls, text, onclick });
 const dateTime = time => time ? new Date(Date.parse(time) + 9 * 3600000).toISOString().slice(0, 19).replace('T', ' ') : '';
 const keyOf = x => x.row.id + '/' + x.round.code;
@@ -200,7 +200,7 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
     const operation = member ? '콜링자를 변경' : '배분을 취소';
     const target = one ? one.row.targetName + ' · ' + one.round.code + '차 · ' + one.round.callerName : '선택한 ' + chosen.length + '건';
     const prompt = member ? target + '의 콜링자를 ' + member.name + '(으)로 변경할까요?'
-      : target + ' 배분을 취소할까요? 다른 차수와 시트 메모는 유지됩니다.';
+      : target + ' 배분을 취소할까요? 취소 이력은 남지 않으며 다른 차수와 시트 메모는 유지됩니다.';
     if (!window.confirm(prompt)) return;
     saving = body.inert = true;
     clear(message).append(notice('info', '변경 사항을 저장하고 있습니다.'));

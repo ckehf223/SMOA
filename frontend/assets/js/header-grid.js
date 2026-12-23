@@ -277,7 +277,7 @@ export function attachHeaderGrid(table, key) {
     const pinned = model.isPinned(cell);
     if (!resizing && pinned) return;
     if (!resizing && event.pointerType === 'touch') return;
-    if (!resizing && event.target.closest('input, select, a, button:not(.report-column-sort, .grid-sort-button)')) return;
+    if (!resizing && event.target.closest('input, select, a, button:not(.report-column-sort, .grid-sort-button, [data-column-filter-key])')) return;
     const startX = event.clientX, startScroll = viewport.scrollLeft;
     const prior = ids.map(id => adjustments.get(id));
     const controller = new AbortController();
@@ -356,6 +356,14 @@ export function attachHeaderGrid(table, key) {
   }
   observer.observe(viewport);
   table.addEventListener('grid-pin-change', layout);
+  // 터치 화면의 열 이동도 드래그와 동일한 순서 검증, 너비와 고정 위치 계산을 거친다.
+  table.addEventListener('grid-column-move', event => {
+    const { source, target, side } = event.detail;
+    if (!active && model.move(source, target, side)) {
+      layout();
+      save();
+    }
+  });
   refresh();
   return { refresh, suspend };
 }

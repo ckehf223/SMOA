@@ -10,7 +10,7 @@ import com.smoa.audit.AuditStamp;
 import com.smoa.callingsheet.CallingSheetRepository.Update;
 import com.smoa.common.ApiException;
 
-/** Current rounds stay in CALLING_ASSIGN. Archive the previous assignment in the same scoped sheet write. */
+/** Only a change of caller creates history. Removing a pending assignment just clears its round. */
 final class AssignmentHistory {
     private static final String KEY = "_assignmentHistory";
     record Entry(String code, String callerEmployeeId, String callerName, String assignedAt, String endedAt,
@@ -19,12 +19,12 @@ final class AssignmentHistory {
     private AssignmentHistory() {}
 
     static Update archive(SheetRow current, Update update, AuditStamp stamp) {
-        if (update.roundRemovals().isEmpty() && update.roundUpserts().isEmpty()) return update;
+        if (update.roundUpserts().isEmpty()) return update;
         var prior = current.rounds().stream().filter(r -> r.code().matches("[1-5]") &&
-                (update.roundRemovals().contains(r.code()) || update.roundUpserts().stream()
+                update.roundUpserts().stream()
                         .anyMatch(next -> next.code().equals(r.code()) &&
                                 (!Objects.equals(next.callerEmployeeId(), r.callerEmployeeId())
-                                || !Objects.equals(next.callerName(), r.callerName()))))).toList();
+                                || !Objects.equals(next.callerName(), r.callerName())))).toList();
         if (prior.isEmpty()) return update;
         var root = SheetLocalEdits.root(update.sourceChange() ? update.sourceEnc() : current.sourceEnc());
         var fields = SheetLocalEdits.fields(root);
@@ -46,10 +46,13 @@ final class AssignmentHistory {
         var entries = new ArrayList<Entry>();
         if (source == null || !source.contains(KEY)) return entries;
         for (var node : SheetLocalEdits.root(source).path("f").path(KEY)) {
+            // 예전 취소 기록은 원본에 그대로 두고 배분 내역에서는 제외한다.
+            String nextCaller = node.path("nextCaller").asText("");
+            if (nextCaller.isBlank()) continue;
             String code = node.path("code").asText("");
             if (code.matches("[1-5]")) entries.add(new Entry(code, node.path("callerEmployeeId").asText(null),
                     PhoneMasker.maskForDisplay(node.path("callerName").asText("")), node.path("assignedAt").asText(null),
-                    node.path("endedAt").asText(null), PhoneMasker.maskForDisplay(node.path("nextCaller").asText(null))));
+                    node.path("endedAt").asText(null), PhoneMasker.maskForDisplay(nextCaller)));
         }
         return entries;
     }
