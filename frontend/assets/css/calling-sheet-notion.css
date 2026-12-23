@@ -226,6 +226,7 @@ html .shell-body .calling-sheet-module.calling-sheet-notion .calling-sheet-views
 html .shell-body .calling-sheet-module.calling-sheet-notion dialog.calling-anchored-popup:modal {
   --panel: var(--notion-popover);
   --design-control: var(--panel);
+  --popup-inset: 12px;
   position: fixed;
   inset: auto;
   transform: none;
@@ -235,7 +236,7 @@ html .shell-body .calling-sheet-module.calling-sheet-notion dialog.calling-ancho
   max-block-size: calc(100dvh - 16px);
   height: auto;
   margin: 0;
-  padding: 12px;
+  padding: var(--popup-inset);
   overflow: auto;
   overscroll-behavior: contain;
   border: 1px solid var(--notion-line);
@@ -266,7 +267,22 @@ html .shell-body .calling-sheet-module.calling-sheet-notion dialog.calling-ancho
   color: var(--text);
   font-weight: 500;
 }
-.calling-sheet-notion .calling-anchored-popup .btn.member-picker-choice:not(.member-picker-shortcut) { border: 0; }
+/* 명단은 행 양끝과 행 사이 여백까지 같은 사람을 선택할 수 있도록 버튼 안에 여백을 둔다. */
+.calling-sheet-notion .calling-anchored-popup .member-picker-results {
+  margin-inline: calc(-1 * var(--popup-inset));
+  padding-inline: 0;
+}
+.calling-sheet-notion .calling-anchored-popup :is(.member-picker-group h4, .member-picker-recent, .member-picker-results > p) {
+  margin-inline: var(--popup-inset);
+}
+.calling-sheet-notion .calling-anchored-popup .member-picker-group { row-gap: 0; }
+.calling-sheet-notion .calling-anchored-popup .btn.member-picker-choice:not(.member-picker-shortcut) {
+  inline-size: 100%;
+  padding: 8px calc(var(--popup-inset) + 9px);
+  border: 0;
+  border-radius: 0;
+  outline-offset: -2px;
+}
 .calling-sheet-notion .calling-anchored-popup .btn:not(.primary,.danger):hover { background: var(--notion-hover); }
 .calling-sheet-notion .calling-anchored-popup :is(input,select,textarea):not([type="checkbox"],[type="radio"]) {
   background-color: var(--notion-hover);

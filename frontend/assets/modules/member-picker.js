@@ -26,6 +26,9 @@ export function openMemberPicker({ host = document.body, title = '인도자 선�
   function choice(row, shortcut = false) {
     return h('button', { type: 'button', class: 'btn member-picker-choice' + (shortcut ? ' small member-picker-shortcut' : ''),
       title: shortcut ? row.detail : null, 'data-member-id': String(row.id), 'aria-pressed': String(String(row.id) === String(selected)),
+      // 검색칸이 포커스를 잃으면 한글 조합이 끝나면서 클릭할 행이 사라질 수 있다.
+      // 검색칸에 포커스를 유지하고, 실제 선택은 click에서만 처리한다.
+      onmousedown: event => { if (event.button === 0 && document.activeElement === search) event.preventDefault(); },
       onclick: () => choose(row) }, h('span', {}, h('strong', { text: row.name }), !shortcut && row.detail ? h('small', { text: row.detail }) : null),
     !shortcut && String(row.id) === String(selected) ? icon('check') : null);
   }

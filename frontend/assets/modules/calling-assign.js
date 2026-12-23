@@ -1,6 +1,7 @@
 import { clear, errorMessage, h, notice, select, toast } from '../js/ui.js';
 import { loadSheetSettings, mount as mountSheet } from './calling-sheet.js';
 import { openMemberPicker } from './member-picker.js';
+import { showCallingPopover } from './calling-popover.js';
 import {
   assignmentChange, assignPreviewToCaller, previousNotes, callingMessage, candidatePriority, assignmentBatches, classifyCandidate, countByPerson, distribute, koreaDay, assignmentEntries, assignmentProgress, teamStatus,
 } from './calling-distribute-model.js';
@@ -130,6 +131,18 @@ export async function mount(ctx) {
     renderBar();
   }
 
+  // 배분 건수를 갱신해도 열려 있는 선택 창의 기준 버튼을 유지한다.
+  const addCaller = btn('+ 콜링자', event => openMemberPicker({
+    host: sheetHost, title: '오늘 참여하는 콜링자 추가', trigger: event.currentTarget, emptyLabel: '',
+    loadOptions: members, compact: true, showPopup: showCallingPopover,
+    onSelect: row => {
+      if (!row?.id || team().some(person => person.id === row.id)) return;
+      setTeam([...team(), row]);
+      renderBar();
+      void refreshStatus();
+    },
+  }), 'btn small');
+
   function renderBar() {
     const people = team();
     const chips = h('div', { class: 'ca-team' }, people.map(person => {
@@ -140,13 +153,7 @@ export async function mount(ctx) {
         h('small', { title: '오늘 배분된 건수', text: info ? info.count + '건' : '–' }),
         h('button', { type: 'button', class: 'ca-remove', 'aria-label': `${person.name} 빼기`, text: '×',
           onclick: () => { setTeam(people.filter(p => p.id !== person.id)); renderBar(); } }));
-    }), btn('+ 콜링자', e => openMemberPicker({ host: root, title: '오늘 참여하는 콜링자 추가', trigger: e.currentTarget, selected: '', emptyLabel: '',
-      loadOptions: members, compact: true, onSelect: row => {
-        if (!row?.id) return;
-        if (!people.some(p => p.id === row.id)) setTeam([...people, { id: row.id, name: row.name }]);
-        renderBar();
-        refreshStatus();
-      } }), 'btn small'));
+    }), addCaller);
     const ready = canAssign && !!sheet && picked.size > 0;
     clear(bar).append(
       h('div', { class: 'ca-row' },

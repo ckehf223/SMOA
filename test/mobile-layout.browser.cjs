@@ -52,6 +52,48 @@ async function mount(page) {
   await page.waitForFunction(() => [...document.querySelectorAll('link[rel="stylesheet"]')].every(link => link.sheet));
 }
 
+async function checkMemberPicker(page) {
+  for (const css of ['calling-sheet', 'calling-sheet-notion', 'member-picker']) {
+    await page.addStyleTag({ url: origin + '/assets/css/' + css + '.css' });
+  }
+  await page.evaluate(async () => {
+    const { openMemberPicker } = await import('/assets/modules/member-picker.js');
+    const { showCallingPopover } = await import('/assets/modules/calling-popover.js');
+    const host = document.createElement('div');
+    host.className = 'calling-sheet-module calling-sheet-notion';
+    const trigger = document.createElement('button');
+    trigger.textContent = '콜링자 선택';
+    host.append(trigger);
+    document.querySelector('#main').replaceChildren(host);
+    trigger.onclick = () => openMemberPicker({
+      host, trigger, compact: true, emptyLabel: '', showPopup: showCallingPopover,
+      loadOptions: async () => ['가상둘', '가상하나'].map((name, id) => ({ name, id, group: '가상 구역', detail: '가상 구역' })),
+      onSelect: row => { trigger.dataset.selected = row.id; }
+    });
+  });
+  const session = await page.context().newCDPSession(page);
+  const trigger = page.getByRole('button', { name: '콜링자 선택', exact: true });
+  for (const width of [1366, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await trigger.click();
+    const dialog = page.locator('.member-picker-dialog[open]');
+    await dialog.locator('input').fill('가상');
+    const row = dialog.locator('[data-member-id="0"]');
+    await row.waitFor();
+    const box = await dialog.boundingBox();
+    const item = await row.boundingBox();
+    assert.ok(item.x <= box.x + 2 && item.x + item.width >= box.x + box.width - 2);
+    // Blur used to finish Korean composition and clear the row between mousedown and click.
+    await session.send('Input.imeSetComposition', { text: '둘', selectionStart: 1, selectionEnd: 1 });
+    const x = width > 320 ? box.x + box.width - 5 : box.x + 5;
+    await page.mouse.click(x, item.y + item.height / 2);
+    await dialog.waitFor({ state: 'hidden', timeout: 2000 });
+    assert.equal(await trigger.getAttribute('data-selected'), '0');
+    await trigger.evaluate(node => node.removeAttribute('data-selected'));
+  }
+  await session.detach();
+}
+
 async function check(page, width) {
   await page.setViewportSize({ width, height: 800 });
   const problems = await page.evaluate(async () => {
@@ -93,8 +135,9 @@ async function check(page, width) {
     page.on('pageerror', error => errors.push(error.message));
     await mount(page);
     for (const width of [320, 360, 390, 430, 768, 844, 1024, 1366]) await check(page, width);
+    await checkMemberPicker(page);
     assert.deepEqual(errors, []);
-    console.log('Verified application heading, dates, action columns and tabs at 8 widths.');
+    console.log('Verified layout at 8 widths and full-row member selection during Korean input.');
   } finally {
     await browser.close();
   }
