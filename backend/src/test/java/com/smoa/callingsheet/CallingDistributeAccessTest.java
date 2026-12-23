@@ -429,6 +429,52 @@ class CallingDistributeAccessTest extends ApiTestBase {
         admin.get(mine + "&assignedFrom=2026-12-22&assignedTo=2026-12-22").andExpect(jsonPath("$.total").value(0));
     }
 
+    @Test void bulkAssignmentDateGroupsRoundsAndRollsBackIfAnySelectionIsStaleOrOutOfScope() throws Exception {
+        var admin = loggedInAdmin();
+        var lead = loggedIn(createAccount(createPackage("일괄 날짜 수정", perms("callingAssign", rw()), org("R1","D1"))));
+        var reader = loggedIn(createAccount(createPackage("일괄 날짜 조회", perms("callingAssign", ro()), org("R1","D1"))));
+        var first = create(admin, "가상 일괄 A", "R1");
+        var second = create(admin, "가상 일괄 B", "R1");
+        var outside = create(admin, "가상 일괄 C", "R2");
+        var scope = new ScopeSpec(false, Set.of(new DistrictKey("R1","D1")));
+        for (var target : List.of(first, second)) {
+            for (int code = 1; code <= 2; code++) {
+                var upsert = new CallingSheetRepository.Update(Map.of(),
+                        List.of(new RoundEntry("" + code, code + "차", null, "가상" + code, "E-VIRT-" + code)),
+                        List.of(), false, null, false, null);
+                var stamp = new AuditStamp("test","test","127.0.0.1",LocalDate.of(2026,12,20 + code).atTime(14 + code,20,30));
+                repository.update(target.path("id").asLong(), upsert, target.path("rowVersion").asLong() + code - 1, scope, stamp);
+            }
+        }
+        String url = ASSIGN + "/assignments/date/batch";
+        String aPath = ASSIGN + "/items/" + first.path("id").asText() + "/worksheet";
+        String bPath = ASSIGN + "/items/" + second.path("id").asText() + "/worksheet";
+        var a = lead.json(lead.get(aPath)).path("item");
+        var b = lead.json(lead.get(bPath)).path("item");
+        var a1 = Map.of("id",a.get("id"),"code","1","rowVersion",a.get("rowVersion"));
+        var a2 = Map.of("id",a.get("id"),"code","2","rowVersion",a.get("rowVersion"));
+        var b2 = Map.of("id",b.get("id"),"code","2","rowVersion",b.get("rowVersion"));
+        var stale = Map.of("id",b.get("id"),"code","2","rowVersion",1);
+        var foreign = Map.of("id",outside.get("id"),"code","1","rowVersion",1);
+        String date = "2026-12-18";
+        var valid = Map.of("assignedDate",date,"items",List.of(a1,b2,a2));
+        reader.put(url,valid).andExpect(status().isForbidden());
+        lead.put(url,Map.of("assignedDate",date,"items",List.of(a1,a1))).andExpect(status().isBadRequest());
+        lead.put(url,Map.of("assignedDate",date,"items",List.of(a1,foreign))).andExpect(status().isNotFound());
+        lead.put(url,Map.of("assignedDate",date,"items",List.of(a1,a2,stale))).andExpect(status().isConflict());
+        var unchanged = lead.json(lead.get(aPath)).path("item");
+        assertThat(unchanged.get("rounds")).isEqualTo(a.get("rounds"));
+        assertThat(unchanged.get("rowVersion")).isEqualTo(a.get("rowVersion"));
+        lead.put(url,valid).andExpect(status().isOk()).andExpect(jsonPath("$.saved").value(3));
+        var updated = lead.json(lead.get(aPath)).path("item");
+        assertThat(updated.get("rowVersion").asLong()).isEqualTo(a.get("rowVersion").asLong() + 1);
+        assertThat(updated.at("/rounds/0/assignedAt").asText()).isEqualTo("2026-12-17T15:20:30Z");
+        assertThat(updated.at("/rounds/1/assignedAt").asText()).isEqualTo("2026-12-17T16:20:30Z");
+        var other = lead.json(lead.get(bPath)).path("item");
+        assertThat(other.at("/rounds/0")).isEqualTo(b.at("/rounds/0"));
+        assertThat(other.at("/rounds/1/assignedAt").asText()).isEqualTo("2026-12-17T16:20:30Z");
+    }
+
     @Test void roundHistoryShowsOnlyTheSelectedCurrentRoundAndChecksScopeAndVersion() throws Exception {
         var admin = loggedInAdmin();
         var reader = loggedIn(createAccount(createPackage("가상 이력 조회", perms("callingAssign", ro()), org("R1","D1"))));

@@ -273,21 +273,27 @@ public class CallingSheetService {
     }
 
     // A date correction is independent of reassignment. Keep the Korean time of day, even across midnight UTC.
-    String correctAssignedDate(AccessGrant grant, long id, long version, String code, LocalDate date) {
+    Map<String,String> correctAssignedDates(AccessGrant grant, long id, long version, List<String> codes, LocalDate date) {
         requireAction(grant, ProgramAction.WRITE);
         var scope = ScopeSpec.of(grant, reference);
         repository.lockForWrite();
         var row = repository.find(id, scope, false)
                 .orElseThrow(() -> ApiException.notFound("배분을 찾을 수 없습니다."));
         if (row.rowVersion() != version) throw versionConflict();
-        var round = row.rounds().stream().filter(r -> r.code().equals(code) && r.assignedAt() != null)
-                .findFirst().orElseThrow(CallingSheetService::versionConflict);
-        var original = Instant.parse(round.assignedAt()).atZone(ZoneId.of("Asia/Seoul"));
-        if (original.toLocalDate().equals(date)) return round.assignedAt();
-        var utc = date.atTime(original.toLocalTime()).atZone(original.getZone()).toInstant();
-        if (!repository.changeAssignmentDate(id, code, LocalDateTime.ofInstant(utc, ZoneOffset.UTC),
-                version, scope, AuditStamp.current())) throw versionConflict();
-        return utc.toString();
+        var saved = new LinkedHashMap<String,String>();
+        var changes = new LinkedHashMap<String,LocalDateTime>();
+        for (String code : codes) {
+            var round = row.rounds().stream().filter(r -> r.code().equals(code) && r.assignedAt() != null)
+                    .findFirst().orElseThrow(CallingSheetService::versionConflict);
+            var original = Instant.parse(round.assignedAt()).atZone(ZoneId.of("Asia/Seoul"));
+            var utc = date.atTime(original.toLocalTime()).atZone(original.getZone()).toInstant();
+            saved.put(code, utc.toString());
+            if (!original.toLocalDate().equals(date)) changes.put(code, LocalDateTime.ofInstant(utc, ZoneOffset.UTC));
+        }
+        // 한 대상자의 여러 차수를 같은 버전으로 검증하고 시트 버전은 한 번만 올린다.
+        if (!changes.isEmpty() && !repository.changeAssignmentDates(id, changes, version, scope, AuditStamp.current()))
+            throw versionConflict();
+        return saved;
     }
 
     public SheetRow get(AccessGrant grant, long id, boolean includeDeleted) {

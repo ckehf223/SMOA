@@ -1,7 +1,7 @@
 import { clear, errorMessage, field, h, notice, select } from '../js/ui.js';
 import { openMemberPicker } from './member-picker.js';
 import { sexLabel, showAssignmentText, showManpik } from './calling-manpik.js';
-import { assignmentChange, isManpikResult, koreaDay } from './calling-distribute-model.js';
+import { assignmentBatches, assignmentChange, isManpikResult, koreaDay } from './calling-distribute-model.js';
 
 const labels = { pending: '미완료', done: '완료' };
 const button = (text, onclick, cls = 'btn small') => h('button', { type: 'button', class: cls, text, onclick });
@@ -38,7 +38,7 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
   exportButton.hidden = true;
   root.append(h('header', { class: 'ca-row' }, h('span', { class: 'ca-title' },
     h('strong', { text: '배분 내역' }),
-    h('small', { text: canAssign ? '배분일은 완료 건도 수정할 수 있습니다. 콜링자 변경과 배분 취소는 미완료 건만 가능합니다.' : '배분일 기준으로 표시합니다.' })),
+    h('small', { text: canAssign ? '여러 건을 선택해 배분일을 한 번에 수정할 수 있습니다. 콜링자 변경과 배분 취소는 미완료 건만 가능합니다.' : '배분일 기준으로 표시합니다.' })),
     canExport ? exportButton : null), message, body);
   function exportable(x) { return x.state === 'done' && x.row.manpikRound === x.round.code; }
   async function preview(x) {
@@ -52,9 +52,13 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
       showAssignmentText(root, koreaDay(new Date(x.round.assignedAt)), item, x.round, undefined, ctx, !canRecord && canExport);
     } catch (error) { clear(message).append(notice('error', errorMessage(error))); }
   }
-  function editDate({ row, round }) {
-    if (!canAssign || saving) return;
-    const current = koreaDay(new Date(round.assignedAt));
+  function editDate(chosen) {
+    if (!canAssign || saving || !chosen.length) return;
+    const multiple = chosen.length > 1;
+    const describe = ({ row, round }) => [row.targetName, round.code + '차', round.callerName].join(' · ');
+    const dayOf = x => koreaDay(new Date(x.round.assignedAt));
+    const days = new Set(chosen.map(dayOf));
+    const current = days.size === 1 ? dayOf(chosen[0]) : '';
     const date = h('input', { type:'date', required:true, min:'1900-01-01', max:'2100-12-31', value:current, 'aria-label':'새 배분일' });
     const dialog = h('dialog', { class:'panel cd-dialog ca-date-dialog', 'aria-label':'배분일 수정' });
     const error = h('p', { role:'alert' });
@@ -62,27 +66,40 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
     const save = h('button', { type:'submit', class:'btn primary', text:'배분일 저장' });
     const form = h('form', {},
       h('h3', { text:'배분일 수정' }),
-      h('strong', { text:[row.targetName, round.code + '차', round.callerName].join(' · ') }),
-      h('p', { class:'muted', text:'현재 배분일 ' + current + ' · 배분 시각과 실제 통화일은 유지됩니다.' }),
+      h('strong', { text:multiple ? '선택한 ' + chosen.length + '건' : describe(chosen[0]) }),
+      multiple ? h('ul', { class:'ca-date-selection', 'aria-label':'배분일 수정 대상' },
+        chosen.map(x => h('li', {}, h('span', { text:describe(x) }), h('time', { text:dayOf(x) })))) : null,
+      h('p', { class:'muted', text:(multiple ? '' : '현재 배분일 ' + current + ' · ') + '배분 시각과 실제 통화일은 유지됩니다.' }),
+      chosen.length > 100 ? h('small', { text:'최대 100건씩 나누어 저장합니다.' }) : null,
       field('새 배분일', date), error, h('div', { class:'row' }, cancel, save));
     form.addEventListener('submit', async event => {
       event.preventDefault();
       if (saving || !form.reportValidity()) return;
       const assignedDate = date.value;
-      if (assignedDate === current) { dialog.close(); return; }
+      const changes = chosen.filter(x => dayOf(x) !== assignedDate)
+        .map(({ row, round }) => ({ id:row.id, code:round.code, rowVersion:row.rowVersion }));
+      if (!changes.length) { error.textContent = '현재 배분일과 같은 날짜입니다.'; return; }
       saving = cancel.disabled = save.disabled = date.disabled = true;
       save.textContent = '저장 중…';
       error.textContent = '';
-      let feedback;
+      const url = '/api/programs/' + ctx.programId + '/assignments/date';
+      let feedback, saved = 0;
       try {
-        await ctx.api.put('/api/programs/' + ctx.programId + '/assignments/date',
-          { id:row.id, code:round.code, rowVersion:row.rowVersion, assignedDate });
+        for (const items of assignmentBatches(changes)) {
+          if (multiple) await ctx.api.put(url + '/batch', { items, assignedDate });
+          else await ctx.api.put(url, { ...items[0], assignedDate });
+          saved += items.length;
+        }
         const outside = assignedDate < from.value || assignedDate > to.value;
-        feedback = notice('info', '배분일을 ' + assignedDate + '로 변경했습니다.' +
+        const unchanged = chosen.length - saved;
+        feedback = notice('info', (multiple ? saved + '건의 ' : '') + '배분일을 ' + assignedDate + '로 변경했습니다.' +
+          (unchanged ? ' 이미 같은 날짜인 ' + unchanged + '건은 유지했습니다.' : '') +
           (outside ? ' 현재 조회 기간 밖이라 목록에서 제외됩니다.' : ''));
       } catch (e) {
-        if (e.status !== 409 && e.status !== 404) { error.textContent = errorMessage(e); return; }
-        feedback = notice('warn','배분이 변경되어 저장하지 못했습니다. 최신 내역을 확인하세요.');
+        const conflict = e.status === 409 || e.status === 404;
+        if (!saved && !conflict) { error.textContent = errorMessage(e); return; }
+        feedback = notice('warn', (saved ? saved + '건 저장 후 중단했습니다. ' : '') +
+          (conflict ? '배분이 변경되어 저장하지 못했습니다. 최신 내역을 확인하세요.' : errorMessage(e)));
       } finally {
         saving = cancel.disabled = save.disabled = date.disabled = false;
         save.textContent = '배분일 저장';
@@ -225,39 +242,55 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
     exportButton.hidden = !count;
     exportButton.textContent = '만픽 일괄 추출 ' + count + '건';
     const open = visible.filter(pending);
-    const all = h('input', { type: 'checkbox', disabled: !open.length, onchange: () => {
-      for (const x of open) all.checked ? picked.add(keyOf(x)) : picked.delete(keyOf(x));
-      render();
-    } });
+    const boxes = new Map();
+    const all = h('input', { type:'checkbox', onchange:() => selectRows(all.checked ? visible : []) });
+    function selectRows(rows) {
+      picked.clear();
+      for (const x of rows) picked.add(keyOf(x));
+      for (const [key, box] of boxes) box.checked = picked.has(key);
+      actions();
+    }
     function actions() {
       if (!canAssign) return;
-      const selectedPending = open.filter(x => picked.has(keyOf(x))).length;
-      all.checked = open.length > 0 && selectedPending === open.length;
-      all.indeterminate = selectedPending > 0 && !all.checked;
-      foot.hidden = !picked.size;
-      clear(foot).append(h('strong', { text: '선택 ' + picked.size + '건' }),
-        button('콜링자 변경', e => changeCaller(e.currentTarget), 'btn primary small'),
+      const chosen = visible.filter(x => picked.has(keyOf(x)));
+      const completed = chosen.filter(x => !pending(x)).length;
+      all.checked = visible.length > 0 && chosen.length === visible.length;
+      all.indeterminate = chosen.length > 0 && !all.checked;
+      foot.hidden = !chosen.length;
+      clear(foot);
+      if (!chosen.length) return;
+      foot.append(h('strong', { text:'선택 ' + chosen.length + '건' + (completed ? ' · 완료 ' + completed + '건 포함' : '') }),
+        button('배분일 수정', () => editDate(chosen), 'btn primary small'));
+      if (!completed) foot.append(
+        button('콜링자 변경', e => changeCaller(e.currentTarget)),
         button('배분 취소', () => apply(null), 'btn small danger'));
     }
     clear(list);
     if (!visible.length) { foot.hidden = true; list.append(notice('info', '조건에 맞는 배분 내역이 없습니다.')); return; }
     list.append(h('div', { class: 'ca-history-summary' },
-      canAssign ? h('label', { class: 'cd-check' }, all, '미완료 ' + open.length + '건 전체 선택') : null,
+      canAssign ? h('label', { class:'cd-check' }, all, '전체 선택') : null,
+      canAssign && open.length && open.length < visible.length
+        ? button('미완료 ' + open.length + '건만 선택', () => selectRows(open)) : null,
       h('small', { text: '전체 ' + visible.length + '건 · 완료 ' + visible.filter(x => x.state === 'done').length + '건' })));
     list.append(h('ul', { class: 'cd-rows' }, visible.map(x => {
       const { row, round } = x;
       const detail = [districtName(row), row.introducerName && '인도 ' + row.introducerName, x.result].filter(Boolean);
-      const checkable = canAssign && pending(x);
+      const canReassign = canAssign && pending(x);
+      const box = canAssign ? h('input', { type:'checkbox', 'aria-label':row.targetName + ' ' + round.code + '차 선택',
+        checked:picked.has(keyOf(x)), onchange:e => {
+          e.target.checked ? picked.add(keyOf(x)) : picked.delete(keyOf(x));
+          actions();
+        } }) : null;
+      if (box) boxes.set(keyOf(x), box);
       const editable = canRecord && (pending(x) || row.roundResults?.[round.code]);
       return h('li', { class: 'ca-record' }, h('div', { class: 'cd-row-main' },
-        checkable ? h('input', { type: 'checkbox', 'aria-label': row.targetName + ' ' + round.code + '차 선택',
-          checked: picked.has(keyOf(x)), onchange: e => { e.target.checked ? picked.add(keyOf(x)) : picked.delete(keyOf(x)); actions(); } }) : null,
+        box,
         h('span', { class: 'cd-row-text' },
           button(row.targetName + ' · ' + round.code + '차', () => showTarget(x), 'ca-target-link'),
           h('small', { text: detail.join(' · ') }))),
         h('span', { class: 'cd-row-text' }, h('strong', { text: round.callerName }),
           round.assignedAt && canAssign ? h('button', { type:'button', class:'ca-date-edit', 'aria-haspopup':'dialog',
-            'aria-label':row.targetName + ' ' + round.code + '차 배분일 수정', onclick:()=>editDate(x) },
+            'aria-label':row.targetName + ' ' + round.code + '차 배분일 수정', onclick:()=>editDate([x]) },
             '배분 ' + dateTime(round.assignedAt).slice(5,16), h('span', { text:'수정' }))
             : round.assignedAt ? h('small', { text:'배분 ' + dateTime(round.assignedAt).slice(5,16) }) : null),
         h('span', { class: 'cd-tag cd-tag-' + x.state, text: labels[x.state] }),
@@ -265,8 +298,8 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
           editable ? button(pending(x) ? '결과 입력' : '결과 수정', e => editResult(x, e.currentTarget), 'btn small primary') : null,
           canRecord || canExport ? h('button', { type:'button', class:'btn small cd-manpik', text:'만픽 추출',
             disabled:!isManpikResult(x.result), onclick:()=>preview(x) }) : null,
-          checkable ? button('콜링자 변경', e => changeCaller(e.currentTarget, x)) : null,
-          checkable ? button('배분 취소', () => apply(null, x), 'btn small danger') : null),
+          canReassign ? button('콜링자 변경', e => changeCaller(e.currentTarget, x)) : null,
+          canReassign ? button('배분 취소', () => apply(null, x), 'btn small danger') : null),
         h('button', { type: 'button', class: 'btn small ca-log-button', text: '이력', 'aria-haspopup': 'dialog',
           'aria-label': row.targetName + ' ' + round.code + '차 배분 이력', onclick: () => showHistory(x) }));
     })));
@@ -275,6 +308,7 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
 
   async function apply(member, one) {
     if (saving || !canAssign) return;
+    if (!one && visible.some(x => picked.has(keyOf(x)) && !pending(x))) return;
     const chosen = visible.filter(x => pending(x) && (one ? x === one : picked.has(keyOf(x))) && (!member || x.round.callerEmployeeId !== member.id));
     if (!chosen.length) { clear(message).append(notice('info', '이미 같은 콜링자에게 배분되어 있습니다.')); root.scrollIntoView({ block: 'start' }); return; }
     const operation = member ? '콜링자를 변경' : '배분을 취소';

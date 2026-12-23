@@ -141,7 +141,7 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
 
     @Override
     @Transactional
-    public boolean changeAssignmentDate(long id, String code, java.time.LocalDateTime assignedUtc,
+    public boolean changeAssignmentDates(long id, Map<String, java.time.LocalDateTime> byRoundUtc,
             long expectedVersion, ScopeSpec scope, AuditStamp stamp) {
         var values = writeParams(stamp);
         values.put("id", id);
@@ -150,10 +150,12 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
         values.put("expectedVersion", expectedVersion);
         values.put("changed", List.of());
         if (mapper.updateSheet(values) != 1) return false;
-        values.put("code", code);
-        values.put("assignedUtc", assignedUtc);
-        if (mapper.changeAssignmentDate(values) != 1)
-            throw ApiException.conflict("ASSIGNMENT_CHANGED", "배분이 바뀌었습니다. 배분 내역을 다시 확인하세요.");
+        for (var change : byRoundUtc.entrySet()) {
+            values.put("code", change.getKey());
+            values.put("assignedUtc", change.getValue());
+            if (mapper.changeAssignmentDate(values) != 1)
+                throw ApiException.conflict("ASSIGNMENT_CHANGED", "배분이 바뀌었습니다. 배분 내역을 다시 확인하세요.");
+        }
         return true;
     }
 

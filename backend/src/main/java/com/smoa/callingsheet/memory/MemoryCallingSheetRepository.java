@@ -217,12 +217,14 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
     }
 
     @Override
-    public synchronized boolean changeAssignmentDate(long id, String code, java.time.LocalDateTime assignedUtc,
+    public synchronized boolean changeAssignmentDates(long id, Map<String, java.time.LocalDateTime> byRoundUtc,
             long expectedVersion, ScopeSpec scope, AuditStamp stamp) {
         if (find(id, scope, false).isEmpty()) return false;
         var cur = rows.get(id);
-        if (cur.rowVersion() != expectedVersion || cur.rounds().stream().noneMatch(r -> r.code().equals(code))) return false;
-        var rounds = cur.rounds().stream().map(r -> r.code().equals(code) ? r.withAssignedAt(UTC.format(assignedUtc)) : r).toList();
+        if (cur.rowVersion() != expectedVersion || !cur.rounds().stream().map(RoundEntry::code).toList().containsAll(byRoundUtc.keySet()))
+            return false;
+        var rounds = cur.rounds().stream().map(r -> byRoundUtc.containsKey(r.code())
+                ? r.withAssignedAt(UTC.format(byRoundUtc.get(r.code()))) : r).toList();
         rows.put(id, cur.with(Map.of(), rounds, false, null, false, null, expectedVersion + 1, UTC.format(stamp.utcNow())));
         return true;
     }

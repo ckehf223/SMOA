@@ -101,7 +101,7 @@ function sheetTable(columns, rows, emptyText, sortKeys, applied, sort, headerFil
   })));
   return h('div', { class: 'calling-sheet-scroll', role: 'region', 'data-table-paging': 'external', 'data-table-key': 'calling-sheet-grid-v6',
     'aria-label': '콜링시트 조회 결과', tabindex: 0 },
-  h('table', { class: 'data calling-sheet-grid' }, head, body));
+  h('table', { class: 'data calling-sheet-grid', 'data-grid-fill': true }, head, body));
 }
 
 /**

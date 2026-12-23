@@ -515,6 +515,10 @@
 .calling-assign .ca-date-dialog form { display:grid; gap:12px; }
 .calling-assign .ca-date-dialog :is(h3,p,.field) { margin:0; overflow-wrap:anywhere; }
 .calling-assign .ca-date-dialog .smoa-date-control { width:100%; }
+.calling-assign .ca-date-selection { max-height:min(26dvh,190px); overflow:auto; padding:0; margin:0; list-style:none; font-size:13px; }
+.calling-assign .ca-date-selection li { display:flex; justify-content:space-between; gap:8px; padding:7px 0; border-bottom:1px solid var(--cn-line); }
+.calling-assign .ca-date-selection span { overflow-wrap:anywhere; min-width:0; }
+.calling-assign .ca-date-selection time { white-space:nowrap; color:var(--cn-muted); }
 .calling-assign .ca-date-dialog .row { justify-content:flex-end; }
 .calling-assign .ca-date-dialog [role="alert"]:empty { display:none; }
 .calling-assign .ca-date-dialog [role="alert"] { color:var(--danger); }
@@ -582,6 +586,8 @@
 .calling-assign .ca-history-filters :is(.field,input,select,button) { margin:0; min-width:0; width:100%; }
 .calling-assign .ca-history-filters input[type=search] { grid-column:span 2; }
 .calling-assign .ca-history-summary { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:4px; margin:8px 0; }
+.calling-assign .ca-history-summary .btn { margin-right:auto; margin-left:6px; }
+.calling-assign .ca-history :is(.ca-record,.ca-history-summary) input[type=checkbox] { width:18px; height:18px; flex:none; cursor:pointer; }
 .calling-assign .ca-history-actions[hidden] { display:none; }
 .calling-assign .ca-history-actions strong { margin-right:auto; }
 .calling-assign .ca-history-actions .danger { color:var(--danger); }
@@ -595,6 +601,7 @@
   .calling-assign .ca-history-filters { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .calling-assign .ca-history-filters :is(input,select,button) { min-height:40px; font-size:14px; padding-inline:5px; }
   .calling-assign .ca-history-actions { padding:8px 6px; gap:5px; }
+  .calling-assign .ca-history-actions strong { flex-basis:100%; }
   .calling-assign .ca-history .smoa-date-control { grid-template-columns:minmax(0,1fr) 26px; }
   html .shell-body .calling-assign .ca-history .smoa-date-control > input.smoa-date-text { padding-inline:4px 0; font-size:13px; }
   .calling-assign .ca-history-actions .btn { min-height:40px; flex:1 1 auto; padding-inline:6px; }

@@ -118,7 +118,7 @@ public interface CallingSheetRepository {
 
     Result update(long id, Update update, long expectedVersion, ScopeSpec scope, AuditStamp stamp);
 
-    boolean changeAssignmentDate(long id, String code, java.time.LocalDateTime assignedUtc, long expectedVersion,
+    boolean changeAssignmentDates(long id, Map<String, java.time.LocalDateTime> byRoundUtc, long expectedVersion,
             ScopeSpec scope, AuditStamp stamp);
 
     Result setDeleted(long id, boolean deleted, long expectedVersion, ScopeSpec scope, AuditStamp stamp);

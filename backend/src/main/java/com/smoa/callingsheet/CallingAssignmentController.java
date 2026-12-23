@@ -66,11 +66,24 @@ public class CallingAssignmentController {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.roundHistory(grant, id, code, rowVersion));
     }
 
+    public record DateChange(Long id, Long rowVersion, String code, String assignedDate) {}
+    public record DateBatch(String assignedDate, List<CallingAssignmentService.DateTarget> items) {}
+
     @PutMapping("/assignments/date")
-    public Map<String,String> changeDate(@RequestBody CallingAssignmentService.DateChange body, HttpServletRequest request) {
+    public Map<String,String> changeDate(@RequestBody DateChange body, HttpServletRequest request) {
         var grant = CallingSheetAccess.forRequest(CurrentAccount.require(), request)
                 .restrictedTo(CallingSheetAccess.ASSIGN_PROGRAM, ProgramAction.READ);
-        return Map.of("assignedAt", service.changeDate(grant, body));
+        var target = new CallingAssignmentService.DateTarget(body.id(), body.rowVersion(), body.code());
+        var dates = service.changeDates(grant, body.assignedDate(), List.of(target));
+        return Map.of("assignedAt", dates.get(body.id()).get(body.code()));
+    }
+
+    @PutMapping("/assignments/date/batch")
+    public Map<String,Integer> changeDates(@RequestBody DateBatch body, HttpServletRequest request) {
+        var grant = CallingSheetAccess.forRequest(CurrentAccount.require(), request)
+                .restrictedTo(CallingSheetAccess.ASSIGN_PROGRAM, ProgramAction.READ);
+        service.changeDates(grant, body.assignedDate(), body.items());
+        return Map.of("saved", body.items().size());
     }
 
     @PostMapping("/assignments")

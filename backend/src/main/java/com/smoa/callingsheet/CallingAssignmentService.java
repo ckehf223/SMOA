@@ -105,24 +105,40 @@ public class CallingAssignmentService {
                 .map(e -> new HistoryEvent(e.callerName(), e.assignedAt(), e.endedAt(), e.nextCaller())).toList();
     }
 
-    public record DateChange(Long id, Long rowVersion, String code, String assignedDate) {}
+    public record DateTarget(Long id, Long rowVersion, String code) {}
 
-    public String changeDate(AccessGrant grant, DateChange input) {
+    Map<Long,Map<String,String>> changeDates(AccessGrant grant, String assignedDate, List<DateTarget> items) {
         if (!grant.canAll(CallingSheetAccess.ASSIGN_PROGRAM, ProgramAction.ACCESS, ProgramAction.READ, ProgramAction.WRITE))
             throw ApiException.forbidden("ACCESS_DENIED", "콜링 배분 관리 쓰기 권한이 필요합니다.");
-        if (input == null || input.id() == null || input.id() < 1 || input.rowVersion() == null || input.rowVersion() < 1
-                || input.code() == null || !input.code().matches("[1-5]") || input.assignedDate() == null)
-            throw ApiException.badRequest("INVALID_ASSIGNMENT", "대상과 차수, 배분일을 확인하세요.");
+        if (items == null || items.isEmpty() || items.size() > CallingSheetService.MAX_BATCH)
+            throw ApiException.badRequest("INVALID_BATCH", "한 번에 1~100건까지 배분일을 수정할 수 있습니다.");
+        if (assignedDate == null) throw ApiException.badRequest("INVALID_ASSIGNMENT_DATE", "배분일을 확인하세요.");
+        var grouped = new LinkedHashMap<Long,List<DateTarget>>();
+        for (var item : items) {
+            if (item == null || item.id() == null || item.id() < 1 || item.rowVersion() == null || item.rowVersion() < 1
+                    || item.code() == null || !item.code().matches("[1-5]"))
+                throw ApiException.badRequest("INVALID_ASSIGNMENT", "대상과 차수, 배분일을 확인하세요.");
+            var group = grouped.computeIfAbsent(item.id(), ignored -> new ArrayList<>());
+            if (group.stream().anyMatch(t -> t.code().equals(item.code())))
+                throw ApiException.badRequest("INVALID_BATCH", "같은 대상과 차수가 중복되었습니다.");
+            if (!group.isEmpty() && !group.getFirst().rowVersion().equals(item.rowVersion()))
+                throw CallingSheetService.versionConflict();
+            group.add(item);
+        }
         LocalDate date;
         try {
-            date = LocalDate.parse(input.assignedDate());
+            date = LocalDate.parse(assignedDate);
         } catch (DateTimeParseException ex) {
             throw ApiException.badRequest("INVALID_ASSIGNMENT_DATE", "배분일을 확인하세요.");
         }
         if (date.getYear() < 1900 || date.getYear() > 2100)
             throw ApiException.badRequest("INVALID_ASSIGNMENT_DATE", "배분일을 확인하세요.");
-        return calls().atomicWorksheetWrite(false, () ->
-                sheets.correctAssignedDate(grant, input.id(), input.rowVersion(), input.code(), date));
+        return calls().atomicWorksheetWrite(false, () -> {
+            var saved = new LinkedHashMap<Long,Map<String,String>>();
+            grouped.forEach((id, group) -> saved.put(id, sheets.correctAssignedDates(grant, id,
+                    group.getFirst().rowVersion(), group.stream().map(DateTarget::code).toList(), date)));
+            return saved;
+        });
     }
 
     /** The sheet version and all outcome versions must still match the displayed selection. */
