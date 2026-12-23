@@ -254,6 +254,8 @@ export async function mount(ctx) {
         'aria-label': row.targetName + ' · ' + label(code) + ' 결과', onclose: () => dialog.remove() });
       const prior = h('div', { class: 'calling-sheet-attempt-prior' },
         h('dl', { class: 'cd-info' }, [['구역', districtName(row)], ['연락처', row.phone || (row.phoneLast4 ? `끝 ${row.phoneLast4}` : '')], ['인도자', row.introducerName], ['찾기일', row.foundDate], ['나이', row.ageText], ['거주지', row.residence],
+          ['선호 장소', row.preferredPlace?.trim() || '—'],
+          ['컨설팅 주제', row.consultTopic?.trim() || (row.topicUnavailable ? '신청 원문 확인 불가' : '—')],
           ['비고', row.applicationRemarks], ['특이사항', row.notes], ['이전 결과', previousResult(row, x.task)]]
           .filter(([, v]) => v).flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })])),
         history.length ? h('details', { class: 'cd-history' }, h('summary', { text: `이전 통화 ${history.length}건` }),
