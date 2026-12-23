@@ -1,5 +1,6 @@
 /* The neutral canvas follows the app theme only while this worksheet is mounted. */
-.workarea:has(.program-page[data-program-id="callingSheetNotion"]),
+.workarea:has(.program-page:is([data-program-id="callingSheetNotion"], [data-program-id="callingDistribute"])),
+.cd-body.calling-sheet-notion,
 .calling-sheet-module.calling-sheet-notion {
   --panel: #fff;
   --text: #37352f;
@@ -20,7 +21,8 @@
   color: var(--text);
   background: var(--panel);
 }
-:root[data-theme="dark"] .workarea:has(.program-page[data-program-id="callingSheetNotion"]),
+:root[data-theme="dark"] .workarea:has(.program-page:is([data-program-id="callingSheetNotion"], [data-program-id="callingDistribute"])),
+:root[data-theme="dark"] .cd-body.calling-sheet-notion,
 :root[data-theme="dark"] .calling-sheet-module.calling-sheet-notion {
   --panel: #191919;
   --text: #e7e7e5;

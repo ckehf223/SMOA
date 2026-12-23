@@ -1,6 +1,7 @@
 // SMOA 4.0.41 src/ui/app.js의 선 아이콘과 메뉴별 대응.
 const paths = {
   send: "M22 2 2 10l8 3 3 8 9-19z M10 13 22 2",
+  copy: "M9 9h12v12H9z M15 6V3H3v12h3",
   grid: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   people:
     "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2 M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8 M20 21v-2a4 4 0 0 0-3-3.87 M16 3.13a4 4 0 0 1 0 7.75",

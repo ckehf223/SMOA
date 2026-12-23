@@ -2,6 +2,8 @@ import { showAssignmentText } from './calling-manpik.js';
 import { attemptFields, attemptForm } from './calling-attempt-form.js';
 import { createResultOptions, createResultSelect } from './calling-result-select.js';
 import { clear, errorMessage, h, notice, toast } from '../js/ui.js';
+import { icon } from '../js/icons.js';
+import { notionColor } from './calling-notion-views.js';
 import { tablePagination } from '../js/table-viewport.js';
 import { openMemberPicker } from './member-picker.js';
 import { callingMessage, isManpikResult, koreaDay, myTasks, previousResult } from './calling-distribute-model.js';
@@ -19,11 +21,13 @@ const save = patch => { try { localStorage.setItem(STORE, JSON.stringify({ ...lo
 const btn = (text, onclick, cls = 'btn') => h('button', { type: 'button', class: cls, text, onclick });
 const params = values => new URLSearchParams(Object.entries(values).filter(([, v]) => v !== '' && v != null && v !== false));
 const label = code => `${code}차`;
+const tag = (value, color = notionColor(value)) => value
+  ? h('span', { class:'calling-notion-tag ' + color, text:value, title:value }) : null;
 /** 보안 정책상 style 속성 대신 CSSOM으로 너비를 준다. */
 function progressBar(pct, wide = false) {
   const fill = h('span');
   fill.style.width = `${pct}%`;
-  return h(wide ? 'div' : 'span', { class: wide ? 'cd-bar cd-bar-wide' : 'cd-bar', role: 'progressbar', 'aria-valuenow': String(pct), 'aria-valuemin': '0', 'aria-valuemax': '100' }, fill);
+  return h(wide ? 'div' : 'span', { class: wide ? 'cd-bar cd-bar-wide' : 'cd-bar', role: 'progressbar', 'aria-label':'콜링 완료율', 'aria-valuenow': String(pct), 'aria-valuemin': '0', 'aria-valuemax': '100' }, fill);
 }
 
 export async function mount(ctx) {
@@ -72,11 +76,12 @@ export async function mount(ctx) {
     const stored = load();
     const canPreview = canRecord || opts.canExport;
     const COLUMNS = [
-      ['status','상태',74], ['round','차수',60], ['name','대상자',138], ['result','이번 결과',132],
-      ['previous','이전 결과',128], ['result-notes','결과 특이사항',188], ['age','나이',58],
-      ['residence','거주지',124], ['notes','콜링 특이사항',182], ['district','구역',86], ['introducer','인도자',106],
+      ['status','상태',74,'clock'], ['round','차수',60,'sum'], ['name','대상자',138,'file'],
+      ['result','이번 결과',132,'enumChoice'], ['previous','이전 결과',128,'enumChoice'],
+      ['result-notes','결과 특이사항',188,'textLines'], ['age','나이',58,'number'], ['residence','거주지',124,'textLines'],
+      ['notes','콜링 특이사항',182,'textLines'], ['district','구역',86,'sum'], ['introducer','인도자',106,'people'],
     ];
-    if (canPreview) COLUMNS.push(['manpik','만픽 추출',108]);
+    if (canPreview) COLUMNS.push(['manpik','만픽 추출',108,'send']);
     const PER_PAGE = 10;
     const from = h('input', { type: 'date', value: stored.mineFrom || koreaDay(new Date(), -6), 'aria-label': '배분일 시작' });
     const to = h('input', { type: 'date', value: stored.mineTo || today, 'aria-label': '배분일 끝' });
@@ -94,9 +99,9 @@ export async function mount(ctx) {
     const tabs = h('div', { class: 'cd-kpis', role: 'tablist', 'aria-label': '처리 현황' });
     const tools = h('div', { class: 'cd-tools' },
       h('div', { class: 'cd-range', role: 'group', 'aria-label': '배분일' }, h('span', { class: 'cd-tool-label', text: '배분일' }), from, h('span', { class: 'cd-range-dash', text: '–' }), to),
-      h('label', { class: 'cd-name-search' }, h('span', { class: 'cd-search-icon', 'aria-hidden': 'true', text: '⌕' }), name),
+      h('label', { class: 'cd-name-search' }, icon('search'), name),
       quickBar,
-      h('button', { type: 'button', class: 'btn small cd-message-btn', text: '문자 복사', onclick: () => {
+      h('button', { type: 'button', class: 'btn small cd-message-btn', onclick: () => {
         if (!me) return toast('콜링자를 먼저 골라 주세요.', 'error');
         const { id, name: callerName } = me;
         openResultMessageDialog(root, callerName, async (from, to) => {
@@ -104,7 +109,7 @@ export async function mount(ctx) {
           const entries = rows.map(row => ({ ...row, district: districtName(row) }));
           return entries.length ? callingMessage({ callerName, withResults: true, entries }) : '';
         });
-      } }));
+      } }, icon('copy'), '문자 복사'));
     const box = h('div', { class: 'cd-list-area' });
     host.append(head, tabs, tools, box);
     if (!canRecord) host.prepend(notice('warn', '이 계정은 내 콜링 쓰기 권한이 없어 조회만 할 수 있습니다.'));
@@ -139,9 +144,9 @@ export async function mount(ctx) {
           if (!row?.id) return; me = { id: row.id, name: row.name }; save({ me }); page = 1; renderHead(); render();
         } }) },
         h('span', { class: 'cd-avatar', 'aria-hidden': 'true', text: me ? me.name.slice(0, 1) : '?' }),
-        h('span', { text: me ? me.name : '콜링자 선택' }), h('span', { class: 'cd-caret', 'aria-hidden': 'true', text: '▾' }));
+        h('span', { class:'cd-me-label', text: me ? me.name : '콜링자 선택' }), icon('down'));
       clear(head).append(...[who, pct == null ? null : h('div', { class: 'cd-rate' },
-        h('span', { class: 'cd-rate-text' }, h('strong', { text: `${pct}%` }), h('small', { text: ` 완료 ${done} / ${total}` })),
+        h('span', { class: 'cd-rate-text' }, h('small', { text: `완료 ${done} / ${total}` }), h('strong', { text: `${pct}%` })),
         progressBar(pct, true))].filter(Boolean));
     }
     // 배분 시각은 UTC(ISO)로 오므로 한국 날짜로 바꾼다.
@@ -178,9 +183,12 @@ export async function mount(ctx) {
       shown = named.filter(x => view === 'all' || (view === 'done') === x.task.done);
       const pages = Math.max(1, Math.ceil(shown.length / PER_PAGE));
       page = Math.min(Math.max(1, page), pages);
-      const kpi = (key, text, value) => h('button', { type: 'button', role: 'tab', class: 'cd-kpi', 'aria-pressed': String(view === key), 'aria-selected': String(view === key),
-        onclick: () => { view = key; page = 1; draw(); } }, h('small', { text }), h('strong', { text: value }));
-      clear(tabs).append(kpi('all', '전체', named.length), kpi('pending', '미진행', pending), kpi('done', '완료', done));
+      const kpi = (key, text, value, symbol, color) => h('button', {
+        type:'button', role:'tab', class:'cd-kpi', 'aria-pressed':String(view === key), 'aria-selected':String(view === key),
+        onclick:() => { view = key; page = 1; draw(); },
+      }, icon(symbol), h('span', { text }), h('strong', { class:'calling-notion-tag ' + color, text:value }));
+      clear(tabs).append(kpi('all', '전체', named.length, 'databaseTable', 'gray'),
+        kpi('pending', '미진행', pending, 'clock', 'blue'), kpi('done', '완료', done, 'check', 'green'));
       const start = (page - 1) * PER_PAGE;
       const rows = shown.slice(start, start + PER_PAGE);
       const oldScroll = box.querySelector('.cd-table-wrap')?.scrollLeft || 0;
@@ -189,9 +197,9 @@ export async function mount(ctx) {
         role:'region', 'aria-label':'내 콜링 목록' });
       // 숨겨진 열도 원래 순번을 유지해 다른 탭의 열 너비와 이동 설정을 공유한다.
       const hiddenResult = view === 'pending' ? 'result' : view === 'done' ? 'previous' : null;
-      const headers = COLUMNS.map(([key, title, width]) => {
-        const header = h('th', { scope:'col', class:'cd-c-' + key, text:title,
-          hidden:key === hiddenResult, 'data-grid-column-key':key, 'data-grid-no-sort':true });
+      const headers = COLUMNS.map(([key, title, width, symbol]) => {
+        const header = h('th', { scope:'col', class:'cd-c-' + key,
+          hidden:key === hiddenResult, 'data-grid-column-key':key, 'data-grid-no-sort':true }, icon(symbol), title);
         header.style.setProperty('--cd-column-width', String(width));
         return header;
       });
@@ -199,12 +207,13 @@ export async function mount(ctx) {
           h('thead', {}, h('tr', {}, headers)),
           h('tbody', {}, rows.map((x, offset) => { const index = start + offset; return h('tr', { tabindex: 0,
             onclick: () => openTask(index), onkeydown: e => { if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openTask(index); } } },
-            h('td', { class: `cd-c-status ${x.task.done ? 'is-done' : 'is-todo'}`, text: x.task.done ? '완료' : '미진행' }),
-            h('td', { class: 'cd-c-round', text: label(x.task.roundCode) }),
-            h('th', { scope: 'row', class: 'cd-c-name' }, h('button', { type: 'button', class: 'cd-name', text: x.row.targetName || '(이름 없음)',
-              'aria-label': `${x.row.targetName} ${label(x.task.roundCode)} ${canCorrect(x) ? "결과 수정" : x.task.done ? "결과 보기" : "결과 입력"}`, onclick: e => { e.stopPropagation(); openTask(index); } })),
-            h('td', { class:'cd-c-result', hidden:hiddenResult === 'result', text:x.task.result?.result || '' }),
-            h('td', { class:'cd-c-previous', hidden:hiddenResult === 'previous', text:previousResult(x.row, x.task) }),
+            h('td', { class:'cd-c-status' }, x.task.done ? tag('완료', 'green') : tag('미진행', 'blue')),
+            h('td', { class:'cd-c-round' }, tag(label(x.task.roundCode))),
+            h('th', { scope:'row', class:'cd-c-name' }, h('button', { type:'button', class:'cd-name',
+              'aria-label': `${x.row.targetName} ${label(x.task.roundCode)} ${canCorrect(x) ? "결과 수정" : x.task.done ? "결과 보기" : "결과 입력"}`,
+              onclick:e => { e.stopPropagation(); openTask(index); } }, icon('file'), x.row.targetName || '(이름 없음)')),
+            h('td', { class:'cd-c-result', hidden:hiddenResult === 'result' }, tag(x.task.result?.result)),
+            h('td', { class:'cd-c-previous', hidden:hiddenResult === 'previous' }, tag(previousResult(x.row, x.task))),
             h('td', { class:'cd-c-result-notes', text:x.task.result?.notes || '', title:x.task.result?.notes || '' }),
             h('td', { class: 'cd-c-age', text: x.row.ageText || '' }),
             h('td', { class: 'cd-c-residence', text: x.row.residence || '' }),
@@ -254,12 +263,17 @@ export async function mount(ctx) {
         'aria-label': row.targetName + ' · ' + label(code) + ' 결과', onclose: () => dialog.remove() });
       const prior = h('div', { class: 'calling-sheet-attempt-prior' },
         h('dl', { class: 'cd-info' }, [['구역', districtName(row)], ['연락처', row.phone || (row.phoneLast4 ? `끝 ${row.phoneLast4}` : '')], ['인도자', row.introducerName], ['찾기일', row.foundDate], ['나이', row.ageText], ['거주지', row.residence],
-          ['선호 장소', row.preferredPlace?.trim() || '—'],
-          ['컨설팅 주제', row.consultTopic?.trim() || (row.topicUnavailable ? '신청 원문 확인 불가' : '—')],
-          ['비고', row.applicationRemarks], ['특이사항', row.notes], ['이전 결과', previousResult(row, x.task)]]
-          .filter(([, v]) => v).flatMap(([k, v]) => [h('dt', { text: k }), h('dd', { text: v })])),
+          ['선호 장소', tag(row.preferredPlace?.trim()) || '—'],
+          ['컨설팅 주제', tag(row.consultTopic?.trim()) || (row.topicUnavailable ? '신청 원문 확인 불가' : '—')],
+          ['비고', row.applicationRemarks], ['특이사항', row.notes], ['이전 결과', tag(previousResult(row, x.task))]]
+          .filter(([, v]) => v).flatMap(([k, v]) => [h('dt', { text: k }), h('dd', {}, v)])),
         history.length ? h('details', { class: 'cd-history' }, h('summary', { text: `이전 통화 ${history.length}건` }),
-          h('ul', {}, history.map(r => h('li', { text: `${r.date} ${r.time || ''} · ${r.roundLabel} · ${r.caller} · ${r.result}${r.details?.meetingDate || r.details?.meetingTime ? ' · ' + ['만남', r.details.meetingDate, r.details.meetingTime].filter(Boolean).join(' ') : ''}${r.notes ? ` · ${r.notes}` : ''}` })))) : null,
+          h('ul', {}, history.map(r => h('li', {},
+            h('span', { class:'cd-history-meta' }, tag(r.roundLabel), tag(r.result),
+              [r.date, r.time, r.caller].filter(Boolean).join(' · ')),
+            r.details?.meetingDate || r.details?.meetingTime
+              ? h('div', { text:['만남', r.details.meetingDate, r.details.meetingTime].filter(Boolean).join(' ') }) : null,
+            r.notes ? h('div', { text:r.notes }) : null)))) : null,
         readOnly && canRecord ? notice('info', existing?.migrated
           ? '이관한 결과에는 연결된 통화 기록이 없습니다.'
           : '이 차수에 수정할 통화 기록이 없습니다.') : null,
@@ -337,7 +351,7 @@ export async function mount(ctx) {
     await render();
   }
 
-  const body = h('div', { class: 'cd-body' });
+  const body = h('div', { class: 'cd-body calling-sheet-notion' });
   clear(root).append(body, editorHost);
   mineTab(body).catch(error => body.append(notice('error', errorMessage(error))));
 }
