@@ -1,0 +1,81 @@
+.shell-body { --tabs-height: calc(52px + env(safe-area-inset-bottom, 0px)); }
+.shell-body:has(#workspace-tabs:not([hidden])) .workarea {
+  padding-bottom: calc(var(--tabs-height) + 24px);
+}
+html:has(#workspace-tabs:not([hidden])) { scroll-padding-bottom: calc(var(--tabs-height) + 10px); }
+#workspace-tabs:not([hidden]) {
+  position: fixed;
+  inset: auto 0 0 var(--sidebar-width, 0px);
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px max(8px,env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
+  background: var(--panel);
+  box-shadow: 0 -1px var(--line), 0 -3px 12px rgb(0 0 0 / 5%);
+}
+.sidebar-frame.is-collapsed ~ .workarea #workspace-tabs { left: var(--sidebar-rail-width, 0px); }
+.workspace-strip {
+  display: flex;
+  flex: 1;
+  gap: 5px;
+  min-width: 0;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.workspace-tab {
+  flex: none;
+  display: flex;
+  align-items: center;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--text) 5%, var(--panel));
+}
+.workspace-tab:has([aria-current]) {
+  background: color-mix(in srgb, var(--primary) 11%, var(--panel));
+  color: var(--primary);
+  box-shadow: inset 0 -2px var(--primary);
+}
+#workspace-tabs button {
+  border: 0;
+  background: transparent;
+  border-radius: 7px;
+  color: inherit;
+  cursor: pointer;
+  padding: 0 11px;
+  min-height: 40px;
+  white-space: nowrap;
+  font: inherit;
+  font-weight: 600;
+  font-size: 13px;
+}
+#workspace-tabs .workspace-open { max-width: min(43vw, 230px); overflow:hidden; text-overflow:ellipsis; padding-right: 4px; }
+#workspace-tabs [aria-current] { font-weight: 750; }
+#workspace-tabs .workspace-close { padding: 0; width: 36px; display:grid; place-items:center; }
+#workspace-tabs .ico { width:16px; height:16px; }
+#workspace-tabs .workspace-close-all { flex: none; font-size: 12px; box-shadow: inset 0 0 0 1px var(--line); }
+#workspace-tabs button:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; }
+@media (hover:hover) {
+  #workspace-tabs button:hover { background: color-mix(in srgb,var(--text) 8%,transparent); }
+  #workspace-tabs :is(.workspace-close,.workspace-close-all):hover { color: var(--error); }
+}
+.shell-body:has(#workspace-tabs:not([hidden])) .toast { bottom: calc(var(--tabs-height) + 14px); }
+.shell-body:has(#workspace-tabs:not([hidden])) .calling-assign .ca-selection { bottom: calc(var(--tabs-height) + 12px); }
+.shell-body:has(#workspace-tabs:not([hidden])) .calling-assign .ca-history-actions { bottom: calc(var(--tabs-height) + 4px); }
+@media (max-width:760px), (pointer:coarse) {
+  #workspace-tabs button { min-height:44px; }
+  #workspace-tabs .workspace-close { width:44px; }
+  .workspace-strip { scrollbar-width:none; }
+  .workspace-strip::-webkit-scrollbar { display:none; }
+}
+@media (max-width:760px) {
+  .shell-body #workspace-tabs:not([hidden]) { left:0; gap:5px; }
+  #workspace-tabs .workspace-close-all { padding-inline:8px; }
+  .shell-body:has(#workspace-tabs:not([hidden])) .calling-sheet-module .calling-sheet-mobile-savebar:not([hidden]) {
+    bottom: calc(var(--tabs-height) + 10px);
+  }
+  .shell-body:has(#workspace-tabs:not([hidden])) .calling-assign:has(.ca-selection:not([hidden])) { padding-bottom: 105px; }
+  .shell-body:has(#main :is(textarea,input:not([type=checkbox],[type=radio])):focus) #workspace-tabs:not([hidden]) { display:none; }
+}
+@media print { #workspace-tabs:not([hidden]) { display:none; } }

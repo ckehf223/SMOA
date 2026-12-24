@@ -216,6 +216,7 @@ export async function mount(ctx) {
   const defaultView = all ? 'opinions' : 'records';
   const rememberedView = ctx.initialQuery?.get('tab') || ctx.viewState?.get('after.view',defaultView);
   let activeView = views.some(([key]) => key === rememberedView) ? rememberedView : defaultView;
+  ctx.viewState?.set('after.view', activeView);
   const weekStart = (await ctx.api.get('/api/auth/calendar').catch(() => null))?.weekStart ?? 0;
   if (!root.isConnected) return;
   seedQueryPeriod(ctx,'after.filters',{from,to},{weekStart});
@@ -348,6 +349,7 @@ export async function mount(ctx) {
       if (records) {
         const pages = Math.max(1, Math.ceil(data.total / data.size));
         if (data.page > pages) return loadResults(pages, focusPage);
+        ctx.viewState?.set('workspace.page', data.page);
         renderList(data, pages);
       } else clear(result).append(
         h('header', { class: 'after-report-list-header' }, h('h3', { text: VIEWS[view] })),
@@ -386,7 +388,7 @@ export async function mount(ctx) {
       label: '사후 보고 목록 페이지', onPage: value => load(value, true) }));
   }
 
-  await load(1);
+  await load(ctx.viewState?.page?.() || 1);
 }
 
 function showReport(ctx, options, report, district, trigger, refresh) {

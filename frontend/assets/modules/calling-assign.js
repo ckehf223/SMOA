@@ -1,4 +1,4 @@
-import { clear, errorMessage, h, notice, select, toast } from '../js/ui.js';
+import { clear, errorMessage, h, notice, select } from '../js/ui.js';
 import { loadSheetSettings, mount as mountSheet } from './calling-sheet.js';
 import { openMemberPicker } from './member-picker.js';
 import { showCallingPopover } from './calling-popover.js';
@@ -25,6 +25,7 @@ function progressBar(pct) {
 }
 
 export async function mount(ctx) {
+  const { toast } = ctx;
   if (ctx.programId !== 'callingAssign') throw Error('콜링 배분 관리 메뉴를 다시 열어 주세요.');
   for (const href of ['/assets/css/calling-sheet.css', '/assets/css/calling-sheet-notion.css', '/assets/css/calling-distribute.css'])
     if (!document.querySelector(`link[href="${href}"]`)) document.head.append(h('link', { rel: 'stylesheet', href }));
@@ -181,6 +182,7 @@ export async function mount(ctx) {
     bar.hidden = showHistory;
     sheetHost.classList.toggle('ca-history-open', showHistory);
     historyHost.hidden = !showHistory;
+    ctx.viewState?.set('assign.history', showHistory);
     (showHistory ? assignmentTab : historyTab).removeAttribute('aria-current');
     (showHistory ? historyTab : assignmentTab).setAttribute('aria-current', 'page');
     renderBar();
@@ -439,4 +441,5 @@ export async function mount(ctx) {
     } });
   historyTab.disabled = !sheet;
   renderBar();
+  if (sheet && ctx.viewState?.get('assign.history') === true) await changeTab(true);
 }

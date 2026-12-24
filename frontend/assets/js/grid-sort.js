@@ -82,14 +82,14 @@ export function createHeaderSort(table, model) {
     if (!selected) return;
     for (const body of table.tBodies) apply(body);
   }
-  function toggle(cell) {
+  function toggle(cell, restoredDirection) {
     if (!selected) {
       originalSort.clear();
       for (const heading of model.headers.keys()) {
         if (heading.hasAttribute('aria-sort')) originalSort.set(heading, heading.getAttribute('aria-sort'));
       }
     }
-    direction = selected !== cell || !direction ? 1 : direction === 1 ? -1 : 0;
+    direction = restoredDirection ?? (selected !== cell || !direction ? 1 : direction === 1 ? -1 : 0);
     selected = cell;
     for (const heading of model.headers.keys()) {
       if (heading === selected && direction) heading.setAttribute('aria-sort', direction === 1 ? 'ascending' : 'descending');
@@ -99,5 +99,13 @@ export function createHeaderSort(table, model) {
     refresh();
     if (!direction) selected = undefined;
   }
-  return { refresh, toggle };
+  function snapshot() {
+    if (selected) return { index:[...model.headers.keys()].indexOf(selected), direction };
+  }
+  function restore(sort) {
+    if (![1,-1].includes(sort?.direction)) return;
+    const heading = [...model.headers.keys()][sort.index];
+    if (heading?.querySelector('.grid-sort-button')) toggle(heading, sort.direction);
+  }
+  return { refresh, toggle, snapshot, restore };
 }

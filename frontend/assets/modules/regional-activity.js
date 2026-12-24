@@ -492,7 +492,7 @@ export async function mount(ctx) {
   root.replaceChildren(filters, message, result);
   const canWrite = Boolean(ctx.permissions?.write);
   const canViewRules = ctx.me?.dataScope?.type === 'ALL';
-  const initial = ctx.initialQuery;
+  const initial = ctx.initialQuery?.size ? ctx.initialQuery : new URLSearchParams(ctx.viewState?.get('regional.filters', {}));
   const calendar = await ctx.api.get('/api/auth/calendar').catch(() => ({ weekStart: 0 }));
   const defaultDay = todayInKorea();
   let state = {
@@ -503,7 +503,11 @@ export async function mount(ctx) {
     scope: '',
   };
   const regionCode = initial?.get('regionCode'), districtCode = initial?.get('districtCode');
-  if (regionCode && districtCode) state.scope = districtKey({ regionCode, districtCode });
+  const permission = ctx.me?.dataScope;
+  if (regionCode && districtCode && (permission?.type !== 'ORG' ||
+      permission.districts?.some(item => item.regionCode === regionCode && item.districtCode === districtCode))) {
+    state.scope = districtKey({ regionCode, districtCode });
+  }
   if (state.date && !initial?.has('month')) state.month = state.date.slice(0, 7);
 
   let pending = 0;
@@ -545,6 +549,10 @@ export async function mount(ctx) {
       if (request !== pending || !root.isConnected) return;
       snapshot = data;
       state = { ...next, month: data.month || next.month || data.today.slice(0, 7) };
+      ctx.viewState?.set('regional.filters', {
+        ...Object.fromEntries(viewParams(state)), mode:state.mode, month:state.month,
+        date:state.date, from:state.from, to:state.to, status:state.status,
+      });
       redraw(keepLayout);
       message.replaceChildren();
       if (focus) {

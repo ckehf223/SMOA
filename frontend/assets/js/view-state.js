@@ -43,12 +43,31 @@ export function createViewStateStore(accountId, storage) {
   const scopes = new Set();
   const persist = () => { try { storage?.setItem(storageKey, JSON.stringify(data)); } catch {} };
   return {
+    tabs() { return Array.isArray(data.tabs) ? clone(data.tabs) : []; },
+    saveTabs(tabs) { data.tabs = clone(tabs); persist(); },
+    forget(programId) {
+      for (const scope of scopes) if (scope.programId === programId) scope.dispose();
+      delete data.views[programId];
+      persist();
+    },
+    restrict(allowed) {
+      for (const id of Object.keys(data.views)) if (!allowed.has(id)) this.forget(id);
+    },
     scope(programId, { restore = true } = {}) {
       if (!safeKey(programId)) throw new Error('Invalid view state program');
+      if (!restore) {
+        delete data.views[programId];
+        persist();
+      }
       const values = restore && object(data.views[programId]) ? clone(data.views[programId]) : {};
       const bindings = new Map();
       let closed = false;
       const state = {
+        programId,
+        page() {
+          const page = values['workspace.page'];
+          return Number.isSafeInteger(page) && page >= 1 && page <= 1000000 ? page : 1;
+        },
         get(key, fallback) { return clone(Object.hasOwn(values, key) ? values[key] : fallback); },
         set(key, value) {
           if (closed || !safeKey(key)) return;

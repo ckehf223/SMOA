@@ -642,6 +642,7 @@ export async function mount(ctx) {
       if (currentRequest !== requestId) return;
       const lastOffset = Math.max(0, Math.ceil(page.total / page.limit) - 1) * page.limit;
       if (offset > lastOffset) return load(lastOffset, reuse, params, keepSizeFocus, focusPage);
+      ctx.viewState?.set('workspace.page', Math.floor(page.offset / page.limit) + 1);
       committed = params;
       const grid = recordTable(ctx, page.items, options, formHost, refresh);
       grid.dataset.tablePaging = 'external';
@@ -693,5 +694,5 @@ export async function mount(ctx) {
     !stats && ctx.permissions.write ? actionButton('콜링 기록 추가', 'plus', () => formMaker(ctx, options, formHost, null, refresh), 'primary') : null);
   if (ctx.pageActions) ctx.pageActions.replaceChildren(...actions.children);
   ctx.container.append(h('div', { class: 'calling-module' }, ctx.pageActions ? null : actions, filters.form, formHost, results));
-  await load();
+  await load(((ctx.viewState?.page?.() || 1) - 1) * pageSize);
 }

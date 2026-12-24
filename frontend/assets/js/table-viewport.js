@@ -213,13 +213,36 @@ function buildControls(table, viewport, title, key) {
     pager?.remove();
     for (const row of table.querySelectorAll('tr[' + PAGE_HIDDEN + ']')) row.removeAttribute(PAGE_HIDDEN);
   }
-  return { viewport, update, remove };
+  return { viewport, update, remove, get page() { return page; },
+    restorePage(value) {
+      if (Number.isSafeInteger(value) && value > 0) { page = value; draw(false); }
+    } };
+}
+
+const tables = new WeakMap();
+const grids = new WeakMap();
+
+// Restore only the generic grid's own local presentation. Server paging belongs to its module.
+export function gridSnapshot(viewport) {
+  const table = viewport.querySelector(':scope > table');
+  const grid = grids.get(table);
+  const page = tables.get(table)?.page;
+  const sort = grid?.sorting.snapshot();
+  if (grid && (page || sort)) return { key:grid.key, page, sort };
+}
+
+export function restoreGrid(viewport, saved) {
+  const table = viewport.querySelector(':scope > table');
+  const grid = grids.get(table);
+  if (!grid || saved?.key !== grid.key) return;
+  grid.sorting.restore(saved.sort);
+  const paging = tables.get(table);
+  paging?.update();
+  paging?.restorePage(saved.page);
 }
 
 /** Share sizing and scrolling across mounted programs, including their asynchronous detail dialogs. */
 export function installTableViewports(root = document.body) {
-  const tables = new WeakMap();
-  const grids = new WeakMap();
 
   function refresh(table) {
     if (!root.contains(table) || !table.matches(TABLES)) return;

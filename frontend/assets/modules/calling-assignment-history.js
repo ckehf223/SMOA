@@ -20,6 +20,9 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
   const state = select([['', '전체 상태'], ...Object.entries(labels), ['changed', '변경 이력 있음']], '', { 'aria-label': '배분 상태' });
   const person = select([['', '전체 콜링자']], '', { 'aria-label': '배분 콜링자' });
   const query = h('input', { type: 'search', placeholder: '대상자 또는 인도자', 'aria-label': '배분 내역 검색' });
+  ctx.viewState?.bind('assign.history.filters', { from, to, state, query });
+  let previousCaller = ctx.viewState?.get('assign.history.person');
+  person.addEventListener('change', () => ctx.viewState?.set('assign.history.person', person.value));
   function range(start, end) {
     from.value = koreaDay(new Date(today), start);
     to.value = koreaDay(new Date(today), end);
@@ -219,7 +222,8 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
       if (token !== generation || !root.isConnected) return;
       items = next;
       const callers = new Map(items.map(({ round }) => [personKey(round), round.callerName]));
-      const previous = person.value;
+      const previous = previousCaller ?? person.value;
+      previousCaller = undefined;
       clear(person).append(h('option', { value: '', text: '전체 콜링자' }),
         ...[...callers].sort((a, b) => String(a[1]).localeCompare(b[1], 'ko')).map(([id, name]) => h('option', { value: id, text: name })));
       if (callers.has(previous)) person.value = previous;

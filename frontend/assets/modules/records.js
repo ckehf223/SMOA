@@ -221,7 +221,7 @@ function dateShortcuts(ctx, from, to) {
 function pageList(ctx, host, query, unit, render, title, help) {
   const sizeKey = `${ctx.programId}:${title || '목록'}`;
   let limit = readTablePageSize(sizeKey, 50);
-  let offset = 0;
+  let offset = ((ctx.viewState?.page?.() || 1) - 1) * limit;
   let requestId = 0;
   const status = h('div', { class: 'record-list-status' });
   const content = h('div');
@@ -288,6 +288,7 @@ function pageList(ctx, host, query, unit, render, title, help) {
     const pageLimit = page.limit || limit;
     const pageCount = Math.max(1, Math.ceil(page.total / pageLimit));
     const current = Math.floor(offset / pageLimit) + 1;
+    ctx.viewState?.set('workspace.page', current);
     const pager = tablePagination({ page: current, pages: pageCount, label: (title || '기록 목록') + ' 페이지',
       controls: targetId, onPage: (next) => load((next - 1) * pageLimit) });
     countBadge.textContent = total + unit;
@@ -1029,7 +1030,7 @@ async function mountActivityTimes(ctx, options) {
   seedQueryPeriod(ctx,'activity-time-query',{from,to},{today:today()},'today');
   const remembered=ctx.viewState?.bind('activity-time-query',{district,...search.controls,from,to});
 
-  function apply() {
+  function apply(resume = false) {
     if (from.value && to.value && from.value > to.value) {
       rangeError.replaceChildren(notice('warn', '종료일은 시작일과 같거나 이후여야 합니다.'));
       to.focus();
@@ -1049,7 +1050,7 @@ async function mountActivityTimes(ctx, options) {
     for (const [start, end, button] of presets) {
       button.setAttribute('aria-pressed', String(from.value === start && to.value === end));
     }
-    return Promise.all([loadSummary(), pages.reset()]);
+    return Promise.all([loadSummary(), resume ? pages.load() : pages.reset()]);
   }
 
   addPageToolbar(ctx, [ctx.permissions.write ? h('button',{type:'button',class:'btn primary',onclick:() => editTime(null)},icon('plus'),'활동 등록') : null,
@@ -1064,7 +1065,7 @@ async function mountActivityTimes(ctx, options) {
       district.value='';for(const control of Object.values(search.controls))control.value='';useDates(pastWeek,now);
     },'small ghost')), rangeError),
     list, summaryStatus, summary, editor.dialog);
-  await apply();
+  await apply(true);
 }
 
 // ---------------------------------------------------------------- 변경 이력

@@ -77,7 +77,7 @@ function analysis(data) {
     reportTable('월별 유입과 전환', [column('label', '월'), ...counts], months, '조회 기간에 집계할 접수가 없습니다.')];
 }
 
-function intakes(data) {
+function intakes(data, ctx, initialPage) {
   const host = h('section', { class: 'report-block' });
   const content = h('div');
   const range = h('span', { class: 'muted', role: 'status' });
@@ -99,6 +99,7 @@ function intakes(data) {
       row.status === 'converted' ? badge('대상자 전환', 'ok') : badge('외부유입', 'warn')),
   ];
   function render(offset) {
+    ctx.viewState?.set('workspace.page', Math.floor(offset / pageSize) + 1);
     const refocus = content.querySelector('nav')?.contains(document.activeElement);
     const rows = data.items.slice(offset, offset + pageSize);
     const grid = mobileRecordList(table(headings, rows, '조회 조건에 맞는 소셜링 접수가 없습니다.'), 0);
@@ -112,7 +113,8 @@ function intakes(data) {
     clear(content).append(grid, pager);
     if (refocus) pager.querySelector('[aria-current="page"]')?.focus({ preventScroll: true });
   }
-  render(0);
+  const last = Math.max(0, Math.ceil(data.items.length / pageSize) - 1);
+  render(Math.min(last, initialPage - 1) * pageSize);
   const catalog = h('details', { class: 'report-block' }, h('summary', { text: '모임 목록' }),
     table([column('name', '모임'), column('useInd', '사용 여부', (row) => row.useInd === 'Y' ? badge('사용', 'ok') : badge('미사용'))],
       data.programs, '등록된 모임이 없습니다.'));
@@ -121,6 +123,7 @@ function intakes(data) {
 
 export async function mount(ctx) {
   const stats = ctx.programId === 'socialingStats';
+  let initialPage = ctx.viewState?.page?.() || 1;
   const dates = currentDates();
   const calendar = await ctx.api.get('/api/auth/calendar');
   useReportLayout(ctx.container);
@@ -139,6 +142,10 @@ export async function mount(ctx) {
       !stats && field('진행 상태', select([['', '전체'], ['pending', '외부유입'], ['converted', '대상자 전환']],
         values.socialStatus, { name: 'socialStatus' })),
     ],
-    render: stats ? analysis : intakes,
+    render: stats ? analysis : data => {
+      const nodes = intakes(data, ctx, initialPage);
+      initialPage = 1;
+      return nodes;
+    },
   });
 }

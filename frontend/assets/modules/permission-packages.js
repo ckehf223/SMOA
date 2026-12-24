@@ -40,6 +40,8 @@ export async function mountPackages(ctx) {
       h('div', { class: 'package-section-header' }, h('h3', { id: 'package-list-title', text: '패키지 목록' }), addPackage),
       field('패키지 검색', search), resultCount, list), editor));
   search.addEventListener('input', renderList);
+  ctx.viewState?.bind('packages.search', { search });
+  ctx.setLeaveGuard?.(() => !busy && (!changed() || confirmAction('저장하지 않은 패키지 변경을 버리고 이동할까요?')));
 
   function defaultPackage() {
     return packages.find((pkg) => !pkg.superAdmin) ?? packages[0] ?? null;

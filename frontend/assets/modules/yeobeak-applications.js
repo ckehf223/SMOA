@@ -158,7 +158,7 @@ export async function mount(ctx) {
       canManageApplications(ctx)?button('신청서 신규 등록',event=>void openApplicationEntry(ctx,BASE,event.currentTarget,async saved=>{
         await load(1,activeCriteria||queryValues());openDetail({applicationId:saved.applicationId},heading);
       })):null,sizeControl)), criteriaLabel, results));
-  await load(1, queryValues());
+  await load(ctx.viewState?.page?.() || 1, queryValues());
   const routedApplication=ctx.initialQuery?.get('applicationId');
   if(root.isConnected&&routedApplication&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(routedApplication)){
     openDetail({applicationId:routedApplication},heading);
@@ -181,6 +181,7 @@ export async function mount(ctx) {
       if (id !== currentRequest || !root.isConnected) return;
       const pages = Math.max(1, Math.ceil(response.total / response.size));
       if (response.page > pages) return load(pages, criteria, focusResults);
+      ctx.viewState?.set('workspace.page', response.page);
       const restorePageFocus = focusResults && (results.querySelector('nav')?.contains(document.activeElement)
         || status.contains(document.activeElement) || document.activeElement === document.body);
       render(response, pages, criteria);

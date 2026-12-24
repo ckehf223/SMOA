@@ -13,9 +13,13 @@ import { homeProgramId, legacyRoute } from './app-route.js';
 import { createViewStateStore } from './view-state.js';
 import { preserveScrollPosition } from './scroll-position.js';
 import { programContext } from './program-context.js';
+import { programSession } from './program-session.js';
+import { createWorkspaceTabs, renderWorkspaceTabs } from './workspace-tabs.js';
+import { capturePosition, restorePosition } from './workspace-position.js';
 
 const navEl = document.getElementById('nav');
 const mainEl = document.getElementById('main');
+const tabBar = document.getElementById('workspace-tabs');
 const sidebar = document.getElementById('sidebar');
 const sidebarFrame = document.getElementById('sidebar-frame');
 const navRail = document.getElementById('nav-rail');
@@ -38,29 +42,73 @@ let suppressFocusPeek = false;
 let navigationScrollTop = 0;
 const initialRoute = legacyRoute(location.hash);
 history.replaceState(history.state, '', '/');
+history.scrollRestoration = 'manual';
 let current = null; // 로그인한 me 응답
 window.addEventListener('smoa:password-change-required', () => window.location.replace('/password.html'));
 let renderToken = 0;
 let pageRequest;
+let session;
+let tabs;
+let mounted;
 let routeState;
 let leaveGuard;
 let leaveSequence=0;
 
 // Only pages with pending edits register a guard. Ignore an older, slower
 // navigation if a second menu was chosen while the writes were in flight.
-async function canLeavePage() {
+async function canLeavePage({ loggingOut = false } = {}) {
   const sequence=++leaveSequence;
   const ok=await leaveGuard?.();
-  return sequence===leaveSequence && ok!==false;
+  if (sequence !== leaveSequence || !current || !tabs) return false;
+  if (session?.saving) {
+    toast('저장 중입니다. 완료 후 이동해 주세요.', 'warn');
+    return false;
+  }
+  return ok !== false || (loggingOut && window.confirm('아직 저장되지 않은 입력을 버리고 로그아웃할까요?'));
 }
 let viewStateStore;
 let activeViewState;
-function releaseViewState() { activeViewState?.dispose(); activeViewState = null; }
-function clearViewState() { releaseViewState(); viewStateStore?.clear(); viewStateStore = null; }
+function captureView() {
+  if (mounted?.isConnected && activeViewState) activeViewState.set('workspace.position', capturePosition(mounted));
+}
+function releaseViewState() {
+  captureView();
+  mounted = null;
+  activeViewState?.dispose();
+  activeViewState = null;
+}
+function clearViewState() {
+  releaseViewState();
+  pageRequest?.abort();
+  tabs?.clear();
+  tabs = viewStateStore = null;
+  tabBar.hidden = true;
+  tabBar.replaceChildren();
+}
 function makeViewStateStore() {
   let storage;
   try { storage = sessionStorage; } catch {}
-  return createViewStateStore(current.accountId, storage);
+  const store = createViewStateStore(current.accountId, storage);
+  tabs = createWorkspaceTabs(store, current.menus || []);
+  return store;
+}
+
+function renderTabs() {
+  renderWorkspaceTabs(tabBar, tabs.ids(), current.menus, routeState?.programId,
+    homeProgramId(current.menus), navigate, closeTab);
+}
+
+async function closeTab(id) {
+  if (!current || !tabs || (id && !tabs.find(id))) return;
+  if (id && id !== routeState?.programId) {
+    tabs.close(id);
+    renderTabs();
+    return;
+  }
+  if (!await canLeavePage()) return;
+  releaseViewState();
+  const next = id ? tabs.close(id) : tabs.clear();
+  switchProgram(next || homeProgramId(current.menus), '', true);
 }
 
 document.getElementById('program-find').prepend(icon('search'));
@@ -88,7 +136,7 @@ window.addEventListener('smoa:unauthorized', () => {
 });
 
 document.getElementById('logout').addEventListener('click', async () => {
-  if(leaveGuard && !await canLeavePage() && !window.confirm('아직 저장되지 않은 입력을 버리고 로그아웃할까요?'))return;
+  if (!await canLeavePage({ loggingOut:true })) return;
   pageRequest?.abort();
   clearViewState();
   await logout().catch(() => {});
@@ -304,22 +352,29 @@ function markLocation(item) {
   document.title = item.name + ' · SMOA';
 }
 
-async function refreshMenus() {
+async function refreshMenus(isCurrent) {
   const previous = current;
   const next = await fetchMe();
+  if (!isCurrent()) return;
   if (next.passwordChangeRequired) { window.location.replace('/password.html'); return; }
   const changed = JSON.stringify([previous.permissions, previous.dataScope, previous.actionScopes, previous.menus]) !==
     JSON.stringify([next.permissions, next.dataScope, next.actionScopes, next.menus]);
   if (previous.accountId !== next.accountId) clearViewState();
   current = next;
   if (!viewStateStore) viewStateStore = makeViewStateStore();
+  tabs.restrict(current.menus);
   renderNav();
+  if (previous.accountId !== next.accountId) {
+    route(null);
+    return;
+  }
+  renderTabs();
   if (changed && previous.accountId === next.accountId && current.menus.some(menu => menu.programId === routeState?.programId)) {
-    if(leaveGuard && !await canLeavePage())return;
+    if(!await canLeavePage())return;
     await preserveScrollPosition(mainEl, () => openProgram(routeState.programId, true));
     return;
   }
-  if (changed || previous.accountId !== next.accountId) { route(routeState); return; }
+  if (changed) { route(routeState); return; }
   const item = current.menus.find((menu) => menu.programId === routeState?.programId);
   if (item) {
     markActive(item.programId);
@@ -345,9 +400,10 @@ async function openProgram(programId, retry = false) {
   pageRequest?.abort();
   const request = new AbortController();
   pageRequest = request;
+  session = programSession(api, request.signal);
   const token = ++renderToken;
   const isCurrent = () => token === renderToken && !request.signal.aborted;
-  const tryAgain = () => openProgram(programId, true);
+  const tryAgain = () => isCurrent() && openProgram(programId, true);
   const initialQuery = new URLSearchParams(routeState?.query || '');
   const context = programContext(current,programId);
   const item = context?.program;
@@ -358,7 +414,7 @@ async function openProgram(programId, retry = false) {
   markActive(programId);
   markLocation(item);
   closeTransientNavigation();
-  if (!retry) window.scrollTo(0, 0);
+  if (!retry) window.scrollTo({ top:0, left:0, behavior:'instant' });
   mainEl.focus({ preventScroll: true });
   mainEl.setAttribute('aria-busy', 'true');
   clear(mainEl).append(h('p', { class: 'muted program-loading', role: 'status', text: item.name + ' 불러오는 중…' }));
@@ -389,13 +445,21 @@ async function openProgram(programId, retry = false) {
       if (!isCurrent()) return;
       const viewState = viewStateStore.scope(programId, { restore: !initialQuery.toString() });
       activeViewState = viewState;
+      const restore = restorePosition(body, viewState.get('workspace.position'), request.signal);
       await module.mount({
         ...context, container: body,
         pageActions: body.closest('.program-page')?.querySelector('[data-page-actions]'),
-        initialQuery, viewState, navigate, api, toast, refreshMenus, signal:request.signal,
+        initialQuery, viewState, api:session.api, signal:request.signal,
+        navigate:(...args) => isCurrent() && navigate(...args),
+        toast:(...args) => { if (isCurrent()) toast(...args); },
+        refreshMenus:() => isCurrent() && refreshMenus(isCurrent),
         setLeaveGuard:guard=>{if(isCurrent())leaveGuard=guard;},
       });
-      if (isCurrent()) finder.remember(programId);
+      if (isCurrent()) await restore();
+      if (isCurrent()) {
+        mounted = body;
+        finder.remember(programId);
+      }
     } catch (error) {
       if (isCurrent()) showRetry(body, errorMessage(error), tryAgain);
     }
@@ -408,7 +472,16 @@ async function openProgram(programId, retry = false) {
 
 async function navigate(programId, query = '', replace = false) {
   if (!current) return;
-  if(leaveGuard && !await canLeavePage())return;
+  if (!replace && routeState?.programId === programId && !new URLSearchParams(query).size) {
+    ++leaveSequence;
+    closeTransientNavigation();
+    return;
+  }
+  if (!await canLeavePage()) return;
+  switchProgram(programId, query, replace);
+}
+
+function switchProgram(programId, query, replace) {
   if (!current.menus.some(menu => menu.programId === programId)) {
     route({ programId });
     return;
@@ -419,7 +492,8 @@ async function navigate(programId, query = '', replace = false) {
     mainEl.focus({ preventScroll: true });
     return;
   }
-  history[replace ? 'replaceState' : 'pushState']({ smoa: { ...next, accountId: current.accountId } }, '', '/');
+  const tabKey = tabs.open(programId);
+  history[replace ? 'replaceState' : 'pushState']({ smoa: { ...next, tabKey, accountId: current.accountId } }, '', '/');
   route(next);
 }
 
@@ -430,6 +504,8 @@ function route(requested) {
   window.dispatchEvent(new Event('smoa:navigation'));
   routeState = requested;
   if (current.noMenu || !current.menus.length) {
+    tabBar.hidden = true;
+    tabBar.replaceChildren();
     pageRequest?.abort();
     mainEl.removeAttribute('aria-busy');
     showMessage('warn', '사용할 수 있는 프로그램이 없습니다. 관리자에게 권한 패키지 부여를 요청해 주세요.');
@@ -443,6 +519,7 @@ function route(requested) {
     pageRequest?.abort();
     mainEl.removeAttribute('aria-busy');
     markActive(null);
+    renderTabs();
     document.getElementById('crumb-group').hidden = true;
     document.getElementById('crumb-separator').hidden = true;
     document.getElementById('crumb').textContent = '접근 제한';
@@ -450,12 +527,17 @@ function route(requested) {
     showMessage('error', '이 프로그램을 열 권한이 없거나 사용할 수 없습니다.');
     return;
   }
+  tabs.open(requested.programId);
+  renderTabs();
   openProgram(requested.programId);
 }
 
 function historyRoute() {
   const saved = history.state?.smoa;
-  return saved?.accountId === current.accountId ? saved : null;
+  if (saved?.accountId !== current.accountId) return null;
+  // Older history entries must not reopen closed tabs or replay a one-time deep link.
+  if (saved.tabKey && saved.tabKey !== tabs.find(saved.programId)?.key) return null;
+  return { programId:saved.programId, query:saved.tabKey ? '' : saved.query };
 }
 
 document.getElementById('brand-home').addEventListener('click', event => {
@@ -495,11 +577,11 @@ async function start() {
   window.addEventListener('popstate', async () => {
     if (location.hash) return;
     const target=historyRoute();
-    if (leaveGuard && !await canLeavePage()) {
-      if(current && routeState)history.pushState({smoa:{...routeState,accountId:current.accountId}},'','/');
+    if (!target || !await canLeavePage()) {
+      if(current && routeState)history.replaceState({smoa:{...routeState,tabKey:tabs.find(routeState.programId)?.key,accountId:current.accountId}},'','/');
       return;
     }
-    route(target);
+    if (target.programId !== routeState?.programId) route(target);
   });
   window.addEventListener('hashchange', () => {
     if (!location.hash) return;
@@ -514,5 +596,5 @@ async function start() {
 
 installDatePickers();
 installTableViewports();
-window.addEventListener('pagehide', () => activeViewState?.capture());
+window.addEventListener('pagehide', () => { captureView(); activeViewState?.capture(); });
 start();

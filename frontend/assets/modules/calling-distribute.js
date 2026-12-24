@@ -1,7 +1,7 @@
 import { showAssignmentText } from './calling-manpik.js';
 import { attemptFields, attemptForm } from './calling-attempt-form.js';
 import { createResultOptions, createResultSelect } from './calling-result-select.js';
-import { clear, errorMessage, h, notice, toast } from '../js/ui.js';
+import { clear, errorMessage, h, notice } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { notionColor } from './calling-notion-views.js';
 import { tablePagination } from '../js/table-viewport.js';
@@ -17,8 +17,6 @@ const STORE = 'smoa.calling-distribute.v1';
 const PAGE_SIZE = 200;
 const MAX_PAGES = 10;
 
-const load = () => { try { return JSON.parse(localStorage.getItem(STORE)) || {}; } catch { return {}; } };
-const save = patch => { try { localStorage.setItem(STORE, JSON.stringify({ ...load(), ...patch })); } catch {} };
 const btn = (text, onclick, cls = 'btn') => h('button', { type: 'button', class: cls, text, onclick });
 const params = values => new URLSearchParams(Object.entries(values).filter(([, v]) => v !== '' && v != null && v !== false));
 const label = code => `${code}차`;
@@ -32,6 +30,10 @@ function progressBar(pct, wide = false) {
 }
 
 export async function mount(ctx) {
+  const { toast } = ctx;
+  const accountKey = STORE + '.' + encodeURIComponent(ctx.me.accountId);
+  const load = () => { try { return JSON.parse(localStorage.getItem(accountKey)) || {}; } catch { return {}; } };
+  const save = patch => { try { localStorage.setItem(accountKey, JSON.stringify({ ...load(), ...patch })); } catch {} };
   if (ctx.programId !== 'callingDistribute') throw Error('내 콜링 메뉴를 다시 열어 주세요.');
   for (const href of ['/assets/css/calling-sheet.css', '/assets/css/calling-sheet-notion.css', '/assets/css/calling-distribute.css'])
     if (!document.querySelector('link[href="' + href + '"]')) document.head.append(h('link', { rel:'stylesheet', href }));
@@ -77,7 +79,6 @@ export async function mount(ctx) {
   // 노션 데이터베이스처럼: 위에 콜링자·진행률, 보기 탭(전체·미진행·완료), 기간·이름 도구, 표, 아래 페이지 번호.
   async function mineTab(host) {
     let me = load().me || null;
-    const stored = load();
     const canPreview = canRecord || opts.canExport;
     const COLUMNS = [
       ['status','상태',74,'clock'], ['round','차수',60,'sum'], ['name','대상자',138,'file'],
@@ -87,8 +88,8 @@ export async function mount(ctx) {
     ];
     if (canPreview) COLUMNS.push(['manpik','만픽 추출',108,'send']);
     const PER_PAGE = 10;
-    const from = h('input', { type: 'date', value: stored.mineFrom || koreaDay(new Date(), -6), 'aria-label': '배분일 시작' });
-    const to = h('input', { type: 'date', value: stored.mineTo || today, 'aria-label': '배분일 끝' });
+    const from = h('input', { type: 'date', value: koreaDay(new Date(), -6), 'aria-label': '배분일 시작' });
+    const to = h('input', { type: 'date', value: today, 'aria-label': '배분일 끝' });
     const name = h('input', { type: 'search', maxlength: 100, placeholder: '대상자 이름 검색', autocomplete: 'off', 'aria-label': '대상자 이름 검색' });
     // 편의 버튼: [표시, 시작(오늘 기준 며칠 전), 끝(며칠 전)]
     const firstOfMonth = today.slice(0, 8) + '01';
@@ -118,8 +119,10 @@ export async function mount(ctx) {
     const box = h('div', { class: 'cd-list-area' });
     host.append(head, tabs, tools, box);
     if (!canRecord) host.prepend(notice('warn', '이 계정은 내 콜링 쓰기 권한이 없어 조회만 할 수 있습니다.'));
-    let view = 'all';
-    let page = 1;
+    ctx.viewState?.bind('mine.filters', { from, to, name });
+    const selectedView = ctx.viewState?.get('mine.view');
+    let view = ['pending','done'].includes(selectedView) ? selectedView : 'all';
+    let page = ctx.viewState?.page?.() || 1;
     let tasks = [];
     let shown = [];
     let request = 0;
@@ -135,7 +138,6 @@ export async function mount(ctx) {
     }
     function search() {
       if (from.value && to.value && from.value > to.value) [from.value, to.value] = [to.value, from.value];
-      save({ mineFrom: from.value, mineTo: to.value });
       page = 1;
       render();
     }
@@ -188,6 +190,8 @@ export async function mount(ctx) {
       shown = named.filter(x => view === 'all' || (view === 'done') === x.task.done);
       const pages = Math.max(1, Math.ceil(shown.length / PER_PAGE));
       page = Math.min(Math.max(1, page), pages);
+      ctx.viewState?.set('mine.view', view);
+      ctx.viewState?.set('workspace.page', page);
       const kpi = (key, text, value, symbol, color) => h('button', {
         type:'button', role:'tab', class:'cd-kpi', 'aria-pressed':String(view === key), 'aria-selected':String(view === key),
         onclick:() => { view = key; page = 1; draw(); },
@@ -358,5 +362,5 @@ export async function mount(ctx) {
 
   const body = h('div', { class: 'cd-body calling-sheet-notion' });
   clear(root).append(body, editorHost);
-  mineTab(body).catch(error => body.append(notice('error', errorMessage(error))));
+  await mineTab(body).catch(error => body.append(notice('error', errorMessage(error))));
 }

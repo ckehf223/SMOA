@@ -60,7 +60,7 @@ function organization(ctx) {
   const saved = ctx.viewState?.get('business.filters');
   if (saved) {
     delete saved.use;
-    ctx.viewState.set('business.filters', { ...saved, asOf: seoulToday() });
+    ctx.viewState.set('business.filters', { ...saved, asOf: isoDate(saved.asOf) || seoulToday() });
   }
   return mountData(ctx, {
     clientKeys: ['use'],

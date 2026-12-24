@@ -126,9 +126,10 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
   const showSheetPopup = notion ? showCallingPopover : undefined;
   root.classList.add('calling-sheet-module');
   root.classList.toggle('calling-sheet-notion', notion);
-  const pinStorageKey = notion ? 'smoa.calling-sheet-notion.pin-through.v1' : PIN_STORAGE_KEY;
-  const layoutStorageKey = notion ? 'smoa.calling-sheet-notion.layout.v1' : LAYOUT_STORAGE_KEY;
-  const densityStorageKey = notion ? 'smoa.calling-sheet-notion.density.v1' : DENSITY_STORAGE_KEY;
+  const preference = ctx.programId === 'callingAssign' ? 'smoa.calling-assign' : 'smoa.calling-sheet-notion';
+  const pinStorageKey = notion ? preference + '.pin-through.v1' : PIN_STORAGE_KEY;
+  const layoutStorageKey = notion ? preference + '.layout.v1' : LAYOUT_STORAGE_KEY;
+  const densityStorageKey = notion ? preference + '.density.v1' : DENSITY_STORAGE_KEY;
   if (!document.querySelector('link[href="/assets/css/calling-sheet.css"]')) {
     document.head.append(h('link', { rel: 'stylesheet', href: '/assets/css/calling-sheet.css' }));
   }
@@ -242,7 +243,7 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
   const remembered=notion ? null : ctx.viewState?.bind('sheet-queryv3-found',controls);
   let visibleResult;
   let page = 1;
-  const pageSizeKey = notion ? 'callingSheetNotion.items' : 'callingSheet.items';
+  const pageSizeKey = ctx.programId + '.items';
   let pageSize = readTablePageSize(pageSizeKey, narrowScreen.matches ? 10 : 25);
   let request = 0;
   let listRequest;
@@ -292,7 +293,7 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
     return {...values,...headerFilters.params(),...(notion && { notion:true })};
   }
 
-  function apply({ keepScroll = true } = {}) {
+  function apply({ keepScroll = true, resume = false } = {}) {
     if (notion && !canDelete) controls.trash.checked = false;
     controls.callerEmployeeId.value = notion || activeView.key === 'mine' ? selectedMember?.id || '' : '';
     assigneePicker.setSelected(activeView.key === 'mine' ? selectedMember : null);
@@ -322,7 +323,7 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
         tab.tabIndex = selected || activeView.key === 'mine' && view === mainViews[0] ? 0 : -1;
       }
     }
-    page = 1;
+    page = resume ? ctx.viewState?.page?.() || 1 : 1;
     if (activeView.key === 'mine' && !selectedMember?.id) {
       setFilterExpanded(true);
       ++request;
@@ -332,7 +333,7 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
       clear(listHost).append(notice('info', '콜링자를 선택하면 해당 콜링 내역을 조회합니다.'));
       return;
     }
-    void load(undefined, undefined, false, keepScroll);
+    return load(undefined, undefined, false, keepScroll);
   }
 
   function activate(view) {
@@ -591,6 +592,8 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
     }
   }
   const discardChanges = button('변경 취소', discardDrafts);
+  if (!autosave) ctx.setLeaveGuard?.(() => !saving && (!drafts.size ||
+    confirmAction('저장하지 않은 콜링시트 변경을 버리고 이동할까요?')));
   function updateActions() {
     if(autosave){saveStatus.update();return;}
     saveChanges.disabled = !drafts.size || saving;
@@ -731,6 +734,7 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
         return await loadWorksheet(focusTarget, scroll, saved);
       } else {
         renderList(result, focusTarget, scroll);
+        ctx.viewState?.set('workspace.page', page);
         onWorksheet?.({ query: { ...applied }, total: Number(result.total) || 0, items: result.items || [] });
       }
       if (token === request && exportControls) exportControls.inert = false;
@@ -1713,7 +1717,8 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
     }
   });
   layoutObserver.observe(root);
-  apply();
+  ctx.signal?.addEventListener('abort', () => layoutObserver.disconnect(), { once:true });
+  await apply({ resume:true, keepScroll:false });
   if (onWorksheet) return {
     finishEdits, reload: () => load('save', gridPosition(), true),
     async openResult(summary, code, opener) {

@@ -363,5 +363,5 @@ export function attachHeaderGrid(table, key) {
     }
   });
   refresh();
-  return { refresh, suspend };
+  return { refresh, suspend, sorting };
 }

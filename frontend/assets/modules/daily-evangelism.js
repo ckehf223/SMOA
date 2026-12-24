@@ -74,6 +74,7 @@ export async function mount(ctx) {
   const views = VIEWS.filter(([key]) => key !== 'deletions' || isAdmin)
     .map(([key,label])=>[key,key==='report'&&!isAdmin?'일일 보고':label]);
   let view = views.some(([key]) => key === initialView) ? initialView : 'activities';
+  ctx.viewState?.set('daily.view', view);
   let loading = false;
   let restoreScopeRecovery=!ctx.initialQuery?.size&&Boolean(previous.date||previous.districtCode);
   let saving = false;
@@ -86,6 +87,9 @@ export async function mount(ctx) {
   const canExport = isAdmin && Boolean(ctx.permissions?.export);
   const canRegionalText = isAdmin && ctx.me?.dataScope?.type === 'ALL';
   const activityDraft = new Map();
+  let editedActivities = false;
+  ctx.setLeaveGuard?.(() => !saving && (!editedActivities || !activityDraft.size ||
+    confirmAction('저장하지 않은 구성원 활동을 버리고 이동할까요?')));
   const historicalCutoff = ({ date = scope.date, latestConfirmedDate } = {}) =>
     latestConfirmedDate && date < latestConfirmedDate ? latestConfirmedDate : null;
   const activityOptions = () => context?.activityOptions?.length
@@ -208,6 +212,7 @@ export async function mount(ctx) {
       setContext(data);
       scope = { ...next, date: data.date };
       if (!keepDraft) {
+        editedActivities = false;
         activityDraft.clear();
         if (canWrite && !data.confirmed) {
           for (const member of data.members) {
@@ -277,6 +282,7 @@ export async function mount(ctx) {
     }
 
     function updateEntry(entry) {
+      editedActivities = true;
       if (entry.current === entry.stored) activityDraft.delete(entry.member.employeeId);
       else activityDraft.set(entry.member.employeeId, entry.current);
       entry.row.dataset.edited = String(entry.current !== entry.stored);
@@ -349,6 +355,7 @@ export async function mount(ctx) {
         await preserveScrollPosition(ctx.container, async () => {
           setContext(await ctx.api.put(API + '/data/activities', { ...scope, activities }));
           activityDraft.clear();
+          editedActivities = false;
           lastSave = `전체 ${count(activities.length)}명 저장됨`;
           ctx.toast?.(lastSave, 'ok');
           saving = false;
