@@ -65,9 +65,12 @@ form.addEventListener('submit', async (event) => {
 
 async function loadOtpPolicy() {
   try {
-    const policy = await api.get('/api/auth/otp-policy');
-    if (typeof policy?.required !== 'boolean') throw new Error('Invalid OTP policy');
-    setOtpRequired(policy.required);
+    const embedded = document.body.dataset.otpRequired;
+    // 정적 페이지나 이전 서버 응답의 경우에만 기존 공개 정책 API를 조회한다.
+    const required = embedded === 'true' || embedded === 'false'
+      ? embedded === 'true' : (await api.get('/api/auth/otp-policy'))?.required;
+    if (typeof required !== 'boolean') throw new Error('Invalid OTP policy');
+    setOtpRequired(required);
     otpPolicyReady = true;
     submit.disabled = false;
   } catch {

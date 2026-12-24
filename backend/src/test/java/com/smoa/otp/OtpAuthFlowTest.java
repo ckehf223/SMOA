@@ -56,9 +56,13 @@ class OtpAuthFlowTest extends ApiTestBase {
         client().get("/api/auth/otp-policy").andExpect(status().isOk())
                 .andExpect(jsonPath("$.required").value(true))
                 .andExpect(header().string("X-Robots-Tag", "noindex, nofollow"));
-        client().get("/login.html").andExpect(status().isOk());
+        client().get("/login.html").andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .string(org.hamcrest.Matchers.containsString("data-otp-required=\"true\"")));
         client().get("/index.html").andExpect(status().isUnauthorized());
         client().perform(get("/").accept(MediaType.TEXT_HTML)).andExpect(status().isOk())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                        .string(org.hamcrest.Matchers.containsString("data-otp-required=\"true\"")))
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
                         .string(org.hamcrest.Matchers.containsString("login-form")));
 

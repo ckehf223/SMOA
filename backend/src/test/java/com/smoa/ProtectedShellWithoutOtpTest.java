@@ -20,6 +20,12 @@ class ProtectedShellWithoutOtpTest extends ApiTestBase {
         var browser = client();
         browser.get("/api/auth/otp-policy").andExpect(status().isOk())
                 .andExpect(jsonPath("$.required").value(false));
+        for (String url : new String[]{"/", "/login.html"}) {
+            browser.get(url).andExpect(status().isOk())
+                    .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+                    .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
+                            .string(org.hamcrest.Matchers.containsString("data-otp-required=\"false\"")));
+        }
         browser.perform(get("/index.html").accept(MediaType.TEXT_HTML))
                 .andExpect(redirectedUrl("/login.html"))
                 .andExpect(header().string("X-Robots-Tag", "noindex, nofollow"));

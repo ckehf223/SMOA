@@ -10,9 +10,13 @@
   <link rel="stylesheet" href="/assets/css/app.css">
   <link rel="stylesheet" href="/assets/css/password-visibility.css">
   <link rel="stylesheet" href="/assets/css/design-refresh.css">
+  <link rel="modulepreload" href="/assets/js/api.js">
+  <link rel="modulepreload" href="/assets/js/icons.js">
+  <link rel="modulepreload" href="/assets/js/password-visibility.js">
+  <script type="module" src="/assets/js/login.js" fetchpriority="high"></script>
   <script src="/assets/design/theme.js"></script>
 </head>
-<body class="login-body">
+<body class="login-body" data-otp-required="auto">
   <main class="auth">
     <section class="auth-art">
       <div class="brand"><img src="/assets/smoa.svg" class="brand-mark" alt="" width="36" height="36"><div><strong class="brand-name">SMOA</strong><div class="brand-sub" lang="en">ACTIVITY WORKSPACE</div></div></div>
@@ -38,6 +42,5 @@
       <p id="login-dev" class="badge warn" hidden>가상 자료 모드입니다. 서버를 종료하면 자료가 사라집니다.</p>
     </section>
   </main>
-  <script type="module" src="/assets/js/login.js"></script>
 </body>
 </html>
