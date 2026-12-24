@@ -18,6 +18,14 @@ class DailyHistorySqlTest {
         }
         return configuration;
     }
+    @Test void qualificationQueryLimitsBothDistrictKeysAndTheVisiblePersonIds() throws Exception {
+        var query=Map.of("regionCode","R1","districtCode","D1","storageKey","TEST","personIds",java.util.List.of(1L,2L));
+        var sql=configuration().getMappedStatement(DailyEvangelismMapper.class.getName()+".qualificationDecisions",false)
+                .getBoundSql(query).getSql().replaceAll("\\s+"," ");
+        assertThat(sql).contains("q.LIB_ID=?","s.ORG_MSTR_CODE=?","s.ORG_CODE=?","s.PERSON_ID IN",
+                "CONCAT('QAPP_',s.APPLICATION_ID)","$.finalDecision","$.automaticDecision","HAVING COUNT(*)=1")
+                .doesNotContain("$.detail","PHONE","PERSON_NAME");
+    }
     @Test void backwardStageWritesOnlyExplicitlyClearedMilestonesWithoutReplacingThePriorArrivalDateOrRemovingHistory() throws Exception {
         var query=new HashMap<String,Object>();query.put("toStage","HB");query.put("restore",false);query.put("kind","STAGE");
         query.put("preserveStage",false);query.put("preserveLifecycle",false);query.put("firstFinding",false);query.put("personId",1L);

@@ -163,6 +163,9 @@
 .daily-stage-count-drop { color:var(--error); background:var(--error-bg); }
 .daily-stage-group { padding:4px 14px 10px; }
 .daily-stage-group h4 { margin:8px 0 4px; font-size:14px; }
+@media (min-width: 601px) {
+  .daily-stage-group .qualification-tag { order: 1; }
+}
 @media(max-width:600px) {
   .daily-stage-results > summary { gap:8px; padding:11px 10px; }
   .daily-stage-group { padding-inline:10px; }

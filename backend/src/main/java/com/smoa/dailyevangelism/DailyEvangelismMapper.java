@@ -34,6 +34,8 @@ public interface DailyEvangelismMapper {
 
     List<Map<String, Object>> targets(Map<String, Object> query);
 
+    List<Map<String, Object>> qualificationDecisions(Map<String, Object> query);
+
     List<Map<String, Object>> pendingIntake(Map<String, Object> query);
 
     Map<String, Object> lockPendingIntake(Map<String, Object> query);

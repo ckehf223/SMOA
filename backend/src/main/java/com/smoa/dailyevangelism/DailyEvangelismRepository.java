@@ -41,6 +41,8 @@ interface DailyEvangelismRepository {
 
     List<Person> targets(DistrictKey district, LocalDate date);
 
+    Map<String,String> qualificationDecisions(DistrictKey district, List<Long> personIds);
+
     List<Person> pendingIntake();
 
     Person assignIntake(DistrictKey district, LocalDate date, long personId, Employee employee, String revision, AuditStamp stamp);

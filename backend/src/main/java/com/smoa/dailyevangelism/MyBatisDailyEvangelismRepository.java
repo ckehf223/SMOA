@@ -342,6 +342,20 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
     }
 
     @Override
+    public Map<String,String> qualificationDecisions(DistrictKey district, List<Long> personIds) {
+        if (personIds.isEmpty() || !mapper.intakeAvailable()) return Map.of();
+        var rows = mapper.qualificationDecisions(Map.of("storageKey",compatibilityKey,"personIds",personIds,
+                "regionCode",district.regionCode(),"districtCode",district.districtCode()));
+        var result = new HashMap<String,String>();
+        for (var row : rows) {
+            String decision = text(row,"decision");
+            if ("O".equals(decision) || "X".equals(decision) || "REVIEW".equals(decision))
+                result.put(Long.toString(number(row,"personId")),decision);
+        }
+        return Map.copyOf(result);
+    }
+
+    @Override
     public List<Person> pendingIntake() {
         if (!mapper.intakeAvailable()) return List.of();
         return mapper.pendingIntake(Map.of("intakeAvailable", true, "journalAvailable", false,"storageKey",compatibilityKey)).stream()

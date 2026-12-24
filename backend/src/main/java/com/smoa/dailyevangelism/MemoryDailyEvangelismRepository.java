@@ -22,6 +22,12 @@ import com.smoa.permission.DistrictKey;
 @Repository
 @Profile("local-memory")
 class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
+    @Override
+    public Map<String,String> qualificationDecisions(DistrictKey district, List<Long> personIds) {
+        // 로컬 가상 자료에는 여백 신청서 판별 기록이 없다.
+        return Map.of();
+    }
+
     private final Map<Long, Map<String, Object>> profiles = new java.util.HashMap<>();
 
     @Override

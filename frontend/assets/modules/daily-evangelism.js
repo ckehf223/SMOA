@@ -10,6 +10,7 @@ import { styleStatusTabs } from './status-tabs.js';
 import { activityButtons } from './daily-activity-buttons.js';
 import { cumulativeExportScope } from './daily-cumulative-export-scope.js';
 import { regionalReportText } from './daily-report-text.js';
+import { qualificationBadge } from './qualification-badge.js';
 
 const API = '/api/programs/dailyEvangelism';
 const ACTIVITY = [['1', '적극적 활동자'], ['2', '전도비 후원자'], ['3', '소극적 활동자'], ['4', '비활동자']];
@@ -530,8 +531,10 @@ export async function mount(ctx) {
     const rows = targets.filter(target => !outsideRoster(target)).map((target) => {
       const dropped = target.status === 'DROPPED';
       const changed = context.changedTargets?.includes(target.personId);
-      const requestable=canWrite&&target.stageCode==='CB'&&target.reportGroup==='NEW'&&!dropped;
-      const holdable=canWrite&&target.stageCode==='CB'&&target.reportGroup==='NEW'&&!dropped;
+      const newFinding = target.stageCode === 'CB' && target.reportGroup === 'NEW' && !dropped;
+      const decision = newFinding && context.qualificationDecisions?.[target.personId];
+      const requestable = canWrite && newFinding;
+      const holdable = canWrite && newFinding;
       const actions = canWrite || requestable ? h('div', { class: 'actions daily-report-target-actions' },
         canWrite ? action('정보 수정', () => editTarget('edit',target), 'small') : null,
         canWrite && !dropped && context.stages.some(({ code }) => code !== target.stageCode) ? action('단계 변경', () => editTarget('stage', target), 'small') : null,
@@ -541,6 +544,7 @@ export async function mount(ctx) {
       const stage = target.stageName ? badge(target.stageName, 'workflow-stage stage-tone-' +
         (Math.max(0, context.stages.findIndex(({ code }) => code === target.stageCode)) % 5)) : null;
       return [target, h('li', {}, h('div', {}, h('strong', { text: target.name }), stage,
+        decision ? qualificationBadge(decision) : null,
         changed ? badge('변경됨', 'warn') : null,
         target.introducer ? h('span', { class: 'muted', text: `인도자 ${target.introducer}` }) : null,
         target.findDate ? h('span', { class: 'muted', text: target.findDate }) : null,

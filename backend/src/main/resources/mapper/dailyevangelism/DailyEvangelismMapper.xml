@@ -218,6 +218,20 @@
          ORDER BY j.PERSON_ID,j.LOG_ID
     </select>
 
+    <!-- 신청 목록과 같은 판정 우선순위. 일보에는 원문·검토 이력 없이 판정 코드만 전달한다. -->
+    <select id="qualificationDecisions" resultType="map">
+        SELECT s.PERSON_ID AS personId,
+               MAX(COALESCE(JSON_VALUE(q.CONFIG_VALUE,'$.finalDecision'),
+                            JSON_VALUE(q.CONFIG_VALUE,'$.automaticDecision'))) AS decision
+          FROM CALLING_SHEET s
+          JOIN SYSCFG q ON q.LIB_ID=#{storageKey} AND q.CONFIG_CODE=CONCAT('QAPP_',s.APPLICATION_ID)
+         WHERE s.ORG_MSTR_CODE=#{regionCode} AND s.ORG_CODE=#{districtCode}
+           AND s.PERSON_ID IN
+           <foreach collection="personIds" item="id" open="(" separator="," close=")">#{id}</foreach>
+         GROUP BY s.PERSON_ID
+        HAVING COUNT(*)=1
+    </select>
+
     <select id="targets" resultType="map">
         SELECT <include refid="targetColumns"/>,p.MP_DATE AS manpikDate,p.CA_DATE AS findADate,p.HB_DATE AS habBDate,
                p.HA_DATE AS habADate,p.YD_DATE AS youngTtaDate,p.BS_DATE AS bokshinDate,p.SC_DATE AS cardReceivedDate,

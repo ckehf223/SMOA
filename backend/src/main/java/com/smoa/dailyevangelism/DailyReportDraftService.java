@@ -91,9 +91,15 @@ public class DailyReportDraftService {
             if (!baseline.existed() || comparison!=null && !baseline.fingerprint().equals(comparison))
                 changed.add(row.personId());
         }
+        // 임시 단계 변경까지 반영한 화면 기준으로만 조회한다. 확정본과 변경 비교에는 판정이 들어가지 않는다.
+        var newFindings = projected.targets().stream()
+                .filter(row -> "CB".equals(row.stageCode()) && "NEW".equals(row.reportGroup()) && !"DROPPED".equals(row.status()))
+                .map(row -> Long.parseLong(row.personId())).filter(id -> id > 0).distinct().toList();
+        var decisions = newFindings.isEmpty() ? Map.<String,String>of()
+                : records.qualificationDecisions(reportScope.district(),newFindings);
         return new Context(projected.date(),projected.districts(),projected.members(),projected.targets(),projected.stages(),
                 projected.pendingIntake(),projected.type1Options(),projected.activityOptions(),projected.confirmed(),projected.pendingChanges(),
-                projected.writable(),List.copyOf(changed),projected.latestConfirmedDate());
+                projected.writable(),List.copyOf(changed),projected.latestConfirmedDate(),decisions);
     }
 
     private static boolean historicalConfirmation(Context context) {
