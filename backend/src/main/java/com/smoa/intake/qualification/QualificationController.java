@@ -12,6 +12,12 @@ public class QualificationController {
  @PutMapping("/api/programs/settings/data/qualification") public QualificationService.Settings save(@RequestBody QualificationRules rules){return service.saveSettings(CurrentAccount.require(),rules);}
  @GetMapping("/api/programs/{program:yeobeakApplications|applicationReview}/items/{id}/qualification")
  public ResponseEntity<QualificationService.View> view(@PathVariable String program,@PathVariable String id){return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.view(CurrentAccount.require(),program,id));}
+ @GetMapping("/api/programs/dailyEvangelism/data/targets/{personId}/qualification")
+ public ResponseEntity<QualificationService.DailyOpinion> dailyOpinion(@PathVariable String personId,
+         @RequestParam String date,@RequestParam String regionCode,@RequestParam String districtCode) {
+     return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
+             service.dailyOpinion(CurrentAccount.require(),date,regionCode,districtCode,personId));
+ }
  @PutMapping("/api/programs/applicationReview/items/{id}/evaluate")
  public QualificationService.View evaluate(@PathVariable String id,@RequestBody QualificationService.EvaluateRequest input){return service.evaluate(CurrentAccount.require(),id,input);}
  @PutMapping("/api/programs/applicationReview/items/{id}/review")

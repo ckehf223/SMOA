@@ -15,6 +15,7 @@ import com.smoa.common.ApiException;
 import com.smoa.config.*;
 import com.smoa.crypto.ContactVault;
 import com.smoa.dailyevangelism.DailyEvangelismService;
+import com.smoa.dailyevangelism.DailyReportDraftService;
 import com.smoa.intake.*;
 import com.smoa.intake.persistence.*;
 import com.smoa.module.mapper.RecordsMapper;
@@ -32,6 +33,7 @@ class QualificationServiceTest {
     final YeobeakApplicationService apps=mock(YeobeakApplicationService.class);
     final ReferenceRepository refs=mock(ReferenceRepository.class);
     final DailyEvangelismService daily=mock(DailyEvangelismService.class);
+    final DailyReportDraftService drafts=mock(DailyReportDraftService.class);
     final YeobeakIntakeMapper intake=mock(YeobeakIntakeMapper.class);
     final ObjectMapper json=new ObjectMapper().findAndRegisterModules();
     final Map<String,String> values=new HashMap<>();
@@ -44,7 +46,7 @@ class QualificationServiceTest {
         var env=new MockEnvironment();env.setActiveProfiles("local-memory");
         vault=new ContactVault(new SmoaProperties(null,null,null,null,new SmoaProperties.Contact("")),env);
         var lib=mock(LibraryContext.class);when(lib.id()).thenReturn("SYSTEM");
-        service=new QualificationService(store,locks,lib,json,vault,new MemoryUnitOfWork(),apps,refs,daily,intake);
+        service=new QualificationService(store,locks,lib,json,vault,new MemoryUnitOfWork(),apps,refs,daily,intake,drafts);
         when(store.read(eq("SYSTEM"),anyString())).thenAnswer(c->values.get(c.getArgument(1)));
         when(store.lock(eq("SYSTEM"),anyString())).thenAnswer(c->values.get(c.getArgument(1)));
         when(store.save(eq("SYSTEM"),anyString(),anyString(),any())).thenAnswer(c->{values.put(c.getArgument(1),c.getArgument(2));return 1;});
@@ -66,6 +68,39 @@ class QualificationServiceTest {
         assertThatThrownBy(()->service.saveSettings(grant(true,DataScope.org(Set.of(DISTRICT))),QualificationRules.defaults())).isInstanceOf(ApiException.class);
         verifyNoInteractions(store,apps,locks);
     }
+    @Test void dailyOpinionUsesSavedChecksWithoutApplicationAnswersOrHistory() throws Exception {
+        var g=grant(false,DataScope.org(Set.of(DISTRICT)));
+        when(drafts.qualificationApplicationId(g,"2026-12-07","R1","D1","77")).thenReturn(ID);
+        var saved=new Result("X",31,List.of(new Check("AGE","FAIL","나이","한국나이 31세"),
+                new Check("TRAVEL","PASS","거주지","가상역 30분"),new Check("FIELD","PASS","참고","오전 가능 010-0000-1234"),
+                new Check("PRIVATE","UNKNOWN","기타","비공개 항목")),List.of(),"old",LocalDate.of(2026,12,6));
+        service.saveInitial(ID,facts(),new Assessment(true,saved),false);
+        service.review(grant(true,DataScope.org(Set.of(DISTRICT))),ID,
+                request("ASSIGN",jsonValue(values.get(KEY),Envelope.class).revision(),"R1"));
+        values.put(QualificationService.CONFIG,"invalid");
+        var result=service.dailyOpinion(g,"2026-12-07","R1","D1","77");
+        assertThat(result.decision()).isEqualTo("O");
+        assertThat(result.finalDecision()).isEqualTo("O");
+        assertThat(result.automaticDecision()).isEqualTo("X");
+        assertThat(result.referenceDate()).isEqualTo(LocalDate.of(2026,12,6));
+        assertThat(result.koreanAge()).isEqualTo(31);
+        assertThat(result.checks()).extracting(DailyCheck::code).containsExactly("AGE","TRAVEL","FIELD");
+        assertThat(json.writeValueAsString(result)).contains("한국나이 31세","가상역 30분","오전 가능")
+                .doesNotContain("010-0000-1234","비공개 항목","전화로 일정 확인","evidence","history","경영학",ID);
+    }
+
+    @Test void onlyTheSelectedReportsStoredAssessmentIsRead() {
+        var g=grant(false,DataScope.org(Set.of(DISTRICT)));
+        when(drafts.qualificationApplicationId(g,"2026-12-07","R1","D1","77")).thenReturn(ID);
+        assertThatThrownBy(()->service.dailyOpinion(g,"2026-12-07","R1","D1","77")).isInstanceOf(ApiException.class);
+        service.saveInitial(ID,facts(),service.assess(facts(),LocalDate.of(2026,12,7)),true);
+        var result=service.dailyOpinion(g,"2026-12-07","R1","D1","77");
+        assertThat(result.finalDecision()).isNull();
+        assertThat(result.decision()).isEqualTo(result.automaticDecision());
+        assertThat(result.checks()).extracting(DailyCheck::code).contains("AGE","TRAVEL","FIELD");
+        verifyNoInteractions(apps);
+    }
+
     @Test void manualOverrideLinksPersonSheetAndOneNewFindingWithTheSelectedDate() {
         var g=grant(true,DataScope.org(Set.of(DISTRICT)));
         var v=service.review(g,ID,request("ASSIGN","none","R1"));

@@ -10,7 +10,7 @@ import { styleStatusTabs } from './status-tabs.js';
 import { activityButtons } from './daily-activity-buttons.js';
 import { cumulativeExportScope } from './daily-cumulative-export-scope.js';
 import { regionalReportText } from './daily-report-text.js';
-import { qualificationBadge } from './qualification-badge.js';
+import { dailyQualificationButton } from './daily-qualification.js';
 
 const API = '/api/programs/dailyEvangelism';
 const ACTIVITY = [['1', '적극적 활동자'], ['2', '전도비 후원자'], ['3', '소극적 활동자'], ['4', '비활동자']];
@@ -544,7 +544,8 @@ export async function mount(ctx) {
       const stage = target.stageName ? badge(target.stageName, 'workflow-stage stage-tone-' +
         (Math.max(0, context.stages.findIndex(({ code }) => code === target.stageCode)) % 5)) : null;
       return [target, h('li', {}, h('div', {}, h('strong', { text: target.name }), stage,
-        decision ? qualificationBadge(decision) : null,
+        decision ? dailyQualificationButton(ctx,target,decision,
+          API + '/data/targets/' + encodeURIComponent(target.personId) + '/qualification?' + scopeQuery(scope)) : null,
         changed ? badge('변경됨', 'warn') : null,
         target.introducer ? h('span', { class: 'muted', text: `인도자 ${target.introducer}` }) : null,
         target.findDate ? h('span', { class: 'muted', text: target.findDate }) : null,

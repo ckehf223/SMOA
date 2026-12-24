@@ -6,15 +6,19 @@ import java.time.format.DateTimeFormatter;
 import java.util.*;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smoa.access.AccessGrant;
 import com.smoa.account.UnitOfWork;
 import com.smoa.audit.AuditStamp;
 import com.smoa.callingsheet.ScopeSpec;
+import com.smoa.callingsheet.PhoneMasker;
 import com.smoa.common.ApiException;
 import com.smoa.config.LibraryContext;
 import com.smoa.crypto.ContactVault;
 import com.smoa.dailyevangelism.DailyEvangelismService;
+import com.smoa.dailyevangelism.DailyReportDraftService;
 import com.smoa.intake.YeobeakApplicationService;
 import com.smoa.intake.AgeAnswer;
 import com.smoa.intake.persistence.QualificationMapper;
@@ -35,9 +39,11 @@ public class QualificationService {
     private final ObjectMapper json;private final ContactVault vault;private final UnitOfWork tx;
     private final YeobeakApplicationService applications;private final ReferenceRepository reference;
     private final DailyEvangelismService daily;private final YeobeakIntakeMapper intake;
+    private final DailyReportDraftService drafts;
     public QualificationService(QualificationMapper store,RecordsMapper locks,LibraryContext library,ObjectMapper json,
             ContactVault vault,UnitOfWork tx,YeobeakApplicationService applications,ReferenceRepository reference,
-            DailyEvangelismService daily,YeobeakIntakeMapper intake) {
+            DailyEvangelismService daily,YeobeakIntakeMapper intake,DailyReportDraftService drafts) {
+        this.drafts=drafts;
         this.store=store;this.locks=locks;this.library=library.id();this.json=json;this.vault=vault;this.tx=tx;
         this.applications=applications;this.reference=reference;this.daily=daily;this.intake=intake;
     }
@@ -94,6 +100,28 @@ public class QualificationService {
                 List.of(event(assigned?"AUTO_ASSIGN":"AUTO_EVALUATE",assigned?
                         "추천인 매칭에 따라 자동 배정 · 합자 판별은 참고용":"신청서 접수 · 참고 판별 결과 보관")),assigned?null:pending),AuditStamp.current());
     }
+    public record DailyCheck(String code,String verdict,String detail) {}
+    public record DailyOpinion(String decision,String automaticDecision,String finalDecision,LocalDate referenceDate,
+                               Integer koreanAge,List<DailyCheck> checks) {}
+    private static final Set<String> DAILY_CHECKS=Set.of("AGE","TRAVEL","TRAVEL_SOURCE","FIELD","CONFIG","DISABLED");
+
+    /** 일보에는 판별 당시의 항목별 근거만 제공하고 신청 원문·검토 이력·설정은 보내지 않는다. */
+    @Transactional(readOnly=true,isolation=Isolation.REPEATABLE_READ)
+    public DailyOpinion dailyOpinion(AccessGrant grant,String date,String region,String district,String personId) {
+        String id=drafts.qualificationApplicationId(grant,date,region,district,personId);
+        var envelope=envelope(store.read(library,key(id)));
+        if(envelope==null)throw ApiException.notFound("저장된 합자 판별 정보가 없습니다.");
+        var stored=open(id,envelope);
+        var result=stored.automatic();
+        String decision=stored.finalDecision()!=null?stored.finalDecision():result==null?null:result.decision();
+        if(!Set.of("O","X","REVIEW").contains(Objects.toString(decision,"")))throw unavailable();
+        var checks=result==null||result.checks()==null?List.<DailyCheck>of():result.checks().stream()
+                .filter(c->c!=null && c.code()!=null && DAILY_CHECKS.contains(c.code()))
+                .map(c->new DailyCheck(c.code(),c.verdict(),PhoneMasker.maskForDisplay(c.detail()))).toList();
+        return new DailyOpinion(decision,result==null?null:result.decision(),stored.finalDecision(),
+                result==null?null:result.referenceDate(),result==null?null:result.koreanAge(),checks);
+    }
+
     public View view(AccessGrant grant,String program,String id) {
         var data=applications.detail(grant,program,id);var envelope=envelope(store.read(library,key(id)));
         Stored current=envelope==null?new Stored(data.summary().findingCancelled()?"LEGACY_CANCELLED":data.summary().assigned()?"LEGACY_ASSIGNED":"UNASSESSED",null,original(data),null,List.of()):open(id,envelope);

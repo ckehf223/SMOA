@@ -73,9 +73,7 @@ public class DailyReportDraftService {
         if (blank(region) && blank(district)) return current;
         boolean historicalConfirmation=historicalConfirmation(current);
         var reportScope=new ReportScope(new DistrictKey(region,district),current.date());
-        var edits=historicalConfirmation || current.confirmed() && !grant.superAdmin()
-                ? List.<DraftEdit>of() : records.draft(reportScope.district(),current.date());
-        edits=applicableEdits(current.date(),edits);
+        var edits=visibleEdits(current,grant,reportScope.district());
         var projected=overlay(current,edits);
         var baselines=records.baselines(reportScope.district(),current.date());
         var changed=new ArrayList<String>();
@@ -93,13 +91,37 @@ public class DailyReportDraftService {
         }
         // 임시 단계 변경까지 반영한 화면 기준으로만 조회한다. 확정본과 변경 비교에는 판정이 들어가지 않는다.
         var newFindings = projected.targets().stream()
-                .filter(row -> "CB".equals(row.stageCode()) && "NEW".equals(row.reportGroup()) && !"DROPPED".equals(row.status()))
+                .filter(DailyReportDraftService::newFinding)
                 .map(row -> Long.parseLong(row.personId())).filter(id -> id > 0).distinct().toList();
         var decisions = newFindings.isEmpty() ? Map.<String,String>of()
                 : records.qualificationDecisions(reportScope.district(),newFindings);
         return new Context(projected.date(),projected.districts(),projected.members(),projected.targets(),projected.stages(),
                 projected.pendingIntake(),projected.type1Options(),projected.activityOptions(),projected.confirmed(),projected.pendingChanges(),
                 projected.writable(),List.copyOf(changed),projected.latestConfirmedDate(),decisions);
+    }
+
+    private List<DraftEdit> visibleEdits(Context current,AccessGrant grant,DistrictKey district) {
+        if (historicalConfirmation(current) || current.confirmed() && !grant.superAdmin()) return List.of();
+        return applicableEdits(current.date(),records.draft(district,current.date()));
+    }
+
+    private static boolean newFinding(Target row) {
+        return "CB".equals(row.stageCode()) && "NEW".equals(row.reportGroup()) && !"DROPPED".equals(row.status());
+    }
+
+    // 일보 조회 권한과 구역 범위를 다시 검사하고, 화면과 동일한 확정본·초안 기준으로 신청서를 찾는다.
+    public String qualificationApplicationId(AccessGrant grant,String date,String region,String district,String personId) {
+        long id = DailyEvangelismRules.id(personId);
+        DailyEvangelismRules.date(date,false);
+        if (blank(region) || blank(district)) throw ApiException.badRequest("INVALID_DISTRICT","구역을 선택해 주세요.");
+        var current = daily.context(grant,date,region,district);
+        var key = new DistrictKey(region,district);
+        var projected = overlay(current,visibleEdits(current,grant,key));
+        if (newFinding(target(projected.targets(),id))) {
+            String applicationId = records.qualificationApplicationId(key,id);
+            if (!blank(applicationId)) return applicationId;
+        }
+        throw ApiException.notFound("선택한 일보에서 신규 찾B 판별 정보를 찾을 수 없습니다.");
     }
 
     private static boolean historicalConfirmation(Context context) {

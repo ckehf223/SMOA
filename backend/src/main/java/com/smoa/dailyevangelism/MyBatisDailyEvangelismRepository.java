@@ -341,15 +341,30 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         return mapper.targets(targetQuery(district, date)).stream().map(MyBatisDailyEvangelismRepository::person).toList();
     }
 
+    private List<Map<String,Object>> qualificationRows(DistrictKey district, List<Long> personIds) {
+        if (personIds.isEmpty() || !mapper.intakeAvailable()) return List.of();
+        return mapper.qualificationDecisions(Map.of("storageKey",compatibilityKey,"personIds",personIds,
+                "regionCode",district.regionCode(),"districtCode",district.districtCode()));
+    }
+
+    private static boolean knownDecision(String decision) {
+        return "O".equals(decision) || "X".equals(decision) || "REVIEW".equals(decision);
+    }
+
+    @Override
+    public String qualificationApplicationId(DistrictKey district, long personId) {
+        var rows = qualificationRows(district,List.of(personId));
+        if (rows.size()!=1 || number(rows.getFirst(),"personId")!=personId
+                || !knownDecision(text(rows.getFirst(),"decision"))) return null;
+        return text(rows.getFirst(),"applicationId");
+    }
+
     @Override
     public Map<String,String> qualificationDecisions(DistrictKey district, List<Long> personIds) {
-        if (personIds.isEmpty() || !mapper.intakeAvailable()) return Map.of();
-        var rows = mapper.qualificationDecisions(Map.of("storageKey",compatibilityKey,"personIds",personIds,
-                "regionCode",district.regionCode(),"districtCode",district.districtCode()));
         var result = new HashMap<String,String>();
-        for (var row : rows) {
+        for (var row : qualificationRows(district,personIds)) {
             String decision = text(row,"decision");
-            if ("O".equals(decision) || "X".equals(decision) || "REVIEW".equals(decision))
+            if (knownDecision(decision))
                 result.put(Long.toString(number(row,"personId")),decision);
         }
         return Map.copyOf(result);
