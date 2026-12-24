@@ -9,6 +9,8 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import com.fasterxml.jackson.databind.JsonNode;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -48,6 +50,7 @@ public class CallingDistributeController {
     public Map<String, Object> options() {
         var grant = grant();
         var result = service.options(grant);
+        result.put("resultColors", preferences.readColors(grant));
         var results = attempts.getIfAvailable();
         result.put("canRecordAttempts", results != null && results.canWrite(grant));
         return result;
@@ -90,6 +93,11 @@ public class CallingDistributeController {
     @GetMapping("/result-options")
     public Map<String, Object> resultOptions() {
         return preferences.readOptions(grant());
+    }
+
+    @PutMapping("/result-colors")
+    public JsonNode saveColor(@RequestBody JsonNode body) {
+        return preferences.saveColor(grant(), body);
     }
 
     /** 맡은 차수의 통화 결과를 새로 저장한다. 기존 결과 수정·초기화와 행 수정은 하지 않는다. */

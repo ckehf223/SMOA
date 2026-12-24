@@ -238,6 +238,8 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
     }
     if(!fields.has(key))throw Error('표시할 수 없는 속성입니다.');
     if(key==='notes')return notes(row);
+    if(key==='callResult'&&!canEdit(row,key)&&resultOptions.colors&&display(row,key))
+      return resultOptions.colors.tag(display(row,key));
     if(!canEdit(row,key))return h('span',{class:'notion-cell-readonly'+(['callResult','sexCode','preferredPlace','consultTopic'].includes(key)&&display(row,key)
       ?' calling-notion-tag '+optionColor(opts,key,display(row,key)):''),text:display(row,key),
       title:key==='phone'&&opts.contactKeyAvailable===false?'연락처 암호화 설정을 확인한 뒤 수정할 수 있습니다.':display(row,key)});

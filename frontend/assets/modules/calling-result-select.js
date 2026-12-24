@@ -1,6 +1,7 @@
 import { clear, h, select } from '../js/ui.js';
 import { icon } from '../js/icons.js';
 import { notionColor } from './calling-notion-views.js';
+import { createResultColors } from './calling-result-colors.js';
 import { showCallingPopover } from './calling-popover.js';
 
 const BASE = '/api/programs/callingSheetNotion/notion/result-options';
@@ -9,10 +10,13 @@ const unique = values => [...new Set((Array.isArray(values) ? values : []).map(n
 let nextId = 0;
 
 // 기존 결과는 현재값과 필터에서만 보인다. 새 선택지는 공통코드 관리(CA02)에서만 변경한다.
-export async function createResultOptions({ api, codes, base = BASE }) {
-  const options = unique(codes ?? (await api.get(base)).options);
+export async function createResultOptions({ api, codes, base = BASE, colors, root, host, signal }) {
+  const response = codes == null ? await api.get(base) : null;
+  const options = unique(codes ?? response.options);
   if (!options.length) throw Error('콜링 결과 공통코드를 불러오지 못했습니다. 다시 조회해 주세요.');
-  return { list: () => [...options], codesOnly: true, writable: false };
+  const shared = colors ?? response?.resultColors;
+  return { list: () => [...options], codesOnly: true, writable: false,
+    colors:shared ? createResultColors({api,base,colors:shared,options,root,host,signal}) : null };
 }
 
 export function fixedResultSelect(store, value = '', label = '콜링 결과', required = false) {
@@ -32,6 +36,7 @@ export function createResultSelect({ root, store, value = '', label = '콜링 �
   disabled = false, gridCell = false, onChange = () => {}, colorOf = notionColor,
   searchPlaceholder = '옵션 검색' }) {
   let current = normalize(value), dialog;
+  const tag = text => store.colors?.tag(text) || h('span', { class:'calling-notion-tag ' + colorOf(text), text });
   const listId = 'calling-result-options-' + ++nextId;
   // A native select keeps required validation and existing form/input hooks intact.
   const native = h('select', { class: 'calling-result-native-value', required, disabled, tabindex: -1,
@@ -49,7 +54,7 @@ export function createResultSelect({ root, store, value = '', label = '콜링 �
     button.setAttribute('aria-invalid', String(required && !current));
     button.setAttribute('aria-label', label + (current ? ' · ' + current : ' · 선택 안 됨'));
     clear(button);
-    if (current) button.append(h('span', { class: 'calling-notion-tag ' + colorOf(current), text: current }));
+    if (current) button.append(tag(current));
     if (!gridCell) button.append(icon('down'));
   }
   const element = h('span', { class: 'calling-result-control' + (gridCell ? ' calling-result-grid-control' : '') }, native, button);
@@ -90,7 +95,7 @@ export function createResultSelect({ root, store, value = '', label = '콜링 �
         const option = h('button', { type: 'button', role: 'option', tabindex: -1,
           class: 'calling-result-option', 'aria-selected': String(current === text),
           onclick: () => pick(text) },
-        h('span', { class: 'calling-notion-tag ' + colorOf(text), text }), current === text ? icon('check') : null);
+        tag(text), current === text ? icon('check') : null);
         option.addEventListener('keydown', event => {
           const entries = buttons(), index = entries.indexOf(option);
           if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -99,7 +104,12 @@ export function createResultSelect({ root, store, value = '', label = '콜링 �
             event.preventDefault(); entries[event.key === 'Home' ? 0 : entries.length - 1]?.focus();
           }
         });
-        list.append(option);
+        if (store.colors) {
+          const change = h('button',{ type:'button',class:'calling-result-more',text:'⋯',
+            'aria-label':text+' 색상 변경',title:'색상 변경','aria-haspopup':'dialog',
+            onclick:event=>store.colors.open(event.currentTarget,text) });
+          list.append(h('div',{class:'calling-result-pair'},option,change));
+        } else list.append(option);
       }
       feedback.textContent = filtered.length ? '' : '일치하는 옵션이 없습니다.';
     }

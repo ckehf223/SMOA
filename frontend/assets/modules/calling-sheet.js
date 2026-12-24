@@ -8,7 +8,8 @@ import { createColumnFilters } from './calling-sheet-filters.js';
 import { openMemberPicker, useMemberPickerStyles } from './member-picker.js';
 import { createCallingMobile } from './calling-sheet-mobile.js';
 import { ROUND_CODES, roundDone } from './calling-distribute-model.js';
-import { appendManagementColumn, createNotionState, loadNotionViewLibrary, moveManagementLast, notionColumnsFor, notionViews, notionColor, withSheetManagement } from './calling-notion-views.js';
+import { rowMenuButton, duplicateValues } from './calling-row-menu.js';
+import { migrateRowMenuLayout, appendManagementColumn, createNotionState, loadNotionViewLibrary, moveManagementLast, notionColumnsFor, notionViews, notionColor, withSheetManagement } from './calling-notion-views.js';
 import { createNotionToolbar } from './calling-notion-toolbar.js';
 import { createResultOptions, createResultSelect, fixedResultSelect } from './calling-result-select.js';
 import { showCallingPopover } from './calling-popover.js';
@@ -77,7 +78,8 @@ function choice(values, empty, current = '') {
 function sheetTable(columns, rows, emptyText, sortKeys, applied, sort, headerFilters) {
   const head = h('thead', {}, h('tr', {}, columns.map(({ key, label, width, pixels, action }) => {
     const active = applied.sort === key && key;
-    const header = h('th', { scope: 'col', 'data-grid-column-key': key, tabindex: action ? 0 : null,
+    const header = h('th', { scope: 'col', 'data-grid-column-key': key, tabindex: action && key!=='rowMenu' ? 0 : null,
+      'aria-label':key==='rowMenu' ? '행 메뉴' : null,
       'data-width': width, 'data-calling-target': key === 'targetName' ? '' : null, 'data-grid-no-sort': action,
       'aria-sort': active ? (applied.dir === 'desc' ? 'descending' : 'ascending') : null },
       h('div', { class:'calling-sheet-column-head' },
@@ -132,7 +134,8 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
   }
   root.append(notice('info', '콜링시트 설정을 불러오는 중입니다.'));
   const [opts,calendar,viewLibrary] = initialSettings ?? await loadSheetSettings(ctx, notion);
-  const resultOptions = await createResultOptions({api:ctx.api,codes:opts.resultCodes,base:BASE+'/notion/result-options'});
+  const resultOptions = await createResultOptions({api:ctx.api,codes:opts.resultCodes,base:BASE+'/notion/result-options',
+    colors:notion ? opts.resultColors : null,root,signal:ctx.signal});
   const resultControl = (value, label, required = false, gridCell = false) => notion
     ? createResultSelect({root,store:resultOptions,value,label,required,gridCell})
     : fixedResultSelect(resultOptions,value,label,required);
@@ -892,6 +895,22 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
       text: label, 'aria-label': row.targetName + ' 콜링시트 ' + label,
       onclick: event => void changeDeletion(row, event.currentTarget, inDetail) });
   }
+  function rowActions(row) {
+    return rowMenuButton(root, row, {
+      edit:trigger=>{ editorTrigger=trigger; showNotionDetails(row); },
+      duplicate:register ? async trigger=>{
+        if (autosave?.pending && !await finishEdits()) return;
+        if (!trigger.isConnected || drafts.has(row.id)) {
+          ctx.toast('수정 내용을 저장한 뒤 복제해 주세요.','warn');
+          return;
+        }
+        editorTrigger=trigger;
+        showNewSheet(duplicateValues(row,opts,resultOptions.list()));
+      } : null,
+      trash:trigger=>changeDeletion(row,trigger),
+    });
+  }
+  const rowMenu = [{key:'rowMenu', label:'', width:'row-menu', pixels:44, action:true, render:rowActions}];
   const management = canDelete ? [{ key: 'management', label: '관리',
     width: 'manage', pixels: 76, action: true, render: row => deletionButton(row) }] : [];
 
@@ -1048,16 +1067,16 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
       showPopup: showSheetPopup, narrowScreen,
       getDraft: row => drafts.get(row.id), draftCount: () => drafts.size, isSaving: () => saving, getQuery: () => applied,
       isFresh: () => worksheetFresh, refresh: () => load('save', gridPosition()),
-      notion,saveStatus,getDisplayRow:row=>notionEditors?.displayRow(row)||row,
+      notion,saveStatus,resultColors:resultOptions.colors,getDisplayRow:row=>notionEditors?.displayRow(row)||row,
       renderField: (key, row) => notion?notionEditors.render(row,key):primary.find(column => column.key === key).render(row), renderAssignment: roundAssignmentCell,
       renderManualResult: notion ? manualResult.render : null,
-      rowAction: sheetTrash ? deletionButton : null,
+      rowAction: sheetTrash ? rowActions : null,
       attempts, saveRow: row => persist(row.id), removeRow: canDelete ? (row, trigger) => changeDeletion(row, trigger) : null });
     mobileWorkspace.setRows(result.items);
-    // 관리 열은 저장된 보기의 속성 목록과 분리해 숨김 설정과 무관하게 표시한다.
+    // 행 메뉴는 보기 속성에 저장하지 않는다.
     const pickable = selection && !applied.trash;
     const columns = sheetTrash && !summary
-      ? withSheetManagement(activeView, visibleColumns, management, narrowScreen.matches && !pickable) : visibleColumns;
+      ? withSheetManagement(activeView, visibleColumns, rowMenu, narrowScreen.matches && !pickable) : visibleColumns;
     const grid = summary ? mobileWorkspace.list(result.items, emptyText) : sheetTable(columns, result.items, emptyText, opts.sortKeys, applied, key => {
       const dir = applied.sort === key && applied.dir === 'asc' ? 'desc' : 'asc';
       controls.sort.value = key;
@@ -1079,20 +1098,23 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
     if (!summary && sheetTrash) {
       const previousKey = pickable ? grid.dataset.tableKey
         : grid.dataset.tableKey + (narrowScreen.matches ? '-trash-mobile' : '-trash-actions');
-      grid.dataset.tableKey = previousKey + (pickable ? '-manage' : '-last');
+      const lastKey = previousKey + (pickable ? '-manage' : '-last');
+      grid.dataset.tableKey = lastKey + '-row-menu';
+      grid.querySelector('table').dataset.gridPinFirst = '1';
       const storageKey = 'smoa.grid.columns.' + grid.dataset.tableKey;
       try {
         if (!localStorage.getItem(storageKey)) {
-          const previous = JSON.parse(localStorage.getItem('smoa.grid.columns.' + previousKey));
-          const moved = pickable ? appendManagementColumn(previous, visibleColumns.length + 1)
-            : moveManagementLast(previous, columns.length);
+          const read = key => JSON.parse(localStorage.getItem('smoa.grid.columns.' + key));
+          const prior = read(lastKey) || (pickable ? appendManagementColumn(read(previousKey),visibleColumns.length+1)
+            : moveManagementLast(read(previousKey),columns.length));
+          const moved = migrateRowMenuLayout(prior, columns.length + Number(Boolean(pickable)));
           if (moved) localStorage.setItem(storageKey, JSON.stringify(moved));
         }
       } catch { /* 저장소가 막혀 있어도 표는 기본 너비로 표시한다. */ }
     }
     grid.id = ctx.programId + '-sheet-rows';
     const pinControl = summary ? null : pinSettings(grid.querySelector('table'),
-      pickable ? [{ key: 'pick', label: '선택' }, ...columns] : columns);
+      pickable ? [...(sheetTrash ? rowMenu : []), { key: 'pick', label: '선택' }, ...columns.filter(c=>c.key!=='rowMenu')] : columns);
     const layoutControl = h('div', { class:'calling-sheet-layout-settings', role:'group', 'aria-label':'목록 표시 방식' },
       ...[['summary','목록'],['table','전체 표']].map(([value,label]) => {
         const control = button(label, () => {
@@ -1123,7 +1145,7 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
     if (!mobile && exportResults) actions.append(exportControls);
     if (notion) {
       notionToolbar.showList(result.total, layoutControl, sizeControl, densityControl ? field('표 크기', densityControl) : null,
-        pinControl, mobile || !ctx.pageActions ? exportControls : null);
+        pinControl, resultOptions.colors?.settingsButton(), mobile || !ctx.pageActions ? exportControls : null);
       if (register) register.hidden = Boolean(applied.trash);
     }
     clear(listHost).append(h('section', { class: 'panel calling-sheet-results', 'aria-label': '콜링시트 결과' },
@@ -1170,17 +1192,19 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
       if (rows.length) grid.prepend(h('label', { class: 'calling-work-pick-all' }, all, ' 이 페이지 모두 선택'));
     } else {
       const table = grid.querySelector('table');
-      table.querySelector('thead tr')?.prepend(h('th', { scope: 'col', class: 'calling-sheet-pick-cell',
+      const addPick = (tr,cell) => sheetTrash ? tr.cells[0].after(cell) : tr.prepend(cell);
+      addPick(table.querySelector('thead tr'),h('th', { scope: 'col', class: 'calling-sheet-pick-cell',
         'data-grid-column-key': 'pick', 'aria-label': '선택', 'data-grid-no-sort': 'true' }, all));
       for (const tr of table.querySelectorAll('tbody tr')) {
         const row = byId.get(tr.dataset.sheetRowId);
-        if (row) tr.prepend(h('td', { class: 'calling-sheet-pick-cell' }, box(row)));
+        if (row) addPick(tr,h('td', { class: 'calling-sheet-pick-cell' }, box(row)));
         else tr.cells[0].colSpan++; // 빈 목록의 안내 문구가 선택 칸까지 덮어야 열 순서에 제약이 없다.
       }
     }
     syncAll();
   }
   function pinSettings(table, columns) {
+    columns = columns.filter(column=>column.key!=='rowMenu');
     const labels = new Map(columns.map(column => [column.key, column.label]));
     if (pinThrough && !labels.has(pinThrough)) pinThrough = notion ? '' : 'callResult';
     let selecting = false, layout;
@@ -1230,7 +1254,7 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
       layout = event.detail;
       // Install after the common grid has prepared its normal sort/filter controls.
       for (const cell of table.tHead.querySelectorAll('th[data-grid-column-key]')) {
-        if (choices.has(cell)) continue;
+        if (choices.has(cell) || cell.dataset.gridColumnKey==='rowMenu') continue;
         const key = cell.dataset.gridColumnKey;
         const choice = button(labels.get(key), event => {
           event.stopPropagation();
@@ -1244,7 +1268,7 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
       updateStatus();
     });
     function moveColumn() {
-      const cells = [...table.tHead.rows[0].cells];
+      const cells = [...table.tHead.rows[0].cells].filter(cell=>cell.dataset.gridColumnKey!=='rowMenu');
       const name = cell => labels.get(cell.dataset.gridColumnKey);
       const source = select(cells.map((cell,i) => [i, name(cell)]), 0);
       const destination = select([], '');
@@ -1423,7 +1447,7 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
     openEditor(title, form);
   }
 
-  function showNewSheet() {
+  function showNewSheet(copy = null) {
     const name = input('text', { maxlength: 100, required: true });
     const status = notion ? h('span',{class:'notion-cell-readonly calling-notion-tag '+notionColor('0차'),text:'0차',
       title:'담당자를 배정하면 자동으로 변경됩니다.'}) : statusSelect();
@@ -1445,7 +1469,24 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
       class: 'notion-cell-textarea', oninput: event => { event.target.title = event.target.value; } })
       : input('text', { maxlength: 1000 });
     const notes = notesInput();
-    assignmentForm('콜링시트 신규 등록', [
+    if (copy) {
+      name.value=copy.targetName;
+      district.value=copy.districtCode ? pair(copy.regionCode,copy.districtCode) : '';
+      phone.value=copy.phone || '';
+      introducer.value=copy.introducerName;
+      found.value=copy.foundDate;
+      age.value=copy.ageText;
+      residence.value=copy.residence;
+      topic.value=copy.consultTopic || '';
+      sex.value=copy.sexCode || '';
+      place.value=copy.preferredPlace || '';
+      result.value=copy.callResult || '';
+      confirmed.value=copy.manpikConfirmedAt.slice(0,10);
+      info.value=copy.manpikInfo;
+      notes.value=copy.notes;
+    }
+    assignmentForm(copy ? '콜링시트 복제' : '콜링시트 신규 등록', [
+      ...(copy ? [notice('info','저장하면 새 시트가 생성됩니다. 신청 연결과 배정, 통화 이력은 복제하지 않습니다.')] : []),
       field('대상자명', name), field('구역', district), field('콜링 상태', status),
       ...(result ? [field('콜링 결과', result.element)] : []),
       field('연락처', phone, opts.contactKeyAvailable ? '' : '암호화 키를 사용할 수 없습니다.'),

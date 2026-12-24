@@ -70,12 +70,24 @@ function layout(view) {
   return widths;
 }
 
-// 기본 휴대폰 표의 이름 위치와 사용자가 정한 속성 순서를 유지하고 관리 열은 끝에 둔다.
+// 점 여섯 개 버튼은 항상 맨 앞에 두고 휴대폰의 이름 위치와 저장한 속성 순서는 유지한다.
 export function withSheetManagement(view, columns, management, narrow) {
   if (!management.length) return columns;
   const name = columns.find(column => column.key === 'targetName');
-  if (!narrow || view.columnLayout?.length || !name) return [...columns, ...management];
-  return [name, ...columns.filter(column => column !== name), ...management];
+  if (!narrow || view.columnLayout?.length || !name) return [...management, ...columns];
+  return [...management, name, ...columns.filter(column => column !== name)];
+}
+
+// 맨 끝의 관리 열을 제외하고 첫 칸을 비운다. 선택 칸도 다른 속성과 같이 한 칸 이동한다.
+export function migrateRowMenuLayout(saved, count) {
+  const order = saved?.order;
+  if (!Array.isArray(order) || order.length !== count || new Set(order).size !== count
+      || !order.every(i => Number.isInteger(i) && i >= 0 && i < count)) return null;
+  const move = entries => Object.fromEntries(Object.entries(entries || {})
+    .filter(([i])=>Number.isInteger(Number(i)) && i >= 0 && i < count-1)
+    .map(([i,width])=>[Number(i)+1, width]));
+  return {order:[0, ...order.filter(i=>i !== count-1).map(i=>i+1)],
+    widths:move(saved.widths), adjustments:move(saved.adjustments)};
 }
 
 // 배분 표는 맨 앞 선택 칸을 포함한 기존 순서와 너비를 유지하고, 맨 뒤에 관리 열을 하나 더 둔다.

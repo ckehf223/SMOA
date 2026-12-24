@@ -18,6 +18,45 @@ class CallingNotionPreferencesApiTest extends ApiTestBase {
     @Autowired private MemoryNotionPreferenceRepository preferences;
     @BeforeEach void clearPreferences(){preferences.clear();}
 
+    @Test void sharedColorsAreEditableByMenuReadersAndIndependentOfCodesViewsAndRows() throws Exception {
+        var reader=loggedIn(createAccount(createPackage("시트 색상",perms("callingSheetNotion",ro()),org("R1","D1"))));
+        var assign=loggedIn(createAccount(createPackage("배분 색상",perms("callingAssign",ro()),org("R2","D1"))));
+        var mine=loggedIn(createAccount(createPackage("내 색상",perms("callingDistribute",ro()),org("R2","D1"))));
+        String sheet="/api/programs/callingSheetNotion", team="/api/programs/callingAssign", personal="/api/programs/callingDistribute";
+        var blue=Map.of("value","부재","previous","default","color","blue");
+        reader.get(sheet+"/options").andExpect(status().isOk()).andExpect(jsonPath("$.resultColors").isEmpty());
+        reader.put(BASE+"/result-colors",blue).andExpect(status().isOk()).andExpect(jsonPath("$.부재").value("blue"));
+        assign.get(team+"/options").andExpect(status().isOk()).andExpect(jsonPath("$.resultColors.부재").value("blue"));
+        assign.put(team+"/notion/result-colors",Map.of("value","거절","previous","default","color","brown"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.부재").value("blue"));
+        mine.get(personal+"/options").andExpect(status().isOk()).andExpect(jsonPath("$.resultColors.거절").value("brown"));
+        mine.put(personal+"/result-colors",Map.of("value","부재","previous","default","color","pink")).andExpect(status().isConflict());
+        mine.put(personal+"/result-colors",Map.of("value","부재","previous","blue","color","default"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.부재").doesNotExist()).andExpect(jsonPath("$.거절").value("brown"));
+        reader.get(BASE+"/result-options").andExpect(jsonPath("$.resultColors.거절").value("brown"))
+                .andExpect(jsonPath("$.options[0]").value("부재")).andExpect(jsonPath("$.writable").value(false));
+        reader.put(BASE+"/views",blue).andExpect(status().isForbidden());
+        reader.put(BASE+"/result-options",blue).andExpect(status().isForbidden());
+        reader.put(sheet+"/items/1",blue).andExpect(status().isForbidden());
+        reader.put(team+"/notion/result-colors",blue).andExpect(status().isForbidden());
+        mine.put(BASE+"/result-colors",blue).andExpect(status().isForbidden());
+        var anonymous = client();
+        anonymous.put(BASE+"/result-colors",blue).andExpect(status().isForbidden());
+        anonymous.refreshCsrf();
+        anonymous.put(BASE+"/result-colors",blue).andExpect(status().isUnauthorized());
+    }
+
+    @Test void colorsOnlyAcceptKnownResultLabelsAndPaletteTokens() throws Exception {
+        var user=loggedInAdmin();
+        for(var invalid:List.of(Map.of("value","없는 결과","previous","default","color","red"),
+                Map.of("value","거절","previous","default","color","#000000"),
+                Map.of("value","부재","previous","default","color","green","views","bad"),
+                Map.of("value","부재","color","green"))) {
+            user.put(BASE+"/result-colors",invalid).andExpect(status().isBadRequest());
+        }
+        user.get(BASE+"/result-options").andExpect(jsonPath("$.resultColors").isEmpty());
+    }
+
     @Test void viewsAndOptionsAreSharedAcrossAccountsWithoutChangingBusinessRows() throws Exception {
         var writer=loggedIn(createAccount(createPackage("공용 편집",perms("callingSheetNotion",full()),org("R1","D1"))));
         var reader=loggedIn(createAccount(createPackage("공용 조회",perms("callingSheetNotion",ro()),org("R2","D1"))));

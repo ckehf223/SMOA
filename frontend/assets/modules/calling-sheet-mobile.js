@@ -7,7 +7,7 @@ const button = (text, onclick, className = 'btn') => h('button', { type: 'button
 /** A short work list and one person workspace share the worksheet's draft map. */
 export function createCallingMobile({ root, opts, rounds, districtName, getDraft, draftCount, isSaving, showPopup, narrowScreen,
   getQuery, isFresh, refresh, renderField, renderAssignment, renderManualResult, attempts, saveRow, removeRow,
-  notion=false,saveStatus,getDisplayRow=row=>row,rowAction }) {
+  notion=false,saveStatus,resultColors,getDisplayRow=row=>row,rowAction }) {
   let rows = [], dialog, currentId, selectedRound, body, footer, heading, position, previous, next, close;
   const state = row => {
     const value=callingRowState(row,getDraft(row),rounds);
@@ -24,7 +24,7 @@ export function createCallingMobile({ root, opts, rounds, districtName, getDraft
       h('span', { class: 'calling-work-status', text: value.dirty && !notion ? '미저장' : value.status === 'NEW' ? '신규' : value.status || '신규' })),
     h('div', { class: 'calling-work-row-meta', text: [districtName(shown), shown.introducerName || '인도자 미지정'].join(' · ') }),
     h('div', { class: 'calling-work-row-bottom' },
-      h('span', { class: value.result ? 'calling-work-result' : 'muted', text: value.result || '아직 콜링 결과가 없습니다.' }),
+      resultColors?.tag(value.result) || h('span', { class: value.result ? 'calling-work-result' : 'muted', text: value.result || '아직 콜링 결과가 없습니다.' }),
       h('small', { class: 'muted', text: latest?.date ? latest.date.slice(5).replace('-', '.') : row.foundDate ? '찾기 ' + row.foundDate.slice(5).replace('-', '.') : '' }),
       h('span', { class: 'calling-work-open', text: opts.canWrite && !row.deleted ? '기록' : '보기' }), icon('chevron')));
   }
@@ -156,7 +156,7 @@ export function createCallingMobile({ root, opts, rounds, districtName, getDraft
         recordButton.disabled = !opts.canRecordAttempts || row.deleted || !assigned?.callerName;
         const parts = [field('담당자', renderAssignment(row, option)),
           h('div', { class: 'calling-work-last' }, h('small', { class: 'muted', text: '선택한 차수의 결과' }),
-            h('strong', { text: stored?.result || '아직 입력하지 않았습니다.' }),
+            resultColors?.tag(stored?.result) || h('strong', { text: stored?.result || '아직 입력하지 않았습니다.' }),
             stored?.notes ? h('p', { text: stored.notes }) : null,
             stored?.date ? h('small', { class: 'muted', text: [stored.date, stored.caller].filter(Boolean).join(' · ') }) : null),
           writable && opts.canRecordAttempts ? recordButton : null,

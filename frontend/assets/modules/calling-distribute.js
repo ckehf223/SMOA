@@ -46,7 +46,9 @@ export async function mount(ctx) {
       ? '내 콜링 메뉴 권한이 필요합니다.' : errorMessage(error)));
     return;
   }
-  const resultOptions = await createResultOptions({ api:ctx.api, codes:opts.resultCodes, base:SHEET+'/result-options' });
+  const resultOptions = await createResultOptions({ api:ctx.api, codes:opts.resultCodes, base:SHEET+'/result-options',
+    colors:opts.resultColors,root,host:editorHost,signal:ctx.signal });
+  const resultTag = value => resultOptions.colors?.tag(value) || tag(value);
   const districtNames = new Map((opts.districts || []).map(d => [`${d.regionCode}|${d.districtCode}`, d.name]));
   const districtName = row => districtNames.get(`${row.regionCode}|${row.districtCode}`) || '구역 미지정';
   const canRecord = opts.canRecordAttempts === true;
@@ -103,6 +105,7 @@ export async function mount(ctx) {
       h('div', { class: 'cd-range', role: 'group', 'aria-label': '배분일' }, h('span', { class: 'cd-tool-label', text: '배분일' }), from, h('span', { class: 'cd-range-dash', text: '–' }), to),
       h('label', { class: 'cd-name-search' }, icon('search'), name),
       quickBar,
+      h('div',{class:'cd-result-tools'},resultOptions.colors?.settingsButton(),
       h('button', { type: 'button', class: 'btn small cd-message-btn', onclick: () => {
         if (!me) return toast('콜링자를 먼저 골라 주세요.', 'error');
         const { id, name: callerName } = me;
@@ -111,7 +114,7 @@ export async function mount(ctx) {
           const entries = rows.map(row => ({ ...row, district: districtName(row) }));
           return entries.length ? callingMessage({ callerName, withResults: true, entries }) : '';
         });
-      } }, icon('copy'), '문자 복사'));
+      } }, icon('copy'), '문자 복사')));
     const box = h('div', { class: 'cd-list-area' });
     host.append(head, tabs, tools, box);
     if (!canRecord) host.prepend(notice('warn', '이 계정은 내 콜링 쓰기 권한이 없어 조회만 할 수 있습니다.'));
@@ -214,8 +217,8 @@ export async function mount(ctx) {
             h('th', { scope:'row', class:'cd-c-name' }, h('button', { type:'button', class:'cd-name',
               'aria-label': `${x.row.targetName} ${label(x.task.roundCode)} ${canCorrect(x) ? "결과 수정" : x.task.done ? "결과 보기" : "결과 입력"}`,
               onclick:e => { e.stopPropagation(); openTask(index); } }, icon('file'), x.row.targetName || '(이름 없음)')),
-            h('td', { class:'cd-c-result', hidden:hiddenResult === 'result' }, tag(x.task.result?.result)),
-            h('td', { class:'cd-c-previous', hidden:hiddenResult === 'previous' }, tag(previousResult(x.row, x.task))),
+            h('td', { class:'cd-c-result', hidden:hiddenResult === 'result' }, resultTag(x.task.result?.result)),
+            h('td', { class:'cd-c-previous', hidden:hiddenResult === 'previous' }, resultTag(previousResult(x.row, x.task))),
             h('td', { class:'cd-c-result-notes', text:x.task.result?.notes || '', title:x.task.result?.notes || '' }),
             h('td', { class: 'cd-c-age', text: x.row.ageText || '' }),
             h('td', { class: 'cd-c-residence', text: x.row.residence || '' }),
@@ -267,11 +270,11 @@ export async function mount(ctx) {
         h('dl', { class: 'cd-info' }, [['구역', districtName(row)], ['연락처', row.phone || (row.phoneLast4 ? `끝 ${row.phoneLast4}` : '')], ['인도자', row.introducerName], ['찾기일', row.foundDate], ['나이', row.ageText], ['거주지', row.residence],
           ['선호 장소', tag(row.preferredPlace?.trim()) || '—'],
           ['컨설팅 주제', tag(row.consultTopic?.trim()) || (row.topicUnavailable ? '신청 원문 확인 불가' : '—')],
-          ['비고', row.applicationRemarks], ['특이사항', row.notes], ['이전 결과', tag(previousResult(row, x.task))]]
+          ['비고', row.applicationRemarks], ['특이사항', row.notes], ['이전 결과', resultTag(previousResult(row, x.task))]]
           .filter(([, v]) => v).flatMap(([k, v]) => [h('dt', { text: k }), h('dd', {}, v)])),
         history.length ? h('details', { class: 'cd-history' }, h('summary', { text: `이전 통화 ${history.length}건` }),
           h('ul', {}, history.map(r => h('li', {},
-            h('span', { class:'cd-history-meta' }, tag(r.roundLabel), tag(r.result),
+            h('span', { class:'cd-history-meta' }, tag(r.roundLabel), resultTag(r.result),
               [r.date, r.time, r.caller].filter(Boolean).join(' · ')),
             r.details?.meetingDate || r.details?.meetingTime
               ? h('div', { text:['만남', r.details.meetingDate, r.details.meetingTime].filter(Boolean).join(' ') }) : null,

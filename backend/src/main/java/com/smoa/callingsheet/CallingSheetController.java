@@ -58,19 +58,23 @@ public class CallingSheetController {
     private final CallingSheetService service;
     private final CallingSheetXlsx xlsx;
     private final ReferenceRepository reference;
+    private final CallingNotionPreferencesService preferences;
     private final HttpServletRequest request;
 
     public CallingSheetController(CallingSheetService service, CallingSheetXlsx xlsx, ReferenceRepository reference,
-            HttpServletRequest request) {
+            HttpServletRequest request, CallingNotionPreferencesService preferences) {
         this.service = service;
         this.xlsx = xlsx;
         this.reference = reference;
+        this.preferences = preferences;
         this.request = request;
     }
 
     @GetMapping("/options")
     public Map<String, Object> options() {
-        var result = service.options(grant());
+        var access = grant();
+        var result = service.options(access);
+        if (CallingSheetAccess.notion(access)) result.put("resultColors", preferences.readColors(access));
         var preview = roundPreview.getIfAvailable();
         if (preview != null) {
             result.put("roundResultsEnabled", true);

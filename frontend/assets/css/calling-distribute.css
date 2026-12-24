@@ -221,6 +221,8 @@
 .calling-distribute .cd-tool-label { font-size:13px; color:var(--muted); white-space:nowrap; margin-right:2px; }
 .calling-distribute .cd-range-dash { color:var(--cn-faint); }
 .calling-distribute .cd-tools .cd-range { min-width:0; }
+.calling-distribute .cd-result-tools { display:flex; align-items:center; gap:5px; }
+.calling-distribute .cd-result-tools .result-color-settings { min-height:34px; padding:5px 8px; white-space:nowrap; }
 .calling-distribute .cd-tools .cd-range .smoa-date-control {
   inline-size:140px; min-block-size:34px; border-color:var(--notion-control-line);
   grid-template-columns:minmax(0,1fr) 29px;

@@ -24,6 +24,8 @@ import com.smoa.program.ProgramAction;
 @Service
 public class CallingNotionPreferencesService {
     static final String VIEWS = "CALLING_NOTION_VIEWS_V1";
+    static final String RESULT_COLORS = "CALLING_RESULT_COLORS_V1";
+    private static final Set<String> COLORS = Set.of("gray","brown","orange","yellow","green","blue","purple","pink","red");
     private static final ObjectMapper JSON = new ObjectMapper();
     // Display layout only. Filter and sort keys remain validated by their own allow-lists.
     private static final Set<String> LAYOUT_KEYS = Set.of("callStatus","foundDate","callResult","history","targetName","phone",
@@ -43,7 +45,47 @@ public class CallingNotionPreferencesService {
     public Map<String,Object> readOptions(AccessGrant grant) {
         require(grant,false);
         var values = CallingResultCodes.options(reference);
-        return Map.of("revision",revision(JSON.valueToTree(values).toString()),"options",values,"writable",false);
+        return Map.of("revision",revision(JSON.valueToTree(values).toString()),"options",values,"writable",false,
+                "resultColors",readColors(grant));
+    }
+
+    public ObjectNode readColors(AccessGrant grant) {
+        require(grant,false);
+        String raw = repository.read(RESULT_COLORS);
+        if (raw == null) return JSON.createObjectNode();
+        try {
+            if (JSON.readTree(raw) instanceof ObjectNode colors) {
+                var values = colors.elements();
+                while (values.hasNext()) if (!COLORS.contains(values.next().asText())) throw invalid();
+                return colors;
+            }
+        } catch (JsonProcessingException error) {
+            throw invalid();
+        }
+        throw invalid();
+    }
+
+    /** 조회 가능한 사용자는 공용 표시 색상만 바꿀 수 있다. 다른 결과의 동시 변경은 보존한다. */
+    public ObjectNode saveColor(AccessGrant grant, JsonNode body) {
+        require(grant,false);
+        only(body,Set.of("value","color","previous"));
+        String value = text(body.get("value"),100,false);
+        String color = text(body.get("color"),10,false);
+        String previous = text(body.get("previous"),10,false);
+        if (!CallingResultCodes.options(reference).contains(value)
+                || !("default".equals(color) || COLORS.contains(color))
+                || !("default".equals(previous) || COLORS.contains(previous))) throw invalid();
+        return repository.serialized(() -> {
+            var colors = readColors(grant);
+            String current = colors.path(value).asText("default");
+            if (current.equals(color)) return colors;
+            if (!current.equals(previous)) throw ApiException.conflict("RESULT_COLOR_CONFLICT",
+                    "다른 사용자가 이 결과의 색상을 변경했습니다. 최신 색상을 확인하고 다시 선택해 주세요.");
+            if ("default".equals(color)) colors.remove(value);
+            else colors.put(value,color);
+            repository.save(RESULT_COLORS,colors.toString(),AuditStamp.current());
+            return colors;
+        });
     }
     public Map<String,Object> saveViews(AccessGrant grant,JsonNode body) { return save(grant,VIEWS,"views",body); }
     public Map<String,Object> saveOptions(AccessGrant grant,JsonNode body) {

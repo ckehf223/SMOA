@@ -33,6 +33,11 @@ public class ProgramAuthorizationManagers {
     private static final Set<String> EXPORT_METHODS = Set.of("GET", "HEAD", "POST");
     private static final Set<String> READ_ONLY_POSTS = Set.of(
             PROGRAM_API_PREFIX + "daily/workbook/context", PROGRAM_API_PREFIX + "daily/workbook/inspect");
+    // 공유 색상은 메뉴 조회자 모두 설정할 수 있다. 행·공통코드·공용 보기 쓰기 권한은 그대로 둔다.
+    private static final Set<String> RESULT_COLOR_PATHS = Set.of(
+            PROGRAM_API_PREFIX + "callingSheetNotion/notion/result-colors",
+            PROGRAM_API_PREFIX + "callingAssign/notion/result-colors",
+            PROGRAM_API_PREFIX + "callingDistribute/result-colors");
 
     private static final AuthorizationDecision DENY = new AuthorizationDecision(false);
 
@@ -49,6 +54,7 @@ public class ProgramAuthorizationManagers {
         ProgramAction action = exportPath ? (EXPORT_METHODS.contains(method) ? ProgramAction.EXPORT : null)
                 : READ_METHODS.contains(method) ? (writeHelper(request, segments) ? ProgramAction.WRITE : ProgramAction.READ)
                 : "POST".equals(method) && READ_ONLY_POSTS.contains(path) ? ProgramAction.READ
+                : "PUT".equals(method) && RESULT_COLOR_PATHS.contains(path) ? ProgramAction.READ
                 : WRITE_METHODS.contains(method) ? ProgramAction.WRITE : null;
         return action == null ? null : new ProgramRequest(segments[0], action);
     }

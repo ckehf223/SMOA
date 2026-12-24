@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { appendManagementColumn, createNotionState, moveManagementLast, notionColumnsFor, notionViews, notionColor, withSheetManagement } from '../frontend/assets/modules/calling-notion-views.js';
+import { migrateRowMenuLayout, appendManagementColumn, createNotionState, moveManagementLast, notionColumnsFor, notionViews, notionColor, withSheetManagement } from '../frontend/assets/modules/calling-notion-views.js';
 import { createColumnFilters } from '../frontend/assets/modules/calling-sheet-filters.js';
 
 const districts = Array.from({ length: 10 }, (_, i) => ['R1\u001fD' + (i + 1), (i + 1) + '구역']);
 const views = notionViews(districts);
-test('콜링시트 삭제·복구는 PC와 휴대폰 표 맨 끝에 표시하며 저장한 속성 순서를 유지한다', () => {
+test('콜링시트 행 메뉴는 PC와 휴대폰 표 맨 앞에 표시하며 저장한 속성 순서를 유지한다', () => {
   const original = [{key:'callStatus'}, {key:'foundDate'}, {key:'targetName'}];
-  const action = {key:'management'};
+  const action = {key:'rowMenu'};
   const custom = {columnLayout:original.map(column => column.key)};
-  assert.deepEqual(withSheetManagement({}, original, [action], true), [original[2],original[0],original[1],action]);
-  assert.deepEqual(withSheetManagement({}, original, [action], false), [...original,action]);
-  assert.deepEqual(withSheetManagement(custom, original, [action], true), [...original,action]);
+  assert.deepEqual(withSheetManagement({}, original, [action], true), [action,original[2],original[0],original[1]]);
+  assert.deepEqual(withSheetManagement({}, original, [action], false), [action,...original]);
+  assert.deepEqual(withSheetManagement(custom, original, [action], true), [action,...original]);
   assert.deepEqual(withSheetManagement({}, original, [], true), original);
   assert.deepEqual(original.map(column => column.key), custom.columnLayout);
 });
@@ -31,6 +31,12 @@ test('관리 열을 마지막으로 옮겨도 기존 표의 속성별 너비와 
   assert.equal(moveManagementLast(saved,6),null);
   assert.equal(moveManagementLast(null,7),null);
   assert.equal(moveManagementLast({order:[0,1,1]},3),null);
+});
+test('기존 관리 열의 너비를 버리고 각 속성과 배분 선택 칸의 순서와 너비를 유지한다',()=>{
+  assert.deepEqual(migrateRowMenuLayout({order:[0,2,1,3],widths:{0:49,1:150,3:76},adjustments:{2:12}},4),
+    {order:[0,1,3,2],widths:{1:49,2:150},adjustments:{3:12}});
+  assert.equal(migrateRowMenuLayout({order:[1,1]},2),null);
+  assert.equal(migrateRowMenuLayout(null,2),null);
 });
 const find = label => views.find(view => view.label === label);
 function matches(label, row) {

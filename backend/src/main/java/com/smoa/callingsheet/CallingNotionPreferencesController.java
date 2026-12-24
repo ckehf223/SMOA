@@ -24,6 +24,7 @@ public class CallingNotionPreferencesController {
     @GetMapping("/views") public Map<String,Object> views() { return service.readViews(grant()); }
     @PutMapping("/views") public Map<String,Object> saveViews(@RequestBody JsonNode body) { return service.saveViews(grant(),body); }
     @GetMapping("/result-options") public Map<String,Object> options() { return service.readOptions(grant()); }
+    @PutMapping("/result-colors") public JsonNode saveColor(@RequestBody JsonNode body) { return service.saveColor(grant(),body); }
     @PutMapping("/result-options") public Map<String,Object> saveOptions(@RequestBody JsonNode body) { return service.saveOptions(grant(),body); }
 
     private AccessGrant grant() {
