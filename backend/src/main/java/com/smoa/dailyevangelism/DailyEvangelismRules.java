@@ -13,7 +13,7 @@ final class DailyEvangelismRules {
     static final String PROGRAM = "dailyEvangelism";
     static final List<String> STATUS_NAMES = List.of("적극적 활동자", "전도비 후원자", "소극적 활동자", "비활동자");
     static final List<Stage> STAGES = List.of(new Stage("CB", "찾B"), new Stage("MP", "만픽"), new Stage("CA", "찾A"),
-            new Stage("HB", "합B"), new Stage("HA", "합A"), new Stage("YD", "영따"), new Stage("BB", "복B"),
+            new Stage("HB", "합B"), new Stage("HA", "합A"), new Stage("YD", "영따"), new Stage("BC", "복C"), new Stage("BB", "복B"),
             new Stage("BA", "복A"), new Stage("SC", "신카접수"), new Stage("SD", "센터등록"));
     static final List<Stage> TYPE1 = List.of(new Stage("GC", "개척"), new Stage("JI", "지인"), new Stage("ETC", "기타"));
     private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
@@ -112,8 +112,8 @@ final class DailyEvangelismRules {
 
     static String stageTeacher(String teacher, String stage, List<Stage> stages) {
         if (teacher == null) return null; // Missing fields preserve the current teacher.
-        if (blank(stage) || !(List.of("CA","HB","HA","YD","BB","BA","BS","SC","SD").contains(normalized(stage))
-                || List.of("찾A","합B","합A","육따","영따","따기","복B","복A","복음방","복신",
+        if (blank(stage) || !(List.of("CA","HB","HA","YD","BC","BB","BA","BS","SC","SD").contains(normalized(stage))
+                || List.of("찾A","합B","합A","육따","영따","따기","복C","복B","복A","복음방","복신",
                     "신카접수","수강신청서","수신서","센터등록").stream().map(DailyEvangelismRules::normalized)
                     .toList().contains(normalized(displayStage(stage,stages)))))
             throw ApiException.badRequest("INVALID_TEACHER_STAGE","교사명은 찾A 이상 단계변경에서 입력해 주세요.");

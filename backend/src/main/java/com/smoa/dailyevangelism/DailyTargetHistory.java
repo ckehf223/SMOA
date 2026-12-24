@@ -12,20 +12,20 @@ import com.smoa.dailyevangelism.DailyEvangelismData.Person;
 /** Reconstructs a target until its first effective dropout. Later work requires a new person ID. */
 final class DailyTargetHistory {
     static final List<String> DATE_FIELDS = List.of("findDate","manpikDate","findADate","habBDate","habADate","youngTtaDate","bokshinDate","cardReceivedDate","centerRegisteredDate");
-    private static final List<String> STAGES = List.of("CB","MP","CA","HB","HA","YD","BS","SC","SD");
+    private static final List<String> STAGE_ORDER = DailyEvangelismRules.STAGES.stream().map(DailyEvangelismData.Stage::code).toList();
+    private static final List<String> MILESTONE_STAGES = List.of("CB","MP","CA","HB","HA","YD","BS","SC","SD");
     private record Event(LocalDate date, String kind, String from, String to, String reason) {}
 
     static int stageRank(String stage) {
         String value=java.util.Objects.toString(stage,"").replaceAll("\\s+","").toUpperCase(java.util.Locale.ROOT);
-        String canonical=switch(value) {
+        return STAGE_ORDER.indexOf(switch(value) {
             case "찾B" -> "CB"; case "만픽" -> "MP"; case "찾A" -> "CA"; case "합B" -> "HB";
             case "합A","합A(육따)","육따" -> "HA"; case "영따","따기" -> "YD";
-            case "BA","복A" -> "BA";
-            case "BB","BC","BD","복B","복C","복D","복음방","복신" -> "BS";
+            case "복C" -> "BC"; case "복A" -> "BA";
+            case "BS","BD","복B","복D","복음방","복신" -> "BB";
             case "신카접수","신커접수","신가접수","신카","수강신청서","수신서" -> "SC";
             case "센터등록" -> "SD"; default -> value;
-        };
-        return switch(canonical) {case "BA"->7;case "SC"->8;case "SD"->9;default->STAGES.indexOf(canonical);};
+        });
     }
 
     static boolean backward(Change change) {
@@ -34,8 +34,12 @@ final class DailyTargetHistory {
     }
 
     static String milestoneField(String stage) {
-        return switch(stageRank(stage)) {case 0->"findDate";case 1->"manpikDate";case 2->"findADate";case 3->"habBDate";
-            case 4->"habADate";case 5->"youngTtaDate";case 6,7->"bokshinDate";case 8->"cardReceivedDate";case 9->"centerRegisteredDate";default->null;};
+        int rank=stageRank(stage);
+        if(rank<0)return null;
+        String code=STAGE_ORDER.get(rank);
+        if("BC".equals(code) || "BB".equals(code) || "BA".equals(code))return "bokshinDate";
+        int index=MILESTONE_STAGES.indexOf(code);
+        return index<0 ? null : DATE_FIELDS.get(index);
     }
 
     private static LocalDate milestoneDate(Map<String,?> fields,String field) {
@@ -53,12 +57,15 @@ final class DailyTargetHistory {
         String field=milestoneField(change.toStage());
         if(field==null)return change;
         boolean authoritative=fields.containsKey(field) || "1".equals(java.util.Objects.toString(fields.get("authoritativeStageDates"),""));
-        // BB and BA share BS_DATE. That column keeps BB's first arrival, while a later BA journal is still real.
-        if(authoritative && stageRank(change.toStage())==7) {
+        // The first BC/BB/BA arrival owns BS_DATE. A later promotion has its own journal date.
+        int rank=stageRank(change.toStage());
+        boolean promotion=rank==STAGE_ORDER.indexOf("BA") || rank==STAGE_ORDER.indexOf("BB")
+                && stageRank(change.fromStage())==STAGE_ORDER.indexOf("BC");
+        if(authoritative && promotion) {
             var first=milestoneDate(fields,field);
             boolean currentKnown=fields.containsKey("canonicalStage") || fields.containsKey("stageCode");
             Object current=fields.containsKey("canonicalStage")?fields.get("canonicalStage"):fields.get("stageCode");
-            return first!=null && !first.isAfter(change.date()) && (!currentKnown || stageRank(java.util.Objects.toString(current,""))>=7) ? change : null;
+            return first!=null && !first.isAfter(change.date()) && (!currentKnown || stageRank(java.util.Objects.toString(current,""))>=rank) ? change : null;
         }
         return !authoritative || change.date().equals(milestoneDate(fields,field)) ? change : null;
     }
@@ -95,7 +102,7 @@ final class DailyTargetHistory {
         var events = new ArrayList<Event>();
         for (int i=0;i<DATE_FIELDS.size();i++) {
             LocalDate date = i == 0 ? person.findDate() : DailyEvangelismRules.storedDate(fields.get(DATE_FIELDS.get(i)));
-            if (date != null) events.add(new Event(date,"STAGE",null,STAGES.get(i),null));
+            if (date != null) events.add(new Event(date,"STAGE",null,MILESTONE_STAGES.get(i),null));
         }
         for (Change e : journal) {
             var effective=effectiveChange(e,canonicalFields);

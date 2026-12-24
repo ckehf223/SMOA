@@ -208,9 +208,9 @@ class ApplicationResubmissionServiceTest {
         assertThat(inserted.getFirst()).containsEntry("stageCode","SC").containsEntry("cardReceivedDate",dbDate).containsEntry("failDate",dbDate);
         verify(store).insertDrop(argThat(row->row.get("personId").toString().equals(result.personId())&&row.get("dropReason").equals("가상 탈락 사유")));
     }
-    @Test void bothProductionBokStageCodesSetTheSharedMilestoneDate(){
-        when(reference.displayCodes("JD01")).thenReturn(Map.of("CB","찾B","BB","복B","BA","복A"));
-        for(String stage:List.of("BB","BA")){
+    @Test void allProductionBokStageCodesSetTheSharedMilestoneDate(){
+        when(reference.displayCodes("JD01")).thenReturn(Map.of("CB","찾B","BC","복C","BB","복B","BA","복A"));
+        for(String stage:List.of("BC","BB","BA")){
             var input=new Request(UUID.randomUUID().toString(),service.view(grant(true),ID).revision(),today.toString(),"R1","D1","88","재상신",Map.of("stageCode",stage));
             service.resubmit(grant(true),ID,input);
             assertThat(inserted.getLast()).containsEntry("stageCode",stage).containsEntry("bokshinDate",today.toString().replace("-",""));

@@ -23,7 +23,8 @@ final class ConvertedCumulative {
     static void apply(Table finding, Table teacher, DistrictOption district, DailySheets.Data report,
             boolean newWorkbook, boolean fromClean,List<String> warnings) {
         var ordered = report.rows().stream().sorted(Comparator.comparing((Entry row)->dropped(row,fromClean))
-                .thenComparingInt(row -> STAGES.indexOf(stage(row)))).toList();
+                .thenComparingInt(row -> STAGES.indexOf(DailyEvangelismWorkbook.milestoneStage(stage(row))))
+                .thenComparingInt(row -> DailyTargetHistory.stageRank(stage(row)))).toList();
         for (Entry entry : ordered) {
             String warning = applyTarget(finding,teacher,district,report.date(),entry,newWorkbook,fromClean);
             if (warning != null) warnings.add(district.name()+" "+safe(entry.get("대상자"))+" · "+warning);
@@ -42,7 +43,8 @@ final class ConvertedCumulative {
     }
 
     private static String applyTarget(Table finding, Table teacher, DistrictOption district, LocalDate day, Entry e, boolean newWorkbook, boolean fromClean) {
-        String stage=stage(e);
+        String actualStage=stage(e);
+        String stage=DailyEvangelismWorkbook.milestoneStage(actualStage);
         int level=STAGES.indexOf(stage);
         if (level<0) return "누적에 반영할 단계를 확인해 주세요.";
         if (e.get("대상자").isBlank() || e.get("인도자").isBlank()) return "대상자와 인도자를 확인해 주세요.";
@@ -67,7 +69,7 @@ final class ConvertedCumulative {
                 return "기존 탈락일·사유와 수식 또는 이후 단계 날짜를 확인해 주세요.";
             if (row==null) {
                 row=append(table,district,e,null,null);
-                table.put(row,"현재단계",stage);
+                table.put(row,"현재단계",actualStage);
                 table.put(row,"찾B",found);
             }
             table.close(row,dropDate,e.get("탈락사유"));
@@ -87,7 +89,7 @@ final class ConvertedCumulative {
             return "기존 대상자의 연락처 또는 찾B 날짜가 다릅니다. 연결을 확인해 주세요.";
         Row target=fresh || active.isEmpty() ? null : active.getFirst();
         boolean sameBokshin=target!=null && "복음방".equals(stage)
-                && "복음방".equals(DailyEvangelismWorkbook.canonicalStage(table.text(target,"현재단계")));
+                && "복음방".equals(DailyEvangelismWorkbook.milestoneStage(table.text(target,"현재단계")));
         LocalDate detail=date(e.detailDate());
         if (detail==null && level==1) detail=date(e.get("만픽"));
         LocalDate milestone=fresh ? found : explicitStageDate!=null ? explicitStageDate : day;
@@ -144,11 +146,14 @@ final class ConvertedCumulative {
             LocalDate recorded=date(value);
             if(recorded!=null && !recorded.isAfter(milestone)) table.putIfBlank(target,step,recorded);
         }
-        int priorLevel=STAGES.indexOf(table.text(target,"현재단계"));
+        int priorLevel=STAGES.indexOf(DailyEvangelismWorkbook.milestoneStage(table.text(target,"현재단계")));
         for (int i=level+1;i<STAGES.size();i++) if (table.readDate(target,STAGES.get(i),day)!=null) priorLevel=i;
-        if (priorLevel<=level) table.put(target,"현재단계",stage);
+        String priorStage=DailyEvangelismWorkbook.canonicalStage(table.text(target,"현재단계"));
+        boolean advance=priorLevel<=level && !(sameBokshin && !"복음방".equals(priorStage)
+                && ("복음방".equals(actualStage) || StageRollback.backward(priorStage,actualStage)));
+        if (advance) table.put(target,"현재단계",actualStage);
         if (!sameBokshin) table.put(target,stage,milestone);
-        if(priorLevel<=level && !table.hasLaterMilestone(target,milestone))
+        if(advance && !table.hasLaterMilestone(target,milestone))
             DailyEvangelismWorkbook.fillTeacher(table,target,e.values(),stage);
         if (source!=null) finding.close(source,milestone,"상신");
         return null;

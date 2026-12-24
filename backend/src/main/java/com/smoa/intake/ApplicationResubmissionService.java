@@ -104,7 +104,7 @@ public class ApplicationResubmissionService {
         var configured=codeOptions("JD01").stream().filter(e->!"NEW".equals(e.get("code"))).toList();
         return configured.isEmpty()?List.of(Map.of("code","CB","name","찾B"),Map.of("code","MP","name","만픽"),
                 Map.of("code","CA","name","찾A"),Map.of("code","HB","name","합B"),Map.of("code","HA","name","합A"),
-                Map.of("code","YD","name","영따"),Map.of("code","BB","name","복B"),Map.of("code","BA","name","복A"),
+                Map.of("code","YD","name","영따"),Map.of("code","BC","name","복C"),Map.of("code","BB","name","복B"),Map.of("code","BA","name","복A"),
                 Map.of("code","SC","name","신카접수"),Map.of("code","SD","name","센터등록")):configured;
     }
     private Map<String,String> initialForm(Material source){
@@ -265,8 +265,8 @@ public class ApplicationResubmissionService {
         if(entered.containsKey("age"))row.put("age",safe(entered.get("age")));
         row.put("stageCode",entered.getOrDefault("stageCode","CB"));
         row.put("findDate",entered.getOrDefault("findDate",selected.toString()).replace("-",""));
-        var stageMilestones=Map.of("MP","manpikDate","CA","findADate","HB","habBDate","HA","habADate","YD","youngTtaDate",
-                "BS","bokshinDate","BB","bokshinDate","BA","bokshinDate","SC","cardReceivedDate","SD","centerRegisteredDate");
+        var stageMilestones=Map.ofEntries(Map.entry("MP","manpikDate"),Map.entry("CA","findADate"),Map.entry("HB","habBDate"),Map.entry("HA","habADate"),Map.entry("YD","youngTtaDate"),
+                Map.entry("BS","bokshinDate"),Map.entry("BC","bokshinDate"),Map.entry("BB","bokshinDate"),Map.entry("BA","bokshinDate"),Map.entry("SC","cardReceivedDate"),Map.entry("SD","centerRegisteredDate"));
         for(String key:stageMilestones.values()) row.put(key,entered.getOrDefault(key,"").isBlank()?null:entered.get(key).replace("-",""));
         String milestone=stageMilestones.get(row.get("stageCode"));if(milestone!=null&&row.get(milestone)==null)row.put(milestone,row.get("date"));
         row.put("failDate",entered.getOrDefault("failDate","").isBlank()?null:entered.get("failDate").replace("-",""));

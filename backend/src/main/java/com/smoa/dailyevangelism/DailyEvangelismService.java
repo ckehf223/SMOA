@@ -233,7 +233,7 @@ public class DailyEvangelismService {
                         });
                 for (var event:changes) {
                     if (!event.personId().equals(id) || !List.of("NEW","STAGE").contains(event.action()) || event.toStage()==null) continue;
-                    String label=DailyEvangelismWorkbook.canonicalStage(DailyEvangelismRules.displayStage(event.toStage()));
+                    String label=DailyEvangelismWorkbook.milestoneStage(DailyEvangelismRules.displayStage(event.toStage()));
                     if (meta.containsKey(label) && meta.get(label).isBlank()) meta.put(label,event.date().toString());
                 }
                 }

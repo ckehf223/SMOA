@@ -77,6 +77,21 @@ class ConvertedCumulativeTest {
         }
     }
 
+    @Test void gospelCThenBThenAKeepsTheFirstSharedMilestoneInCumulativeWorkbook() throws Exception {
+        var found=DAY.minusDays(4);
+        var first=DAY.minusDays(2);
+        var changes=List.of(new Change(first,"123","가상 복음방","NEW",null,"BC",null,"가상활동자","",found,"",""),
+                new Change(first.plusDays(1),"123","가상 복음방","STAGE","BC","BB",null,"가상활동자","",found,"",""),
+                new Change(DAY,"123","가상 복음방","STAGE","BB","BA",null,"가상활동자","",found,"",""));
+        var groups=List.of(new DailyEvangelismWorkbook.Input(DISTRICT,List.of(),changes,Map.of()));
+        try(var book=open(DailyEvangelismWorkbook.create(groups))) {
+            var teacher=book.getSheet("교사DB");
+            assertThat(cell(teacher,1,"현재단계").getStringCellValue()).isEqualTo("복A");
+            assertThat(cell(teacher,1,"복음방").getLocalDateTimeCellValue().toLocalDate()).isEqualTo(first);
+            assertThat(teacher.getLastRowNum()).isOne();
+        }
+    }
+
     @Test void conflictingReasonsAndFormulaCellsArePreservedWithoutPartialDrop() throws Exception {
         var fresh=entry("찾기","가상보호","찾B",Map.of("찾B",DAY.toString()));
         var closing=input(drop("가상보호","찾B",REASON));

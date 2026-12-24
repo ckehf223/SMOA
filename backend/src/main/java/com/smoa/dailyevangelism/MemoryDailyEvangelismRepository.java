@@ -299,6 +299,9 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
                 input.employee().className(), input.stageCode(), input.findDate(), null, null,
                 "MANUAL", "1", input.type1(), input.type2());
         people.put(id, new StoredPerson(input.district(), row));
+        if ("bokshinDate".equals(DailyTargetHistory.milestoneField(row.stageCode()))) {
+            profiles.computeIfAbsent(id,ignored->new java.util.HashMap<>()).put("bokshinDate",DailyEvangelismRules.databaseDate(input.date()));
+        }
         changes.add(new StoredChange(input.district(), new Change(input.date(), Long.toString(id), row.name(),
                 "NEW", null, row.stageCode(), null, row.employeeName(), row.className(), row.findDate(),
                 row.type1(), row.type2())));

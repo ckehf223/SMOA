@@ -23,8 +23,8 @@ const difference = (value) => value > 0 ? '+' + count(value) : count(value);
 // Keep these destinations in the stage editor, outside the daily roster and its totals.
 const submissionOnly = (code, name) => ['SC', 'SD'].includes(code)
   || ['신카접수', '수강신청서', '수신서', '센터등록'].includes((name || '').replace(/\s/g, ''));
-const teacherStage = stage => ['CA','HB','HA','YD','BB','BA','BS','SC','SD'].includes(stage?.code)
-  || ['찾A','합B','합A','육따','영따','따기','복B','복A','복음방','복신','신카접수','수강신청서','수신서','센터등록']
+const teacherStage = stage => ['CA','HB','HA','YD','BC','BB','BA','BS','SC','SD'].includes(stage?.code)
+  || ['찾A','합B','합A','육따','영따','따기','복C','복B','복A','복음방','복신','신카접수','수강신청서','수신서','센터등록']
     .map(value => value.toUpperCase()).includes((stage?.name || '').replace(/\s/g,'').toUpperCase());
 
 function heading(title, ...content) {

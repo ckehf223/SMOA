@@ -8,22 +8,16 @@ import com.smoa.common.ApiException;
 
 /** An earlier stage keeps its original arrival; only open later milestones may be cleared. */
 final class StageRollback {
-    static final Map<String,Integer> DATES = Map.of("manpikDate",1,"findADate",2,"habBDate",3,
-            "habADate",4,"youngTtaDate",5,"bokshinDate",6,"cardReceivedDate",8,"centerRegisteredDate",9);
+    static final Map<String,Integer> DATES = Map.of("manpikDate",rank("MP"),"findADate",rank("CA"),
+            "habBDate",rank("HB"),"habADate",rank("HA"),"youngTtaDate",rank("YD"),"bokshinDate",rank("BC"),
+            "cardReceivedDate",rank("SC"),"centerRegisteredDate",rank("SD"));
     static int rank(String raw) {
-        return switch (java.util.Objects.toString(raw,"").replaceAll("\\s+","").toUpperCase(java.util.Locale.ROOT)) {
-            case "CB","찾B" -> 0; case "MP","만픽" -> 1; case "CA","찾A" -> 2;
-            case "HB","합B" -> 3; case "HA","합A","합A(육따)","육따" -> 4;
-            case "YD","영따","따기" -> 5; case "BB","BS","복B","복신","복음방" -> 6;
-            case "BA","복A" -> 7; case "SC","신카접수","수강신청서","수신서" -> 8;
-            case "SD","센터등록" -> 9; default -> -1;
-        };
+        return DailyTargetHistory.stageRank(raw);
     }
     static boolean backward(String from,String to) { return rank(from)>=0 && rank(to)>=0 && rank(to)<rank(from); }
     static LocalDate arrival(String stage,Map<String,?> fields) {
-        String key=switch(rank(stage)) {case 0->"findDate";case 1->"manpikDate";case 2->"findADate";
-            case 3->"habBDate";case 4->"habADate";case 5->"youngTtaDate";case 6,7->"bokshinDate";
-            case 8->"cardReceivedDate";case 9->"centerRegisteredDate";default->"";};
+        String key=DailyTargetHistory.milestoneField(stage);
+        if(key==null)return null;
         return DailyEvangelismRules.storedDate(java.util.Objects.toString(fields.get(key),"").replace("-",""));
     }
     static Map<String,String> cleared(String from,String to,Map<String,?> fields,LocalDate day,Consumer<LocalDate> editable) {

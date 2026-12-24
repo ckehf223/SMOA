@@ -47,6 +47,44 @@ class DailyBokshinCumulativeTest {
             }
         }
     }
+    @Test void outOfOrderWorkbookUsesCForTheFirstDateAndAForTheLatestStage()throws Exception {
+        var rows=List.of("복A","복B","복C").stream().map(stage ->
+                new com.smoa.imports.DailySheets.Entry("업데이트",2,"가상지역","가상구역",
+                        Map.of("대상자","가상 대상","인도자","가상 인도자","단계",stage,
+                            "복신",("복C".equals(stage)?FIRST:DAY).toString(),"찾B",FIRST.minusDays(3).toString()))).toList();
+        var input=new DailyEvangelismWorkbook.Input(DISTRICT,List.of(),new com.smoa.imports.DailySheets.Data(DAY,rows),true);
+        var result=DailyEvangelismWorkbook.create(List.of(input));
+        try(var book=new XSSFWorkbook(new ByteArrayInputStream(result))) {
+            assertThat(dateCell(book).getLocalDateTimeCellValue().toLocalDate()).isEqualTo(FIRST);
+            var sheet=book.getSheet("교사DB");
+            assertThat(sheet.getLastRowNum()).isOne();
+            assertThat(currentStage(sheet)).isEqualTo("복A");
+        }
+    }
+    private static String currentStage(org.apache.poi.ss.usermodel.Sheet sheet) {
+        for(var cell:sheet.getRow(0)) if("현재단계".equals(cell.toString()))
+            return sheet.getRow(1).getCell(cell.getColumnIndex()).toString();
+        throw new AssertionError("현재단계 열 없음");
+    }
+    @Test void convertedCThenBRetainsFirstDateAndReplayingCOmitsRegression()throws Exception {
+        for(boolean clean:List.of(false,true)) {
+            byte[] result=base("BC");
+            for(String next:List.of("복B","복C","복음방")) {
+                var entry=new com.smoa.imports.DailySheets.Entry("업데이트",2,"가상지역","가상구역",
+                        Map.of("대상자","가상 대상","인도자","가상 인도자","단계",next,"복신",DAY.toString(),
+                            "찾B",FIRST.minusDays(3).toString()));
+                var input=new DailyEvangelismWorkbook.Input(DISTRICT,List.of(),new com.smoa.imports.DailySheets.Data(DAY,List.of(entry)),clean);
+                result=DailyEvangelismWorkbook.apply(new ByteArrayInputStream(result),"",List.of(input));
+                try(var book=new XSSFWorkbook(new ByteArrayInputStream(result))) {
+                    assertThat(dateCell(book).getLocalDateTimeCellValue().toLocalDate()).isEqualTo(FIRST);
+                    var sheet=book.getSheet("교사DB");
+                    assertThat(currentStage(sheet)).isEqualTo("복B");
+                    assertThat(sheet.getLastRowNum()).isOne();
+                    assertThat(book.getSheet("SMOA 반영 확인")).isNull();
+                }
+            }
+        }
+    }
     @Test void internalMovementNeverInventsAnArrivalDateForABlankCell()throws Exception {
         byte[] empty;
         try(var book=new XSSFWorkbook(new ByteArrayInputStream(base("BB")));var out=new ByteArrayOutputStream()) {

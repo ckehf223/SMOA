@@ -275,6 +275,12 @@ class MapperSqlContractTest {
         parameters.put("journalAvailable", true);
         assertThat(sql(namespace + "lockTarget", parameters)).contains("CALLING_SHEET", "FOR UPDATE");
         assertThat(sql(namespace + "listHistoricalChanges", parameters)).contains("DAILY_EVANGELISM_TARGET_LOG");
+        for (String stage : List.of("BC", "BB", "BA")) {
+            parameters.put("toStage", stage);
+            assertThat(sql(namespace + "insertTarget", parameters)).contains("BS_DATE").doesNotContain("BC_DATE");
+            assertThat(sql(namespace + "updateTarget", parameters)).contains("BS_DATE = COALESCE").doesNotContain("BC_DATE");
+        }
+        assertThat(sql(namespace + "listHistoricalChanges", parameters)).contains("l.TO_STAGE IN ('BC','BB','BA')");
     }
 
     @Test

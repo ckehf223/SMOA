@@ -139,7 +139,7 @@ export async function mountDailyWorkbooks(ctx) {
     invalidate();const serial=generation;
     busy=true;syncSubmit();
     try {
-      const {reports,warnings}=parse(sourceText(),Number(year.value),{slashLayouts:settings.layouts()});
+      const {reports,warnings}=parse(sourceText(),Number(year.value),{slashLayouts:settings.layouts(),preserveGospelStages:true});
       if(!reports.length)throw Error(warnings[0] || '구역 제목과 보고일이 있는 원문을 입력하세요.');
       if(new Set(reports.map(r=>r.date)).size!==1)throw Error('한 번에 같은 보고일의 원문을 입력하세요.');
       const scoped=resolveRegion(reports),matched=reports.map(r=>{

@@ -155,7 +155,7 @@ function tableCells(value) {
   return fields.every((field) => /^:?-{2,}:?$/u.test(field)) ? [] : fields;
 }
 
-function tableTarget(cells, reportDate, year, warn) {
+function tableTarget(cells, reportDate, year, warn, preserveGospelStages = false) {
   const [
     stageLabel,
     status,
@@ -184,7 +184,8 @@ function tableTarget(cells, reportDate, year, warn) {
     warn("대상자 표의 15개 열과 단계·구분·대상자 이름을 확인해 주세요.");
     return;
   }
-  const stage = canonicalStage(match[1].replace(/\s/gu, "").toUpperCase());
+  const label = match[1].replace(/\s/gu, "").toUpperCase();
+  const stage = preserveGospelStages && /^복[ABC]$/u.test(label) ? label : canonicalStage(label);
   const found = sourceDate.match(dateStart);
   const date =
     found && found[0] === sourceDate
@@ -475,7 +476,7 @@ function fields(text, status, hasTeacher, knownNames) {
   };
 }
 
-function parse(text, fallbackYear = new Date().getFullYear(), { slashLayouts = {} } = {}) {
+function parse(text, fallbackYear = new Date().getFullYear(), { slashLayouts = {}, preserveGospelStages = false } = {}) {
   M.text(text, 1_000_000, true);
   const year = Number(fallbackYear);
   M.assert(
@@ -600,6 +601,7 @@ function parse(text, fallbackYear = new Date().getFullYear(), { slashLayouts = {
         if (cells[0] === "단계" && cells[1] === "구분") continue;
         const change = tableTarget(cells, current.date, year, (message) =>
           warn(line, message),
+          preserveGospelStages,
         );
         if (change) current.changes.push({ ...change, line });
       }
@@ -734,7 +736,7 @@ function parse(text, fallbackYear = new Date().getFullYear(), { slashLayouts = {
     current.changes.push({
       ...row,
       status: rowStatus,
-      stage: stage.name,
+      stage: preserveGospelStages && /^복[ABC]$/u.test(stage.label) ? stage.label : stage.name,
       date,
       ...(stage.name === "찾B" ? { sourceFoundDate: date } : {}),
       ...(customSlashLayout ? { customSlashLayout: true } : {}),

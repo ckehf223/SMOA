@@ -261,7 +261,7 @@ public class BusinessService {
             return rank.intValue();
         }
         if (stage == GoalStage.BS) {
-            return List.of("BB", "BA").stream()
+            return List.of("BC", "BB", "BA").stream()
                     .map(code -> stageCodes.getOrDefault(code, Map.of()).get("sortOrder"))
                     .filter(Number.class::isInstance).mapToInt(rank -> ((Number) rank).intValue())
                     .min().orElse(stage.ordinal() + 1);

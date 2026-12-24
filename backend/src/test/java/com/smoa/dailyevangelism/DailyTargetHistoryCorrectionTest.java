@@ -44,6 +44,28 @@ class DailyTargetHistoryCorrectionTest {
         var changes=DailyTargetHistory.effectiveChanges(List.of(first,last),event->Map.of());
         assertThat(changes).singleElement().satisfies(change->{assertThat(change.action()).isEqualTo("DETAIL");assertThat(change.toStage()).isEqualTo("CA");});
     }
+    @Test void gospelStepsAreDistinctEvenWithOneSharedDateAndACorrectionBackToC() {
+        var bc=stage(DAY,"YD","BC");
+        var bb=stage(DAY.plusDays(1),"BC","BB");
+        var ba=stage(DAY.plusDays(2),"BB","BA");
+        var fields=Map.<String,Object>of("bokshinDate","20261213","canonicalStage","BA");
+        assertThat(DailyTargetHistory.effectiveChanges(List.of(bc,bb,ba),change->fields)).containsExactly(bc,bb,ba);
+        var master=new Person(1,101L,"가상대상","가상인도자","1반","BA",FIND,null,null,"MANUAL","1","GC","LB");
+        for(var event:List.of(bc,bb,ba)) {
+            var result=DailyTargetHistory.at(master,fields,List.of(bc,bb,ba),event.date());
+            assertThat(result.person().stageCode()).isEqualTo(event.toStage());
+            assertThat(result.group()).isEqualTo("NEW");
+        }
+        assertThat(DailyTargetHistory.effectiveChange(bb,Map.of("bokshinDate","20261213","canonicalStage","BC"))).isNull();
+        assertThat(DailyTargetHistory.effectiveChange(stage(bb.date(),"YD","BB"),fields)).isNull();
+        assertThat(StageRollback.backward("복B","복C")).isTrue();
+        assertThat(StageRollback.cleared("BA","BC",fields,ba.date(),date->fail("복음방 최초일은 보존해야 합니다."))).isEmpty();
+        assertThat(StageRollback.cleared("BC","YD",fields,ba.date(),date->assertThat(date).isEqualTo(DAY)))
+                .containsOnlyKeys("bokshinDate");
+        assertThat(StageRollback.cleared("SD","BA",Map.of("cardReceivedDate","20261214","centerRegisteredDate","20261215"),ba.date(),date->{}))
+                .containsOnlyKeys("cardReceivedDate","centerRegisteredDate");
+    }
+
     @Test void configuredAliasesUseTheSameMilestoneAndRegistrationOrLifecycleEventsKeepTheirMeaning() {
         assertThat(DailyTargetHistory.milestoneField("복A")).isEqualTo("bokshinDate");
         assertThat(DailyTargetHistory.milestoneField("센터등록")).isEqualTo("centerRegisteredDate");

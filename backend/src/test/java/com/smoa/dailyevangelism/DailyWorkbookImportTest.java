@@ -57,6 +57,35 @@ class DailyWorkbookImportTest {
     private DailySheets.Entry row(String sheet,int line,Map<String,String> fields) {
         return new DailySheets.Entry(sheet,line,"3지역","1구역",fields);
     }
+    @Test void gospelImportAllowsCThenBAndIdentifiesReplaysByJournal() {
+        var person=new DailyEvangelismData.Person(91,7L,"가상대상","가상활동자","1반","YD",day.minusDays(2),null,null,"MANUAL","r1","","");
+        when(repo.targets(district,day)).thenReturn(List.of(person));
+        var bc=row("업데이트",2,Map.of("대상자","가상대상","인도자","가상활동자","단계","복C","복신",day.minusDays(1).toString()));
+        var bb=row("업데이트",3,Map.of("대상자","가상대상","인도자","가상활동자","단계","복B","복신",day.toString()));
+        var data=new DailySheets.Data(day,List.of(bc,bb));
+        var view=importer.preview(grant,data,"R");
+        assertThat(view.errors()).isZero();
+        assertThat(view.changes()).isEqualTo(2);
+        when(repo.targets(district,day)).thenReturn(List.of(new DailyEvangelismData.Person(91,7L,"가상대상","가상활동자","1반","BB",person.findDate(),null,null,"MANUAL","r3","","")));
+        when(repo.changes(district,day.minusDays(1),day.minusDays(1))).thenReturn(List.of(new DailyEvangelismData.Change(
+                day.minusDays(1),"91",person.name(),"STAGE","YD","BC",null,person.employeeName(),"1반",person.findDate(),"","")));
+        when(repo.changes(district,day,day)).thenReturn(List.of(new DailyEvangelismData.Change(
+                day,"91",person.name(),"STAGE","BC","BB",null,person.employeeName(),"1반",person.findDate(),"","")));
+        var replay=importer.preview(grant,data,"R");
+        assertThat(replay.changes()).isZero();
+        assertThat(replay.skipped()).isEqualTo(2);
+    }
+
+    @Test void legacyGospelLabelDoesNotPromoteAnExistingGospelC() {
+        var person=new DailyEvangelismData.Person(91,7L,"가상대상","가상활동자","1반","BC",day.minusDays(2),null,null,"MANUAL","r1","","");
+        when(repo.targets(district,day)).thenReturn(List.of(person));
+        when(editor.read(grant,"people","R","D",91)).thenReturn(Map.of("bokshinDate",day.minusDays(1).toString()));
+        var row=row("업데이트",2,Map.of("대상자","가상대상","인도자","가상활동자","단계","복음방","복신",day.toString()));
+        var view=importer.preview(grant,new DailySheets.Data(day,List.of(row)),"R");
+        assertThat(view.changes()).isZero();
+        assertThat(view.warnings()).isOne();
+    }
+
     @Test void aliasPrefersCurrentSpellingAndPreservesDistinctNamesakes() {
         when(rules.readRules()).thenReturn(new RegionalActivityStore.Rules(
             Map.of(district,Map.of("이전이름","현재이름","첫별칭","통합이름","둘별칭","통합이름")),Map.of()));

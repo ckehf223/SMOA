@@ -49,3 +49,32 @@ test('a first manpik produces equal finding and manpik dates in the exported dai
   const values=sheet.getRow(1).values;
   for(const field of ['찾B','만픽']) assert.equal(sheet.getRow(2).getCell(values.indexOf(field)).value.toISOString().slice(0,10),'2026-12-03');
 });
+
+test('web conversion preserves gospel C/B/A while sharing the gospel date column',()=>{
+  const input=`<1구역 일일보고>
+날짜: 2026-12-04
+[대상자]
+복C|신규|12/3|||가상복씨|||||||가상활동||
+복B|신규|12/3|||가상복비|||||||가상활동||
+복A|신규|12/3|||가상복에이|||||||가상활동||`;
+  const parsed=parse(input,2026,{preserveGospelStages:true});
+  assert.deepEqual(parsed.reports[0].changes.map(row=>row.stage),['복C','복B','복A']);
+  assert.deepEqual(parse(input,2026).reports[0].changes.map(row=>row.stage),['복음방','복음방','복음방']);
+  const result=collect({organization,people:[]},parsed);
+  assert.deepEqual(result.updateRows.map(row=>row.단계),['복C','복B','복A']);
+  for(const row of result.updateRows) assert.ok(row.복신 instanceof Date);
+});
+
+test('복C 일반 보고의 교사와 인도자를 구분하고 공통 복음방 양식도 유지한다',()=>{
+  const source=`<1구역 일일보고>
+날짜: 2026-12-04
+복 C: 신규 1건
+신규
+12.4/개척/노방/여백/가상대상/남/22//가상동/가상역/18/가상교사/가상활동/`;
+  const parsed=parse(source,2026,{preserveGospelStages:true});
+  const [item]=parsed.reports[0].changes;
+  assert.equal(item.stage,'복C');
+  assert.equal(item.teacher,'가상교사');
+  assert.equal(item.introducer,'가상활동');
+  assert.equal(parse(source.replace('복 C','복음방'),2026,{preserveGospelStages:true}).reports[0].changes[0].stage,'복음방');
+});

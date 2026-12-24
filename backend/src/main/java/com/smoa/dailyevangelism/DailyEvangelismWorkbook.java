@@ -592,8 +592,8 @@ final class DailyEvangelismWorkbook {
     }
 
     private static boolean sameBokshinGroup(Change change) {
-        return "복음방".equals(canonicalStage(DailyEvangelismRules.displayStage(change.fromStage())))
-                && "복음방".equals(canonicalStage(DailyEvangelismRules.displayStage(change.toStage())));
+        return "복음방".equals(header(DailyEvangelismRules.displayStage(change.fromStage())))
+                && "복음방".equals(header(DailyEvangelismRules.displayStage(change.toStage())));
     }
 
     private static void warn(List<String> warnings, Change change, String reason) {
@@ -974,11 +974,19 @@ final class DailyEvangelismWorkbook {
         return value.isBlank() || List.of("-", "–", "—", "0").contains(value);
     }
 
+    static String milestoneStage(String value) {
+        return "복음방".equals(header(value)) ? "복음방" : canonicalStage(value);
+    }
+
     static String canonicalStage(String value) {
         return switch (header(value)) {
             case "찾b" -> "찾B"; case "찾a" -> "찾A";
             case "합b" -> "합B"; case "합a" -> "합A";
-            case "복음방" -> "복음방"; case "신카접수" -> "신카접수";
+            case "복음방" -> switch (normalized(value)) {
+                case "복c" -> "복C"; case "복b" -> "복B"; case "복a" -> "복A";
+                default -> "복음방";
+            };
+            case "신카접수" -> "신카접수";
             default -> value;
         };
     }

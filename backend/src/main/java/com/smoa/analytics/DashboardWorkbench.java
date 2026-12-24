@@ -188,8 +188,10 @@ public class DashboardWorkbench {
                 e.getValue().counts, e.getValue().conversions())).toList();
         var order = new ArrayList<>(stageLabels.keySet());
         var displayStages = Arrays.stream(Stage.values()).sorted(Comparator.comparingInt(stage -> {
-            if (stage == Stage.BS && !order.contains("BS")) return Math.min(ReferenceRepository.displayPosition(order, "BB"),
-                    ReferenceRepository.displayPosition(order, "BA"));
+            if (stage == Stage.BS && !order.contains("BS")) {
+                return List.of("BC", "BB", "BA").stream()
+                        .mapToInt(code -> ReferenceRepository.displayPosition(order, code)).min().orElse(Integer.MAX_VALUE);
+            }
             return ReferenceRepository.displayPosition(order, stage.name());
         })).toList();
         var goals = new ArrayList<Goal>();

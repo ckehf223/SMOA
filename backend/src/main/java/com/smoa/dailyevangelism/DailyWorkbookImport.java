@@ -40,8 +40,10 @@ public class DailyWorkbookImport {
         NeedsReview(String message) { super(message); }
     }
     private record Cmd(Entry entry,DistrictKey district,String member,String id,String revision,String stage,String action,LocalDate effective) {}
+    private record JournalDay(DistrictKey district,LocalDate date) {}
+    private record Arrival(String personId,String stage) {}
     private record Plan(List<Cmd> commands,View view) {}
-    private static final List<String> STAGES=List.of("CB","MP","CA","HB","HA","YD","BB","BA","BC","BD","BS","SC","SD");
+    private static final List<String> STAGES=List.of("CB","MP","CA","HB","HA","YD","BC","BB","BA","BD","BS","SC","SD");
     private static final Map<String,String> MILESTONES=Map.ofEntries(Map.entry("만픽","manpikDate"),Map.entry("찾A","findADate"),
             Map.entry("합B","habBDate"),Map.entry("합A","habADate"),Map.entry("영따","youngTtaDate"),Map.entry("복음방","bokshinDate"),
             Map.entry("신카접수","cardReceivedDate"),Map.entry("센터등록","centerRegisteredDate"));
@@ -247,6 +249,7 @@ public class DailyWorkbookImport {
         var members=new HashMap<LocalDate,List<Member>>();
         var targets=new HashMap<DistrictKey,List<DailyEvangelismData.Person>>();
         var virtualPhones=new HashMap<Long,String>();
+        var arrivals=new HashMap<JournalDay,Set<Arrival>>();
         var closed=new HashMap<List<Object>,Boolean>();
         var policy=regional.readRules();
         var timeRows=new HashMap<List<String>,List<Map<String,Object>>>();
@@ -329,7 +332,7 @@ public class DailyWorkbookImport {
                     command=matched.isEmpty()?new Cmd(entry,district,worker.id,"","","","활동시간",day):null;
                 } else {
                     var candidates=targets.computeIfAbsent(district,k->new ArrayList<>(repo.targets(k,data.date())));
-                    command=target(rowGrant,entry,district,data.date(),match,candidates,identities,virtualPhones,policy);
+                    command=target(rowGrant,entry,district,data.date(),match,candidates,identities,virtualPhones,policy,arrivals);
                 }
                 if(command==null) {action="동일";skips++;}
                 else {
@@ -352,7 +355,7 @@ public class DailyWorkbookImport {
                 HexFormat.of().formatHex(digest.digest()),sheetCounts));
     }
     private Cmd target(AccessGrant g,Entry e,DistrictKey key,LocalDate day,List<Member> workers,List<DailyEvangelismData.Person> people,Set<String> seen,
-            Map<Long,String> virtualPhones,RegionalActivityStore.Rules policy) {
+            Map<Long,String> virtualPhones,RegionalActivityStore.Rules policy,Map<JournalDay,Set<Arrival>> arrivals) {
         boolean finding=DailySheets.FIND.equals(e.sheet()),drop=!e.get("탈락").isEmpty() && !eq(e.get("탈락사유"),"상신");
         String requestedLabel=finding && e.get("단계").isBlank()?"찾B":e.get("단계");
         String label=finding && eq(requestedLabel,"찾B") && !e.get("만픽").isBlank() && !drop?"만픽":requestedLabel;
@@ -413,7 +416,7 @@ public class DailyWorkbookImport {
         }
         if(matches.size()!=1)throw new NeedsReview("이름·인도자·구역·찾기일에 일치하는 대상자 한 명을 확인하세요.");
         var p=matches.getFirst();
-        String heading=switch(label){case "복음방"->"복신";case "합A"->"합A\n(육따)";default->label;};
+        String heading=List.of("BC","BB","BA","BS").contains(stage)?"복신":switch(label){case "합A"->"합A\n(육따)";default->label;};
         if(!drop && !e.get("탈락").isBlank() && e.get(heading).isBlank()) throw new NeedsReview("상신 단계와 적용일을 확인하세요.");
         var effective=validDate(drop?e.get("탈락"):e.get(heading),day);
         if(p.findDate()!=null && effective.isBefore(p.findDate())) throw new IllegalArgumentException("적용일이 찾기일보다 이릅니다.");
@@ -422,16 +425,31 @@ public class DailyWorkbookImport {
             throw new NeedsReview("기존 탈락일 또는 사유가 다릅니다.");
         }
         if(!drop && p.failDate()!=null) throw new NeedsReview("탈락 대상자의 단계는 변경할 수 없습니다.");
-        if(!drop && STAGES.indexOf(p.stageCode())>=STAGES.indexOf(stage)) {
+        // A generic legacy label cannot promote an existing 복C to the fallback 복B.
+        boolean unspecifiedGospel="복음방".equals(label) && "BC".equals(p.stageCode());
+        if(!drop && (unspecifiedGospel || STAGES.indexOf(p.stageCode())>=STAGES.indexOf(stage))) {
             String field=MILESTONES.get(label);
-            if(seen.contains("P:"+List.of(p.id(),stage,effective)) ||
-                field!=null && p.id()>0 && effective.toString().equals(v(editor.read(g,targetProgram(g,key),key.regionCode(),key.districtCode(),p.id()),field))) return null;
+            if(seen.contains("P:"+List.of(p.id(),stage,effective))) return null;
+            if(p.id()>0 && List.of("BC","BB","BA").contains(stage) && !unspecifiedGospel
+                    && arrivals.computeIfAbsent(new JournalDay(key,effective),this::stageArrivals)
+                            .contains(new Arrival(Long.toString(p.id()),stage))) return null;
+            if(field!=null && p.id()>0 && effective.toString().equals(
+                    v(editor.read(g,targetProgram(g,key),key.regionCode(),key.districtCode(),p.id()),field))) return null;
             throw new NeedsReview("현재 단계·기존 최초 도달일을 확인하세요.");
         }
         seen.add("P:"+List.of(p.id(),stage,effective));
         people.set(people.indexOf(p),new DailyEvangelismData.Person(p.id(),p.employeeId(),p.name(),p.employeeName(),p.className(),drop?p.stageCode():stage,
                 p.findDate(),drop?effective:null,drop?e.get("탈락사유"):null,p.source(),p.revision(),p.type1(),p.type2()));
         return new Cmd(e,key,"",Long.toString(p.id()),p.revision(),stage,drop?"탈락":"단계 향상",effective);
+    }
+    private Set<Arrival> stageArrivals(JournalDay key) {
+        // BS_DATE cannot distinguish a replay of a later step from a new transition.
+        var arrivals=new HashSet<Arrival>();
+        for(var change:repo.changes(key.district(),key.date(),key.date())) {
+            if("NEW".equals(change.action()) || "STAGE".equals(change.action()))
+                arrivals.add(new Arrival(change.personId(),change.toStage()));
+        }
+        return arrivals;
     }
     private static void unique(Set<String> seen,String key) { if(!seen.add(key)) throw new IllegalArgumentException("파일 안에 동일한 기록이 두 번 나옵니다."); }
     private Member activityMember(List<Member> members,DistrictKey district,String name,String className) {

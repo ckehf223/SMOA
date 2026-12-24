@@ -300,7 +300,7 @@
             <when test="toStage == 'HB'">HB_DATE</when>
             <when test="toStage == 'HA'">HA_DATE</when>
             <when test="toStage == 'YD'">YD_DATE</when>
-            <when test="toStage == 'BB' or toStage == 'BA'">BS_DATE</when>
+            <when test="toStage == 'BC' or toStage == 'BB' or toStage == 'BA'">BS_DATE</when>
             <when test="toStage == 'SC'">SC_DATE</when>
             <when test="toStage == 'SD'">SD_DATE</when>
         </choose>
@@ -309,7 +309,7 @@
     <sql id="milestoneBinding">
         <bind name="hasMilestone"
               value="toStage == 'MP' or toStage == 'CA' or toStage == 'HB' or toStage == 'HA' or toStage == 'YD'
-                     or toStage == 'BB' or toStage == 'BA' or toStage == 'SC' or toStage == 'SD'"/>
+                     or toStage == 'BC' or toStage == 'BB' or toStage == 'BA' or toStage == 'SC' or toStage == 'SD'"/>
     </sql>
 
     <insert id="insertTarget" useGeneratedKeys="true" keyProperty="personId" keyColumn="PERSON_ID">
@@ -544,7 +544,7 @@
                     (p.eventKind = 'NEW' AND l.EVENT_KIND = 'NEW')
                     OR (p.eventKind = 'NEW' AND l.EVENT_KIND = 'STAGE' AND l.BASE_DATE = p.BASE_DATE AND l.TO_STAGE = 'CB')
                     OR (p.eventKind = 'STAGE' AND l.BASE_DATE = p.BASE_DATE AND l.TO_STAGE = p.stage)
-                    OR (p.eventKind = 'STAGE' AND p.stage = 'BS' AND l.BASE_DATE = p.BASE_DATE AND l.TO_STAGE IN ('BB','BA'))
+                    OR (p.eventKind = 'STAGE' AND p.stage = 'BS' AND l.BASE_DATE = p.BASE_DATE AND l.TO_STAGE IN ('BC','BB','BA'))
                     OR (p.eventKind = 'DROP' AND l.EVENT_KIND = 'DROP' AND l.BASE_DATE = p.BASE_DATE)
                )
            )

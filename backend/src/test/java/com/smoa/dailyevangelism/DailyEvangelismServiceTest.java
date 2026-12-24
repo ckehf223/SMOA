@@ -49,6 +49,31 @@ class DailyEvangelismServiceTest {
     }
 
     @Test
+    void gospelCIsSelectableBeforeGospelBAndAAndStageChangesAreRecorded() {
+        var context = service.context(district, DAY, "R1", "D1");
+        var codes = context.stages().stream().map(DailyEvangelismData.Stage::code).toList();
+        assertThat(codes.subList(codes.indexOf("YD"), codes.indexOf("BA") + 1)).containsExactly("YD", "BC", "BB", "BA");
+        var created = service.create(district, new NewTargetRequest(DAY, "R1", "D1", "가상 복C", "101", "BC", DAY, "개척", "노방"));
+        assertThat(created.stageCode()).isEqualTo("BC");
+        assertThat(created.stageName()).isEqualTo("복C");
+        var updated = service.update(district, created.personId(), new UpdateTargetRequest(DAY, "R1", "D1", "BB", null, created.revision()));
+        assertThat(updated.stageCode()).isEqualTo("BB");
+        assertThat(service.summary(administrator, DAY, "R1", "D1").day().changes()).extracting(DailyEvangelismData.Change::toStage)
+                .contains("복C", "복B");
+    }
+
+    @Test
+    void gospelCPromotionSavesTeacherAndKeepsFirstDateAcrossSubsequentDays() {
+        var created=service.create(district,new NewTargetRequest(PREVIOUS,"R1","D1","가상 단계","101","YD",PREVIOUS,"개척","노방"));
+        var bc=service.update(district,created.personId(),new UpdateTargetRequest(PREVIOUS,"R1","D1","BC",null,created.revision(),"가상 교사"));
+        assertThat(bc.teacher()).isEqualTo("가상 교사");
+        var bb=service.update(district,bc.personId(),new UpdateTargetRequest(DAY,"R1","D1","BB",null,bc.revision()));
+        assertThat(records.targetForm(FIRST,Long.parseLong(bb.personId())).get("bokshinDate")).isEqualTo("20261129");
+        assertThat(service.summary(administrator,DAY,"R1","D1").day().changes()).extracting(DailyEvangelismData.Change::toStage)
+                .contains("복B").doesNotContain("복C");
+    }
+
+    @Test
     void intakeAndReportWritesShareTheSameConfirmationGuard() {
         var day=LocalDate.parse(DAY);
         assertThat(service.lockUnconfirmedDay(FIRST,day)).isTrue();
