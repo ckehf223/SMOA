@@ -10,7 +10,8 @@ import { Button, Field, LoadError, Notice, Select, StatusTabs } from '../../comp
 import { DateInput } from '../../components/ui/DateInput';
 import { Icon } from '../../components/ui/Icon';
 import { ProgramLink, useProgramHref } from '../../components/ui/ProgramLink';
-import { useBoot, useCalendar, useReport } from '../../hooks/useData';
+import { useSuspenseQueries } from '@tanstack/react-query';
+import { bootQuery, calendarQuery, useReport } from '../../hooks/useData';
 import { useFilters } from '../../hooks/useFilters';
 import { asDate, asIso, normalizeDay, shiftDay, todayInSeoul } from '../../lib/dates';
 import { reportNumber as number } from '../../lib/format';
@@ -57,8 +58,10 @@ const Panel = ({ title, description, className = '', action, children }: { title
   <section className={`panel ${className}`.trim()}><header className="panel-head"><div><h2>{title}</h2>{description && <p>{description}</p>}</div>{action}</header><div className="panel-body">{children}</div></section>;
 
 export default function Dashboard() {
-  const { weekStart } = useCalendar();
-  const options = useBoot<District[]>(base + '/options');
+  // 두 목록 사이에 의존성이 없으므로 첫 요청에서 함께 가져온다.
+  const [{ data: { weekStart } }, { data: options }] = useSuspenseQueries({
+    queries: [calendarQuery, bootQuery<District[]>(base + '/options')],
+  });
   const params = useTabSearch();
   const today = todayInSeoul(), known = new Map(options.map(row => [districtValue(row), row.name ?? '']));
   const [routed] = useState(() => {

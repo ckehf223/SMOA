@@ -22,7 +22,8 @@ function report(context) {
 async function run(browser, width, all) {
   const page = await browser.newPage({ viewport:{ width, height:840 }, locale:'ko-KR', timezoneId:'Asia/Seoul', isMobile:width < 700, hasTouch:width < 700 });
   const requests = [], errors = [], versions = {}, captured = [];
-  let release;
+  let release, releaseCalendar, sessionRequests = 0;
+  const calendarGate = new Promise(resolve => { releaseCalendar = resolve; });
   const submitted = new Promise(resolve => { release = resolve; });
   let account = me, reasons = false;
   page.setDefaultTimeout(6000);
@@ -52,7 +53,11 @@ async function run(browser, width, all) {
       const headers = server && p === '/' ? { 'Content-Security-Policy':"default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" } : {};
       return fs.existsSync(file) ? route.fulfill({ path:file, headers }) : route.fulfill({ status:404, body:'' });
     }
-    if (p === '/api/auth/me') return route.fulfill({ json:account });
+    if (p === '/api/auth/me') {
+      sessionRequests++;
+      return route.fulfill({ json:account, headers:{'Cache-Control':'no-store'} });
+    }
+    if (p === '/api/auth/calendar') await calendarGate;
     requests.push(p);
     let data = respond(p === '/api/programs/callingDistribute/worksheet' ? '/api/programs/callingAssign/assignments' : p, url.searchParams, {});
     if (p.endsWith('/defaults')) data = { configured:true, members:[{ id:'1', name:'가상활동자1' }] };
@@ -101,8 +106,11 @@ async function run(browser, width, all) {
     assert.equal(await page.locator('#workspace-tabs').isVisible(), false);
     assert.equal(await page.locator('.workspace-tab').count(), 1);
   };
-  await page.goto(origin);
+  // 달력 응답을 보류한 상태에서도 대시보드 구역 요청은 출발해야 한다.
+  const options = page.waitForRequest(req => new URL(req.url()).pathname === '/api/programs/dashboard/options');
+  try { await Promise.all([page.goto(origin),options]); } finally { releaseCalendar(); }
   await ready('dashboard');
+  assert.equal(sessionRequests,1,'시작 시 계정 중복 요청');
   assert.equal(await page.locator('.local-banner').count(),server ? 0 : 1);
   if (all) {
     for (const {programId:id} of me.menus.slice(1)) {

@@ -8,7 +8,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "tsc --noEmit && vite build",
-    "build:spring": "tsc --noEmit && vite build --mode spring --outDir dist-spring --assetsDir assets/react"
+    "build:spring": "tsc --noEmit && vite build --mode spring --outDir dist-spring --assetsDir assets/react && vite build --config vite.login.config.ts"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.9",

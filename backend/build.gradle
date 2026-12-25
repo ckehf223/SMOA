@@ -53,6 +53,7 @@ def buildReact = tasks.register('buildReact', Exec) {
     dependsOn installReact
     workingDir reactDir
     inputs.files(fileTree(reactDir) { exclude 'dist*/**', 'node_modules/**', 'test/**' })
+    inputs.file(file('../frontend/login.html'))
     inputs.dir(file('../frontend/assets'))
     inputs.dir(file('../public/assets'))
     inputs.dir(file('../server/legacy'))
@@ -63,11 +64,11 @@ def buildReact = tasks.register('buildReact', Exec) {
 tasks.named('processResources') {
     dependsOn buildReact
     from("${projectDir}/../frontend") {
-        exclude 'index.html'
+        exclude 'index.html', 'login.html'
         into 'static'
     }
     from(new File(reactDir, 'dist-spring')) {
-        include 'index.html', 'assets/react/**'
+        include 'index.html', 'login.html', 'assets/react/**', 'assets/entry/**'
         into 'static'
     }
     // 기존 SMOA 웹 디자인을 Spring Boot 화면에서도 같은 원본에서 제공한다.

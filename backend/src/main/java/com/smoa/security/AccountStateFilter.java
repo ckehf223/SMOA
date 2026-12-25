@@ -2,6 +2,7 @@ package com.smoa.security;
 
 import java.io.IOException;
 import java.util.Optional;
+import java.util.regex.Pattern;
 
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -21,13 +22,17 @@ import jakarta.servlet.http.HttpServletResponse;
 import jakarta.servlet.http.HttpSession;
 
 /**
- * 세션에는 로그인 시점 principal이 있다. 매 요청마다 계정을 다시 읽어 삭제·비활성, credentialVersion 불일치 또는 OTP
+ * 세션에는 로그인 시점 principal이 있다. 공개 빌드 파일을 제외한 요청마다 계정을 다시 읽어 삭제·비활성, credentialVersion 불일치 또는 OTP
  * 검증 표시 누락(필수 상태인 경우)이면 세션을 무효화하고 익명으로 처리한다.
  * (3) 그렇지 않으면 account → 활성 패키지 → 활성 프로그램으로 권한을 다시 계산한 {@link AccountAuthentication} 으로 교체한다.
  * 그래서 패키지·프로그램 변경은 연결된 모든 로그인 계정의 다음 요청부터 반영된다.
  * 인가(AuthorizationFilter) 직전에 실행되도록 등록한다. 이 객체는 Spring bean 으로 등록하지 않는다(서블릿 필터 이중 등록 방지).
  */
 public final class AccountStateFilter extends OncePerRequestFilter {
+
+    private static final Pattern PUBLIC_BUILD_FILE = Pattern.compile(
+            "/assets/(?:(?:react|entry)/[\\w-]+-[\\w-]{8}\\.(?:js|css|svg)"
+            + "|fonts/pretendard-1\\.3\\.9/Pretendard-(?:Medium|Bold)\\.subset\\.woff2|smoa\\.svg)");
 
     private final AccountRepository repository;
     private final AccessService access;
@@ -37,6 +42,14 @@ public final class AccountStateFilter extends OncePerRequestFilter {
         this.repository = repository;
         this.access = access;
         this.otpRequired = otpRequired;
+    }
+
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
+        // 동일한 공개 파일을 받을 때마다 계정·패키지·메뉴를 다시 읽지 않는다.
+        // 인가 필터와 방화벽은 그대로 적용하고 문서와 모든 API는 매번 재검사한다.
+        return "GET".equals(request.getMethod()) && PUBLIC_BUILD_FILE.matcher(
+                request.getRequestURI().substring(request.getContextPath().length())).matches();
     }
 
     @Override

@@ -85,7 +85,7 @@ export const api = {
   },
 };
 
-/** 로그인: csrf 획득 → formLogin → 새 csrf → me. */
+/** 로그인 응답에 현재 계정이 포함된다. 새 세션의 CSRF 토큰은 변경 요청 시 받는다. */
 export async function login(username, password, otp) {
   await refreshCsrf();
   const form = new URLSearchParams({ username, password });
@@ -97,8 +97,8 @@ export async function login(username, password, otp) {
     body: form,
   });
   if (!response.ok) throw await parseError(response);
-  await refreshCsrf();
-  return api.get('/api/auth/me');
+  csrf = null;
+  return response.json();
 }
 
 /** 로그아웃 후 CSRF 토큰도 버린다. */
