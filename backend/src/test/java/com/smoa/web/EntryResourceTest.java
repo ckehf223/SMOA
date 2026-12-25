@@ -1,6 +1,7 @@
 package com.smoa.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.nio.charset.StandardCharsets;
@@ -20,6 +21,23 @@ class EntryResourceTest extends ApiTestBase {
                 .doesNotContain("/assets/react/", "/assets/js/", "/assets/css/", "/assets/design/", "woff2");
         assertThat(response.getHeader(HttpHeaders.CACHE_CONTROL)).contains("no-store");
         verifyAssets(html, "entry");
+    }
+
+    @Test
+    void onlyTheAnonymousRootFormCanBeReusedAcrossBrowserStarts() throws Exception {
+        var response = mvc.perform(get("/")).andExpect(status().isOk()).andReturn().getResponse();
+        assertThat(response.getHeader(HttpHeaders.CACHE_CONTROL))
+                .contains("private", "max-age=604800", "must-revalidate").doesNotContain("public", "immutable");
+        assertThat(String.join(",", response.getHeaders(HttpHeaders.VARY))).contains("Cookie", "Authorization");
+        assertThat(response.getHeader(HttpHeaders.SET_COOKIE)).isNull();
+        assertThat(response.getContentAsString(StandardCharsets.UTF_8)).contains("login-form")
+                .doesNotContain("/assets/react/", "X-CSRF-TOKEN", "_csrf", "accountId", "credentialVersion");
+        for (var request : java.util.List.of(get("/").header(HttpHeaders.COOKIE, "example=1"),
+                get("/").header(HttpHeaders.AUTHORIZATION, "test"), get("/?passwordChanged=1"),
+                get("/").session(new org.springframework.mock.web.MockHttpSession()), get("/login.html"))) {
+            var result = mvc.perform(request).andExpect(status().isOk()).andReturn().getResponse();
+            assertThat(result.getHeader(HttpHeaders.CACHE_CONTROL)).contains("no-store");
+        }
     }
 
     @Test

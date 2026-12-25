@@ -27,7 +27,7 @@ class FontResourceTest extends ApiTestBase {
 
     @Test
     void otherAssetsPagesAndProtectedApiKeepTheirCacheAndAccessRules() throws Exception {
-        for (String url : List.of("/", "/assets/smoa.svg", DIRECTORY + "LICENSE.txt", "/api/auth/me")) {
+        for (String url : List.of("/login.html", "/assets/smoa.svg", DIRECTORY + "LICENSE.txt", "/api/auth/me")) {
             var response = mvc.perform(get(url))
                     .andExpect(url.equals("/api/auth/me") ? status().isUnauthorized() : status().isOk())
                     .andReturn().getResponse();

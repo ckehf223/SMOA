@@ -25,6 +25,11 @@ import { RouterProvider } from 'react-router/dom';
 import { queryClient } from './api/queries';
 import { App } from './App';
 
+// 로그인 직후에는 공개 양식 캐시와 분리된 세션 전용 문서를 받는다.
+if (SPRING_BUILD && location.pathname === '/index.html') {
+  history.replaceState(history.state, '', '/' + location.search + location.hash);
+}
+
 // 기존 화면에서 저장해 둔 #/메뉴?조건 주소도 같은 메뉴로 연다.
 const legacyAddress = /^#\/([A-Za-z0-9][A-Za-z0-9_-]{0,63})(\?.*)?$/.exec(location.hash);
 if (!SPRING_BUILD && legacyAddress) history.replaceState(null, '', '/' + legacyAddress[1] + (legacyAddress[2] ?? ''));

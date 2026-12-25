@@ -2,11 +2,13 @@ package com.smoa.web;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -31,7 +33,18 @@ public class HomeController {
 
     @GetMapping(value = "/", produces = MediaType.TEXT_HTML_VALUE)
     ResponseEntity<Resource> home(HttpServletRequest request) {
-        return page(request.getUserPrincipal() instanceof AccountAuthentication ? shell : loginPage);
+        if (request.getUserPrincipal() instanceof AccountAuthentication) return page(shell);
+        // 주소창으로 재방문할 때만 공개 양식을 브라우저에서 바로 열 수 있게 한다.
+        // 쿠키·인증 정보·쿼리가 있는 응답과 별도 로그인 문서는 보관하지 않는다.
+        if (request.getHeader(HttpHeaders.COOKIE) != null || request.getHeader(HttpHeaders.AUTHORIZATION) != null
+                || request.getQueryString() != null || request.getSession(false) != null) {
+            return page(loginPage);
+        }
+        return ResponseEntity.ok()
+                .contentType(MediaType.TEXT_HTML)
+                .varyBy(HttpHeaders.COOKIE, HttpHeaders.AUTHORIZATION)
+                .cacheControl(CacheControl.maxAge(Duration.ofDays(7)).cachePrivate().mustRevalidate())
+                .body(loginPage);
     }
 
     @GetMapping(value = "/login.html", produces = MediaType.TEXT_HTML_VALUE)
@@ -42,6 +55,7 @@ public class HomeController {
     private static ResponseEntity<Resource> page(Resource content) {
         return ResponseEntity.ok()
                 .contentType(MediaType.TEXT_HTML)
+                .varyBy(HttpHeaders.COOKIE, HttpHeaders.AUTHORIZATION)
                 .cacheControl(CacheControl.noStore())
                 .body(content);
     }
