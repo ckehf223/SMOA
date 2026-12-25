@@ -72,7 +72,7 @@ class OtpAuthFlowTest extends ApiTestBase {
         client.get("/index.html").andExpect(status().isOk());
         client.get("/").andExpect(status().isOk())
                 .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.content()
-                        .string(org.hamcrest.Matchers.containsString("assets/js/shell.js")));
+                        .string(org.hamcrest.Matchers.containsString("/assets/react/")));
     }
 
     @Test

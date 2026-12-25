@@ -2,7 +2,8 @@
 
 ## Spring Boot 웹 개발과 운영 배포
 
-- IntelliJ에서 저장소 루트의 `settings.gradle`을 Gradle 프로젝트로 열고 JDK 21을 사용합니다. 서버 진입점은 `backend/src/main/java/com/smoa/SmoaApplication.java`이며 화면 소스는 `frontend/`에 있습니다.
+- IntelliJ에서 저장소 루트의 `settings.gradle`을 Gradle 프로젝트로 열고 JDK 21을 사용합니다. Node.js 24와 npm도 필요합니다. 서버 진입점은 `backend/src/main/java/com/smoa/SmoaApplication.java`입니다. 로그인·OTP와 공통 리소스는 `frontend/`, 인증 후 업무 화면은 `frontend-react/`에서 관리합니다.
+- Gradle이 `frontend-react/`에서 `npm ci`와 `npm run build:spring`을 실행해 운영용 화면을 묶습니다. `npm --prefix frontend-react test`로 단위 테스트를 실행합니다. 일반 `npm run dev`와 `npm run build`는 로컬 조회 전용입니다.
 - 루트에서 `./gradlew :backend:test :backend:bootJar`를 실행하면 프론트엔드를 포함한 실행 JAR가 `backend/build/libs/`에 생성됩니다. Windows에서는 `gradlew.bat`를 사용할 수 있습니다.
 - `main` 푸시 시 [SMOA 배포 워크플로](.github/workflows/smoa-deploy.yml)가 테스트와 빌드를 실행하고 통과한 버전을 데이터스케일 서버에 배포합니다. GitHub의 Actions 탭에서 결과를 확인할 수 있습니다. 풀 리퀘스트는 테스트와 빌드를 실행합니다.
 - DB 접속 정보와 운영 설정은 서버에서 관리합니다. SSH 배포 키와 서버 호스트 키는 GitHub Actions의 `production` 환경 시크릿에 저장합니다.

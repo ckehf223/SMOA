@@ -33,11 +33,19 @@ jobs:
           distribution: temurin
           java-version: '21'
 
+      - name: React 빌드용 Node.js 설정
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend-react/package-lock.json
+
       - name: 테스트 및 통합 JAR 빌드
         shell: bash
         run: |
           sed -i 's/\r$//' gradlew
           bash ./gradlew :backend:test :backend:bootJar --no-daemon --info
+          npm --prefix frontend-react test
 
       - name: 실행 JAR 검증
         shell: bash
@@ -63,6 +71,10 @@ jobs:
           do
             grep -Fx -- "$entry" "$entries" > /dev/null
           done
+
+          unzip -p "${jars[0]}" BOOT-INF/classes/static/index.html > "$RUNNER_TEMP/smoa-index.html"
+          grep -q 'name="smoa-ui" content="react"' "$RUNNER_TEMP/smoa-index.html"
+          grep -Eq '^BOOT-INF/classes/static/assets/react/index-.*[.]js$' "$entries"
 
           mkdir -p "$RUNNER_TEMP/smoa-release"
           cp -- "${jars[0]}" "$RUNNER_TEMP/smoa-release/smoa.jar"

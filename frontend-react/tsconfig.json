@@ -1,0 +1,21 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "noUnusedLocals": true,
+    "noFallthroughCasesInSwitch": true,
+    "allowJs": true,
+    "checkJs": false,
+    "paths": { "@legacy/*": ["../frontend/assets/modules/*"], "@legacy-css/*": ["../frontend/assets/css/*"], "@design/*": ["../public/assets/*"] },
+    "types": ["vite/client", "node"]
+  },
+  "include": ["src", "vite.config.ts", "legacyDaily.ts"]
+}

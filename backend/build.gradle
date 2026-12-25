@@ -40,10 +40,34 @@ dependencies {
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 }
 
-// frontend/(순수 HTML·CSS·JS)를 같은 JAR 의 static 으로 포장한다. 별도 npm 빌드 없음. 한 Spring Boot 프로세스·같은 출처로 제공된다.
-// 루트에서 열든 backend 단독으로 열든 ../frontend 를 가리킨다.
+// 기존 로그인·OTP·비밀번호 문서는 유지하고 인증 후의 업무 화면은 React로 제공한다.
+def reactDir = file('../frontend-react')
+def npmCommand = System.getProperty('os.name').toLowerCase().startsWith('windows') ? 'npm.cmd' : 'npm'
+def installReact = tasks.register('installReact', Exec) {
+    workingDir reactDir
+    inputs.files(new File(reactDir, 'package.json'), new File(reactDir, 'package-lock.json'))
+    outputs.dir(new File(reactDir, 'node_modules'))
+    commandLine npmCommand, 'ci', '--prefer-offline', '--no-audit', '--no-fund'
+}
+def buildReact = tasks.register('buildReact', Exec) {
+    dependsOn installReact
+    workingDir reactDir
+    inputs.files(fileTree(reactDir) { exclude 'dist*/**', 'node_modules/**', 'test/**' })
+    inputs.dir(file('../frontend/assets'))
+    inputs.dir(file('../public/assets'))
+    inputs.dir(file('../server/legacy'))
+    outputs.dir(new File(reactDir, 'dist-spring'))
+    commandLine npmCommand, 'run', 'build:spring'
+}
+
 tasks.named('processResources') {
+    dependsOn buildReact
     from("${projectDir}/../frontend") {
+        exclude 'index.html'
+        into 'static'
+    }
+    from(new File(reactDir, 'dist-spring')) {
+        include 'index.html', 'assets/react/**'
         into 'static'
     }
     // 기존 SMOA 웹 디자인을 Spring Boot 화면에서도 같은 원본에서 제공한다.

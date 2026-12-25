@@ -1,0 +1,33 @@
+/* 로컬 조회 전용 표시. 기존 화면 디자인은 원본 CSS를 그대로 쓴다. */
+:root { --local-banner: 0px; }
+:root:has(.local-banner) { --local-banner: 30px; }
+.local-banner {
+  position: sticky; inset-block-start: 0; z-index: 60;
+  display: flex; align-items: center; justify-content: center;
+  min-block-size: var(--local-banner); padding: 4px 10px;
+  background: #7a3d00; color: #fff;
+  font-size: 12.5px; font-weight: 700; line-height: 1.35; text-align: center; word-break: keep-all;
+}
+#root { display: contents; }
+.program-loading { padding: 20px 4px; }
+.read-only-note { margin: 0; }
+.shell, .auth { min-block-size: calc(100dvh - var(--local-banner)); }
+@media (min-width: 761px) {
+  .shell-body .sidebar-frame { inset-block-start: var(--local-banner); block-size: calc(100dvh - var(--local-banner)); }
+  .shell-body .sidebar { block-size: calc(100dvh - var(--local-banner)); }
+}
+@media (max-width: 760px) {
+  .shell-body .sidebar, .shell-body .nav-backdrop { inset-block-start: var(--local-banner); block-size: auto; }
+  .shell-body .topbar { inset-block-start: var(--local-banner); }
+}
+/* 안내 문구가 두 줄이 되는 좁은 화면에서도 높이가 어긋나지 않게 한 줄로 맞춘다. */
+@media (max-width: 380px) { .local-banner { font-size: 11.5px; letter-spacing: -.02em; } }
+/* 배분 내역에서 연 결과 창은 숨긴 콜링시트 안에 있어, 시트 내용만 감추고 창은 보이게 둔다. */
+.calling-assign .ca-sheet.ca-history-open > .calling-sheet-module { display: contents; }
+.calling-assign .ca-sheet.ca-history-open > .calling-sheet-module > :not(dialog) { display: none; }
+/* 표 제목만 있는 구역은 기존 화면에서 제목 줄을 새로 감싸므로, 같은 간격을 제목에 준다. */
+html .shell-body :is(h2, h3, h4).table-section-title:has(> .table-title-count-slot):not(.table-view-heading-row *) { margin-block: 0 8px; }
+/* 찾기효율 표는 기존처럼 화면 너비에 맞춘다. */
+.finding-efficiency-scroll > .smoa-grid { inline-size: 100% !important; min-inline-size: 0 !important; }
+.finding-efficiency-scroll > .smoa-grid > colgroup > col { inline-size: 20% !important; }
+.finding-efficiency-scroll > .smoa-grid > colgroup > col:first-child { inline-size: 40% !important; }
