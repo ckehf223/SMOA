@@ -120,7 +120,7 @@ export function loadSheetSettings(ctx, notion) {
   ]);
 }
 
-export async function mount(ctx, { notion = false, initialSettings = null, onWorksheet = null, onRoundsSaved = null, selection = null, allowCreate = true, allowExport = true } = {}) {
+export async function mount(ctx, { notion = false, initialSettings = null, onWorksheet = null, onRoundsSaved = null, selection = null, allowCreate = true, allowExport = true, refreshHost = null } = {}) {
   const BASE=callingSheetApiBase(ctx.programId);
   const root = ctx.container;
   const showSheetPopup = notion ? showCallingPopover : undefined;
@@ -593,7 +593,7 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
   }
   const discardChanges = button('변경 취소', discardDrafts);
   if (!autosave) ctx.setLeaveGuard?.(() => !saving && (!drafts.size ||
-    confirmAction('저장하지 않은 콜링시트 변경을 버리고 이동할까요?')));
+    confirmAction('저장하지 않은 콜링시트 변경을 버리고 이동할까요?')), () => drafts.size > 0);
   function updateActions() {
     if(autosave){saveStatus.update();return;}
     saveChanges.disabled = !drafts.size || saving;
@@ -704,15 +704,15 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
     const startVersion=autosave?.generation;
     const chart = activeView.mode === 'chart';
     const background=focusTarget==='reconcile';
-    const preserveList = Boolean((background || focusTarget === 'save' || focusTarget === 'page' || focusTarget === 'sort' || focusTarget?.startsWith('filter:')) && !chart && visibleResult);
+    const preserveList = Boolean((background || ['save','refresh','page','sort'].includes(focusTarget) || focusTarget?.startsWith('filter:')) && !chart && visibleResult);
     const summary = preserveList ? listHost.querySelector('.calling-sheet-list-summary p[role="status"]') : null;
-    const previousSummary = summary?.textContent.replace(/ · (정렬|필터 적용) 중…$/, '');
+    const previousSummary = summary?.textContent.replace(/ · (정렬|필터 적용|새로고침) 중…$/, '');
     listHost.querySelector('[data-calling-refresh-error]')?.remove();
     const query = parameters(chart ? applied : { ...applied, page, size: pageSize });
     if (exportControls) exportControls.inert = true;
     listHost.setAttribute('aria-busy', 'true');
     if (preserveList) {
-      if (summary) summary.textContent = previousSummary + (focusTarget==='sort' ? ' · 정렬 중…' : ' · 필터 적용 중…');
+      if (summary) summary.textContent = previousSummary + (focusTarget==='sort' ? ' · 정렬 중…' : focusTarget==='refresh' ? ' · 새로고침 중…' : ' · 필터 적용 중…');
     } else {
       visibleResult = null;
       clear(listHost).append(h('div', { role: 'status' }, notice('info', '콜링시트를 조회하고 있습니다.')));
@@ -886,9 +886,34 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
       notionToolbar.tools.append(saveStatus.create(),register);
     }
   }
-  if (notion) notionViewsHost.append(viewGroup('빠른 조회',mainViews,false));
+  const refresh = button('새로고침', async () => {
+    if (refresh.disabled || !root.isConnected) return;
+    if (saving || (!autosave && drafts.size) || attempts?.hasPending()) {
+      ctx.toast('입력 중인 변경을 저장하거나 취소한 뒤 새로고침해 주세요.', 'warn');
+      return;
+    }
+    if (activeView.key === 'mine' && !selectedMember?.id) {
+      ctx.toast('콜링자를 먼저 선택해 주세요.', 'info');
+      return;
+    }
+    refresh.disabled = true;
+    refresh.setAttribute('aria-busy','true');
+    try {
+      if (!await finishEdits() || !root.isConnected) return;
+      if (await load('refresh', gridPosition()) && root.isConnected) await onRoundsSaved?.();
+    } finally {
+      refresh.disabled = false;
+      refresh.removeAttribute('aria-busy');
+    }
+  }, 'btn small calling-sheet-refresh');
+  refresh.prepend(icon('refresh'));
+  if (notion) {
+    notionViewsHost.append(viewGroup('빠른 조회',mainViews,false));
+    if (refreshHost) refreshHost.append(refresh);
+    else notionToolbar.tools.prepend(refresh);
+  }
   clear(root).append(h('nav', { class: 'panel calling-sheet-views', 'aria-label': '콜링시트 보기' },
-    notion ? notionViewsHost : viewGroup('빠른 조회', mainViews, false), notionToolbar?.tools),
+    notion ? notionViewsHost : viewGroup('빠른 조회', mainViews, false), notionToolbar?.tools || refresh),
     notionToolbar?.bar || filters, editorHost, listHost, ...(notion?[]:[mobileSaveBar]));
   if (notion) viewButtons.get(activeView)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (attempts && opts.roundResultsPreview) root.prepend(notice('info', '개발 미리보기 · 가상 데이터 전용입니다. 차수별 결과 입력을 확인할 수 있으며 서버를 종료하면 초기화됩니다.'));
@@ -1167,7 +1192,7 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
     if (scroll) requestAnimationFrame(() => {
       if (!summary && grid.isConnected) grid.scrollTo(scroll.left, scroll.top);
     });
-    if (focusTarget && focusTarget!=='reconcile' && document.activeElement === document.body) {
+    if (focusTarget && !['reconcile','refresh'].includes(focusTarget) && document.activeElement === document.body) {
       const pageButton = focusTarget === 'page' && !pager.hidden && pager.querySelector('[aria-current="page"]');
       const sortButton = !summary && focusTarget === 'sort' && [...grid.querySelectorAll('[data-sort-key]')].find(el => el.dataset.sortKey === applied.sort);
       const filterButton = focusTarget?.startsWith('filter:') && [...grid.querySelectorAll('[data-column-filter-key]')].find(el=>el.dataset.columnFilterKey===focusTarget.slice(7));
@@ -1708,7 +1733,7 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
   }
 
   const layoutObserver = new ResizeObserver(() => {
-    if (!root.isConnected) { layoutObserver.disconnect(); return; }
+    if (!root.isConnected) return;
     const next = summaryLayout();
     if ((next !== lastSummaryLayout || lastNarrowScreen !== narrowScreen.matches) && visibleResult) {
       lastSummaryLayout = next;
@@ -1720,7 +1745,7 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
   ctx.signal?.addEventListener('abort', () => layoutObserver.disconnect(), { once:true });
   await apply({ resume:true, keepScroll:false });
   if (onWorksheet) return {
-    finishEdits, reload: () => load('save', gridPosition(), true),
+    finishEdits, refreshButton:refresh, reload: () => load('save', gridPosition(), true),
     async openResult(summary, code, opener) {
       if (!attempts || !await finishEdits()) return;
       // History may refer to another worksheet page. Refresh and compare versions before editing.

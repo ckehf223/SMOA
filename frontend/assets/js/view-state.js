@@ -61,7 +61,7 @@ export function createViewStateStore(accountId, storage) {
       }
       const values = restore && object(data.views[programId]) ? clone(data.views[programId]) : {};
       const bindings = new Map();
-      let closed = false;
+      let closed = false, suspended = false;
       const state = {
         programId,
         page() {
@@ -70,7 +70,7 @@ export function createViewStateStore(accountId, storage) {
         },
         get(key, fallback) { return clone(Object.hasOwn(values, key) ? values[key] : fallback); },
         set(key, value) {
-          if (closed || !safeKey(key)) return;
+          if (closed || suspended || !safeKey(key)) return;
           const copied = clone(value);
           if (copied === undefined) return;
           values[key] = copied;
@@ -79,7 +79,7 @@ export function createViewStateStore(accountId, storage) {
           persist();
         },
         bind(key, controls, { afterRestore } = {}) {
-          if (closed) return { capture() {}, restore() {} };
+          if (closed || suspended) return { capture() {}, restore() {} };
           bindings.get(key)?.capture();
           bindings.get(key)?.dispose();
           let detached = false;
@@ -107,7 +107,9 @@ export function createViewStateStore(accountId, storage) {
           bindings.set(key, binding);
           return binding;
         },
-        capture() { if (!closed) for (const binding of bindings.values()) binding.capture(); },
+        capture() { if (!closed && !suspended) for (const binding of bindings.values()) binding.capture(); },
+        suspend() { state.capture(); suspended = true; },
+        resume() { suspended = false; },
         dispose() {
           if (closed) return;
           state.capture();

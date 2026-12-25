@@ -182,6 +182,7 @@ export async function mount(ctx) {
     bar.hidden = showHistory;
     sheetHost.classList.toggle('ca-history-open', showHistory);
     historyHost.hidden = !showHistory;
+    if (sheet) sheet.refreshButton.hidden = showHistory;
     ctx.viewState?.set('assign.history', showHistory);
     (showHistory ? assignmentTab : historyTab).removeAttribute('aria-current');
     (showHistory ? historyTab : assignmentTab).setAttribute('aria-current', 'page');
@@ -426,7 +427,7 @@ export async function mount(ctx) {
   void defaults('init');
   // 콜링시트와 같은 헤더·보기·필터·표를 이 메뉴의 권한으로 띄운다. 조회할 때마다 조건과 건수를 받아 배분에 쓴다.
   sheet = await mountSheet({ ...ctx, container: sheetHost }, { notion: true, initialSettings, allowCreate: false, allowExport: false,
-    onRoundsSaved: refreshStatus,
+    onRoundsSaved: refreshStatus, refreshHost: tabs,
     selection: {
       has: id => picked.has(String(id)),
       set: (rows, checked) => { for (const row of rows) checked ? picked.set(String(row.id), row) : picked.delete(String(row.id)); renderBar(); },

@@ -41,7 +41,7 @@ export function downloadPair(ctx, host) {
     urls.splice(0).forEach(url => URL.revokeObjectURL(url));
     clear(host);
   }
-  window.addEventListener('smoa:navigation', discard, {once:true});
+  ctx.signal?.addEventListener('abort', discard, {once:true});
   return {
     discard,
     async save(route, body, date, current) {

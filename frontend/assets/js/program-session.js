@@ -1,26 +1,41 @@
 // A detached page cannot start a second request, even from a delayed event or timer.
 // Reads may be cancelled. A save that has already started must finish before leaving.
 export function programSession(client, signal) {
-  let writes = 0;
+  let writes = 0, reads = 0;
+  let active = new AbortController();
+  function check() {
+    signal.throwIfAborted();
+    active.signal.throwIfAborted();
+  }
   async function read(url, options = {}) {
-    signal.throwIfAborted();
-    const combined = options.signal && AbortSignal.any
-      ? AbortSignal.any([signal, options.signal]) : options.signal || signal;
-    const data = await client.get(url, { ...options, signal:combined });
-    signal.throwIfAborted();
-    return data;
+    check();
+    const visit = active.signal;
+    const combined = AbortSignal.any
+      ? AbortSignal.any([signal, visit, ...(options.signal ? [options.signal] : [])]) : options.signal || signal;
+    reads++;
+    try {
+      const data = await client.get(url, { ...options, signal:combined });
+      signal.throwIfAborted();
+      visit.throwIfAborted();
+      return data;
+    } finally { reads--; }
   }
   const api = { get:read, async download(url, filename, body) {
-    signal.throwIfAborted();
-    return client.download(url, filename, body, signal);
+    check();
+    return client.download(url, filename, body, active.signal);
   } };
   for (const method of ['post', 'put', 'patch', 'del', 'files']) {
     api[method] = async (...args) => {
-      signal.throwIfAborted();
+      check();
       writes++;
       try { return await client[method](...args); }
       finally { writes--; }
     };
   }
-  return { api, get saving() { return writes > 0; } };
+  signal.addEventListener('abort', () => active.abort(), { once:true });
+  return {
+    api, get saving() { return writes > 0; }, get reading() { return reads > 0; },
+    suspend() { active.abort(); },
+    resume() { signal.throwIfAborted(); active = new AbortController(); },
+  };
 }

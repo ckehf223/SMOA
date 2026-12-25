@@ -86,6 +86,31 @@ test('이탈한 화면은 늦은 응답을 사용하거나 다시 조회·저장
   assert.equal(requests[0].aborted, true);
 });
 
+test('분리한 탭은 저장·다운로드·조회·조건 변경을 막고 복귀 전 요청도 무효화한다', async () => {
+  const {store} = setup()();
+  const view = store.scope('callingAssign');
+  view.set('workspace.page',3);
+  const pending = Promise.withResolvers(), sent = [], controller = new AbortController();
+  const session = programSession({
+    get: key => { sent.push(key); return key === 'before' ? pending.promise : key; },
+    put: key => sent.push(key), download: key => sent.push(key),
+  },controller.signal);
+  const old = session.api.get('before');
+  view.suspend();
+  session.suspend();
+  view.set('workspace.page',1);
+  for (const op of ['get','put','download']) await assert.rejects(session.api[op]('hidden'),{name:'AbortError'});
+  session.resume();
+  view.resume();
+  pending.resolve('late');
+  await assert.rejects(old,{name:'AbortError'});
+  assert.equal(view.page(),3);
+  assert.equal(await session.api.get('now'),'now');
+  assert.deepEqual(sent,['before','now']);
+  controller.abort();
+  assert.throws(()=>session.resume(),{name:'AbortError'});
+});
+
 test('동시에 진행 중인 저장은 각각 한 번만 호출하고 모두 끝난 후에만 이동할 수 있다', async () => {
   const calls = [], a = Promise.withResolvers(), b = Promise.withResolvers();
   const current = programSession({ put: key => {

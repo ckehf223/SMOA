@@ -63,10 +63,9 @@ export function mount(ctx) {
     clearTimeout(expiryTimer);
     document.removeEventListener('visibilitychange', onReturn);
     window.removeEventListener('focus', onReturn);
-    window.removeEventListener('smoa:navigation', cleanup);
     page.remove();
   }
-  window.addEventListener('smoa:navigation', cleanup);
+  ctx.signal?.addEventListener('abort', cleanup, { once:true });
   clear(ctx.container).append(page);
   function preview(limit, delay = 0) {
     currentLimit = limit;

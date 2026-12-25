@@ -38,7 +38,7 @@ export function capturePosition(root) {
 const frame = () => new Promise(resolve => requestAnimationFrame(resolve));
 const offset = n => Number.isFinite(n) ? n : 0;
 
-export function restorePosition(root, saved, signal) {
+export function restorePosition(root, saved, signal, { existing = false } = {}) {
   if (!saved || !Array.isArray(saved.panels)) return () => {};
   const inputs = new AbortController();
   const stop = () => inputs.abort();
@@ -57,7 +57,7 @@ export function restorePosition(root, saved, signal) {
       const nodes = regions(root);
       for (const panel of saved.panels) {
         const node = nodes.get(panel?.key);
-        if (node && panel.grid) restoreGrid(node, panel.grid);
+        if (node && panel.grid && !existing) restoreGrid(node, panel.grid);
       }
       // Allow table measurement and any same-page scroll protection to finish first.
       await frame();

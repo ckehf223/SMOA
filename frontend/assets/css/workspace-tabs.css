@@ -1,4 +1,4 @@
-.shell-body { --tabs-height: calc(52px + env(safe-area-inset-bottom, 0px)); }
+html:has(.shell-body) { --tabs-height: calc(56px + env(safe-area-inset-bottom, 0px)); }
 .shell-body:has(#workspace-tabs:not([hidden])) .workarea {
   padding-bottom: calc(var(--tabs-height) + 24px);
 }

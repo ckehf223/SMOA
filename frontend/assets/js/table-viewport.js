@@ -298,7 +298,7 @@ export function installTableViewports(root = document.body) {
     for (const table of removed) {
       if (!root.contains(table)) grids.get(table)?.suspend();
       const state = tables.get(table);
-      if (state && (!root.contains(table) || state.viewport !== table.parentElement)) {
+      if (state && ((!root.contains(table) && !table.closest('[data-workspace-suspended]')) || state.viewport !== table.parentElement)) {
         state.remove();
         tables.delete(table);
       }

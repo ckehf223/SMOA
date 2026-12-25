@@ -73,7 +73,7 @@ export function dailyImport(ctx, districts, regions) {
     selectionId++;currentFile=null;inspected=false;picker.value='';clear(checks);name.textContent='';
     date.value=today();base.reset();if(exports)exports.open=false;invalidate();button.focus();
   });
-  window.addEventListener('smoa:navigation',()=>{selectionId++;revision++;if(dialog.open)dialog.close();},{once:true});
+  ctx.signal?.addEventListener('abort',()=>{selectionId++;revision++;if(dialog.open)dialog.close();},{once:true});
   picker.addEventListener('change',async()=>{
     if(!picker.files[0]) return;
     const file=picker.files[0];currentFile=file;inspected=false;

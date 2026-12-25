@@ -89,7 +89,7 @@ export async function mount(ctx) {
   const activityDraft = new Map();
   let editedActivities = false;
   ctx.setLeaveGuard?.(() => !saving && (!editedActivities || !activityDraft.size ||
-    confirmAction('저장하지 않은 구성원 활동을 버리고 이동할까요?')));
+    confirmAction('저장하지 않은 구성원 활동을 버리고 이동할까요?')), () => editedActivities && activityDraft.size > 0);
   const historicalCutoff = ({ date = scope.date, latestConfirmedDate } = {}) =>
     latestConfirmedDate && date < latestConfirmedDate ? latestConfirmedDate : null;
   const activityOptions = () => context?.activityOptions?.length

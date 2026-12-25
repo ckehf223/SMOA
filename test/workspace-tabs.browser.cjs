@@ -50,7 +50,7 @@ async function run(browser, width) {
   const mobile = width < 760;
   const page = await browser.newPage({viewport:{width,height:width === 320 ? 620 : 812},isMobile:mobile,hasTouch:mobile});
   const calls = [], errors = [];
-  let slow = false, blockSave, allowed = menus;
+  let slow = false, blockSave, allowed = menus, revision = '';
   page.setDefaultTimeout(5500);
   page.on('pageerror',e => errors.push(e.message));
   await page.route('**/*',async route => {
@@ -82,7 +82,7 @@ async function run(browser, width) {
         const n = Number(q.get('page')), size = Number(q.get('size'));
         json = {total:185,size,page:n,items:Array.from({length:size},(_,i) => {
           const id = (n-1)*size+i+1;
-          return {id:String(id),targetName:'가상 '+id,foundDate:options.today,callStatus:'NEW',rounds:[],...districts[0]};
+          return {id:String(id),targetName:'가상 '+id+revision,foundDate:options.today,callStatus:'NEW',rounds:[],...districts[0]};
         })};
       } else if (p.endsWith('/data/list')) json = {today:options.today,month:q.get('month'),districts,items:[]};
       else { errors.push('missing '+p);return route.fulfill({status:404}); }
@@ -122,6 +122,9 @@ async function run(browser, width) {
       y:scrollY,xGrid:grid?.scrollLeft,yGrid:grid?.scrollTop};
   });
   const writes = () => calls.filter(c => c.method !== 'GET').map(c => c.p);
+  const businessReads = () => calls.filter(c => c.method === 'GET' && !c.p.startsWith('/api/auth/'));
+  const worksheetCalls = () => calls.filter(c=>c.p.endsWith('/worksheet'));
+  const refresh = page.locator('#main .calling-sheet-refresh');
   try {
     await page.goto(origin);
     await ready('dashboard');
@@ -153,6 +156,7 @@ async function run(browser, width) {
     await page.locator('[data-regional-control="previous-month"]').click();
     await page.waitForFunction(orig=>document.getElementById('regional-month').value !== orig,original);
     const past = await month();
+    const completed = businessReads().length;
     await menu('callingSheet');
     assert.deepEqual(await snap(),before);
     assert.equal(await page.locator('.workspace-tab').count(),3);
@@ -162,6 +166,7 @@ async function run(browser, width) {
     await page.goBack();
     await ready('callingSheet');
     assert.deepEqual(await snap(),before);
+    assert.equal(businessReads().length,completed,'메뉴·탭·뒤로가기는 기존 결과를 그대로 표시');
     await page.reload();
     await ready('callingSheet');
     assert.deepEqual(await snap(),before);
@@ -199,10 +204,16 @@ async function run(browser, width) {
     blockSave.resolve();
     await page.waitForFunction(()=>document.querySelector('#status').textContent==='저장됨');
     assert.deepEqual(writes(),['/api/example/memberData']);
+    const loaded = businessReads().length;
+    await tab('callingSheet').click();
+    await ready('callingSheet');
+    assert.equal(businessReads().length,loaded);
     slow = true;
     const pending = page.waitForRequest(r=>r.url().includes('/worksheet?'));
-    await tab('callingSheet').click();
+    await refresh.click();
     await pending;
+    assert.equal(await refresh.isDisabled(),true);
+    assert.equal(worksheetCalls().at(-1).q.page,'3');
     await tab('dashboard').click();
     await ready('dashboard');
     await delay(450);
@@ -214,7 +225,6 @@ async function run(browser, width) {
     await page.locator('.calling-sheet-results [aria-label="2페이지"]').click();
     await page.waitForSelector('.calling-sheet-results [aria-current][aria-label="2페이지"]');
     await frames();
-    const worksheetCalls = () => calls.filter(c=>c.p.endsWith('/worksheet'));
     assert.equal(worksheetCalls().at(-1).p,'/api/programs/callingSheetNotion/worksheet');
     await menu('callingAssign');
     assert.equal(await current(),'1');
@@ -223,10 +233,24 @@ async function run(browser, width) {
     await page.waitForSelector('.calling-sheet-results [aria-current][aria-label="3페이지"]');
     await frames();
     assert.deepEqual(worksheetCalls().slice(start).map(c=>c.p),['/api/programs/callingAssign/worksheet']);
+    const idle = businessReads().length;
     await menu('callingSheetNotion');
     assert.equal(await current(),'2');
     await menu('callingAssign');
     assert.equal(await current(),'3');
+    assert.equal(businessReads().length,idle);
+    revision = ' 갱신';
+    for (const [id,n] of [['callingAssign','3'],['callingSheetNotion','2']]) {
+      if (id === 'callingSheetNotion') { await tab(id).click(); await ready(id); }
+      const from = worksheetCalls().length;
+      assert.equal(await page.locator('.calling-sheet-results').getByText(/갱신/).count(),0);
+      if (id === 'callingAssign') assert.equal(await page.locator('.ca-tabs .calling-sheet-refresh').isVisible(),true);
+      await refresh.click();
+      await page.waitForSelector('.calling-sheet-refresh:enabled');
+      assert.ok(await page.locator('.calling-sheet-results').getByText(/갱신/).count()>0);
+      assert.deepEqual(worksheetCalls().slice(from).map(c=>[c.p,c.q.page]),[['/api/programs/'+id+'/worksheet',n]]);
+      assert.equal(await current(),n);
+    }
     assert.equal(await page.locator('.workspace-tab').count(),5);
     assert.equal(await page.evaluate(()=>{
       const box = document.querySelector('.workspace-strip').getBoundingClientRect();
@@ -250,6 +274,16 @@ async function run(browser, width) {
     assert.equal(await targetFilter.inputValue(),'예시');
     assert.equal(await page.locator('#daily-report-tab-targets').getAttribute('aria-selected'),'true');
     assert.deepEqual(writes(),['/api/example/memberData']);
+    await close('callingAssign');
+    const reopened = worksheetCalls().length;
+    await menu('callingAssign');
+    assert.equal(await current(),'1');
+    assert.equal(worksheetCalls().length,reopened+1);
+    allowed = menus.filter(m => m.programId !== 'callingSheetNotion');
+    await tab('callingSheetNotion').click();
+    await page.waitForSelector('#workspace-tabs [data-tab-id=callingSheetNotion]',{state:'detached'});
+    assert.equal(await page.locator('#main [data-program-id=callingSheetNotion]').count(),0);
+    allowed = menus;
     await page.locator('.workspace-close-all').click();
     await ready('dashboard');
     assert.equal(await page.inputValue('#query'),'');

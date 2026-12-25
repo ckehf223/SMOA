@@ -45,13 +45,46 @@ history.replaceState(history.state, '', '/');
 history.scrollRestoration = 'manual';
 let current = null; // 로그인한 me 응답
 window.addEventListener('smoa:password-change-required', () => window.location.replace('/password.html'));
-let renderToken = 0;
 let pageRequest;
 let session;
 let tabs;
 let mounted;
 let routeState;
 let leaveGuard;
+let discardOnLeave;
+// Completed pages are detached, never hidden together in the live document.
+// The map belongs to this login and is never serialized to browser storage.
+const suspended = new Map();
+function forgetPage(id) {
+  const page = suspended.get(id);
+  if (!page) return;
+  suspended.delete(id);
+  page.request.abort();
+  page.viewState.dispose();
+}
+function forgetPages() {
+  for (const id of suspended.keys()) forgetPage(id);
+}
+function parkPage() {
+  const id = activeViewState?.programId;
+  const section = mounted?.closest('.program-page');
+  if (section?.isConnected && tabs?.find(id) && !session.reading && !session.saving &&
+      !discardOnLeave?.() && !section.querySelector('dialog[open]') &&
+      ![...section.querySelectorAll('input[type=password],input[type=file]')].some(input => input.value)) {
+    captureView();
+    activeViewState.suspend();
+    session.suspend();
+    section.dataset.workspaceSuspended = '';
+    suspended.set(id, { section, mounted, session, request:pageRequest, viewState:activeViewState,
+      leaveGuard, discardOnLeave });
+    section.remove();
+    mounted = activeViewState = null;
+  } else {
+    releaseViewState();
+    pageRequest?.abort();
+  }
+  pageRequest = session = leaveGuard = discardOnLeave = undefined;
+}
 let leaveSequence=0;
 
 // Only pages with pending edits register a guard. Ignore an older, slower
@@ -80,6 +113,7 @@ function releaseViewState() {
 function clearViewState() {
   releaseViewState();
   pageRequest?.abort();
+  forgetPages();
   tabs?.clear();
   tabs = viewStateStore = null;
   tabBar.hidden = true;
@@ -101,12 +135,14 @@ function renderTabs() {
 async function closeTab(id) {
   if (!current || !tabs || (id && !tabs.find(id))) return;
   if (id && id !== routeState?.programId) {
+    forgetPage(id);
     tabs.close(id);
     renderTabs();
     return;
   }
   if (!await canLeavePage()) return;
   releaseViewState();
+  if (!id) forgetPages();
   const next = id ? tabs.close(id) : tabs.clear();
   switchProgram(next || homeProgramId(current.menus), '', true);
 }
@@ -352,13 +388,18 @@ function markLocation(item) {
   document.title = item.name + ' · SMOA';
 }
 
-async function refreshMenus(isCurrent) {
+function accessChanged(previous, next) {
+  const access = me => [me.accountId, me.packageActive, me.pkg, me.permissions, me.dataScope, me.actionScopes, me.menus];
+  return JSON.stringify(access(previous)) !== JSON.stringify(access(next));
+}
+
+async function refreshMenus(isCurrent, verified) {
   const previous = current;
-  const next = await fetchMe();
+  const next = verified || await fetchMe();
   if (!isCurrent()) return;
   if (next.passwordChangeRequired) { window.location.replace('/password.html'); return; }
-  const changed = JSON.stringify([previous.permissions, previous.dataScope, previous.actionScopes, previous.menus]) !==
-    JSON.stringify([next.permissions, next.dataScope, next.actionScopes, next.menus]);
+  const changed = accessChanged(previous, next);
+  if (changed) forgetPages();
   if (previous.accountId !== next.accountId) clearViewState();
   current = next;
   if (!viewStateStore) viewStateStore = makeViewStateStore();
@@ -395,14 +436,13 @@ function showRetry(container, message, retry) {
 
 /** 서버가 허용한 프로그램만 이 함수에 도달한다. 페이지 조각 요청도 서버가 다시 검사한다. */
 async function openProgram(programId, retry = false) {
-  leaveGuard=undefined;
+  leaveGuard=discardOnLeave=undefined;
   releaseViewState();
   pageRequest?.abort();
   const request = new AbortController();
   pageRequest = request;
   session = programSession(api, request.signal);
-  const token = ++renderToken;
-  const isCurrent = () => token === renderToken && !request.signal.aborted;
+  const isCurrent = () => pageRequest === request && !request.signal.aborted;
   const tryAgain = () => isCurrent() && openProgram(programId, true);
   const initialQuery = new URLSearchParams(routeState?.query || '');
   const context = programContext(current,programId);
@@ -417,6 +457,40 @@ async function openProgram(programId, retry = false) {
   if (!retry) window.scrollTo({ top:0, left:0, behavior:'instant' });
   mainEl.focus({ preventScroll: true });
   mainEl.setAttribute('aria-busy', 'true');
+  const saved = suspended.get(programId);
+  if (saved && !retry && !initialQuery.size) {
+    try {
+      // Recheck account and scope before revealing previously authorized results.
+      const next = await api.get('/api/auth/me', { signal: request.signal });
+      if (!isCurrent() || saved !== suspended.get(programId)) return;
+      if (next.passwordChangeRequired || accessChanged(current, next)) {
+        await refreshMenus(isCurrent, next);
+        return;
+      }
+      suspended.delete(programId);
+      pageRequest = saved.request;
+      request.abort();
+      session = saved.session;
+      session.resume();
+      activeViewState = saved.viewState;
+      activeViewState.resume();
+      leaveGuard = saved.leaveGuard;
+      discardOnLeave = saved.discardOnLeave;
+      mounted = saved.mounted;
+      delete saved.section.dataset.workspaceSuspended;
+      mainEl.replaceChildren(saved.section);
+      finder.remember(programId);
+      await restorePosition(mounted, activeViewState.get('workspace.position'), pageRequest.signal, { existing:true })();
+      if (pageRequest === saved.request) mainEl.removeAttribute('aria-busy');
+    } catch (error) {
+      if (isCurrent()) {
+        mainEl.removeAttribute('aria-busy');
+        showRetry(mainEl, errorMessage(error), () => isCurrent() && openProgram(programId));
+      }
+    }
+    return;
+  }
+  forgetPage(programId);
   clear(mainEl).append(h('p', { class: 'muted program-loading', role: 'status', text: item.name + ' 불러오는 중…' }));
   try {
     const response = await fetch(item.page, {
@@ -453,7 +527,7 @@ async function openProgram(programId, retry = false) {
         navigate:(...args) => isCurrent() && navigate(...args),
         toast:(...args) => { if (isCurrent()) toast(...args); },
         refreshMenus:() => isCurrent() && refreshMenus(isCurrent),
-        setLeaveGuard:guard=>{if(isCurrent())leaveGuard=guard;},
+        setLeaveGuard:(guard, discard)=>{if(isCurrent()){leaveGuard=guard;discardOnLeave=discard;}},
       });
       if (isCurrent()) await restore();
       if (isCurrent()) {
@@ -499,8 +573,7 @@ function switchProgram(programId, query, replace) {
 
 function route(requested) {
   if (!current) return;
-  leaveGuard=undefined;
-  releaseViewState();
+  parkPage();
   window.dispatchEvent(new Event('smoa:navigation'));
   routeState = requested;
   if (current.noMenu || !current.menus.length) {
