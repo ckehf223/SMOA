@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/assets/css/app.css">
   <link rel="stylesheet" href="/assets/css/password-visibility.css">
   <link rel="stylesheet" href="/assets/css/design-refresh.css">
+  <link rel="stylesheet" href="/assets/css/login.css">
   <link rel="modulepreload" href="/assets/js/api.js">
   <link rel="modulepreload" href="/assets/js/icons.js">
   <link rel="modulepreload" href="/assets/js/password-visibility.js">
@@ -17,24 +18,19 @@
   <script src="/assets/design/theme.js"></script>
 </head>
 <body class="login-body" data-otp-required="auto">
-  <main class="auth">
-    <section class="auth-art">
-      <div class="brand"><img src="/assets/smoa.svg" class="brand-mark" alt="" width="36" height="36"><div><strong class="brand-name">SMOA</strong><div class="brand-sub" lang="en">ACTIVITY WORKSPACE</div></div></div>
-      <div><h1>한 사람의 여정부터,<br>전체의 흐름까지.</h1><p>매일의 기록을 연결하고 변화를 살펴보세요.</p></div>
-      <small>계정은 관리자가 발급합니다.</small>
-    </section>
-    <section class="auth-card" aria-labelledby="login-heading">
-      <div class="auth-tools" data-display-controls></div>
-      <h2 id="login-heading">로그인</h2>
-      <p class="intro" id="login-intro">관리자가 발급한 아이디와 비밀번호로 접속합니다.</p>
+  <main class="auth login-panel">
+    <section class="auth-card" aria-label="로그인">
+      <h1 class="brand">
+        <img src="/assets/smoa.svg" class="brand-mark" alt="" width="48" height="48">
+        <span><strong class="brand-name">SMOA</strong><span class="brand-sub" lang="en">ACTIVITY WORKSPACE</span></span>
+      </h1>
       <p id="login-message" class="notice ok" role="status" hidden></p>
       <form id="login-form" method="post" action="/api/auth/login" autocomplete="on">
-        <label class="field" for="username"><span class="field-label">로그인 ID</span><input id="username" name="username" type="text" autocomplete="username" required maxlength="32"></label>
-        <div class="field"><label class="field-label" for="password">비밀번호</label><div class="password-input"><input id="password" name="password" type="password" autocomplete="current-password" required maxlength="128"><button type="button" class="password-visibility" aria-label="비밀번호 표시" aria-controls="password" aria-pressed="false"></button></div></div>
+        <label class="field" for="username"><span class="field-label">로그인 ID</span><input id="username" name="username" type="text" autocomplete="username" placeholder="아이디를 입력하세요" required maxlength="32"></label>
+        <div class="field"><label class="field-label" for="password">비밀번호</label><div class="password-input"><input id="password" name="password" type="password" autocomplete="current-password" placeholder="비밀번호를 입력하세요" required maxlength="128"><button type="button" class="password-visibility" aria-label="비밀번호 표시" aria-controls="password" aria-pressed="false"></button></div></div>
         <label class="field" id="login-otp-field" for="otp" hidden>
           <span class="field-label">인증 앱 코드</span>
-          <input id="otp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" aria-describedby="login-otp-hint" disabled>
-          <small class="muted" id="login-otp-hint">인증 앱에 표시된 6자리 코드입니다. 처음 설정할 때는 관리자에게 등록 키를 받으세요.</small>
+          <input id="otp" name="otp" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="6자리 숫자" disabled>
         </label>
         <p id="login-error" class="error" role="alert" hidden></p>
         <button class="btn primary" type="submit" id="login-submit" disabled>로그인</button>

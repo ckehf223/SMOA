@@ -1,12 +1,10 @@
 import { api, login } from './api.js';
-import { icon } from './icons.js';
 import { mountPasswordVisibility } from './password-visibility.js';
 
 const form = document.getElementById('login-form');
 const hidePasswords = mountPasswordVisibility(form);
 const errorBox = document.getElementById('login-error');
 const submit = document.getElementById('login-submit');
-submit.prepend(icon('lock'));
 const otp = document.getElementById('otp');
 const otpField = document.getElementById('login-otp-field');
 const passwordChanged = new URLSearchParams(location.search).get('passwordChanged') === '1';
@@ -16,8 +14,6 @@ if (passwordChanged) {
   message.textContent = '비밀번호를 변경했습니다. 새 비밀번호로 다시 로그인해 주세요.';
   message.hidden = false;
 }
-const intro = document.getElementById('login-intro');
-const defaultIntro = intro.textContent;
 
 function showError(message) {
   errorBox.textContent = message;
@@ -28,7 +24,6 @@ function setOtpRequired(required) {
   otpField.hidden = !required;
   otp.disabled = !required;
   otp.required = required;
-  intro.textContent = required ? '관리자가 발급한 계정과 인증 앱의 코드로 접속합니다.' : defaultIntro;
   if (!required) otp.value = '';
 }
 

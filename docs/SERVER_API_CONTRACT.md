@@ -18,7 +18,7 @@
 | `POST /api/auth/login` | **`application/x-www-form-urlencoded`**(`username`,`password`). 성공 200 + `me`, 실패 401 `LOGIN_FAILED`(존재·비활성·오답 동일), 제한 429 `LOGIN_LOCKED` |
 | `POST /api/auth/logout` | 세션 폐기. CSRF 필요 |
 | `GET /api/auth/me` | 현재 사용자와 현재 권한으로 볼 수 있는 즐겨찾기 목록 `menuFavorites`. 미인증 401 |
-| `POST /api/auth/menu-favorites` | `{key, selected}`로 로그인한 본인의 즐겨찾기 한 건을 추가하거나 해제한다. `key`는 프로그램 ID 또는 `group:` 뒤에 전체 폴더 경로를 붙인 문자열이다. `selected`는 불리언이다. 현재 사용할 수 없는 항목은 403, 성공 시 갱신된 키 배열을 반환한다. |
+| `POST /api/auth/menu-favorites` | `{key, selected}`로 로그인한 본인의 즐겨찾기 한 건을 추가하거나 해제한다. `key`는 현재 접근 가능한 화면의 프로그램 ID이고 `selected`는 불리언이다. 폴더와 권한 없는 프로그램은 403, 성공 시 갱신된 프로그램 ID 배열을 반환한다. |
 
 웹 로그인 순서: `GET csrf` → `POST login` → `GET csrf`(새 토큰) → `GET me`. 인증 토큰은 HttpOnly 쿠키뿐이며 `localStorage` 에 저장하지 않는다.
 
@@ -30,7 +30,7 @@
   "pkg": {"packageId": "uuid", "name": "1구역장, 콜링 담당"}, "packageActive": true,
   "packages": [{"packageId":"uuid","name":"1구역장"},{"packageId":"uuid2","name":"콜링 담당"}],
   "admin": false, "noMenu": false,
-  "menuFavorites": ["people", "group:기록관리"],
+  "menuFavorites": ["people"],
   "menus": [{"programId":"people","name":"대상자 관리","group":"기록관리","page":"/pages/people.html","module":"records","actions":["export","read","write"]}],
   "permissions": {"people": {"access":true,"read":true,"write":true,"export":false}},
   "dataScope": {"type":"ORG","districts":[{"regionCode":"R1","districtCode":"D1"}]},

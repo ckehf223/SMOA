@@ -87,7 +87,7 @@ public class AccessViews {
                 account.passwordChangeRequired() ? List.of() : layout.groups(), account.passwordChangeRequired() ? Map.of() : permissions,
                 scope(grant.scope()), storage.mode(), storage.devMemory(), account.passwordChangeRequired(),
                 packageRefs(account), account.passwordChangeRequired() ? Map.of() : actionScopes,
-                account.passwordChangeRequired() ? List.of() : programs.favorites(account.id(), layout));
+                account.passwordChangeRequired() ? List.of() : programs.favorites(grant));
     }
 
     public AccountView account(Account account) {

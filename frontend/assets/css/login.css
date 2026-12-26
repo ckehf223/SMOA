@@ -1,0 +1,72 @@
+/* 첫 접속과 세션 만료 후의 로그인에 공통 적용한다. */
+.auth.login-panel {
+  display: grid;
+  grid-template: auto / minmax(0, 1fr);
+  place-items: center;
+  min-height: calc(100svh - var(--local-banner, 0px));
+  padding: max(22px, env(safe-area-inset-top)) 16px max(22px, env(safe-area-inset-bottom));
+  background:
+    radial-gradient(ellipse 75% 62% at 50% 0%, color-mix(in srgb, var(--primary) 7%, transparent), transparent),
+    linear-gradient(165deg, var(--bg), color-mix(in srgb, var(--panel) 70%, var(--bg)));
+}
+.login-panel .auth-card {
+  width: min(416px, 100%);
+  min-width: 0;
+  align-self: center;
+  margin: 0;
+  padding: clamp(28px, 6vw, 42px) clamp(21px, 6vw, 38px);
+  border-radius: 24px;
+  border: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+  background: var(--panel);
+  box-shadow: 0 24px 72px hsl(var(--shadow-color) / 8%), 0 3px 12px hsl(var(--shadow-color) / 4%);
+}
+.login-panel .brand { justify-content: center; gap: 14px; margin: 0 auto 34px; }
+.login-panel .brand-mark { border-radius: 12px; box-shadow: var(--shadow-sm); }
+.login-panel .brand-name { display: block; font-size: 29px; line-height: 1; letter-spacing: -.035em; font-weight: 750; }
+.login-panel .brand-sub { display: block; color: var(--muted); font-size: 10px; font-weight: 600; letter-spacing: .15em; margin-top: 6px; }
+.login-panel .auth-card form { grid-template-columns: minmax(0, 1fr); gap: 19px; }
+.login-panel .field { display: grid; min-width: 0; gap: 8px; margin: 0; }
+.login-panel .field-label { font-size: 14px; font-weight: 600; line-height: 1.4; }
+.login-panel .auth-card input {
+  width: 100%;
+  min-width: 0;
+  min-height: 50px;
+  border: 1px solid color-mix(in srgb, var(--line) 86%, var(--muted));
+  background: var(--design-control);
+  padding: 11px 14px;
+  border-radius: 12px;
+  font-size: 16px;
+}
+.login-panel .password-input input { padding-inline-end: 50px; }
+.login-panel input::placeholder { color: color-mix(in srgb, var(--muted) 82%, var(--panel)); font-size: 14px; }
+.login-panel .password-visibility { width: 48px; border-radius: 11px; }
+.login-panel .auth-card .btn.primary {
+  min-height: 52px;
+  margin-top: 7px;
+  border: 0;
+  border-radius: 12px;
+  font-size: 16px;
+  font-weight: 700;
+  box-shadow: 0 5px 14px color-mix(in srgb, var(--primary) 17%, transparent);
+}
+:root[data-design="navy"]:not([data-theme="dark"]) .login-panel { --primary: #086ae3; }
+.login-panel .auth-card :is(.notice, .error) { font-size: 13px; line-height: 1.55; margin: 0; word-break: keep-all; }
+.login-panel #login-message { margin-bottom: 18px; }
+@media (max-height: 600px) {
+  .auth.login-panel { padding-block: 12px; }
+  .login-panel .auth-card { padding-block: 24px; }
+  .login-panel .brand { margin-block-end: 22px; }
+  .login-panel .auth-card form { gap: 13px; }
+}
+/* 가로로 돌린 휴대폰에서도 로그인 버튼까지 한 번에 보이게 한다. */
+@media (min-width: 540px) and (max-height: 480px) {
+  .auth.login-panel { padding-block: 8px; }
+  .login-panel .auth-card { width: min(450px, 100%); padding: 16px 26px; border-radius: 18px; }
+  .login-panel .brand { margin-block-end: 16px; gap: 11px; }
+  .login-panel .brand-mark { width: 40px; height: 40px; border-radius: 10px; }
+  .login-panel .brand-name { font-size: 23px; }
+  .login-panel .brand-sub { font-size: 9px; margin-top: 4px; }
+  .login-panel .auth-card form { gap: 10px; }
+  .login-panel .field { grid-template-columns: 86px minmax(0, 1fr); align-items: center; }
+  .login-panel .auth-card input, .login-panel .auth-card .btn.primary { min-height: 46px; margin: 0; }
+}

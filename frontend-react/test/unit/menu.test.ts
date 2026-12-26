@@ -20,9 +20,9 @@ describe('사이드바 메뉴', () => {
     expect(tree('해당없음')).toEqual([]);
     expect(keys(tree(' '))).not.toContain('group:빈 폴더');
   });
-  it('저장 순서를 유지하며 현재 허용된 항목만 즐겨찾기에 한 번씩 표시한다', () => {
+  it('저장한 폴더는 무시하고 현재 허용된 화면만 즐겨찾기에 한 번씩 표시한다', () => {
     const saved = ['stats', 'home', 'stats', 'group:기록 / 일보', 'admin', 'group:빈 폴더'];
-    expect(keys(favoriteMenus(tree(''), saved))).toEqual(['stats', 'home', 'group:기록 / 일보', 'daily', 'weekly']);
-    expect(keys(favoriteMenus(visibleMenuTree(menus.slice(0, 2), [], ''), saved))).toEqual(['home', 'group:기록 / 일보', 'daily']);
+    expect(keys(favoriteMenus(menus, saved))).toEqual(['stats', 'home']);
+    expect(keys(favoriteMenus(menus.slice(0, 2), saved))).toEqual(['home']);
   });
 });

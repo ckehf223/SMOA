@@ -17,6 +17,7 @@ import '@legacy-css/workspace-tabs.css';
 import '@legacy-css/mobile-record-list.css';
 import './styles/local.css';
 import './styles/navigation.css';
+import '@legacy-css/login.css';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';

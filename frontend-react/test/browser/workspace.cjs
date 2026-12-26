@@ -85,6 +85,14 @@ async function run(browser, width, all) {
     await page.waitForSelector('#main:not([aria-busy]) [data-program-id="'+id+'"]');
     await page.waitForTimeout(180);
     assert.equal(await page.locator('.program-page').count(), 1, id);
+    const item = account.menus.find(menu => menu.programId === id);
+    const path = item.group.split('/').map(name => name.trim()).filter(Boolean);
+    assert.deepEqual(await page.locator('.topbar .breadcrumb > *').allTextContents(), [...path, item.name]);
+    const star = page.locator('.topbar .screen-favorite');
+    assert.equal(await star.getAttribute('aria-label'), item.name + ' 즐겨찾기');
+    const bounds = await star.boundingBox();
+    assert.ok(bounds && bounds.x + bounds.width <= width + 1 && bounds.x > width / 2, id + ' 오른쪽 즐겨찾기');
+    if (width <= 760) assert.ok(bounds.width >= 44 && bounds.height >= 44, id + ' 터치 영역');
     assert.deepEqual(errors, []);
   };
   const menu = async id => {

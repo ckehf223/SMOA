@@ -1,51 +1,29 @@
-import { useMutation, useMutationState, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link } from 'react-router';
-import { api } from '../../api/client';
 import { useMe } from '../../hooks/useSession';
-import { favoriteMenus, isProgram, menuKey, menuPath, readList, save, visibleMenuTree, type MenuNode } from '../../lib/menu';
-import type { Me } from '../../types/auth';
+import { favoriteMenus, isProgram, menuKey, menuPath, readList, save, searchMenus, visibleMenuTree, type MenuNode } from '../../lib/menu';
 import { Icon } from '../ui/Icon';
-import { toastError } from '../ui/toast';
 
-type FavoriteChange = { key: string; selected: boolean };
+type Props = { active?: string; expanded: boolean; recent: string[]; favorites: Set<string>; onNavigate: () => void };
+const tabs = [
+  { id: 'menu', label: '메뉴', icon: 'menu' },
+  { id: 'favorites', label: '즐겨찾기', icon: 'star' },
+] as const;
 
-function useFavorites() {
-  const me = useMe(), client = useQueryClient();
-  const mutationKey = ['menu-favorites', me.accountId];
-  // 연속으로 누른 별은 즉시 표시하고, 같은 계정의 변경만 순서대로 전송한다.
-  const change = useMutation({
-    mutationKey, scope: { id: 'menu-favorites:' + me.accountId },
-    mutationFn: ({ key, selected }: FavoriteChange) => api.setMenuFavorite(key, selected),
-    onSuccess: menuFavorites => {
-      client.setQueryData<Me>(['me'], current => current?.accountId === me.accountId ? { ...current, menuFavorites } : current);
-    },
-    onError: toastError,
-  });
-  const pending = useMutationState({
-    filters: { mutationKey, status: 'pending' },
-    select: mutation => mutation.state.variables as FavoriteChange,
-  });
-  const keys = new Set(me.menuFavorites);
-  for (const { key, selected } of pending) {
-    if (selected) keys.add(key); else keys.delete(key);
-  }
-  return { keys, toggle: (key: string) => change.mutate({ key, selected: !keys.has(key) }) };
-}
-
-type Props = { active?: string; expanded: boolean; recent: string[]; onNavigate: () => void };
-
-export function Navigation({ active, expanded, recent, onNavigate }: Props) {
-  const me = useMe(), favorites = useFavorites();
+export function Navigation({ active, expanded, recent, favorites, onNavigate }: Props) {
+  const me = useMe();
+  const [tab, setTab] = useState<'menu' | 'favorites'>('menu');
+  const savedOnly = tab === 'favorites';
+  const searchLabel = savedOnly ? '즐겨찾기 검색' : '메뉴 검색';
   const storageKey = 'smoa:open-menus:' + me.accountId;
   const [opened, setOpened] = useState(() => new Set(readList(storageKey)));
   const [query, setQuery] = useState(''), [cursor, setCursor] = useState('');
   const [folded, setFolded] = useState(new Set<string>());
-  const input = useRef<HTMLInputElement>(null), nav = useRef<HTMLElement>(null);
+  const input = useRef<HTMLInputElement>(null), nav = useRef<HTMLDivElement>(null);
   const searching = !!query.trim();
-  const tree = visibleMenuTree(me.menus, me.menuGroups, query);
-  const saved = searching ? [] : favoriteMenus(tree, [...favorites.keys]);
-  const history = searching ? [] : favoriteMenus(tree, recent).filter(isProgram);
+  const tree = savedOnly ? searchMenus(favoriteMenus(me.menus, [...favorites]), query)
+    : visibleMenuTree(me.menus, me.menuGroups, query);
+  const history = savedOnly || searching ? [] : favoriteMenus(me.menus, recent);
   const group = me.menus.find(menu => menu.programId === active)?.group ?? '';
 
   useEffect(() => {
@@ -57,6 +35,21 @@ export function Navigation({ active, expanded, recent, onNavigate }: Props) {
       return next;
     });
   }, [group]);
+
+  // 접힌 메뉴를 다시 열거나 탭으로 이동했을 때 현재 화면이 목록 밖에 있으면 메뉴만 스크롤한다.
+  useEffect(() => {
+    if (!expanded || !active || searching) return;
+    const frame = requestAnimationFrame(() => {
+      const container = nav.current;
+      const item = container?.querySelector<HTMLElement>('a[aria-current="page"]');
+      if (!container || !item?.getClientRects().length) return;
+      const row = item.getBoundingClientRect(), area = container.getBoundingClientRect();
+      if (row.top < area.top || row.bottom > area.bottom) {
+        container.scrollTop += row.top - area.top - (area.height - row.height) / 2;
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [active, expanded, searching, tab, group]);
 
   function search(value: string) {
     setQuery(value);
@@ -96,18 +89,24 @@ export function Navigation({ active, expanded, recent, onNavigate }: Props) {
     link.scrollIntoView({ block: 'nearest' });
   }
 
-  function star(node: MenuNode) {
-    const key = menuKey(node), selected = favorites.keys.has(key);
-    const label = node.name + ' 즐겨찾기';
-    return <button className="nav-star" type="button" aria-label={label} aria-pressed={selected}
-      title={label + (selected ? ' 해제' : ' 추가')} onClick={() => favorites.toggle(key)}><Icon name="star" /></button>;
+  function switchTab(next: typeof tab) {
+    if (next === tab) return;
+    setTab(next);
+    search('');
   }
 
-  function render(nodes: MenuNode[], section = ''): React.ReactNode {
+  function tabKeys(event: KeyboardEvent<HTMLButtonElement>) {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const next = event.key === 'Home' ? 'menu' : event.key === 'End' ? 'favorites' : savedOnly ? 'menu' : 'favorites';
+    switchTab(next);
+    document.getElementById('nav-tab-' + next)?.focus();
+  }
+
+  function render(nodes: MenuNode[], isRecent = false): React.ReactNode {
     return nodes.map(node => {
-      const key = menuKey(node);
-      if (isProgram(node)) return <li key={key} className="nav-row">
-        <Link data-program-id={section ? undefined : node.programId} to={'/' + node.programId}
+      if (isProgram(node)) return <li key={node.programId} className="nav-row">
+        <Link data-program-id={isRecent ? undefined : node.programId} to={'/' + node.programId}
           className={'nav-link' + (cursor === node.programId ? ' nav-highlight' : '')}
           aria-current={node.programId === active ? 'page' : undefined}
           onClick={event => {
@@ -115,50 +114,45 @@ export function Navigation({ active, expanded, recent, onNavigate }: Props) {
             if (query) search('');
             onNavigate();
           }}><span>{node.name}</span></Link>
-        {star(node)}
       </li>;
-      const path = section + node.path;
-      const open = searching ? !folded.has(path) : opened.has(path);
-      return <li key={key} data-menu-path={node.path}>
-        <div className="nav-row">
-          <button type="button" className="nav-folder" aria-expanded={open} onClick={() => toggleFolder(path)}>
-            <span>{node.name}</span><Icon name="chevron" />
-          </button>
-          {star(node)}
-        </div>
-        <ul className="nav-children" hidden={!open}>{render(node.children, section)}</ul>
+      const open = searching ? !folded.has(node.path) : opened.has(node.path);
+      return <li key={menuKey(node)} data-menu-path={node.path}>
+        <button type="button" className="nav-folder" aria-expanded={open} onClick={() => toggleFolder(node.path)}>
+          <span>{node.name}</span><Icon name={open ? 'minus' : 'plus'} />
+        </button>
+        <ul className="nav-children" hidden={!open}>{render(node.children)}</ul>
       </li>;
     });
   }
 
-  function section(id: string, name: string, icon: string, items: MenuNode[]) {
-    const open = opened.has(id);
-    return <li className={'nav-' + id}>
-      <button className="nav-folder nav-section" type="button" aria-expanded={open} onClick={() => toggleFolder(id)}>
-        <Icon name={icon} /><span>{name}</span>{!!items.length && <small>{items.length}</small>}<Icon name="chevron" />
-      </button>
-      {open && (items.length ? <ul className="nav-children">{render(items, id + ':')}</ul>
-        : <p className="nav-empty">메뉴 오른쪽 별을 눌러 추가하세요.</p>)}
-    </li>;
-  }
-
+  const recentOpen = opened.has('recent');
   return <>
+    <div className="nav-switch" role="tablist" aria-label="메뉴 구분">
+      {tabs.map(({ id, label, icon }) => <button type="button" key={id} role="tab" id={'nav-tab-' + id}
+        aria-selected={tab === id} aria-controls="nav" tabIndex={tab === id ? 0 : -1}
+        onClick={() => switchTab(id)} onKeyDown={tabKeys}><Icon name={icon} />{label}</button>)}
+    </div>
     <div className="menu-search">
       <Icon name="search" />
-      <input ref={input} id="program-find" type="search" aria-label="메뉴 검색" placeholder="메뉴 검색"
+      <input ref={input} id="program-find" type="search" aria-label={searchLabel} placeholder={searchLabel}
         autoComplete="off" enterKeyHint="go" spellCheck={false} aria-controls="nav" disabled={!me.menus.length}
         value={query} onChange={event => search(event.target.value)} onKeyDown={keys} />
       {query && <button type="button" aria-label="검색어 지우기" onClick={() => { search(''); input.current?.focus(); }}><Icon name="close" /></button>}
     </div>
-    <nav ref={nav} id="nav" className="sidenav" aria-label="업무 메뉴">
-      <div role="status" className={searching && !tree.length ? 'nav-empty' : 'nav-status'}>
-        {searching && (!tree.length ? '검색 결과가 없습니다.' : me.menus.find(item => item.programId === cursor)?.name)}
+    <div ref={nav} id="nav" role="tabpanel" className="sidenav" aria-labelledby={'nav-tab-' + tab}>
+      <div role="status" className={!tree.length ? 'nav-empty' : 'nav-status'}>
+        {tree.length ? me.menus.find(item => item.programId === cursor)?.name
+          : searching ? '검색 결과가 없습니다.' : savedOnly ? '화면 오른쪽 위 별을 눌러 즐겨찾기에 추가하세요.' : '사용할 수 있는 메뉴가 없습니다.'}
       </div>
-      <ul className="nav-tree">
-        {!searching && section('favorites', '즐겨찾기', 'star', saved)}
+      <ul className={'nav-tree' + (savedOnly ? ' nav-favorites' : '')}>
         {render(tree)}
-        {!!history.length && section('recent', '최근 열어본 메뉴', 'clock', history)}
+        {!!history.length && <li className="nav-recent">
+          <button className="nav-folder" type="button" aria-expanded={recentOpen} onClick={() => toggleFolder('recent')}>
+            <Icon name="clock" /><span>최근 열어본 메뉴</span><Icon name={recentOpen ? 'minus' : 'plus'} />
+          </button>
+          {recentOpen && <ul className="nav-children">{render(history, true)}</ul>}
+        </li>}
       </ul>
-    </nav>
+    </div>
   </>;
 }

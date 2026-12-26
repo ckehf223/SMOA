@@ -136,33 +136,22 @@ public class ProgramService {
         return MenuLayout.resolve(visible, menuGroups.find(), false);
     }
 
-    // 폴더는 전체 경로, 프로그램은 배치나 표시 이름이 바뀌어도 유지되는 ID로 구분한다.
-    private static Set<String> favoriteKeys(MenuLayout layout) {
-        Set<String> keys = new HashSet<>();
-        layout.placements().forEach(item -> keys.add(item.programId()));
-        layout.groups().forEach(group -> keys.add("group:" + group.path()));
-        return keys;
+    /** 이전에 저장된 폴더와 접근 권한이 없는 화면은 즐겨찾기에 표시하지 않는다. */
+    public List<String> favorites(AccessGrant grant) {
+        if (grant.programs().isEmpty()) return List.of();
+        return menuGroups.favorites(grant.accountId()).stream()
+                .filter(key -> key != null && grant.programs().containsKey(key)).distinct().toList();
     }
 
-    public List<String> favorites(String accountId, MenuLayout layout) {
-        return favorites(accountId, favoriteKeys(layout));
-    }
-
-    private List<String> favorites(String accountId, Set<String> allowed) {
-        if (allowed.isEmpty()) return List.of();
-        return menuGroups.favorites(accountId).stream().filter(allowed::contains).distinct().toList();
-    }
-
-    /** 다른 기기에서 추가한 항목을 덮어쓰지 않도록 한 항목씩 변경한다. */
+    /** 다른 기기에서 추가한 항목을 덮어쓰지 않도록 한 화면씩 변경한다. */
     public List<String> setFavorite(AccessGrant grant, String key, boolean selected) {
+        if (!grant.programs().containsKey(key)) {
+            throw ApiException.forbidden("MENU_UNAVAILABLE", "현재 사용할 수 없는 화면입니다.");
+        }
         lock.lock();
         try {
             return work.execute(() -> {
-                var allowed = favoriteKeys(visibleLayout(List.copyOf(grant.programs().values())));
-                if (!allowed.contains(key)) {
-                    throw ApiException.forbidden("MENU_UNAVAILABLE", "현재 사용할 수 없는 메뉴입니다.");
-                }
-                var keys = new ArrayList<>(favorites(grant.accountId(), allowed));
+                var keys = new ArrayList<>(favorites(grant));
                 if (selected && !keys.contains(key)) keys.add(key);
                 if (!selected) keys.remove(key);
                 menuGroups.saveFavorites(grant.accountId(), keys);

@@ -55,14 +55,10 @@ export function visibleMenuTree(menus: MenuItem[], groups: MenuGroup[], query: s
   return prune(menuTree(searchMenus(menus, query), groups));
 }
 
-export function favoriteMenus(nodes: MenuNode[], keys: string[]): MenuNode[] {
-  const byKey = new Map<string, MenuNode>();
-  function visit(node: MenuNode) {
-    byKey.set(menuKey(node), node);
-    if (!isProgram(node)) node.children.forEach(visit);
-  }
-  nodes.forEach(visit);
-  return [...new Set(keys)].flatMap(key => byKey.get(key) ?? []);
+/** 예전에 저장한 폴더 키는 무시하고, 현재 접근할 수 있는 화면만 저장 순서대로 반환한다. */
+export function favoriteMenus(menus: MenuItem[], keys: string[]): MenuItem[] {
+  const byId = new Map(menus.map(item => [item.programId, item]));
+  return [...new Set(keys)].flatMap(key => byId.get(key) ?? []);
 }
 
 const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase('ko-KR').replace(/[\s/·._-]+/gu, '');

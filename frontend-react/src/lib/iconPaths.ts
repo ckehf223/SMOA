@@ -15,6 +15,8 @@ export const paths: Record<string, string> = {
   eye: "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12 M15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0",
   eyeOff: "M3 3l18 18 M10.6 5.1A12 12 0 0 1 12 5c6.5 0 10 7 10 7a19 19 0 0 1-3.1 4.1 M6.1 6.1A21 21 0 0 0 2 12s3.5 7 10 7a13 13 0 0 0 5.9-1.9 M9.9 9.9a3 3 0 0 0 4.2 4.2",
   logout: "M10 17v2H4V5h6v2 M8 12h12 M16 8l4 4-4 4",
+  menu: "M3 5h18 M3 12h18 M3 19h18",
+  minus: "M4 12h16",
   plus: "M12 5v14 M5 12h14",
   download: "M12 3v12 M7 10l5 5 5-5 M4 16v5h16v-5",
   upload: "M12 16V4 M7 9l5-5 5 5 M4 16v5h16v-5",
