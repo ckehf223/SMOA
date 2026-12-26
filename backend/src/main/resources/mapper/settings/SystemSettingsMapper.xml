@@ -39,4 +39,20 @@
         ON DUPLICATE KEY UPDATE CONFIG_VALUE = VALUES(CONFIG_VALUE), SYS_MUSR_ID = VALUES(SYS_MUSR_ID),
             SYS_MUSR_IP = VALUES(SYS_MUSR_IP), SYS_MUSR_DTTM = VALUES(SYS_MUSR_DTTM)
     </insert>
+    <select id="selectMenuFavorites" resultType="string">
+        SELECT CONFIG_VALUE FROM SYSCFG
+         WHERE LIB_ID = #{libId} AND CONFIG_CODE = CONCAT('MENU_FAV1_', #{accountId})
+    </select>
+
+    <insert id="saveMenuFavorites">
+        INSERT INTO SYSCFG (
+            LIB_ID, CONFIG_CODE, CONFIG_NAME, CONFIG_VALUE,
+            SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM
+        ) VALUES (
+            #{libId}, CONCAT('MENU_FAV1_', #{accountId}), '개인 메뉴 즐겨찾기', #{favorites},
+            #{stamp.userId}, #{stamp.ip}, #{stamp.utcNow}, #{stamp.userId}, #{stamp.ip}, #{stamp.utcNow}
+        )
+        ON DUPLICATE KEY UPDATE CONFIG_VALUE = VALUES(CONFIG_VALUE), SYS_MUSR_ID = VALUES(SYS_MUSR_ID),
+            SYS_MUSR_IP = VALUES(SYS_MUSR_IP), SYS_MUSR_DTTM = VALUES(SYS_MUSR_DTTM)
+    </insert>
 </mapper>

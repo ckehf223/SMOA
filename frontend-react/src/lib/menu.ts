@@ -33,6 +33,38 @@ export function menuTree(items: MenuItem[], groups: MenuGroup[] = []): MenuNode[
 
 export const homeProgram = (menus: MenuItem[]) => (menus.find(menu => menu.programId === 'dashboard') ?? menus[0])?.programId;
 
+export function readList(key: string): string[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || '[]');
+    return Array.isArray(saved) ? saved.filter(item => typeof item === 'string') : [];
+  } catch { return []; }
+}
+export const save = (key: string, value: unknown) => { try { localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value)); } catch { /* 이번 방문에만 적용 */ } };
+
+export const menuKey = (node: MenuNode) => isProgram(node) ? node.programId : 'group:' + node.path;
+
+/** 현재 접근 가능한 항목으로만 트리를 만든다. 검색 중에도 관리자가 정한 순서를 유지한다. */
+export function visibleMenuTree(menus: MenuItem[], groups: MenuGroup[], query: string) {
+  function prune(nodes: MenuNode[]): MenuNode[] {
+    return nodes.flatMap<MenuNode>(node => {
+      if (isProgram(node)) return [node];
+      const children = prune(node.children);
+      return children.length ? [{ ...node, children }] : [];
+    });
+  }
+  return prune(menuTree(searchMenus(menus, query), groups));
+}
+
+export function favoriteMenus(nodes: MenuNode[], keys: string[]): MenuNode[] {
+  const byKey = new Map<string, MenuNode>();
+  function visit(node: MenuNode) {
+    byKey.set(menuKey(node), node);
+    if (!isProgram(node)) node.children.forEach(visit);
+  }
+  nodes.forEach(visit);
+  return [...new Set(keys)].flatMap(key => byKey.get(key) ?? []);
+}
+
 const normalize = (value: string) => value.normalize('NFKC').toLocaleLowerCase('ko-KR').replace(/[\s/·._-]+/gu, '');
 const onlyInitials = (value: string) => /^[\u1100-\u1112]+$/u.test(value);
 const initialsOf = (text: string) => Array.from(text, character => {

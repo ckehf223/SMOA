@@ -408,9 +408,13 @@ class MapperSqlContractTest {
         assertThat(params(lock, parameters)).containsExactly("libId", "stamp.userId", "stamp.ip", "stamp.utcNow",
                 "stamp.userId", "stamp.ip", "stamp.utcNow");
         String settings = "com.smoa.settings.persistence.SystemSettingsMapper.";
-        for (String id : List.of("selectWeekStart", "selectWebMenuGroups")) {
+        for (String id : List.of("selectWeekStart", "selectWebMenuGroups", "selectMenuFavorites")) {
             assertThat(sql(settings + id, parameters)).contains("FROM SYSCFG", "LIB_ID = ?").doesNotContain("LIBMSTR");
         }
+        assertThat(params(settings + "selectMenuFavorites", parameters)).containsExactly("libId", "accountId");
+        assertThat(params(settings + "saveMenuFavorites", parameters)).startsWith("libId", "accountId", "favorites");
+        assertThat(sql(settings + "saveMenuFavorites", parameters))
+                .contains("INSERT INTO SYSCFG", "MENU_FAV1_", "ON DUPLICATE KEY UPDATE");
     }
 
     @Test

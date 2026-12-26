@@ -8,4 +8,8 @@ public interface MenuGroupRepository {
     Optional<List<MenuLayout.Group>> find();
 
     void save(List<MenuLayout.Group> groups);
+
+    List<String> favorites(String accountId);
+
+    void saveFavorites(String accountId, List<String> keys);
 }

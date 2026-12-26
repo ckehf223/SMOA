@@ -1,0 +1,105 @@
+/* 메뉴와 같은 폭으로 고정하고 결과 목록만 스크롤한다. */
+.sidebar .menu-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-block-end: 12px;
+  border: 1px solid var(--design-nav-line);
+  border-radius: 8px;
+  background: var(--design-nav-control);
+  color: var(--design-nav-muted);
+  flex: none;
+}
+.menu-search > .ico { position: absolute; inset-inline-start: 11px; pointer-events: none; }
+.menu-search #program-find:focus-visible { box-shadow: none; }
+.menu-search:focus-within {
+  border-color: var(--design-nav-marker);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--design-nav-marker) 22%, transparent);
+}
+.sidebar .menu-search input {
+  flex: 1;
+  min-inline-size: 0;
+  min-block-size: 42px;
+  padding: 8px 9px 8px 37px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--design-nav-ink);
+  border: 0;
+  background: transparent;
+  outline: none;
+  box-shadow: none;
+  appearance: none;
+}
+.menu-search input::-webkit-search-cancel-button { display: none; }
+.menu-search input::placeholder { color: var(--design-nav-muted); opacity: 1; }
+.menu-search button, .sidenav button {
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+}
+.menu-search button, .sidenav .nav-star {
+  display: grid;
+  place-items: center;
+  flex: 0 0 36px;
+  color: var(--design-nav-muted);
+  min-block-size: 38px;
+}
+.menu-search button:hover, .sidenav button:hover { background: var(--design-nav-control); color: var(--design-nav-ink); }
+.sidenav .nav-status { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); }
+.sidenav .nav-row { display: flex; align-items: stretch; gap: 2px; min-width: 0; }
+.sidenav .nav-folder, .sidenav .nav-row .nav-link {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 6px;
+  padding: 8px 7px 8px 10px;
+  min-height: 40px;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: start;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
+}
+.sidenav .nav-folder > span { flex: 1; min-width: 0; }
+.sidenav .nav-folder > .ico:last-child { width: 14px; height: 14px; color: var(--design-nav-muted); }
+.sidenav .nav-folder[aria-expanded=true] > .ico:last-child { transform: rotate(90deg); }
+.sidenav .nav-folder[aria-expanded=true], .sidenav .nav-row:has(+ ul [aria-current="page"]) .nav-folder {
+  background: var(--design-nav-control);
+}
+.sidenav .nav-section { width: 100%; gap: 8px; }
+.sidenav .nav-section small { color: var(--design-nav-muted); font-size: 12px; }
+.sidenav .nav-favorites > button > .ico:first-child, .sidenav .nav-star[aria-pressed=true] .ico {
+  fill: #ffc74d;
+  stroke: #af7213;
+}
+:root[data-theme="dark"] .sidenav :is(.nav-favorites > button > .ico:first-child, .nav-star[aria-pressed=true] .ico) {
+  stroke: #ffd577;
+}
+.sidenav .nav-row .nav-star .ico { width: 17px; height: 17px; }
+.sidenav .nav-recent { border-top: 1px solid var(--design-nav-line); margin-block-start: 6px; padding-block-start: 6px; }
+.sidenav .nav-recent > button { font-weight: 500; font-size: 13px; }
+.sidenav .nav-children { margin-inline-start: 12px; padding-inline-start: 5px; gap: 1px; }
+.sidenav .nav-children .nav-children { margin-inline-start: 8px; padding-inline-start: 3px; }
+.sidenav .nav-children .nav-row :is(.nav-link, .nav-folder) {
+  padding: 7px 4px 7px 8px;
+  font-size: 13.5px;
+  min-height: 38px;
+  font-weight: 500;
+}
+.sidenav .nav-row .nav-link.nav-highlight { outline: 2px solid var(--design-nav-marker); outline-offset: -2px; }
+.sidenav .nav-empty { padding: 9px 10px; word-break: keep-all; }
+.sidenav :focus-visible { outline-offset: -2px; }
+
+@media (max-width: 760px), (pointer: coarse) {
+  .sidebar .menu-search input { font-size: 16px; }
+  .sidenav .nav-row, .sidenav .nav-section { min-height: 44px; }
+  .sidenav .nav-row .nav-star, .menu-search button { flex-basis: 44px; min-height: 44px; }
+  .sidenav .nav-row :is(.nav-folder, .nav-link), .sidenav .nav-section { font-size: 15px; }
+  .sidenav .nav-children .nav-row :is(.nav-folder, .nav-link) { font-size: 14px; }
+}

@@ -13,6 +13,7 @@ const registered = programId => {
   return { name: read('name') || programId, group: read('group'), page: read('page'), module: read('module') };
 };
 const me = {
+  menuFavorites: [],
   accountId: 'test', username: 'test', displayName: '가상 사용자', pkg: { packageId: '1', name: '전체' }, packageActive: true, admin: true, noMenu: false,
   menus: ids.map((programId, sortOrder) => ({ programId, ...registered(programId), actions: ['access', 'read', 'write', 'export'], sortOrder })), menuGroups: [],
   permissions: Object.fromEntries(ids.map(id => [id, grant])), dataScope: { type: 'ALL', districts: [] }, actionScopes: {}, passwordChangeRequired: false,

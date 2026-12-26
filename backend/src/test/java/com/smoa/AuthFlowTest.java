@@ -20,6 +20,32 @@ import com.smoa.support.TestClient;
 class AuthFlowTest extends ApiTestBase {
 
     @Test
+    void 메뉴와_폴더_즐겨찾기는_기기_간_유지되고_계정과_최신_권한으로_제한된다() throws Exception {
+        String path = "/api/auth/menu-favorites";
+        var pkg = createPackage("개인 메뉴", perms("regionData", ro(), "dashboard", ro()), org("R1", "D1"));
+        var account = createAccount(pkg);
+        var first = loggedIn(account);
+        var second = loggedIn(account);
+        var add = Map.of("key", "regionData", "selected", true);
+        first.postWithoutCsrf(path, add).andExpect(status().isForbidden());
+        first.post(path, Map.of("key", "regionData")).andExpect(status().isBadRequest());
+        first.post(path, Map.of("key", "users", "selected", true)).andExpect(status().isForbidden());
+        first.post(path, Map.of("key", "group:관리", "selected", true)).andExpect(status().isForbidden());
+        first.post(path, add).andExpect(status().isOk()).andExpect(jsonPath("$[0]").value("regionData"));
+        first.post(path, add).andExpect(jsonPath("$.length()").value(1));
+        second.post(path, Map.of("key", "group:데이터현황", "selected", true))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[1]").value("group:데이터현황"));
+        loggedIn(account).get("/api/auth/me").andExpect(jsonPath("$.menuFavorites.length()").value(2));
+        loggedIn(createAccount(pkg)).get("/api/auth/me").andExpect(jsonPath("$.menuFavorites").isEmpty());
+        first.post(path, Map.of("key", "regionData", "selected", false))
+                .andExpect(jsonPath("$.length()").value(1)).andExpect(jsonPath("$[0]").value("group:데이터현황"));
+        second.post(path, add).andExpect(status().isOk());
+        packages.update(pkg.withPermissions(perms("dashboard", ro())));
+        first.get("/api/auth/me").andExpect(jsonPath("$.menuFavorites").isEmpty());
+        second.post(path, add).andExpect(status().isForbidden());
+    }
+
+    @Test
     void 로그인_후_me는_단일_패키지와_허용된_프로그램만_보여_주고_비밀_값은_없다() throws Exception {
         enableProgramDuringTest("history");
         PermissionPackage pkg = createPackage("1구역장", perms("people", rw(), "history", ro()), org("R1", "D1"));

@@ -18,4 +18,9 @@ public interface SystemSettingsMapper {
 
     int saveWebMenuGroups(@Param("libId") String storageKey, @Param("groups") String groups,
             @Param("stamp") AuditStamp stamp);
+
+    String selectMenuFavorites(@Param("libId") String storageKey, @Param("accountId") String accountId);
+
+    int saveMenuFavorites(@Param("libId") String storageKey, @Param("accountId") String accountId,
+            @Param("favorites") String favorites, @Param("stamp") AuditStamp stamp);
 }

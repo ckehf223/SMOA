@@ -15,6 +15,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 
+import com.smoa.access.AccessGrant;
 import com.smoa.account.UnitOfWork;
 import com.smoa.common.ApiException;
 import com.smoa.module.ModuleRegistry;
@@ -133,6 +134,43 @@ public class ProgramService {
     public MenuLayout visibleLayout(List<Program> visible) {
         if (visible.isEmpty()) return new MenuLayout(List.of(), List.of());
         return MenuLayout.resolve(visible, menuGroups.find(), false);
+    }
+
+    // 폴더는 전체 경로, 프로그램은 배치나 표시 이름이 바뀌어도 유지되는 ID로 구분한다.
+    private static Set<String> favoriteKeys(MenuLayout layout) {
+        Set<String> keys = new HashSet<>();
+        layout.placements().forEach(item -> keys.add(item.programId()));
+        layout.groups().forEach(group -> keys.add("group:" + group.path()));
+        return keys;
+    }
+
+    public List<String> favorites(String accountId, MenuLayout layout) {
+        return favorites(accountId, favoriteKeys(layout));
+    }
+
+    private List<String> favorites(String accountId, Set<String> allowed) {
+        if (allowed.isEmpty()) return List.of();
+        return menuGroups.favorites(accountId).stream().filter(allowed::contains).distinct().toList();
+    }
+
+    /** 다른 기기에서 추가한 항목을 덮어쓰지 않도록 한 항목씩 변경한다. */
+    public List<String> setFavorite(AccessGrant grant, String key, boolean selected) {
+        lock.lock();
+        try {
+            return work.execute(() -> {
+                var allowed = favoriteKeys(visibleLayout(List.copyOf(grant.programs().values())));
+                if (!allowed.contains(key)) {
+                    throw ApiException.forbidden("MENU_UNAVAILABLE", "현재 사용할 수 없는 메뉴입니다.");
+                }
+                var keys = new ArrayList<>(favorites(grant.accountId(), allowed));
+                if (selected && !keys.contains(key)) keys.add(key);
+                if (!selected) keys.remove(key);
+                menuGroups.saveFavorites(grant.accountId(), keys);
+                return keys;
+            });
+        } finally {
+            lock.unlock();
+        }
     }
 
     /** 명시적인 폴더 목록과 각 프로그램의 배치를 하나의 트랜잭션으로 저장한다. */

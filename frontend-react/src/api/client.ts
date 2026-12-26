@@ -67,6 +67,9 @@ async function json<T>(response: Response): Promise<T> {
 }
 
 export const api = {
+  // 즐겨찾기 저장은 업무 양식의 제출과 독립적이므로 탭 이동을 막지 않는다.
+  setMenuFavorite: async (key: string, selected: boolean) =>
+    json<string[]>(await request('POST', '/api/auth/menu-favorites', { key, selected }, {})),
   get: async <T>(url: string, options?: RequestOptions) => json<T>(await send('GET', url, undefined, options)),
   post: async <T>(url: string, body: unknown = {}, options?: RequestOptions) => json<T>(await send('POST', url, body, options)),
   /** Spring 배포본은 세션과 CSRF 토큰으로 저장하고 로컬 비교 환경은 전송 전에 차단한다. */

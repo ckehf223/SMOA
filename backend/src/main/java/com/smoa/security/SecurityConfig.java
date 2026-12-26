@@ -114,7 +114,8 @@ public class SecurityConfig {
                     auth.requestMatchers(HttpMethod.POST, LoginThrottleFilter.LOGIN_PATH, "/api/auth/logout").permitAll();
                     auth.requestMatchers(HttpMethod.GET, "/api/auth/me", "/api/auth/calendar").authenticated();
                     auth.requestMatchers(HttpMethod.GET, "/password.html").authenticated();
-                    auth.requestMatchers(HttpMethod.POST, "/api/auth/password", "/api/auth/samdong").authenticated();
+                    auth.requestMatchers(HttpMethod.POST, "/api/auth/password", "/api/auth/samdong",
+                            "/api/auth/menu-favorites").authenticated();
                     if (requireShellSession) {
                         auth.requestMatchers("/index.html").authenticated();
                         auth.requestMatchers(HttpMethod.GET, "/login.html").permitAll();

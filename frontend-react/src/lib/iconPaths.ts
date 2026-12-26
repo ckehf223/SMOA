@@ -19,6 +19,7 @@ export const paths: Record<string, string> = {
   download: "M12 3v12 M7 10l5 5 5-5 M4 16v5h16v-5",
   upload: "M12 16V4 M7 9l5-5 5 5 M4 16v5h16v-5",
   chevron: "M9 5l7 7-7 7",
+  star: "M12 2.5l3 6.1 6.7 1-4.85 4.7 1.15 6.65-6-3.15-6 3.15 1.15-6.65-4.85-4.7 6.7-1Z",
   search: "M21 21l-6-6 M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0",
   filter: "M3 4h18l-7 8v7l-4 2v-9z",
   filterLines: "M3 6h18 M6 12h12 M9 18h6",

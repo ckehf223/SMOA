@@ -47,4 +47,26 @@ public class MyBatisMenuGroupRepository implements MenuGroupRepository {
             throw new IllegalStateException("메뉴 구성 저장에 실패했습니다.");
         }
     }
+
+    @Override
+    public List<String> favorites(String accountId) {
+        String value = mapper.selectMenuFavorites(library.id(), accountId);
+        if (value == null) return List.of();
+        try {
+            List<String> keys = json.readValue(value, new TypeReference<List<String>>() { });
+            return keys == null ? List.of() : keys;
+        } catch (JsonProcessingException e) {
+            // 손상된 개인 설정 때문에 로그인이 막히지 않게 한다.
+            return List.of();
+        }
+    }
+
+    @Override
+    public void saveFavorites(String accountId, List<String> keys) {
+        try {
+            mapper.saveMenuFavorites(library.id(), accountId, json.writeValueAsString(keys), AuditStamp.current());
+        } catch (JsonProcessingException e) {
+            throw new IllegalStateException("즐겨찾기를 저장하지 못했습니다.");
+        }
+    }
 }

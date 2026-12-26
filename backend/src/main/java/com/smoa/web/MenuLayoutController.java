@@ -4,11 +4,13 @@ import java.util.List;
 
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.smoa.program.MenuLayout;
 import com.smoa.program.ProgramService;
+import com.smoa.security.CurrentAccount;
 
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -33,6 +35,14 @@ public final class MenuLayoutController {
     }
 
     public record Folder(@NotBlank @Size(max = 30) String path, @NotNull @Min(0) @Max(100000) Integer sortOrder) {
+    }
+
+    public record Favorite(@NotBlank @Size(max = 64) String key, @NotNull Boolean selected) {
+    }
+
+    @PostMapping("/api/auth/menu-favorites")
+    public List<String> favorite(@Valid @RequestBody Favorite request) {
+        return programs.setFavorite(CurrentAccount.require(), request.key(), request.selected());
     }
 
     public record Layout(@NotNull @Size(min = 1, max = 1000) List<@NotNull @Valid Entry> placements,

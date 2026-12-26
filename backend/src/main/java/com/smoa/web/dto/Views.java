@@ -47,7 +47,8 @@ public final class Views {
             boolean devMemory,
             boolean passwordChangeRequired,
             List<PackageRef> packages,
-            Map<String, Map<String, DataScopeView>> actionScopes) {
+            Map<String, Map<String, DataScopeView>> actionScopes,
+            List<String> menuFavorites) {
     }
 
     // ---- 총관리자용 ----

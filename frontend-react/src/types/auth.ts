@@ -10,6 +10,7 @@ export interface Me {
   pkg?: { packageId: string; name: string };
   packageActive: boolean; admin: boolean; noMenu: boolean;
   menus: MenuItem[]; menuGroups: MenuGroup[];
+  menuFavorites: string[];
   permissions: Record<string, Permission>;
   dataScope: DataScope;
   actionScopes: Record<string, Record<string, DataScope>>;
