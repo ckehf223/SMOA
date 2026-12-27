@@ -361,6 +361,9 @@ class CallingDistributeAccessTest extends ApiTestBase {
         lead.get(ASSIGN+"/worksheet?pending=exclude&q="+tag).andExpect(jsonPath("$.total").value(1))
                 .andExpect(jsonPath("$.items[0].id").value(next.get("id").asText()));
         lead.get(ASSIGN+"/worksheet?pending=exclude&q="+tag+"&callStatus=1차").andExpect(jsonPath("$.total").value(0));
+        // A previously opened sheet may still send the obsolete exclusion filter.
+        admin.get(NOTION+"/worksheet?pending=exclude&q="+tag+"&callStatus=1차").andExpect(jsonPath("$.total").value(2));
+        admin.get("/api/programs/callingSheet/worksheet?pending=exclude&q="+tag).andExpect(jsonPath("$.total").value(3));
         for (String code : List.of("1","2")) {
             lead.post(path,Map.of("items",List.of(change(next,"1","E-VIRT-1"),change(row,code,"E-VIRT-2"))))
                     .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ASSIGNMENT_PENDING"));
@@ -375,9 +378,52 @@ class CallingDistributeAccessTest extends ApiTestBase {
         row = lead.json(lead.get(item)).get("item");
         lead.post(path,Map.of("items",List.of(change(row,"2","E-VIRT-2")))).andExpect(status().isOk());
         lead.get(ASSIGN+pending).andExpect(jsonPath("$.total").value(1));
+        lead.get(ASSIGN+pending+"&pendingCaller=E:E-VIRT-1").andExpect(jsonPath("$.total").value(0));
+        lead.get(ASSIGN+pending+"&pendingCaller=E:E-VIRT-2").andExpect(jsonPath("$.total").value(1));
         row = lead.json(lead.get(item)).get("item");
         lead.post(path,Map.of("items",List.of(change(row,"2",null)))).andExpect(status().isOk());
         lead.get(ASSIGN+pending).andExpect(jsonPath("$.total").value(0));
+    }
+
+    private static long remaining(JsonNode sheet, String key) {
+        long sum = 0, count = 0;
+        for (var caller : sheet.path("pendingCallers")) {
+            sum += caller.path("count").asLong();
+            if (caller.path("key").asText().equals(key)) count = caller.path("count").asLong();
+        }
+        assertThat(sum).isEqualTo(sheet.path("pendingTotal").asLong());
+        return count;
+    }
+
+    @Test void pendingCallerSummarySpansPagesAndFollowsBulkReassignmentAndCancellationWithinScope() throws Exception {
+        var admin = loggedInAdmin();
+        var user = loggedIn(createAccount(createPackage("가상 담당별", perms("callingAssign",rw()), org("R1","D1"))));
+        String list = ASSIGN+"/worksheet?pending=only&size=1&q="+tag, path = ASSIGN+"/assignments";
+        var before = user.json(user.get(list).andExpect(status().isOk()));
+        var one = create(admin,"가상 첫째","R1");
+        var two = create(admin,"가상 둘째","R1");
+        var other = create(admin,"가상 다른지역","R2");
+        admin.post(path,Map.of("items",List.of(change(one,"1","E-VIRT-1"),change(two,"1","E-VIRT-1"),
+                change(other,"1","E-VIRT-1")))).andExpect(status().isOk());
+        var assigned = user.json(user.get(list+"&pendingCaller=E:E-VIRT-1").andExpect(status().isOk())
+                .andExpect(jsonPath("$.total").value(2)).andExpect(jsonPath("$.items.length()").value(1)));
+        assertThat(remaining(assigned,"E:E-VIRT-1")).isEqualTo(remaining(before,"E:E-VIRT-1")+2);
+        var a = change(assigned.path("items").get(0),"1","E-VIRT-2");
+        var b = change(user.json(user.get(list+"&page=2")).path("items").get(0),"1","E-VIRT-2");
+        a.put("reassign",true);
+        b.put("reassign",true);
+        user.post(path,Map.of("items",List.of(a,b))).andExpect(status().isOk());
+        var moved = user.json(user.get(list+"&pendingCaller=E:E-VIRT-1").andExpect(jsonPath("$.total").value(0)));
+        assertThat(remaining(moved,"E:E-VIRT-1")).isEqualTo(remaining(before,"E:E-VIRT-1"));
+        assertThat(remaining(moved,"E:E-VIRT-2")).isEqualTo(remaining(before,"E:E-VIRT-2")+2);
+        user.post(path,Map.of("items",List.of(a,b))).andExpect(status().isConflict());
+        var items = user.json(user.get(ASSIGN+"/worksheet?pending=only&q="+tag+"&pendingCaller=E:E-VIRT-2")
+                .andExpect(jsonPath("$.total").value(2))).path("items");
+        user.post(path,Map.of("items",List.of(change(items.get(0),"1",null),change(items.get(1),"1",null))))
+                .andExpect(status().isOk());
+        var after = user.json(user.get(list).andExpect(jsonPath("$.total").value(0)));
+        assertThat(remaining(after,"E:E-VIRT-2")).isEqualTo(remaining(before,"E:E-VIRT-2"));
+        admin.get(list).andExpect(jsonPath("$.total").value(1));
     }
 
     @Test void bulkCancelClearsOnlyPendingAssignmentsWithoutWritingArchiveEntries() throws Exception {

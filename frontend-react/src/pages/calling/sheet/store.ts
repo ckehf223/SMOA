@@ -7,6 +7,7 @@ import type { Row } from '../../../types/common';
 import { assignmentRevision, markAssignmentsChanged } from '../assignmentChanges';
 
 export interface Draft { id: string; rowVersion: unknown; fields: Row; rounds: Map<string, Row>; attempts: Map<string, Row> }
+export interface PendingCaller { key: string; name: string; count: number }
 export interface Entry { row: Row; draft: Draft; problem: { kind: string; error?: unknown; latest?: Row; sent?: unknown } | null }
 interface Autosave {
   changed(row: Row, draft: Draft, meta?: { keys?: string[]; mode?: string }): void; flush(id?: string): Promise<boolean>; retry(entry: Entry): Promise<boolean>;
@@ -18,7 +19,7 @@ interface Request { params: string; page: number; size: number }
 
 /** 표·목록·팝업이 같이 쓰는 행과 미저장 입력. 행 하나가 바뀌면 그 행만 다시 그린다. */
 export class SheetStore {
-  result: { items: Row[]; total: number; size: number; pendingTotal?: number; pendingView: boolean } | null = null;
+  result: { items: Row[]; total: number; size: number; page: number; pendingTotal?: number; pendingView: boolean; pendingCallers: PendingCaller[] } | null = null;
   private loadedRevision = assignmentRevision;
   readonly drafts = new Map<string, Draft>();
   autosave: Autosave | null = null;
@@ -91,10 +92,10 @@ export class SheetStore {
     this.emit();
     try {
       const revision = assignmentRevision, params = new URLSearchParams(want.params);
-      const pendingView = params.get('pending') === 'only', countFromPage = pendingView && !params.get('q');
+      const pendingView = params.get('pending') === 'only';
       params.set('page', String(want.page));
       params.set('size', String(want.size));
-      if (!countFromPage) params.set('includePendingCount', 'true');
+      if (!pendingView && this.setup.base === '/api/programs/callingAssign') params.set('includePendingCount', 'true');
       const result = await api.get<Row>(`${this.setup.base}/worksheet?${params}`, { signal });
       if (token !== this.token) return false;
       if (this.autosave && (this.autosave.generation !== generation || background && editing())) {
@@ -105,8 +106,8 @@ export class SheetStore {
       this.fresh = true; this.savedButStale = false;
       if (want.page > 1 && !result.items.length) { this.setPage(Math.min(want.page - 1, Math.max(1, Math.ceil(result.total / result.size)))); return true; }
       this.loadedRevision = revision;
-      this.result = { items: result.items, total: Number(result.total) || 0, size: result.size, pendingView,
-        pendingTotal: countFromPage ? Number(result.total) : result.pendingTotal };
+      this.result = { items: result.items, total: Number(result.total) || 0, size: result.size, page: want.page, pendingView,
+        pendingTotal: result.pendingTotal, pendingCallers: result.pendingCallers ?? [] };
       this.shown = want.params; this.loading = false; this.emit();
       return true;
     } catch (error) {
@@ -157,10 +158,21 @@ export class SheetStore {
     this.emit();
   }
   async finishEdits() {
+    if (this.saving) return false;
     if (!this.autosave?.pending) return true;
     if (await this.autosave.flush() && !this.autosave?.pending) return true;
     toast('저장하지 못한 입력이 있습니다. 자동저장 상태를 확인해 주세요.', 'warn');
     return false;
+  }
+
+  async changePending(save: () => Promise<void>) {
+    if (this.saving || this.loading || !this.current || !this.fresh || !this.result?.pendingView) return;
+    this.saving = true; this.emit();
+    try { await save(); }
+    finally {
+      this.saving = false;
+      await this.load('saved');
+    }
   }
 
   /** 담당과 결과를 한 요청으로 저장한다. 실패하면 입력을 그대로 둔다. */

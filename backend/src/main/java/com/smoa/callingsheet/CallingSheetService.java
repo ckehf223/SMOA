@@ -217,7 +217,13 @@ public class CallingSheetService {
         result.put("size", page.size());
         result.put("sort", page.sort());
         result.put("dir", page.desc() ? "desc" : "asc");
-        if ("true".equals(params.get("includePendingCount"))) {
+        if ("only".equals(params.get("pending"))) {
+            // The caller breakdown covers the entire authorized queue, regardless of page, search or selected caller.
+            var pending = parseQuery(grant, Map.of("pending","only"), false);
+            var callers = repository.pendingCallers(pending, ScopeSpec.of(grant, reference));
+            result.put("pendingCallers", callers);
+            result.put("pendingTotal", callers.stream().mapToLong(CallingSheetRepository.PendingCaller::count).sum());
+        } else if ("true".equals(params.get("includePendingCount"))) {
             var pending = parseQuery(grant, Map.of("pending","only"), false);
             result.put("pendingTotal", repository.count(pending, ScopeSpec.of(grant, reference)));
         }
@@ -1120,12 +1126,17 @@ public class CallingSheetService {
     // ================= 질의 파라미터 =================
 
     SheetQuery parseQuery(AccessGrant grant, Map<String, String> params, boolean paged) {
+        var program = grant.programs().get(PROGRAM_ID);
         Boolean pending = switch (params.getOrDefault("pending", "")) {
             case "only" -> Boolean.TRUE;
-            case "exclude" -> Boolean.FALSE;
+            case "exclude" -> program != null && CallingSheetAccess.ASSIGN_PROGRAM.equals(program.programId())
+                    ? Boolean.FALSE : null;
             case "" -> null;
             default -> throw ApiException.badRequest("INVALID_QUERY", "미진행 조회 조건을 확인하세요.");
         };
+        String pendingCaller = trimOrNull(params.get("pendingCaller"), 260);
+        if (pendingCaller != null && (!Boolean.TRUE.equals(pending) || !pendingCaller.matches("[EUN]:.+")))
+            throw ApiException.badRequest("INVALID_QUERY", "미진행 콜링자 조건을 확인하세요.");
         if (Boolean.TRUE.equals(pending)) {
             params = new LinkedHashMap<>(params);
             // Pending means all outstanding work, independent of the previous view's dates.
@@ -1186,7 +1197,7 @@ public class CallingSheetService {
                 .withAdvanced(SheetAdvancedFilter.parse(params.get("rules")), SheetSort.parse(params.get("sortBy")))
                 .withColumns(SheetColumnFilter.parse(params.get("columns")))
                 .withAssignment(new SheetAssignmentQuery(callerEmployeeId, mine ? grant.account().id() : null,
-                        assignedFrom, assignedTo, false, pending))
+                        assignedFrom, assignedTo, false, pending, pendingCaller))
                 .withNames(trimOrNull(params.get("targetName"),100), trimOrNull(params.get("introducerName"),100));
     }
 

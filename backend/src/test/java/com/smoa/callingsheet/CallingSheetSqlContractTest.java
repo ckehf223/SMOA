@@ -55,6 +55,20 @@ class CallingSheetSqlContractTest {
         }
     }
 
+    @Test void pendingCallerCountsAndFilterUseTheSameScopedAssignment() {
+        var p = new HashMap<String,Object>();
+        p.put("scopeUnassigned", false);
+        p.put("districts", List.of(Map.of("regionCode","R1","districtCode","D1")));
+        p.put("f",Map.of("notion",true));
+        String summary = normalized(sql("selectPendingCallers",p));
+        assertThat(summary).contains("GROUP BY callerKey", "COUNT(*) AS cnt", "P.CALL_EMPL_ID", "P.CALL_USER_ID",
+                "N.CALL_SEQ > P.CALL_SEQ", "C.CALL_SEQ=P.CALL_SEQ", "_notionRounds.r.", "_dailyDeletion",
+                "duplicateOf","S.ORG_CODE").doesNotContain("LIMIT ?", "OFFSET ?");
+        p.put("f", Map.of("notion",true,"pending",true,"pendingCaller","E:42"));
+        assertThat(normalized(sql("selectSheets",p))).contains("BINARY COALESCE(CONCAT('E:'",
+                "CONCAT('U:'", "CONCAT('N:'", "= BINARY ?", "N.CALL_SEQ > P.CALL_SEQ").doesNotContain("E:42");
+    }
+
     @Test void simpleCountsKeepScopeAndOnlyJoinHistoryForDependentFilters(){
         var p=new java.util.HashMap<String,Object>();
         p.put("scopeUnassigned",true);p.put("districts",List.of());

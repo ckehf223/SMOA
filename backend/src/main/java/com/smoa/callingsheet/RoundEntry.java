@@ -28,9 +28,21 @@ public record RoundEntry(String code, String label, String callerUserId, String 
 
     /** Only the most recent assigned numbered round can be outstanding. */
     public static String latestAssigned(List<RoundEntry> rounds) {
+        var last = latestRound(rounds);
+        return last == null ? null : last.code();
+    }
+
+    public static RoundEntry latestRound(List<RoundEntry> rounds) {
         return rounds.stream().filter(r -> r.code().matches("[1-5]"))
                 .filter(r -> present(r.callerEmployeeId()) || present(r.callerUserId()) || present(r.callerName()))
-                .map(RoundEntry::code).max(String::compareTo).orElse(null);
+                .max(java.util.Comparator.comparing(RoundEntry::code)).orElse(null);
+    }
+
+    /** Keep distinct employees separate, even when their display names match. */
+    public String callerKey() {
+        if (present(callerEmployeeId)) return "E:" + callerEmployeeId.trim();
+        if (present(callerUserId)) return "U:" + callerUserId.trim();
+        return "N:" + callerName.trim();
     }
 
     private static boolean present(String value) { return value != null && !value.isBlank(); }

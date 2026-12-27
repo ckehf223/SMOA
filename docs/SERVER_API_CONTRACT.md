@@ -144,6 +144,12 @@ local/prod 는 아래 Mapper 인터페이스의 **모든 메서드**에 대응�
 
 업무 Repository 는 `ScopedRepository<T extends DistrictScoped, ID>` 를 구현하고 구역은 `DistrictKey(regionCode, districtCode)` 로 식별한다. SQL 은 `DataScope` 를 WHERE 에 반영해야 한다: `ALL` 이면 조건 없음, `ORG` 이면 **(지역코드, 구역코드) 쌍** IN 조건이며 **집합이 비면 항상 0건**. `ScopeEnforcer` 가 저장소 결과를 다시 걸러내므로 이중 방어다. 연락처 원문·암호문은 일반 API 응답·로그·변경 이력에 넣지 않는다(끝 네 자리만).
 
+### 콜링 배분 관리의 미진행 건
+
+- `GET /api/programs/callingAssign/worksheet?pending=only`는 권한 범위 안의 미진행 목록과 전체 건수 `pendingTotal`, 콜링자별 `pendingCallers` 배열을 반환한다. 항목은 `key`, `name`, `count`로 구성한다. 날짜·페이지·검색·콜링자 선택에 관계없이 같은 전체 집계가 표시된다.
+- 응답의 키를 `pendingCaller`로 전달하면 현재 미진행 담당자가 맞는 행만 조회한다. `pending=exclude`는 배분하기에만 적용하고 일반·노션형 콜링시트에서는 무시한다.
+- `POST /api/programs/callingAssign/assignments`의 기존 차수와 버전 검사를 유지한다. 담당 변경은 `reassign=true`와 새 담당자의 `callerEmployeeId`, 취소는 `remove=true`를 사용한다. 한 요청에서 최대 100건을 함께 처리한다. 그 사이 담당이나 결과가 바뀌면 충돌로 거절한다.
+
 ### 전도일보 출결 제외
 
 - 전도일보의 ACCESS·READ·WRITE 권한이 있는 관리자만 설정을 조회하고 저장한다. 활성 구역 및 쓰기 범위를 서버가 확인한다.

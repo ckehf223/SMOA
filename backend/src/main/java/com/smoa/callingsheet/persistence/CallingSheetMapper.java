@@ -23,6 +23,9 @@ public interface CallingSheetMapper {
     long countSheets(@Param("f") Map<String, Object> filters, @Param("scopeUnassigned") boolean scopeUnassigned,
             @Param("districts") List<Map<String, String>> districts);
 
+    List<Map<String,Object>> selectPendingCallers(@Param("f") Map<String,Object> filters,
+            @Param("scopeUnassigned") boolean scopeUnassigned, @Param("districts") List<Map<String,String>> districts);
+
     Map<String, Object> selectSheetById(@Param("id") long id, @Param("scopeUnassigned") boolean scopeUnassigned,
             @Param("districts") List<Map<String, String>> districts, @Param("includeDeleted") boolean includeDeleted);
 

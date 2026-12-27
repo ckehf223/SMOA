@@ -17,26 +17,62 @@ async function run(browser, width, height) {
   const afterOne = { roundResults:{ 1:{ id:'5', roundCode:'1', result:'부재', caller:'가상콜러' } }, roundRevisions:{ 1:'r1' }, callResult:'부재' };
   const rows = [
     { ...sample, id:'1', targetName:'가상과거', rounds:[first], callStatus:'1차', roundRevisions:{} },
-    { ...sample, ...afterOne, id:'2', targetName:'가상재시도', rounds:[first,{...first,code:'2',label:'2차',callerName:'가상담당',assignedAt:'2026-12-20T01:00:00Z'}], callStatus:'2차' },
+    { ...sample, ...afterOne, id:'2', targetName:'가상재시도', rounds:[first,{...first,code:'2',label:'2차',callerName:'가상담당',callerEmployeeId:'2',assignedAt:'2026-12-20T01:00:00Z'}], callStatus:'2차' },
     { ...sample, ...afterOne, id:'3', targetName:'가상완료', rounds:[first], callStatus:'1차' },
     { ...sample, id:'4', targetName:'가상신규', rounds:[], roundRevisions:{} },
   ];
-  let last;
+  rows.push({ ...rows[0], id:'5',targetName:'가상추가',rounds:[{...first}] });
+  const changes = [];
+  let last, writable = true;
+  const pendingFor = row => {
+    const round = row.rounds.at(-1);
+    return round && !row.roundResults[round.code] ? round : null;
+  };
   await page.route('**/*', async route => {
     const req = route.request(), url = new URL(req.url()), p = url.pathname, args = url.searchParams;
+    if (url.origin === origin && p === '/api/programs/callingAssign/assignments' && req.method() === 'POST' && writable) {
+      assert.equal(req.headers()['x-csrf-token'],'fixture');
+      const {items} = req.postDataJSON();
+      for (const item of items) {
+        const row = rows.find(row=>row.id===item.id);
+        assert.equal(item.rowVersion,row.rowVersion);
+        assert.deepEqual(item.roundRevisions,row.roundRevisions);
+        const round = pendingFor(row);
+        assert.equal(item.code,round.code);
+        if (item.remove) row.rounds.pop();
+        else {
+          assert.equal(item.reassign,true);
+          assert.equal(item.callerEmployeeId,'3');
+          round.callerEmployeeId = '3';
+          round.callerName = '가상새담당';
+        }
+        row.rowVersion++;
+      }
+      changes.push(items);
+      return route.fulfill({json:{saved:items.length}});
+    }
     if (url.origin !== origin || req.method() !== 'GET') { errors.push(p); return route.abort(); }
     if (p === '/api/auth/me') return route.fulfill({ json:me });
     if (p === '/api/auth/csrf') return route.fulfill({ json:{ headerName:'X-CSRF-TOKEN',token:'fixture' } });
+    if (p.endsWith('/callingAssign/options')) return route.fulfill({json:{...respond(p,args,{}),canWrite:writable}});
+    if (p.endsWith('/callingAssign/members')) return route.fulfill({json:[{id:'3',name:'가상새담당',regionCode:'R1',districtCode:'D1'}]});
     if (p.endsWith('/assignments/defaults')) return route.fulfill({ json:{configured:true,members:[]} });
     if (/\/items\/\d+\/worksheet$/.test(p)) return route.fulfill({json:{item:rows[Number(p.split('/').at(-2))-1]}});
     if (p.endsWith('/worksheet')) {
       last = args;
       const status = args.get('pending');
-      if ((status !== 'only' || args.has('q')) && args.get('includePendingCount') !== 'true') errors.push('누락된 미진행 건수');
+      if (!p.includes('/callingAssign/') && (status || args.has('includePendingCount'))) errors.push('콜링시트에 미진행 조건 적용');
       if (status === 'only' && [...args.keys()].some(key => /From|To|^rules$|^columns$|^callStatus$/.test(key))) errors.push(args.toString());
-      const items = (status === 'only' ? rows.slice(0,2) : status === 'exclude' ? rows.slice(2) : rows)
+      const pending = rows.filter(pendingFor);
+      const pendingCallers = [...Map.groupBy(pending, row=>pendingFor(row).callerEmployeeId)].map(([id,group])=>({
+        key:'E:'+id,name:pendingFor(group[0]).callerName,count:group.length
+      }));
+      const filter = args.get('pendingCaller');
+      const filtered = (status === 'only' ? pending : status === 'exclude' ? rows.filter(row=>!pendingFor(row)) : rows)
+        .filter(row=>!filter || 'E:'+pendingFor(row).callerEmployeeId===filter)
         .filter(row=>row.targetName.includes(args.get('q') || ''));
-      return route.fulfill({json:{items,total:items.length,size:Number(args.get('size')),page:1,pendingTotal:2}});
+      const page = Number(args.get('page')), size = status === 'only' ? 2 : Number(args.get('size'));
+      return route.fulfill({json:{items:filtered.slice((page-1)*size,page*size),total:filtered.length,size,page,pendingTotal:pending.length,pendingCallers}});
     }
     if (p.startsWith('/api/')) return route.fulfill({ json:respond(p,args,{}) ?? {} });
     const file = path.join(dist,p.startsWith('/assets/') ? p : 'index.html');
@@ -51,50 +87,101 @@ async function run(browser, width, height) {
   };
   const click = el => mobile ? el.tap() : el.click();
   const button = name => page.getByRole('button',{name,exact:true});
-  const pending = page.getByRole('button',{name:/미진행\s*2건/});
+  const tab = name => page.getByRole('tab',{name});
+  const pending = page.getByRole('button',{name:/미진행\s*\d+건/});
   const list = page.locator('.pending-call-list li');
-  for (const program of ['callingAssign','callingSheetNotion','callingSheet']) {
-    if (program === 'callingAssign') await page.goto(origin + '/#/' + program);
-    else await page.evaluate(id=>document.querySelector('#nav [data-program-id="'+id+'"]').click(),program);
-    await page.locator('#main [data-program-id="'+program+'"]').waitFor();
-    await pending.waitFor().catch(async err => { console.log(width,program,errors,(await page.locator('body').innerText()).slice(0,350),last?.toString()); throw err; });
-    if (program === 'callingAssign') {
-      assert.equal(last.get('pending'),'exclude');
-      await page.locator('.calling-sheet-pick').first().waitFor();
+  const group = page.getByRole('group',{name:'콜링자별 미진행 건수'});
+  const person = name => group.getByRole('button',{name});
+  const main = id => page.locator('#main [data-program-id="'+id+'"]');
+  const menu = async id=>{
+    await page.evaluate(id=>document.querySelector('#nav [data-program-id="'+id+'"]').click(),id);
+    await main(id).waitFor();
+    await page.locator('.calling-sheet-module [id$="-sheet-panel"][aria-busy=false]').waitFor();
+  };
+  await page.goto(origin+'/#/callingAssign');
+  await pending.waitFor();
+  assert.equal(last.get('pending'),'exclude');
+  await page.locator('.calling-sheet-pick').first().waitFor();
+  await click(tab('1차콜링'));
+  await page.waitForFunction(()=>document.querySelector('.calling-sheet-module [role=tab][aria-selected=true]')?.textContent.includes('1차콜링'));
+  await click(pending);
+  await list.nth(1).waitFor();
+  assert.equal(last.get('pending'),'only');
+  assert.match(await list.first().innerText(),/가상과거[\s\S]*1차[\s\S]*가상콜러[\s\S]*2025-01-02/);
+  assert.match(await list.nth(1).innerText(),/2차[\s\S]*가상담당/);
+  assert.equal(await page.locator('.calling-sheet-pick:visible').count(),0);
+  await person(/가상콜러\s*2건/).waitFor();
+  await person(/가상담당\s*1건/).waitFor();
+  await screen('pending');
+  const input = page.getByLabel('미진행 검색');
+  await input.fill('재시도'); await input.press('Enter');
+  await list.nth(1).waitFor({state:'hidden'});
+  await list.first().getByText('가상재시도').waitFor();
+  await click(button('초기화'));
+  await list.nth(1).waitFor();
+  await click(button('결과 입력').first());
+  await page.locator('.calling-sheet-attempt-dialog').waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('dialog[open]').waitFor({state:'hidden'});
+  const check = name => page.getByRole('checkbox',{name,exact:true});
+  await click(check('가상과거 1차 선택'));
+  await click(person(/가상콜러\s*2건/));
+  await check('가상추가 1차 선택').waitFor();
+  assert.equal(last.get('pendingCaller'),'E:1');
+  assert.equal(await button('배분 취소').count(),0);
+  await click(check('전체 선택'));
+  await button('재배분').waitFor();
+  await screen('pending-bulk');
+  assert.ok(await button('재배분').evaluate(el=>{
+    const box = el.getBoundingClientRect();
+    return box.bottom <= document.querySelector('#workspace-tabs').getBoundingClientRect().top &&
+      el.contains(document.elementFromPoint(box.x+box.width/2, box.y+box.height/2));
+  }), '하단 탭 위에 일괄 변경 단추 표시 '+width);
+  await click(button('재배분'));
+  page.once('dialog', d=>d.accept());
+  await click(page.getByRole('button',{name:/가상새담당/}));
+  await person(/가상새담당\s*2건/).waitFor();
+  await check('가상재시도 2차 선택').waitFor();
+  assert.deepEqual(changes[0].map(x=>x.id),['1','5']);
+  await click(check('가상과거 1차 선택'));
+  await click(button('다음 페이지'));
+  await click(check('가상추가 1차 선택'));
+  await button('선택 2건 해제').waitFor();
+  page.once('dialog',d=>d.dismiss());
+  await click(button('배분 취소'));
+  assert.equal(changes.length,1);
+  page.once('dialog',d=>d.accept());
+  await click(button('배분 취소'));
+  await person(/전체\s*1건/).waitFor();
+  await check('가상재시도 2차 선택').waitFor();
+  assert.deepEqual(changes[1].map(x=>[x.id,x.remove]),[['1',true],['5',true]]);
+  await click(button('배분하기'));
+  await tab('1차콜링').waitFor();
+  await page.locator('.calling-sheet-module [id$="-sheet-panel"][aria-busy=false]').waitFor();
+  assert.equal(last.get('pending'),'exclude');
+  assert.equal(await tab('1차콜링').getAttribute('aria-selected'),'true');
+  for (const id of ['callingSheetNotion','callingSheet']) {
+    await menu(id);
+    if (id === 'callingSheetNotion') {
+      await click(tab('2차콜링'));
+      await page.waitForFunction(()=>document.querySelector('.calling-sheet-module [role=tab][aria-selected=true]')?.textContent.includes('2차콜링'));
+      await page.locator('.calling-sheet-module [id$="-sheet-panel"][aria-busy=false]').waitFor();
     }
-    if (program !== 'callingSheet') {
-      await click(page.getByRole('tab',{name:'1차콜링'}));
-      await page.waitForFunction(()=>document.querySelector('.calling-sheet-module [aria-busy="false"]') && document.querySelector('.calling-sheet-module [role=tab][aria-selected=true]')?.textContent.includes('1차콜링'));
-      assert.equal(last.get('pending'),'exclude');
-    }
-    await click(pending);
-    await list.nth(1).waitFor();
-    assert.equal(last.get('pending'),'only');
-    assert.equal(await list.count(),2);
-    assert.match(await list.first().innerText(),/가상과거[\s\S]*1차[\s\S]*가상콜러[\s\S]*2025-01-02/);
-    assert.match(await list.nth(1).innerText(),/2차[\s\S]*가상담당/);
-    assert.equal(await page.locator('.calling-sheet-pick:visible').count(),0);
-    await screen(program);
-    const input = page.getByLabel('미진행 검색');
-    await input.fill('재시도');
-    await input.press('Enter');
-    await list.nth(1).waitFor({state:'hidden'});
-    await list.first().getByText('가상재시도').waitFor();
-    await click(button('초기화'));
-    await list.nth(1).waitFor();
-    await click(button('결과 입력').first());
-    await page.locator('.calling-sheet-attempt-dialog').waitFor();
-    await page.keyboard.press('Escape');
-    await page.locator('dialog[open]').waitFor({state:'hidden'});
-    await click(button(program === 'callingAssign' ? '배분하기' : '목록으로'));
-    await page.locator('.calling-sheet-module [role=tabpanel][aria-busy=false], .calling-sheet-module [id$="-sheet-panel"][aria-busy=false]').first().waitFor();
-    await page.waitForFunction(()=>!document.querySelector('.pending-calls') && !!document.querySelector('.calling-sheet-module [id$="-sheet-panel"][aria-busy=false]'));
-    assert.equal(last.get('pending'),program === 'callingSheet' ? null : 'exclude');
-    if (program !== 'callingSheet') assert.equal(await page.getByRole('tab',{name:'1차콜링'}).getAttribute('aria-selected'),'true');
-
+    assert.equal(last.has('pending'),false);
+    assert.equal(last.has('includePendingCount'),false);
+    assert.equal(await page.locator('.pending-switch,.pending-calls,.pending-badge').count(),0);
+    await page.waitForFunction(()=>document.querySelector('#main').innerText.includes('가상재시도') || [...document.querySelectorAll('#main input')].some(e=>e.value==='가상재시도'));
+    await screen(id);
   }
+  writable = false;
+  await menu('callingAssign');
+  await page.reload();
+  await pending.waitFor();
+  await click(pending);
+  await list.first().waitFor();
+  assert.equal(await page.locator('.pending-calls input[type=checkbox]').count(),0);
   assert.deepEqual(errors,[]);
-  console.log(width,height,'배분하기·콜링시트 2종 미진행, 이전 배분, 검색, 결과 입력창, 선택 차단, 필터 복원 통과');
+  console.log(width,height,'콜링자별 전체 집계, 필터, 선택 해제, 일괄 재배분·취소, 페이지 간 선택, 읽기 권한, 시트 복원 통과');
   await page.close();
 }
 

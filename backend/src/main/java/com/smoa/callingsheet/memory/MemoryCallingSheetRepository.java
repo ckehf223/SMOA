@@ -123,6 +123,18 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
         return filtered(q, scope).count();
     }
 
+    @Override
+    public synchronized List<PendingCaller> pendingCallers(SheetQuery pending, ScopeSpec scope) {
+        var callers = new LinkedHashMap<String,PendingCaller>();
+        filtered(pending, scope).map(r -> RoundEntry.latestRound(r.rounds())).forEach(r -> {
+            String name = r.callerName() == null ? "" : r.callerName().trim();
+            callers.merge(r.callerKey(), new PendingCaller(r.callerKey(), name, 1), (a, b) ->
+                    new PendingCaller(a.key(), a.name().compareTo(b.name()) >= 0 ? a.name() : b.name(), a.count() + 1));
+        });
+        return callers.values().stream().sorted(Comparator.comparingLong(PendingCaller::count).reversed()
+                .thenComparing(PendingCaller::name).thenComparing(PendingCaller::key)).toList();
+    }
+
     private java.util.stream.Stream<SheetRow> filtered(SheetQuery q, ScopeSpec scope) {
         if (scope.isEmpty()) {
             return java.util.stream.Stream.empty();
@@ -131,7 +143,9 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
                 .map(r -> q.notion() ? r.withNotionStatus() : r)
                 .filter(r -> SheetMatcher.matches(r, q, scope))
                 .filter(r -> q.assignment().pending() == null || q.assignment().pending() ==
-                        RoundEntry.pending(r, scope, projection == null ? null : projection.getIfAvailable()));
+                        RoundEntry.pending(r, scope, projection == null ? null : projection.getIfAvailable()))
+                .filter(r -> q.assignment().pendingCaller() == null ||
+                        q.assignment().pendingCaller().equals(RoundEntry.latestRound(r.rounds()).callerKey()));
     }
 
     @Override

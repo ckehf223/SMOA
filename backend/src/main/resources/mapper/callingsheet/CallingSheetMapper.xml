@@ -248,11 +248,13 @@
         </choose>, '')
     </sql>
 
+    <sql id="pendingCallerKey">
+        COALESCE(CONCAT('E:',NULLIF(TRIM(P.CALL_EMPL_ID),'')),
+                 CONCAT('U:',NULLIF(TRIM(P.CALL_USER_ID),'')), CONCAT('N:',TRIM(P.CALL_USER_NAME)))
+    </sql>
     <!-- The last assigned regular round is the only open one. A result on another round is irrelevant. -->
-    <sql id="pendingAssignment">
-        EXISTS (
-            SELECT 1 FROM CALLING_ASSIGN P
-             WHERE P.SHEET_ID=S.SHEET_ID AND P.CALL_SEQ IN ('1','2','3','4','5')
+    <sql id="pendingRound">
+               P.CALL_SEQ IN ('1','2','3','4','5')
                AND (NULLIF(TRIM(P.CALL_USER_NAME),'') IS NOT NULL OR NULLIF(TRIM(P.CALL_USER_ID),'') IS NOT NULL
                     OR NULLIF(TRIM(P.CALL_EMPL_ID),'') IS NOT NULL)
                AND NOT EXISTS (
@@ -269,6 +271,14 @@
                AND NOT (COALESCE(JSON_VALUE(S.SOURCE_ENC,'$.f._notionRounds.v'),'')='1'
                    AND COALESCE(CHAR_LENGTH(TRIM(JSON_VALUE(S.SOURCE_ENC,
                         CONCAT('$.f._notionRounds.r."',P.CALL_SEQ,'"')))),0) BETWEEN 1 AND 100)
+    </sql>
+    <sql id="pendingAssignment">
+        EXISTS (
+            SELECT 1 FROM CALLING_ASSIGN P
+             WHERE P.SHEET_ID=S.SHEET_ID AND <include refid="pendingRound"/>
+            <if test="f.pendingCaller != null">
+                AND BINARY <include refid="pendingCallerKey"/> = BINARY #{f.pendingCaller}
+            </if>
         )
     </sql>
     <sql id="filters">
@@ -476,6 +486,15 @@
     <select id="countSheets" resultType="long">
         SELECT COUNT(*)
         <include refid="filteredSheets"/>
+    </select>
+
+    <select id="selectPendingCallers" resultType="map">
+        SELECT CONVERT(<include refid="pendingCallerKey"/> USING utf8mb4) COLLATE utf8mb4_bin AS callerKey,
+               MAX(COALESCE(TRIM(P.CALL_USER_NAME),'')) AS callerName, COUNT(*) AS cnt
+        FROM CALLING_SHEET S JOIN CALLING_ASSIGN P ON P.SHEET_ID=S.SHEET_ID
+        <include refid="filters"/>
+        AND <include refid="pendingRound"/>
+        GROUP BY callerKey ORDER BY cnt DESC, callerName, callerKey
     </select>
 
     <select id="selectColumnValues" resultType="map">

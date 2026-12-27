@@ -1,3 +1,10 @@
+.daily-attendance-settings { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px 16px; }
+.daily-attendance-settings h3 { margin:0 0 4px; font-size:16px; }
+.daily-attendance-settings p { margin:0; font-size:13px; line-height:1.5; word-break:keep-all; }
+.daily-attendance-settings .btn { min-height:44px; flex:none; }
+@media (max-width: 540px) {
+  .daily-attendance-settings .btn { width:100%; }
+}
 dialog.attendance-dialog {
   width: min(34rem, calc(100vw - 24px));
   max-width: none;

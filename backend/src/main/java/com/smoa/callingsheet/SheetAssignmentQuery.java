@@ -6,9 +6,9 @@ import java.time.ZoneId;
 
 /** Current round assignment filters. Dates are Korean calendar days, bounded as UTC instants. */
 public record SheetAssignmentQuery(String employeeId, String userId, LocalDate from, LocalDate to, boolean history,
-        Boolean pending) {
+        Boolean pending, String pendingCaller) {
     public SheetAssignmentQuery(String employeeId, String userId, LocalDate from, LocalDate to, boolean history) {
-        this(employeeId, userId, from, to, history, null);
+        this(employeeId, userId, from, to, history, null, null);
     }
     public SheetAssignmentQuery(String employeeId, String userId, LocalDate from, LocalDate to) {
         this(employeeId, userId, from, to, false);

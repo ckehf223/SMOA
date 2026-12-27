@@ -1,7 +1,9 @@
-import { koreaDay, pendingRound } from '@legacy/calling-distribute-model.js';
-import { useState } from 'react';
+import { assignmentChange, koreaDay, pendingRound } from '@legacy/calling-distribute-model.js';
+import { useEffect, useRef, useState } from 'react';
 import { Button, Notice } from '../../../components/ui/basic';
+import { MemberPicker, type MemberOption } from '../../../components/ui/MemberPicker';
 import { TablePagination } from '../../../components/ui/Pagination';
+import { toast } from '../../../components/ui/toast';
 import type { Row } from '../../../types/common';
 import { useSheet } from './context';
 import './pending.css';
@@ -9,37 +11,106 @@ import './pending.css';
 interface Props {
   rows: Row[]; total: number; page: number; pages: number; setPage: (page: number) => void;
   search: string; onSearch: (value: string) => void;
+  caller: string; onCaller: (key: string) => void;
+  onChange?: (changes: unknown[], name?: string) => Promise<void>;
   onResult: (row: Row, code: string, anchor: HTMLElement) => void;
 }
+interface Entry { row: Row; round: Row }
 
-export function PendingAssignments({ rows, total, page, pages, setPage, search, onSearch, onResult }: Props) {
-  const { opts, store, districtName, openHistory, openDetails } = useSheet();
-  const [draft, setDraft] = useState(search);
-  return <section className="panel pending-calls" aria-label="배분 후 미진행 목록">
+export function PendingAssignments({ rows, total, page, pages, setPage, search, onSearch, caller, onCaller, onChange, onResult }: Props) {
+  const { opts, store, base, members, districtName, openHistory, openDetails } = useSheet();
+  const [draft, setDraft] = useState(search), [choosing, setChoosing] = useState(false);
+  const [picked, setPicked] = useState<ReadonlyMap<string, Entry>>(new Map());
+  const all = useRef<HTMLInputElement>(null), previousPage = useRef(page);
+  const data = store.result?.pendingView ? store.result : null, callers = data?.pendingCallers ?? [];
+  const entries: Entry[] = rows.flatMap(row => {
+    const round: Row | null = pendingRound(row);
+    return round ? [{ row, round }] : [];
+  });
+  const selected = entries.filter(({ row }) => picked.has(row.id)).length;
+  const busy = store.loading || store.saving, writable = !!onChange && store.fresh && !store.error;
+  useEffect(() => {
+    if (all.current) all.current.indeterminate = selected > 0 && selected < entries.length;
+  });
+  // 페이지를 넘기면 선택을 유지하되, 같은 페이지를 갱신할 때는 이전 선택을 버린다.
+  useEffect(() => {
+    if (!data || store.loading || !store.current) return;
+    if (previousPage.current === data.page) setPicked(new Map());
+    previousPage.current = data.page;
+    if (caller && !data.pendingCallers.some(person => person.key === caller)) onCaller('');
+  }, [data, caller, onCaller, store]);
+  function toggle(items: Entry[], checked: boolean) {
+    setPicked(old => {
+      const next = new Map(old);
+      for (const item of items) if (checked) next.set(item.row.id, item); else next.delete(item.row.id);
+      return next;
+    });
+  }
+  function changeFilter(key: string, value = '') {
+    setPicked(new Map()); setDraft(value); onSearch(value); onCaller(key);
+    if (key === caller && value === search) void store.load();
+  }
+  async function apply(member?: MemberOption) {
+    if (!onChange || !writable || busy || !store.current) return;
+    const chosen = [...picked.values()].filter(({ round }) => !member || round.callerEmployeeId !== member.id);
+    if (!chosen.length) return toast('이미 같은 콜링자에게 배분된 건입니다.', 'info');
+    const skip = picked.size - chosen.length;
+    const who = member && [member.name, member.group].filter(Boolean).join(' · ');
+    const question = member
+      ? `${chosen.length}건을 ${who} 님에게 재배분할까요?\n현재 차수는 유지됩니다.${skip ? '\n이미 같은 담당자인 ' + skip + '건은 제외합니다.' : ''}`
+      : `선택한 ${chosen.length}건의 배분을 취소할까요?\n현재 차수의 담당만 해제됩니다. 취소 이력은 남지 않습니다.`;
+    if (!window.confirm(question)) return;
+    const changes = chosen.map(({ row, round }) => assignmentChange(row, round.code, member?.id as never, !!member));
+    setPicked(new Map());
+    await store.changePending(() => onChange(changes, member?.name));
+  }
+
+  return <section className="panel pending-calls" aria-label="배분 후 미진행 목록" aria-busy={busy}>
     <header>
-      <div><h3>배분 후 미진행 <span>{total.toLocaleString('ko-KR')}건</span></h3>
+      <div><h3>콜링자별 미진행</h3>
         <small className="muted">배분일 전체 · 현재 차수에 결과가 없는 건</small></div>
-      <form onSubmit={event => { event.preventDefault(); const value = draft.trim(); if (value === search) void store.load(); else onSearch(value); }}>
-        <input type="search" aria-label="미진행 검색" placeholder="대상자, 콜링자, 인도자" maxLength={100} value={draft} onChange={event => setDraft(event.target.value)} />
-        <Button type="submit" look="small" disabled={store.loading}>검색</Button>
-        {search && <Button look="small" onClick={() => { setDraft(''); onSearch(''); }}>초기화</Button>}
+      <form onSubmit={event => { event.preventDefault(); changeFilter(caller, draft.trim()); }}>
+        <input type="search" aria-label="미진행 검색" placeholder="대상자, 콜링자, 인도자" maxLength={100} value={draft} disabled={store.saving} onChange={event => setDraft(event.target.value)} />
+        <Button type="submit" look="small" disabled={busy}>검색</Button>
+        {search && <Button look="small" disabled={busy} onClick={() => changeFilter(caller)}>초기화</Button>}
       </form>
     </header>
-    {store.loading ? <Notice>미진행 건을 조회하고 있습니다.</Notice> : !rows.length ?
-      <Notice>{search ? '검색 조건에 맞는 미진행 건이 없습니다.' : '배분 후 미진행인 건이 없습니다.'}</Notice> :
-      <ul className="pending-call-list">{rows.map(row => {
-        const round: Row | null = pendingRound(row);
-        if (!round) return null;
-        const code = String(round.code);
-        return <li key={row.id}>
-          <div className="pending-target"><button type="button" onClick={e => openDetails(row, e.currentTarget)}>{row.targetName || '이름 없음'}</button>
-            <small className="muted">{[districtName(row), row.introducerName && '인도자 ' + row.introducerName].filter(Boolean).join(' · ')}</small></div>
+    {data && <div className="pending-people" role="group" aria-label="콜링자별 미진행 건수">
+      <button type="button" disabled={busy} aria-pressed={!caller} onClick={() => changeFilter('')}>전체 <b>{data.pendingTotal}건</b></button>
+      {callers.map(person => <button key={person.key} type="button" disabled={busy} aria-pressed={caller === person.key}
+        onClick={() => changeFilter(person.key)}>{person.name || '담당자 미표시'} <b>{person.count}건</b></button>)}
+    </div>}
+    {busy ? <Notice>{store.saving ? '선택한 배분을 변경하고 있습니다.' : '미진행 건을 조회하고 있습니다.'}</Notice> :
+      !store.fresh || store.error ? null : !entries.length ?
+      <Notice>{search ? '검색 조건에 맞는 미진행 건이 없습니다.' : '배분 후 미진행인 건이 없습니다.'}</Notice> : <>
+      <div className="pending-select">
+        {writable && <label><input type="checkbox" ref={all} checked={selected === entries.length} onChange={e => toggle(entries, e.target.checked)} />
+          {pages > 1 ? '이 페이지 전체 선택' : '전체 선택'}</label>}
+        <small className="muted">조회 {total.toLocaleString('ko-KR')}건</small>
+      </div>
+      <ul className="pending-call-list">{entries.map(({ row, round }) => {
+        const code = String(round.code), checked = picked.has(row.id);
+        return <li key={row.id} className={checked ? 'is-picked' : ''}>
+          <div className="pending-identity">
+            {writable && <label><input type="checkbox" aria-label={`${row.targetName} ${code}차 선택`} checked={checked}
+              onChange={event => toggle([{ row, round }], event.target.checked)} /></label>}
+            <div className="pending-target"><button type="button" onClick={e => openDetails(row, e.currentTarget)}>{row.targetName || '이름 없음'}</button>
+              <small className="muted">{[districtName(row), row.introducerName && '인도자 ' + row.introducerName].filter(Boolean).join(' · ')}</small></div>
+          </div>
           <div className="pending-caller"><b>{code}차</b><strong>{round.callerName || '담당자 미표시'}</strong></div>
           <span className="pending-date muted">배분일 {round.assignedAt ? koreaDay(new Date(round.assignedAt)) : '미상'}</span>
           <div className="pending-actions"><Button look="small" onClick={e => openHistory(row, e.currentTarget, code)}>이력</Button>
             {opts.canRecordAttempts && round.callerName && <Button look="small primary" onClick={e => onResult(row, code, e.currentTarget)}>결과 입력</Button>}</div>
         </li>;
-      })}</ul>}
-    <TablePagination page={page} pages={pages} label="미진행 목록 페이지" busy={store.loading} onPage={setPage} />
+      })}</ul>
+    </>}
+    <TablePagination page={page} pages={pages} label="미진행 목록 페이지" busy={busy} onPage={setPage} />
+    {writable && !busy && picked.size > 0 && <div className="cd-sticky pending-bulk" role="region" aria-label="미진행 일괄 변경">
+      <button type="button" className="pending-clear" aria-label={`선택 ${picked.size}건 해제`} onClick={() => setPicked(new Map())}>{picked.size}건 선택 ×</button>
+      <Button look="small danger" onClick={() => void apply()}>배분 취소</Button>
+      <Button look="small primary" onClick={() => setChoosing(true)}>재배분</Button>
+    </div>}
+    {choosing && <MemberPicker compact title="재배분할 콜링자 선택" emptyLabel="" queryKey={['calling-members', base]}
+      load={members} onClose={() => setChoosing(false)} onSelect={member => { if (member.id) void apply(member); }} />}
   </section>;
 }

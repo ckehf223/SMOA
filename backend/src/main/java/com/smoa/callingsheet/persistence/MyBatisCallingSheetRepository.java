@@ -83,6 +83,14 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
 
     @Override
     @Transactional(readOnly = true)
+    public List<PendingCaller> pendingCallers(SheetQuery pending, ScopeSpec scope) {
+        return mapper.selectPendingCallers(Map.of("notion", pending.notion()), scope.unassigned(), scope.districtPairs())
+                .stream().map(row -> new PendingCaller(str(row,"callerKey"), str(row,"callerName"), num(row.get("cnt"))))
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<SheetRow> findAll(SheetQuery query, ScopeSpec scope, int max) {
         if (max <= 0) return List.of();
         var rows = mapper.selectSheets(filters(query), scope.unassigned(), scope.districtPairs(), 0, max);
@@ -335,6 +343,7 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
         filters.put("assignmentActive", assignment.active());
         filters.put("assignmentHistory", assignment.history());
         filters.put("pending", assignment.pending());
+        filters.put("pendingCaller", assignment.pendingCaller());
         if (assignment.history()) {
             filters.put("historyFrom", assignment.fromIso());
             filters.put("historyUntil", assignment.untilIso());

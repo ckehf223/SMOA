@@ -53,6 +53,8 @@ async function run(browser, width, height) {
   const choose = row => mobile ? row.tap() : row.click();
   const manage = button('출결 제외 관리'), save = button('제외 설정 저장');
   const list = page.locator('.daily-roster-name');
+  const activities = page.getByRole('tab',{name:/구성원 활동/});
+  const reports = page.getByRole('tab',{name:'일보·주간 보고'});
   const screen = async name => {
     if (process.env.ATTENDANCE_SHOTS) {
       fs.mkdirSync(process.env.ATTENDANCE_SHOTS,{recursive:true});
@@ -65,6 +67,12 @@ async function run(browser, width, height) {
   await choose(button('가상구성원2 · 1 · 적극적 활동자'));
   assert.equal(await list.count(),2);
   await screen('roster');
+  assert.equal(await manage.count(),0);
+  await choose(reports);
+  await page.getByRole('region',{name:'출결 설정'}).getByRole('button',{name:'출결 제외 관리'}).waitFor();
+  assert.equal(await manage.count(),1);
+  assert.equal(await page.locator('#daily-regional-text').getByRole('button',{name:'출결 제외 관리'}).count(),0);
+  await screen('report-settings');
   await choose(manage);
   await dialog.getByText('출결 제외 2명').waitFor();
   await screen('manage');
@@ -83,21 +91,27 @@ async function run(browser, width, height) {
   fail = false;
   await choose(save);
   await dialog.waitFor({state:'hidden'});
+  await choose(activities);
   await list.filter({hasText:'가상구성원3'}).waitFor();
   assert.deepEqual(changes[0], ['1','3'].map(employeeId=>({regionCode:'R1',districtCode:'D1',employeeId,excluded:employeeId==='1'})));
   assert.equal(await list.filter({hasText:'가상구성원1'}).count(),0);
   assert.equal(await button('가상구성원2 · 1 · 적극적 활동자').getAttribute('aria-pressed'),'true');
+  assert.equal(await manage.count(),0);
+  await choose(reports);
   await choose(manage);
   await choose(button('제외자만 보기'));
   assert.equal(await box.count(),2);
   await dialog.getByText('가상구성원1',{exact:true}).waitFor();
   await choose(button('닫기'));
-  await choose(page.getByRole('tab',{name:'일보·주간 보고'}));
-  await manage.waitFor();
+  await choose(activities);
   admin = false;
   await page.reload();
   await list.first().waitFor();
   assert.equal(await manage.count(),0);
+  await choose(page.getByRole('tab',{name:'일일 보고'}));
+  await page.locator('#daily-report-content').waitFor();
+  assert.equal(await manage.count(),0);
+  assert.equal(await page.getByRole('region',{name:'출결 설정'}).count(),0);
   assert.deepEqual(errors,[]);
   console.log(width,height,'출결 제외·해제, 구역/동명이인 검색, 저장 재시도, 입력값 보존, 권한 통과');
   await page.close();

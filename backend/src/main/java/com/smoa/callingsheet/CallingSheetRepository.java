@@ -44,6 +44,8 @@ public interface CallingSheetRepository {
     record Count(String key, long count) {
     }
 
+    record PendingCaller(String key, String name, long count) {}
+
     record DistrictCount(String regionCode, String districtCode, long count) {
     }
 
@@ -99,6 +101,7 @@ public interface CallingSheetRepository {
 
     Page search(SheetQuery query, ScopeSpec scope);
     long count(SheetQuery query, ScopeSpec scope);
+    List<PendingCaller> pendingCallers(SheetQuery pending, ScopeSpec scope);
 
     /** 내보내기: 같은 필터의 전체 행(최대 max). 페이지 조건은 무시한다. */
     List<SheetRow> findAll(SheetQuery query, ScopeSpec scope, int max);
