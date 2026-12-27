@@ -99,6 +99,15 @@
         )
     </sql>
 
+    <sql id="findADate">
+        <choose>
+            <when test="findA">p.CA_DATE</when>
+            <when test="journal">(SELECT MIN(l.BASE_DATE) FROM DAILY_EVANGELISM_TARGET_LOG l
+                                  WHERE l.PERSON_ID = p.PERSON_ID AND l.TO_STAGE IN ('CA','찾A'))</when>
+            <otherwise>NULL</otherwise>
+        </choose>
+    </sql>
+
     <select id="selectEvents" resultType="map">
         WITH eventTypes(ordinal, metric) AS (
             SELECT 0, 'findB' UNION ALL SELECT 1, 'findA' UNION ALL SELECT 2, 'yukTta'
@@ -108,13 +117,7 @@
             SELECT p.EMPL_ID, t.ordinal, t.metric,
                 CASE t.ordinal
                     WHEN 0 THEN p.FIND_DATE
-                    WHEN 1 THEN
-                        <choose>
-                            <when test="findA">p.CA_DATE</when>
-                            <when test="journal">(SELECT MIN(l.BASE_DATE) FROM DAILY_EVANGELISM_TARGET_LOG l
-                                                    WHERE l.PERSON_ID = p.PERSON_ID AND l.TO_STAGE IN ('CA','찾A'))</when>
-                            <otherwise>NULL</otherwise>
-                        </choose>
+                    WHEN 1 THEN <include refid="findADate"/>
                     WHEN 2 THEN p.HA_DATE WHEN 3 THEN p.YD_DATE WHEN 4 THEN p.BS_DATE
                     WHEN 5 THEN p.MP_DATE WHEN 6 THEN p.HB_DATE WHEN 7 THEN p.YD_DATE
                 END AS BASE_DATE, <include refid="scopeSnapshots"/>

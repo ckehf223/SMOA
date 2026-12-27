@@ -37,8 +37,8 @@ class MyBatisDailyReportTextMilestones implements DailyReportTextMilestones {
         var events=reports.selectEvents(parameters).stream().map(row->new Event(key(row),
                 DailyEvangelismRules.storedDate(row.get("baseDate")), Objects.toString(row.get("metric")),
                 ((Number)row.get("amount")).longValue())).filter(row->row.date()!=null).toList();
-        var arrivals=text.hapBArrivals(parameters).stream().map(row->new Arrival(key(row),Objects.toString(row.get("personId")),
-                Objects.toString(row.get("name"),""))).toList();
+        var arrivals=text.dailyArrivals(parameters).stream().map(row->new Arrival(key(row),Objects.toString(row.get("personId")),
+                Objects.toString(row.get("name"),""), Objects.toString(row.get("metric")))).toList();
         return new Data(events,arrivals);
     }
 

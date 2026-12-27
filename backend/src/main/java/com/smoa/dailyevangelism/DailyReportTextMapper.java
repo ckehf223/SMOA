@@ -7,5 +7,5 @@ import org.apache.ibatis.annotations.Mapper;
 
 @Mapper
 public interface DailyReportTextMapper {
-    List<Map<String, Object>> hapBArrivals(Map<String, Object> parameters);
+    List<Map<String, Object>> dailyArrivals(Map<String, Object> parameters);
 }

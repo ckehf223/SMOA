@@ -28,8 +28,8 @@ class MemoryDailyReportTextMilestones implements DailyReportTextMilestones {
                         : DailyEvangelismRules.storedDate(Objects.toString(form.get(field.getValue()),"").replace("-",""));
                 if(date==null || date.isBefore(from) || date.isAfter(through)) continue;
                 events.add(new Event(district,date,field.getKey(),1));
-                if("hapB".equals(field.getKey()) && day.equals(date))
-                    arrivals.add(new Arrival(district,Long.toString(person.id()),person.name()));
+                if(day.equals(date) && ("findA".equals(field.getKey()) || "hapB".equals(field.getKey())))
+                    arrivals.add(new Arrival(district,Long.toString(person.id()),person.name(),field.getKey()));
             }
         }
         return new Data(List.copyOf(events),List.copyOf(arrivals));

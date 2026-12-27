@@ -57,7 +57,7 @@ class DailyReportTextServiceTest {
                 : List.of(row(3,"가상 활동자",3,DAY,""),row(3,"가상 활동자",4,DAY.minusWeeks(1),"")));
         when(milestones.read(any(),any(),any(),any())).thenReturn(new DailyReportTextMilestones.Data(
                 List.of(new DailyReportTextMilestones.Event(TWO,DAY,"findB",16),new DailyReportTextMilestones.Event(TEN,DAY.plusDays(4),"hapB",2)),
-                List.of(new DailyReportTextMilestones.Arrival(TEN,"99","가상 대상자"))));
+                List.of(new DailyReportTextMilestones.Arrival(TEN,"99","가상 대상자","hapB"))));
 
         var report=service.report(grant(DataScope.all()),DAY.toString(),"R1");
         assertThat(report.weekFrom()).isEqualTo("2026-12-12");
@@ -111,9 +111,43 @@ class DailyReportTextServiceTest {
     void unrecordedMembersAreNotInventedAsInactiveAndMissingPreviousWeekIsExplicit() {
         when(records.roster(TWO,DAY)).thenReturn(List.of(new Employee(1,"가상 미기록","1")));
         var report=service.report(grant(DataScope.all()),DAY.toString(),"R1");
-        assertThat(report.dailyText()).contains("활동자수 0명", "신규 합B 0명", "00/00/00/00", "\n2\n10", "미기록 1명");
+        assertThat(report.dailyText()).contains("활동자수 0명\n\n*12/12~12/18", "00/00/00/00")
+                .endsWith("활동자 0명\n2\n10").doesNotContain("신규 찾A","신규 합B","미기록","※");
         assertThat(report.weeklyText()).contains("(4) 미활동: 0명", "미기록 1명", "전주 활동 기록이 없어")
                 .doesNotContain("-2구역: 가상 미기록");
+    }
+
+    @Test
+    void arrivalsAreDeduplicatedWithinEachStageAndKeepNamesakesAndBothStages() {
+        var found=new DailyReportTextMilestones.Arrival(TWO,"10","가상 하나","findA");
+        when(milestones.read(any(),any(),any(),any())).thenReturn(new DailyReportTextMilestones.Data(
+                List.of(new DailyReportTextMilestones.Event(TWO,DAY,"findA",3),new DailyReportTextMilestones.Event(TEN,DAY,"hapB",1)),
+                List.of(found,found,new DailyReportTextMilestones.Arrival(TEN,"11","가상 가람","findA"),
+                        new DailyReportTextMilestones.Arrival(TWO,"12","가상 하나","findA"),
+                        new DailyReportTextMilestones.Arrival(TWO,"10","가상 하나","hapB"),
+                        new DailyReportTextMilestones.Arrival(new DistrictKey("R2","D1"),"13","다른 지역","findA"))));
+        var report=service.report(grant(DataScope.all()),DAY.toString(),"R1");
+        assertThat(report.dailyText()).contains("- 활동자수 0명\n신규 찾A 3명(가상 가람 가상 하나 가상 하나)\n신규 합B 1명(가상 하나)\n\n*",
+                "00/00/03/01").doesNotContain("다른 지역");
+        assertThat(report.weeklyText()).doesNotContain("신규 찾A","신규 합B");
+    }
+
+    @Test
+    void dailyNamesFollowTheSelectedDayWhileWeeklyTotalsSpanTheNewYear() {
+        var day=LocalDate.of(2026,12,27);
+        var person=new DailyEvangelismData.Person(10L,null,"가상 대상자","","","HB",day.minusWeeks(1),
+                null,null,null,"1",null,null);
+        when(records.targets(TWO,LocalDate.of(2027,1,1))).thenReturn(List.of(person));
+        when(records.readTargetForm(TWO,10L)).thenReturn(Map.of("findADate","2026-12-27","habBDate","2026-12-28"));
+        var reports=new DailyReportTextService(records,new MemoryDailyReportTextMilestones(records),reference);
+        String totals="*12/26~1/1 찾B/만픽/찾A/합B 주간데이터(토~금)\n00/00/01/01";
+        assertThat(reports.report(grant(DataScope.all()),day.toString(),"R1").dailyText())
+                .startsWith("12/27 (일) 전도 일일 보고 현황\n- 활동자수 0명\n신규 찾A 1명(가상 대상자)\n\n"+totals)
+                .doesNotContain("신규 합B");
+        assertThat(reports.report(grant(DataScope.all()),"2026-12-28","R1").dailyText())
+                .contains("신규 합B 1명(가상 대상자)\n\n"+totals).doesNotContain("신규 찾A");
+        assertThat(reports.report(grant(DataScope.all()),"2026-12-29","R1").dailyText())
+                .contains("활동자수 0명\n\n"+totals).doesNotContain("신규 찾A","신규 합B");
     }
 
     @Test
@@ -164,7 +198,8 @@ class DailyReportTextServiceTest {
         when(records.roster(district,DAY)).thenReturn(List.of(new Employee(11,"김신영","1"),new Employee(12,"김신영","2")));
         when(records.activity(district,LocalDate.of(2026,12,5),LocalDate.of(2026,12,18))).thenReturn(List.of(row(11,"김신영",3,DAY,"")));
         var report=service.report(grant(DataScope.all()),DAY.toString(),"L3");
-        assertThat(report.dailyText()).contains("활동자수 2명", "활동자 2명\n김신영\n1 김신영", "미기록 1명");
+        assertThat(report.dailyText()).contains("활동자수 2명").endsWith("활동자 2명\n김신영\n1 김신영")
+                .doesNotContain("미기록","※");
         assertThat(report.weeklyText()).contains("(1) 적극적활동: 1명", "(3) 소극적활동: 1명\n-1구역: 김신영", "미기록 1명");
     }
 

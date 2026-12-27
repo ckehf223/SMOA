@@ -102,14 +102,13 @@ public class DailyReportTextService {
         addLeader(daily,regionalLeader,day);
         addLeader(weekly,regionalLeader,to);
         addLeader(previous,regionalLeader,previousTo);
-        var data=milestones.read(districts.stream().map(DailyReportTextService::key).toList(),from,to,day);
-        var arrivals=data.hapB().stream().filter(row->districts.stream().anyMatch(d->key(d).equals(row.district())))
-                .collect(Collectors.toMap(DailyReportTextMilestones.Arrival::personId,java.util.function.Function.identity(),(a,b)->a,LinkedHashMap::new))
-                .values().stream().sorted(Comparator.comparing(DailyReportTextMilestones.Arrival::name,ActivityRosterOrder::names)).toList();
+        var keys=districts.stream().map(DailyReportTextService::key).toList();
+        var data=milestones.read(keys,from,to,day);
+        var arrivals=data.arrivals().stream().filter(row->keys.contains(row.district())).toList();
         var counts=new LinkedHashMap<String,Long>(); METRICS.forEach(metric->counts.put(metric,0L));
         for(var event:data.events()) if(METRICS.contains(event.metric()) && !event.date().isBefore(from) && !event.date().isAfter(to)
-                && districts.stream().anyMatch(d->key(d).equals(event.district()))) counts.merge(event.metric(),event.amount(),Long::sum);
-        var dailyText=daily(day,from,to,districts,daily,arrivals,counts,missing(roster,daily));
+                && keys.contains(event.district())) counts.merge(event.metric(),event.amount(),Long::sum);
+        var dailyText=daily(day,from,to,districts,daily,arrivals,counts);
         var weeklyText=weekly(from,to,weekly,previous,previousRecorded,missing(roster,weekly));
         return new Report(day,regionCode,region.name(),from,to,dailyText,weeklyText);
     }
@@ -149,13 +148,21 @@ public class DailyReportTextService {
 
     private static long activeCount(Map<Long,Attendance> rows) { return rows.values().stream().filter(DailyReportTextService::active).count(); }
 
+    private static void addArrivals(List<String> lines,List<DailyReportTextMilestones.Arrival> arrivals,String metric,String label) {
+        var names=arrivals.stream().filter(row->metric.equals(row.metric()))
+                .collect(Collectors.toMap(DailyReportTextMilestones.Arrival::personId,DailyReportTextMilestones.Arrival::name,(a,b)->a))
+                .values().stream().sorted(ActivityRosterOrder::names).toList();
+        if(!names.isEmpty()) lines.add("신규 "+label+" "+names.size()+"명("+String.join(" ",names)+")");
+    }
+
     private static String daily(LocalDate day,LocalDate from,LocalDate to,List<DistrictOption> districts,Map<Long,Attendance> activity,
-            List<DailyReportTextMilestones.Arrival> hapB,Map<String,Long> counts,int missing) {
+            List<DailyReportTextMilestones.Arrival> arrivals,Map<String,Long> counts) {
         var lines=new ArrayList<String>();
         long active=activeCount(activity);
         lines.add(md(day)+" ("+"월화수목금토일".charAt(day.getDayOfWeek().getValue()-1)+") 전도 일일 보고 현황");
         lines.add("- 활동자수 "+active+"명");
-        lines.add("신규 합B "+hapB.size()+"명"+(hapB.isEmpty()?"":"("+hapB.stream().map(DailyReportTextMilestones.Arrival::name).collect(Collectors.joining(" "))+")"));
+        addArrivals(lines,arrivals,"findA","찾A");
+        addArrivals(lines,arrivals,"hapB","합B");
         lines.add("");
         lines.add("*"+md(from)+"~"+md(to)+" 찾B/만픽/찾A/합B 주간데이터(토~금)");
         lines.add(METRICS.stream().map(metric->String.format(java.util.Locale.ROOT,"%02d",counts.get(metric))).collect(Collectors.joining("/")));
@@ -167,7 +174,6 @@ public class DailyReportTextService {
                     .sorted(ORDER).map(DailyReportTextService::name).collect(Collectors.joining(" "));
             lines.add(label+(names.isEmpty()?"":" "+names));
         }
-        if(missing>0) { lines.add(""); lines.add("※ 구성원 활동 미기록 "+missing+"명은 집계에서 제외했습니다."); }
         return String.join("\n",lines);
     }
 
