@@ -144,8 +144,6 @@ html .shell-body .sidebar-frame .brand {
   box-shadow: none;
 }
 .sidenav .nav-link[aria-current="page"] span { background: linear-gradient(transparent 60%, var(--design-rate-tint) 60%); }
-.sidenav .nav-recent { border-top: 1px solid var(--design-nav-line); margin-block-start: 8px; padding-block-start: 7px; }
-.sidenav .nav-recent > button { font-weight: 500; font-size: 13px; }
 .sidenav .nav-row .nav-link.nav-highlight { outline: 2px solid var(--design-nav-marker); outline-offset: -2px; }
 .sidenav .nav-empty { padding: 22px 16px; font-size: 13px; text-align: center; word-break: keep-all; line-height: 1.7; }
 .sidenav :focus-visible { outline-offset: -2px; }

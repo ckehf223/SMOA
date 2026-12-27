@@ -11,7 +11,7 @@ import { clearViewState, readViewState, writeViewState } from '../../lib/viewSta
 import { homeProgram } from '../../lib/menu';
 import { ProgramPage } from '../../pages/ProgramPage';
 import type { Me, MenuItem } from '../../types/auth';
-import { Icon } from '../ui/Icon';
+import { WorkspaceTabs } from './WorkspaceTabs';
 import { Button, Notice } from '../ui/basic';
 
 type Slot = { id: string; key: string };
@@ -85,7 +85,7 @@ function Panel({ tab, program, active, main }: { tab: Tab; program: MenuItem; ac
 export function Workspace({ program, logoutGuard }: { program: MenuItem; logoutGuard: RefObject<(() => Promise<boolean>) | null> }) {
   const me = useMe(), auth = useQueryClient(), home = homeProgram(me.menus), id = program.programId;
   const route = useLocation(), navigate = useNavigate(), type = useNavigationType();
-  const main = useRef<HTMLElement>(null), strip = useRef<HTMLDivElement>(null);
+  const main = useRef<HTMLElement>(null);
   const [open, setOpen] = useState<Slot[]>(() => {
     const ids = new Set(me.menus.map(item => item.programId));
     const saved = readViewState<Slot[]>(storage, 'tabs', []);
@@ -159,13 +159,6 @@ export function Workspace({ program, logoutGuard }: { program: MenuItem; logoutG
     return () => controller.abort();
   }, [route.key, retry]);
 
-  useLayoutEffect(() => {
-    const root = strip.current, tab = root?.querySelector('[aria-current]')?.parentElement;
-    if (!root || !tab) return;
-    const box = root.getBoundingClientRect(), item = tab.getBoundingClientRect();
-    if (item.left < box.left) root.scrollLeft += item.left - box.left;
-    if (item.right > box.right) root.scrollLeft += item.right - box.right;
-  }, [active, open]);
   const close = (key: string) => {
     const i = open.findIndex(s => s.id === key);
     if (key !== '*' && key !== id) {
@@ -184,15 +177,6 @@ export function Workspace({ program, logoutGuard }: { program: MenuItem; logoutG
       const item = me.menus.find(m => m.programId === tab.id);
       return item && <Panel key={tab.key} program={item} tab={tab} active={tab.key === active} main={main} />;
     })}
-    <nav id="workspace-tabs" aria-label="열린 업무 화면" hidden={!open.length || open.length === 1 && open[0].id === home}>
-      <div className="workspace-strip" ref={strip}>{open.map(slot => {
-        const name = me.menus.find(m => m.programId === slot.id)?.name;
-        return <div className="workspace-tab" data-tab-id={slot.id} key={slot.key}>
-          <button type="button" className="workspace-open" aria-current={slot.id === id ? 'page' : undefined} title={name} onClick={() => { if (id !== slot.id) void navigate('/'+slot.id); }}>{name}</button>
-          <button type="button" className="workspace-close" aria-label={name+' 탭 닫기'} title={name+' 탭 닫기'} onClick={() => close(slot.id)}><Icon name="close" /></button>
-        </div>;
-      })}</div>
-      <button type="button" className="workspace-close-all" onClick={() => close('*')}>전체 닫기</button>
-    </nav>
+    <WorkspaceTabs open={open} current={id} home={home} onClose={close} />
   </>;
 }

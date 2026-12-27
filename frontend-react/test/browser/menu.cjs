@@ -130,6 +130,8 @@ async function run(browser, width, height = 820) {
   await shot('path', header);
   await open();
   await nav.locator('a[aria-current="page"][data-program-id]').waitFor();
+  assert.equal(await nav.getByText('최근 열어본 메뉴').count(), 0);
+  assert.equal(await page.evaluate(() => localStorage.getItem('smoa:recent-programs:test')), null);
   await page.waitForFunction(() => {
     const list = document.querySelector('#nav').getBoundingClientRect();
     const current = document.querySelector('#nav a[aria-current="page"][data-program-id]').getBoundingClientRect();

@@ -108,8 +108,13 @@ async function run(browser, width, all) {
     window.scrollTo(0, 140);
   });
   const state = () => body.evaluate(el => [el.dataset.checked, el.innerText, scrollY, el.querySelector('[data-scroll-check]')?.scrollLeft]);
+  const toggle = page.locator('.workspace-list-toggle'), choices = page.locator('.workspace-choices button');
+  const pick = locator => width <= 760 ? locator.tap() : locator.click();
   const closeAll = async () => {
-    await page.locator('.workspace-close-all').click();
+    if (width <= 760) await pick(toggle);
+    await pick(page.locator('.workspace-close-all'));
+    // 현재 화면이 이미 대시보드이면 닫기 전의 본문을 새 홈으로 오인하지 않도록 기다린다.
+    await page.locator('#workspace-tabs').waitFor({state:'hidden'});
     await ready('dashboard');
     assert.equal(await page.locator('#workspace-tabs').isVisible(), false);
     assert.equal(await page.locator('.workspace-tab').count(), 1);
@@ -132,6 +137,13 @@ async function run(browser, width, all) {
       assert.deepEqual(await state(), before, id+' 메뉴 복원');
       assert.deepEqual(requests.slice(start), [], id+' 재조회');
     }
+    await pick(toggle);
+    assert.equal(await choices.count(),me.menus.length);
+    assert.ok(await choices.last().evaluate(el => el.getBoundingClientRect().bottom <= el.parentElement.getBoundingClientRect().bottom+1));
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Enter');
+    await ready('dashboard');
+    assert.equal(await toggle.getAttribute('aria-expanded'),'false');
     await closeAll();
     console.log(width, '왕복 '+me.menus.length+'개 메뉴 통과');
   }
@@ -203,7 +215,30 @@ async function run(browser, width, all) {
   await historySearch.fill('가상대상2');
   await historySearch.blur(); // 모바일 키보드가 열린 동안 탭은 숨겨진다.
   const saved = requests.length;
-  await open('callingSheet'); await menu('callingAssign');
+  const selected = tab('callingAssign').locator('.workspace-open');
+  await selected.focus();
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await page.locator('.workspace-open:focus').innerText(), '콜링시트(노션)');
+  await page.keyboard.press('End');
+  assert.ok(await selected.evaluate(el => el === document.activeElement));
+  await pick(toggle);
+  await page.locator('#workspace-list').waitFor();
+  assert.equal(await choices.count(),4);
+  assert.ok(await page.locator('#workspace-list').evaluate(el => {
+    const rect = el.getBoundingClientRect();
+    return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom < innerHeight;
+  }));
+  await page.keyboard.press('Escape');
+  assert.equal(await toggle.getAttribute('aria-expanded'),'false');
+  assert.ok(await toggle.evaluate(el => el === document.activeElement));
+  await pick(toggle);
+  await pick(choices.filter({hasText:/^콜링시트$/}));
+  await ready('callingSheet');
+  assert.ok(await tab('callingSheet').evaluate(el => {
+    const strip = el.parentElement.getBoundingClientRect(), box = el.getBoundingClientRect();
+    return box.left >= strip.left-1 && box.right <= strip.right+1;
+  }));
+  await menu('callingAssign');
   await menu('dashboard'); await open('callingAssign');
   assert.equal(await historySearch.inputValue(), '가상대상2');
   assert.deepEqual(requests.slice(saved), [], '배분 내역 복귀 시 재조회');

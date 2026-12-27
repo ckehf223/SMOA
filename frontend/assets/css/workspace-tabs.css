@@ -4,73 +4,142 @@ html:has(.shell-body) { --tabs-height: calc(56px + env(safe-area-inset-bottom, 0
 }
 html:has(#workspace-tabs:not([hidden])) { scroll-padding-bottom: calc(var(--tabs-height) + 10px); }
 #workspace-tabs:not([hidden]) {
+  --tab-accent: var(--primary);
+  --tab-tint: color-mix(in srgb, var(--tab-accent) 10%, var(--panel));
+  --tab-hit: 40px;
   position: fixed;
   inset: auto 0 0 var(--sidebar-width, 0px);
   z-index: 7;
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 4px max(8px,env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
+  gap: 10px;
+  padding: 8px max(14px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
   background: var(--panel);
-  box-shadow: 0 -1px var(--line), 0 -3px 12px rgb(0 0 0 / 5%);
+  box-shadow: 0 -1px var(--line), 0 -4px 16px hsl(var(--shadow-color) / 6%);
 }
+:root[data-design="navy"][data-theme="light"] #workspace-tabs { --tab-accent: #096bd8; }
 .sidebar-frame.is-collapsed ~ .workarea #workspace-tabs { left: var(--sidebar-rail-width, 0px); }
 .workspace-strip {
   display: flex;
   flex: 1;
-  gap: 5px;
+  gap: 6px;
   min-width: 0;
   overflow-x: auto;
   overscroll-behavior-x: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--line) transparent;
+  scroll-padding-inline: 16px;
+  scrollbar-width: none;
+  mask-image: linear-gradient(to right, transparent, black var(--fade-start, 0px), black calc(100% - var(--fade-end, 0px)), transparent);
 }
+.workspace-strip[data-left] { --fade-start: 16px; }
+.workspace-strip[data-right] { --fade-end: 16px; }
+.workspace-strip::-webkit-scrollbar { display: none; }
 .workspace-tab {
+  position: relative;
   flex: none;
   display: flex;
   align-items: center;
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--text) 5%, var(--panel));
+  max-width: min(100%, 262px);
+  border-radius: 11px;
+  color: color-mix(in srgb, var(--text) 72%, var(--muted));
+  transition: background-color var(--motion-fast);
 }
-.workspace-tab:has([aria-current]) {
-  background: color-mix(in srgb, var(--primary) 11%, var(--panel));
-  color: var(--primary);
-  box-shadow: inset 0 -2px var(--primary);
+.workspace-tab:not(:has([aria-current])) + .workspace-tab:not(:has([aria-current]))::before {
+  content: '';
+  position: absolute;
+  left: -4px;
+  height: 18px;
+  border-left: 1px solid var(--line);
 }
+.workspace-tab:has([aria-current]) { background: var(--tab-accent); color: var(--primary-text); }
 #workspace-tabs button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: var(--tab-hit);
+  padding: 0 11px;
+  white-space: nowrap;
   border: 0;
+  border-radius: 10px;
   background: transparent;
-  border-radius: 7px;
   color: inherit;
   cursor: pointer;
-  padding: 0 11px;
-  min-height: 40px;
-  white-space: nowrap;
   font: inherit;
-  font-weight: 600;
   font-size: 13px;
+  font-weight: 600;
 }
-#workspace-tabs .workspace-open { max-width: min(43vw, 230px); overflow:hidden; text-overflow:ellipsis; padding-right: 4px; }
+#workspace-tabs .ico { width: 17px; height: 17px; flex: none; }
+#workspace-tabs .workspace-open { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding: 0 1px 0 12px; }
+.workspace-open span { overflow: hidden; text-overflow: ellipsis; }
 #workspace-tabs [aria-current] { font-weight: 750; }
-#workspace-tabs .workspace-close { padding: 0; width: 36px; display:grid; place-items:center; }
-#workspace-tabs .ico { width:16px; height:16px; }
-#workspace-tabs .workspace-close-all { flex: none; font-size: 12px; box-shadow: inset 0 0 0 1px var(--line); }
-#workspace-tabs button:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; }
+#workspace-tabs .workspace-close {
+  width: 35px;
+  flex: none;
+  padding: 0;
+  color: var(--muted);
+}
+#workspace-tabs .workspace-close .ico { box-sizing: content-box; width: 15px; height: 15px; stroke-width: 2; padding: 4px; border-radius: 50%; }
+#workspace-tabs [aria-current] + .workspace-close { color: inherit; }
+#workspace-tabs [aria-current] + .workspace-close .ico { background: color-mix(in srgb, currentColor 15%, transparent); }
+#workspace-tabs button:focus-visible { outline: 2px solid var(--tab-accent); outline-offset: -3px; }
+#workspace-tabs .workspace-tab:has([aria-current]) button:focus-visible { outline-color: currentColor; }
+.workspace-tools { flex: none; position: relative; }
+#workspace-tabs .workspace-list-toggle {
+  background: color-mix(in srgb, var(--muted) 9%, var(--panel));
+  color: var(--text);
+  gap: 6px;
+}
+#workspace-tabs .workspace-list-toggle[aria-expanded="true"] { background: var(--tab-tint); box-shadow: inset 0 0 0 1px var(--tab-accent); }
+.workspace-list-toggle strong { font-variant-numeric: tabular-nums; font-size: 14px; font-weight: 750; }
+#workspace-tabs .workspace-list-toggle .ico:last-child { width: 14px; }
+#workspace-tabs .workspace-close-all { flex: none; font-size: 13px; padding-inline: 8px; color: var(--muted); }
+.workspace-list:not([hidden]) {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 14px);
+  display: flex;
+  flex-direction: column;
+  width: min(310px, 100vw - 24px);
+  max-height: min(460px, 100dvh - var(--tabs-height) - 24px);
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: var(--panel);
+  box-shadow: var(--shadow-lg);
+  color: var(--text);
+}
+.workspace-list-head { display: flex; align-items: center; justify-content: space-between; min-height: 40px; padding-inline: 12px 4px; font-size: 14px; }
+.workspace-choices { overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+#workspace-tabs .workspace-choices button {
+  width: 100%;
+  padding: 9px 12px;
+  gap: 10px;
+  font-size: 14px;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.workspace-choices span { flex: 1; }
+#workspace-tabs .workspace-choices [aria-current] { background: var(--tab-tint); }
+.workspace-choices [aria-current] .ico:last-child { stroke-width: 2.5; }
 @media (hover:hover) {
-  #workspace-tabs button:hover { background: color-mix(in srgb,var(--text) 8%,transparent); }
-  #workspace-tabs :is(.workspace-close,.workspace-close-all):hover { color: var(--error); }
+  #workspace-tabs .workspace-tab:not(:has([aria-current])):hover,
+  #workspace-tabs .workspace-choices button:not([aria-current]):hover,
+  #workspace-tabs .workspace-list-toggle:hover { background: var(--tab-tint); }
+  #workspace-tabs .workspace-close:hover .ico, #workspace-tabs .workspace-close-all:hover { background: var(--error-bg); color: var(--error); }
+}
+@media (max-width:760px), (pointer:coarse) {
+  .shell-body #workspace-tabs:not([hidden]) { --tab-hit: 44px; padding-block: 6px calc(6px + env(safe-area-inset-bottom)); }
+  #workspace-tabs .workspace-close { width: 44px; }
+  #workspace-tabs .workspace-open { font-size: 14px; }
 }
 .shell-body:has(#workspace-tabs:not([hidden])) .toast { bottom: calc(var(--tabs-height) + 14px); }
 .shell-body:has(#workspace-tabs:not([hidden])) .calling-assign .ca-selection { bottom: calc(var(--tabs-height) + 12px); }
 .shell-body:has(#workspace-tabs:not([hidden])) .calling-assign .ca-history-actions { bottom: calc(var(--tabs-height) + 4px); }
-@media (max-width:760px), (pointer:coarse) {
-  #workspace-tabs button { min-height:44px; }
-  #workspace-tabs .workspace-close { width:44px; }
-  .workspace-strip { scrollbar-width:none; }
-  .workspace-strip::-webkit-scrollbar { display:none; }
-}
 @media (max-width:760px) {
-  .shell-body #workspace-tabs:not([hidden]) { left:0; gap:5px; }
+  .shell-body #workspace-tabs:not([hidden]) { left:0; gap:6px; padding-inline: max(8px, env(safe-area-inset-left)) max(8px, env(safe-area-inset-right)); }
+  #workspace-tabs .workspace-list-toggle { gap: 4px; padding-inline: 9px; }
+  .workspace-tab { max-width: min(100%, 62vw); }
   #workspace-tabs .workspace-close-all { padding-inline:8px; }
   .shell-body:has(#workspace-tabs:not([hidden])) .calling-sheet-module .calling-sheet-mobile-savebar:not([hidden]) {
     bottom: calc(var(--tabs-height) + 10px);

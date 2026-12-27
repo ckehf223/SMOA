@@ -4,13 +4,13 @@ import { useMe } from '../../hooks/useSession';
 import { favoriteMenus, isProgram, menuKey, menuPath, readList, save, searchMenus, visibleMenuTree, type MenuNode } from '../../lib/menu';
 import { Icon } from '../ui/Icon';
 
-type Props = { active?: string; expanded: boolean; recent: string[]; favorites: Set<string>; onNavigate: () => void };
+type Props = { active?: string; expanded: boolean; favorites: Set<string>; onNavigate: () => void };
 const tabs = [
   { id: 'menu', label: '메뉴', icon: 'menu' },
   { id: 'favorites', label: '즐겨찾기', icon: 'star' },
 ] as const;
 
-export function Navigation({ active, expanded, recent, favorites, onNavigate }: Props) {
+export function Navigation({ active, expanded, favorites, onNavigate }: Props) {
   const me = useMe();
   const [tab, setTab] = useState<'menu' | 'favorites'>('menu');
   const savedOnly = tab === 'favorites';
@@ -23,7 +23,6 @@ export function Navigation({ active, expanded, recent, favorites, onNavigate }: 
   const searching = !!query.trim();
   const tree = savedOnly ? searchMenus(favoriteMenus(me.menus, [...favorites]), query)
     : visibleMenuTree(me.menus, me.menuGroups, query);
-  const history = savedOnly || searching ? [] : favoriteMenus(me.menus, recent);
   const group = me.menus.find(menu => menu.programId === active)?.group ?? '';
 
   useEffect(() => {
@@ -103,10 +102,10 @@ export function Navigation({ active, expanded, recent, favorites, onNavigate }: 
     document.getElementById('nav-tab-' + next)?.focus();
   }
 
-  function render(nodes: MenuNode[], isRecent = false): React.ReactNode {
+  function render(nodes: MenuNode[]): React.ReactNode {
     return nodes.map(node => {
       if (isProgram(node)) return <li key={node.programId} className="nav-row">
-        <Link data-program-id={isRecent ? undefined : node.programId} to={'/' + node.programId}
+        <Link data-program-id={node.programId} to={'/' + node.programId}
           className={'nav-link' + (cursor === node.programId ? ' nav-highlight' : '')}
           aria-current={node.programId === active ? 'page' : undefined}
           onClick={event => {
@@ -125,7 +124,6 @@ export function Navigation({ active, expanded, recent, favorites, onNavigate }: 
     });
   }
 
-  const recentOpen = opened.has('recent');
   return <>
     <div className="nav-switch" role="tablist" aria-label="메뉴 구분">
       {tabs.map(({ id, label, icon }) => <button type="button" key={id} role="tab" id={'nav-tab-' + id}
@@ -146,12 +144,6 @@ export function Navigation({ active, expanded, recent, favorites, onNavigate }: 
       </div>
       <ul className={'nav-tree' + (savedOnly ? ' nav-favorites' : '')}>
         {render(tree)}
-        {!!history.length && <li className="nav-recent">
-          <button className="nav-folder" type="button" aria-expanded={recentOpen} onClick={() => toggleFolder('recent')}>
-            <Icon name="clock" /><span>최근 열어본 메뉴</span><Icon name={recentOpen ? 'minus' : 'plus'} />
-          </button>
-          {recentOpen && <ul className="nav-children">{render(history, true)}</ul>}
-        </li>}
       </ul>
     </div>
   </>;

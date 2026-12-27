@@ -1,12 +1,12 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Link, useLocation } from 'react-router';
 import { logout } from '../../api/client';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { Workspace } from './Workspace';
 import { useMenuFavorites } from '../../hooks/useMenuFavorites';
 import { useMe } from '../../hooks/useSession';
-import { homeProgram, menuPath, readList, save } from '../../lib/menu';
+import { homeProgram, menuPath, save } from '../../lib/menu';
 import { clearViewState } from '../../lib/viewState';
 
 import { Notice } from '../ui/basic';
@@ -25,7 +25,6 @@ export function Shell() {
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem('smoa-sidebar-collapsed') === 'true'; } catch { return false; } });
   const [open, setOpen] = useState(false);
   const [samdong, setSamdong] = useState(false);
-  const [recent, setRecent] = useState(() => readList('smoa:recent-programs:' + me.accountId));
   const collapseButton = useRef<HTMLButtonElement>(null), sidebar = useRef<HTMLElement>(null), toggleButton = useRef<HTMLButtonElement>(null), closeButton = useRef<HTMLButtonElement>(null);
 
   const home = homeProgram(me.menus);
@@ -38,12 +37,6 @@ export function Shell() {
   useEffect(() => { document.title = program ? `${program.name} · SMOA` : 'SMOA'; }, [program]);
   useEffect(() => { setOpen(false); }, [location.key, compact]);
   useEffect(() => { if (open) closeButton.current?.focus({ preventScroll: true }); }, [open]);
-  const remember = useCallback((id: string) => setRecent(previous => {
-    const next = [id, ...previous.filter(item => item !== id)].slice(0, 5);
-    save('smoa:recent-programs:' + me.accountId, next);
-    return next;
-  }), [me.accountId]);
-  useEffect(() => { if (program) remember(program.programId); }, [program, remember]);
 
   const expanded = compact ? open : !collapsed;
   function changeCollapsed(next: boolean) {
@@ -82,7 +75,7 @@ export function Shell() {
           <button ref={collapseButton} className="btn small nav-collapse" type="button" aria-label="메뉴 접기" title="메뉴 접기" aria-controls="sidebar" onClick={() => changeCollapsed(true)}><Icon name="back" /></button>
           <button ref={closeButton} className="btn small nav-close" type="button" aria-label="메뉴 닫기" onClick={closeMenu}><Icon name="close" /></button>
         </div>
-        <Navigation active={program?.programId} recent={recent} favorites={favorites.keys} expanded={expanded} onNavigate={() => setOpen(false)} />
+        <Navigation active={program?.programId} favorites={favorites.keys} expanded={expanded} onNavigate={() => setOpen(false)} />
         <div className="sidebar-bottom">
           {compact && <details className="mobile-display"><summary>화면 설정</summary><div className="top-status"><DisplayControls id="mobile" /></div></details>}
           <details className="sidebar-account" open={!compact || undefined}><summary>계정</summary>

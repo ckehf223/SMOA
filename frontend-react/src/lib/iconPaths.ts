@@ -1,4 +1,5 @@
 export const paths: Record<string, string> = {
+  layers: 'M12 3l10 5-10 5L2 8z M2 12l10 5 10-5 M2 16l10 5 10-5',
   refresh: 'M20 4v6h-6 M4 20v-6h6 M20 10a8 8 0 0 0-14-3 M4 14a8 8 0 0 0 14 3',
   copy: 'M9 9h12v12H9z M15 6V3H3v12h3',
   send: "M22 2 2 10l8 3 3 8 9-19z M10 13 22 2",
