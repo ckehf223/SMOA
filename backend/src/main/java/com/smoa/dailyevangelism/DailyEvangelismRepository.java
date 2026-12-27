@@ -3,6 +3,7 @@ package com.smoa.dailyevangelism;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import com.smoa.audit.AuditStamp;
 import com.smoa.dailyevangelism.DailyEvangelismData.Change;
@@ -16,6 +17,9 @@ import com.smoa.permission.DistrictKey;
 
 interface DailyEvangelismRepository {
     List<Employee> roster(DistrictKey district, LocalDate date);
+
+    Set<Long> attendanceExclusions(DistrictKey district);
+    void saveAttendanceExclusions(DistrictKey district, Set<Long> ids, AuditStamp stamp);
 
     List<RecordedActivity> activity(DistrictKey district, LocalDate from, LocalDate to);
 

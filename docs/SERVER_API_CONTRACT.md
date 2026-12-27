@@ -144,6 +144,13 @@ local/prod 는 아래 Mapper 인터페이스의 **모든 메서드**에 대응�
 
 업무 Repository 는 `ScopedRepository<T extends DistrictScoped, ID>` 를 구현하고 구역은 `DistrictKey(regionCode, districtCode)` 로 식별한다. SQL 은 `DataScope` 를 WHERE 에 반영해야 한다: `ALL` 이면 조건 없음, `ORG` 이면 **(지역코드, 구역코드) 쌍** IN 조건이며 **집합이 비면 항상 0건**. `ScopeEnforcer` 가 저장소 결과를 다시 걸러내므로 이중 방어다. 연락처 원문·암호문은 일반 API 응답·로그·변경 이력에 넣지 않는다(끝 네 자리만).
 
+### 전도일보 출결 제외
+
+- 전도일보의 ACCESS·READ·WRITE 권한이 있는 관리자만 설정을 조회하고 저장한다. 활성 구역 및 쓰기 범위를 서버가 확인한다.
+- `GET /api/programs/dailyEvangelism/data/attendance-exclusions?date=YYYY-MM-DD`는 지정일 구역 명부와 각 구성원의 `excluded` 상태를 반환한다. 날짜는 명부 조회 기준이며 설정은 모든 보고일에 공통으로 적용된다.
+- `PUT /api/programs/dailyEvangelism/data/attendance-exclusions`에 `date`와 `changes` 배열을 보낸다. 각 변경은 `regionCode`, `districtCode`, `employeeId` 문자열과 `excluded` 불리언으로 구성한다. 중복이나 명부 밖 구성원이 있으면 전체 요청을 거절한다. 구역별로 변경한 항목만 병합해 기존 SYSCFG에 저장하고 204를 반환한다.
+- 전도일보 context의 `members`는 출결 입력 대상만, `excludedMemberCount`는 해당 명부에서 제외된 인원수를 나타낸다. 제외된 구성원이 포함된 활동 저장은 409 `ATTENDANCE_EXCLUDED`로 거절한다. 제외·해제는 편집 중인 대상자와 저장된 활동, 확정 원본을 변경하지 않는다.
+
 ### 전도일보 탈락 및 재상신
 
 전도일보의 대상자 건은 최초 유효 탈락일에 종료된다. 탈락 당일에는 탈락으로 표시하고 다음 날의 대상자 목록·변경내역·내보내기에 같은 건을 다시 반영하지 않는다. 기간 집계에는 해당 기간 안의 최초 탈락을 한 번 반영한다. 같은 대상자 ID의 복귀, 탈락일 공란 전환, 탈락 후 단계 상신은 `DROPPED_TARGET_REQUIRES_NEW`로 거부하며, 다시 진행할 때는 새 대상자 ID로 신규 등록·재상신한다. 탈락일·사유 정정은 기존 권한과 확정일 제한 안에서 허용한다. 구역 보류함의 재상신은 별도 새 대상자를 생성하는 흐름을 유지한다. 과거 잘못 저장된 복귀·중복 탈락·임시 변경도 종료된 건을 되살리지 않으며 저장된 확정 문서 원본은 변경하지 않는다.

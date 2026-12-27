@@ -70,7 +70,8 @@ public class DailyReportTextService {
         var roster=new LinkedHashMap<Long,Attendance>();
         for(var district:districts) {
             var key=key(district);
-            var currentMembers=records.roster(key,day);
+            var excluded=records.attendanceExclusions(key);
+            var currentMembers=records.roster(key,day).stream().filter(member -> !excluded.contains(member.id())).toList();
             Map<LocalDate,Map<Long,Employee>> datedRosters=new HashMap<>();
             datedRosters.put(day,index(currentMembers));
             for(var member:currentMembers) roster.putIfAbsent(member.id(),attendance(key,district.name(),day,member,0));
@@ -78,6 +79,7 @@ public class DailyReportTextService {
             var activity=new ArrayList<>(records.activity(key,previousFrom,to));
             activity.removeIf(row->frozen.containsKey(row.date()));
             frozen.forEach((date,snapshot)->activity.addAll(snapshot.activity()));
+            activity.removeIf(row -> excluded.contains(row.employeeId()));
             for(var row:activity) if(row.date()!=null && row.status()>=1 && row.status()<=4) {
                 if(row.titleName()==null || row.titleName().isBlank()) {
                     var date=row.date();

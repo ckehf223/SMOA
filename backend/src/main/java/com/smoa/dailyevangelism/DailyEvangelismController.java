@@ -37,8 +37,11 @@ public class DailyEvangelismController {
     private final DailyReportDraftService drafts;
     private final DailyDeletionService deletions;
     private final DailyFinalizationService finalization;
+    private final DailyAttendanceService attendance;
 
-    public DailyEvangelismController(DailyEvangelismService reports, DailyReportDraftService drafts, DailyDeletionService deletions, DailyFinalizationService finalization) {
+    public DailyEvangelismController(DailyEvangelismService reports, DailyReportDraftService drafts, DailyDeletionService deletions,
+            DailyFinalizationService finalization, DailyAttendanceService attendance) {
+        this.attendance = attendance;
         this.reports = reports;
         this.drafts = drafts;
         this.deletions = deletions;
@@ -71,6 +74,17 @@ public class DailyEvangelismController {
     @PostMapping("/data/confirm")
     public Context confirm(@RequestBody DailyEvangelismData.ConfirmRequest input) {
         return drafts.confirm(CurrentAccount.require(),input);
+    }
+
+    @GetMapping("/data/attendance-exclusions")
+    public java.util.List<DailyAttendanceService.Member> attendanceExclusions(@RequestParam String date) {
+        return attendance.list(CurrentAccount.require(), date);
+    }
+
+    @PutMapping("/data/attendance-exclusions")
+    public ResponseEntity<Void> saveAttendanceExclusions(@RequestBody DailyAttendanceService.Request input) {
+        attendance.save(CurrentAccount.require(), input);
+        return ResponseEntity.noContent().build();
     }
 
     @PutMapping("/data/activities")

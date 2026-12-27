@@ -16,6 +16,8 @@ public interface DailyEvangelismMapper {
 
     int deleteActivity(Map<String, Object> row);
 
+    int upsertAttendanceExclusions(Map<String, Object> row);
+
     boolean intakeAvailable();
     String lockDistrict(Map<String,Object> query);
     String confirmedDay(Map<String,Object> query);

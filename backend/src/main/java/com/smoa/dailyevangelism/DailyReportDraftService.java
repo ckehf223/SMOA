@@ -97,7 +97,7 @@ public class DailyReportDraftService {
                 : records.qualificationDecisions(reportScope.district(),newFindings);
         return new Context(projected.date(),projected.districts(),projected.members(),projected.targets(),projected.stages(),
                 projected.pendingIntake(),projected.type1Options(),projected.activityOptions(),projected.confirmed(),projected.pendingChanges(),
-                projected.writable(),List.copyOf(changed),projected.latestConfirmedDate(),decisions);
+                projected.writable(),List.copyOf(changed),projected.latestConfirmedDate(),decisions,projected.excludedMemberCount());
     }
 
     private List<DraftEdit> visibleEdits(Context current,AccessGrant grant,DistrictKey district) {
@@ -147,7 +147,7 @@ public class DailyReportDraftService {
         return new Context(context.date(),context.districts(),context.members(),List.copyOf(targets.values()),
                 context.stages(),pending,context.type1Options(),context.activityOptions(),context.confirmed(),
                 edits.stream().map(edit -> edit.target().personId()).distinct().toList(),context.writable(),
-                context.changedTargets(),context.latestConfirmedDate());
+                context.changedTargets(),context.latestConfirmedDate(),context.qualificationDecisions(),context.excludedMemberCount());
     }
 
     private List<DraftEdit> applicableEdits(LocalDate day,List<DraftEdit> edits) {

@@ -81,6 +81,20 @@ class DailyReportTextServiceTest {
     }
 
     @Test
+    void exclusionsApplyToSavedAndFrozenRowsBeforeMissingAndTransitionCounts() {
+        when(records.attendanceExclusions(TWO)).thenReturn(java.util.Set.of(1L,2L));
+        when(records.roster(TWO,DAY)).thenReturn(List.of(new Employee(1,"가상 제외","1"),new Employee(2,"가상 미입력","1")));
+        when(records.activity(TWO,LocalDate.of(2026,12,5),LocalDate.of(2026,12,18))).thenReturn(List.of(
+                row(1,"가상 제외",1,DAY.minusWeeks(1),""),row(1,"가상 제외",2,DAY.plusDays(1),"")));
+        when(records.snapshots(TWO,LocalDate.of(2026,12,5),LocalDate.of(2026,12,18))).thenReturn(Map.of(DAY,
+                new DailyEvangelismData.Snapshot(List.of(),List.of(),List.of(row(1,"가상 제외",4,DAY,"")),List.of(),Map.of())));
+        var report=service.report(grant(DataScope.all()),DAY.toString(),"R1");
+        assertThat(report.dailyText()).contains("활동자수 0명").doesNotContain("가상 제외","미기록");
+        assertThat(report.weeklyText()).contains("(4) 미활동: 0명","전주 활동 기록이 없어")
+                .doesNotContain("가상 제외","미기록");
+    }
+
+    @Test
     void frozenSavedActivityWinsAndEmployeeIdsAreDeduplicatedAcrossDistricts() {
         when(records.activity(TWO,DAY.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.SATURDAY)).minusWeeks(1),LocalDate.of(2026,12,18)))
                 .thenReturn(List.of(row(1,"가상 원본",4,DAY,"")));

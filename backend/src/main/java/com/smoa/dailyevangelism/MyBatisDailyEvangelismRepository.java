@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 import org.springframework.context.ApplicationEventPublisher;
@@ -180,10 +181,39 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         return storedDayQuery(scope,from,to,"DR1_");
     }
 
-    private Map<String,Object> storedDayQuery(DistrictKey scope, LocalDate from, LocalDate to, String group) {
+    private static String districtDigest(DistrictKey scope) {
         String identity = scope.regionCode().length() + ":" + scope.regionCode() + scope.districtCode();
-        String digest = org.apache.commons.codec.digest.DigestUtils.sha256Hex(identity);
-        String prefix = group + digest + "_";
+        return org.apache.commons.codec.digest.DigestUtils.sha256Hex(identity);
+    }
+
+    private Map<String,Object> exclusionsQuery(DistrictKey scope) {
+        return new HashMap<>(Map.of("storageKey",compatibilityKey,"fromKey","DAE1_" + districtDigest(scope)));
+    }
+
+    @Override public Set<Long> attendanceExclusions(DistrictKey scope) {
+        var value = mapper.selectDraft(exclusionsQuery(scope));
+        if (value == null) return Set.of();
+        try {
+            var ids = SNAPSHOT_JSON.readValue(value, Long[].class);
+            return Set.of(ids);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException("전도일보 출결 제외 명단을 읽을 수 없습니다.");
+        }
+    }
+
+    @Override public void saveAttendanceExclusions(DistrictKey scope, Set<Long> ids, AuditStamp stamp) {
+        var row = exclusionsQuery(scope);
+        row.put("stamp",stamp);
+        try {
+            row.put("value",SNAPSHOT_JSON.writeValueAsString(ids.stream().sorted().map(String::valueOf).toList()));
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            throw new IllegalStateException("전도일보 출결 제외 명단을 저장할 수 없습니다.");
+        }
+        mapper.upsertAttendanceExclusions(row);
+    }
+
+    private Map<String,Object> storedDayQuery(DistrictKey scope, LocalDate from, LocalDate to, String group) {
+        String prefix = group + districtDigest(scope) + "_";
         return new HashMap<>(Map.of("storageKey",compatibilityKey,"fromKey",prefix + databaseDate(from),"toKey",prefix + databaseDate(to)));
     }
 

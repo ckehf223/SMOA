@@ -1,0 +1,43 @@
+dialog.attendance-dialog {
+  width: min(34rem, calc(100vw - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: clamp(12px, 3vw, 22px);
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  overflow: auto;
+}
+.attendance-dialog[open] { display: flex; flex-direction: column; gap: 12px; }
+.attendance-dialog::backdrop { background: rgb(10 23 48 / 42%); }
+.attendance-dialog :is(header,footer,.attendance-totals) { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.attendance-dialog :is(h3,p) { margin: 0; }
+.attendance-dialog h3 { font-size: 18px; }
+.attendance-dialog p { font-size: 13px; line-height: 1.6; word-break: keep-all; }
+.attendance-dialog .btn { min-height: 40px; }
+.attendance-dialog footer .btn { min-height: 44px; }
+.attendance-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); gap: 8px; }
+.attendance-filters :is(input,select) { font-size: 16px; min-height: 44px; }
+.attendance-totals strong { font-size: 14px; }
+.attendance-dialog .attendance-totals [aria-pressed="true"] { color: var(--text); border-color: var(--primary); background: color-mix(in srgb, var(--primary) 16%, var(--panel)); }
+.attendance-list { list-style: none; padding: 0; margin: 0; min-height: 8rem; max-height: 44dvh; overflow: auto; overscroll-behavior: contain; border: 1px solid var(--line); border-radius: 12px; }
+.attendance-list li + li { border-top: 1px solid var(--line); }
+.attendance-list label { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; padding: 10px 12px; gap: 12px; cursor: pointer; }
+.attendance-list input { width: 19px; height: 19px; margin: 0; accent-color: var(--primary); }
+.attendance-list small { display: block; margin-top: 3px; font-size: 12px; }
+.attendance-list [aria-hidden] { font-size: 12px; color: var(--muted); }
+.attendance-list [data-excluded="true"] { background: color-mix(in srgb, var(--primary) 8%, transparent); }
+.attendance-list [data-excluded="true"] [aria-hidden] { color: color-mix(in srgb, var(--primary) 40%, var(--text)); font-weight: 700; }
+@media (max-height: 520px) {
+  .attendance-dialog[open] { display: block; }
+  .attendance-dialog > * + * { margin-top: 8px; }
+}
+@media (max-height: 520px) and (min-width: 640px) {
+  .daily-evangelism dialog.attendance-dialog[open] { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); grid-template-rows: auto auto auto 1fr; width: min(48rem, calc(100vw - 24px)); max-width: none; gap: 8px 16px; padding: 12px; }
+  .attendance-dialog > * + * { margin-top: 0; }
+  .attendance-dialog > :is(header, p, .attendance-filters, .attendance-totals, .notice) { grid-column: 1; }
+  .attendance-dialog > .attendance-list { grid-column: 2; grid-row: 1 / 4; max-height: 60dvh; }
+  .attendance-dialog > footer { grid-column: 2; grid-row: 4; }
+}

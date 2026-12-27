@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
@@ -137,6 +138,15 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
             new DistrictKey("R2", "D1"), List.of(new Employee(301, "가상 활동자 5", "1반")));
     private final Map<Long, StoredPerson> people = new LinkedHashMap<>();
     private final Map<ActivityKey, Integer> activity = new LinkedHashMap<>();
+    private final Map<DistrictKey, Set<Long>> exclusions = new LinkedHashMap<>();
+
+    @Override public synchronized Set<Long> attendanceExclusions(DistrictKey district) {
+        return exclusions.getOrDefault(district, Set.of());
+    }
+
+    @Override public synchronized void saveAttendanceExclusions(DistrictKey district, Set<Long> ids, AuditStamp stamp) {
+        exclusions.put(district, Set.copyOf(ids));
+    }
     private final List<StoredChange> changes = new ArrayList<>();
     private long sequence = 1000;
     private final Map<String,DailyDeletionData.Request> deletionRequests = new LinkedHashMap<>();

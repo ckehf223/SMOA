@@ -245,7 +245,7 @@ public class DailyEvangelismService {
             records.confirm(key,day,snapshot,AuditStamp.current());
     }
 
-    @Transactional
+    @Transactional(isolation=org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Context saveActivities(AccessGrant grant, ActivityRequest input) {
         require(grant, ProgramAction.WRITE);
         LocalDate day = DailyEvangelismRules.date(input.date(), false);
@@ -254,6 +254,7 @@ public class DailyEvangelismService {
         DistrictKey key = key(selected);
         requireEditable(grant,key,day);
         var roster = records.roster(key, day).stream().map(Employee::id).collect(java.util.stream.Collectors.toSet());
+        var excluded = records.attendanceExclusions(key);
         if (input.activities() == null || input.activities().size() > 2_000) {
             throw ApiException.badRequest("INVALID_ACTIVITIES", "저장할 활동 명단을 확인해 주세요.");
         }
@@ -261,6 +262,9 @@ public class DailyEvangelismService {
         for (var row : input.activities()) {
             if (row == null) throw ApiException.badRequest("INVALID_ACTIVITIES", "저장할 활동 명단을 확인해 주세요.");
             long id = DailyEvangelismRules.id(row.employeeId());
+            if (excluded.contains(id)) {
+                throw ApiException.conflict("ATTENDANCE_EXCLUDED", "출결 제외 명단이 변경되었습니다. 일보를 다시 조회해 주세요.");
+            }
             if (!roster.contains(id) || changes.containsKey(id)) {
                 throw ApiException.badRequest("INVALID_ACTIVITIES", "선택한 날짜와 구역의 명단을 확인해 주세요.");
             }
@@ -498,6 +502,8 @@ public class DailyEvangelismService {
             activity.sort(java.util.Comparator.comparing(RecordedActivity::date));
             events.sort(java.util.Comparator.comparing(Change::date));
         }
+        var excluded = records.attendanceExclusions(key);
+        activity.removeIf(row -> excluded.contains(row.employeeId()));
         return new ReportRows(activity,events);
     }
 
@@ -599,8 +605,11 @@ public class DailyEvangelismService {
             var rows=exportRows(area,from,to,contacts.computeIfAbsent(key(area),ignored->new HashMap<>()));
             if(rows!=null) {
                 var roster=new LinkedHashMap<Long,Employee>();
-                records.roster(key(area),from).forEach(member->roster.put(member.id(),member));
-                groups.add(new DailyEvangelismWorkbook.Input(area,rows.activity(),rows.changes(),rows.details()).withRoster(List.copyOf(roster.values())));
+                var excluded = records.attendanceExclusions(key(area));
+                records.roster(key(area),from).stream().filter(member -> !excluded.contains(member.id()))
+                        .forEach(member->roster.put(member.id(),member));
+                var activity = rows.activity().stream().filter(row -> !excluded.contains(row.employeeId())).toList();
+                groups.add(new DailyEvangelismWorkbook.Input(area,activity,rows.changes(),rows.details()).withRoster(List.copyOf(roster.values())));
             }
         }
         if(groups.isEmpty()) throw ApiException.badRequest("NO_CONFIRMED_REPORTS","선택한 일자에 최종 확정된 일보가 없습니다.");
@@ -659,13 +668,16 @@ public class DailyEvangelismService {
         var latest=latestConfirmedDate(key,false);
         boolean historical=beforeLatestConfirmation(day,latest);
         var frozen=records.snapshots(key,day,day).get(day);
+        // Apply the current view policy without rewriting raw logs, saved confirmations or introducer rosters.
+        var excluded = records.attendanceExclusions(key);
         if (frozen!=null && (historical || !grant.superAdmin())) {
             frozen=effectiveSnapshot(key,day,frozen);
             return new Context(day,options,orderedMembers(frozen.members(),key,day),reportTargets(frozen.targets()),
                     reportStages(),List.of(),type1Options(),activityOptions(),true,List.of(),
-                    !historical && writable(grant,key),List.of(),latest);
+                    !historical && writable(grant,key),List.of(),latest).forAttendance(excluded);
         }
-        return liveContext(grant,options,selected,day,frozen!=null || records.isFinalized(key.regionCode(),day),latest);
+        return liveContext(grant,options,selected,day,frozen!=null || records.isFinalized(key.regionCode(),day),latest)
+                .forAttendance(excluded);
     }
 
     private Context liveContext(AccessGrant grant,List<DistrictOption> options,DistrictOption selected,LocalDate day,

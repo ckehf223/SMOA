@@ -13,7 +13,8 @@ import { normalizeDay, shiftDay, todayInSeoul } from '../../lib/dates';
 import { districtKey, splitDistrict } from '../../lib/districts';
 import { queryString } from '../../lib/query';
 import { useViewState } from '../../lib/viewState';
-import type { Row } from '../../types/common';
+import type { District, Row } from '../../types/common';
+import { AttendanceExclusions } from './AttendanceExclusions';
 import { Deletions } from './Deletions';
 import { Holds } from './Holds';
 import { DailyReports } from './Reports';
@@ -70,21 +71,27 @@ export default function Evangelism() {
     try { const result = await api.write<Row>('POST', `${url}/${endpoint}`, body); reload(); if (endpoint === 'confirm' && admin && result.pendingChanges?.length) setMessage({ kind: 'info', text: '삭제 검토 중인 대상자의 임시 변경은 검토가 끝난 뒤 반영할 수 있습니다. 다른 수정 내용은 반영되었습니다.' }); } catch (failure) { setMessage({ kind: 'error', text: errorMessage(failure) }); }
     setBusy(false);
   }
-  const districts: Row[] = context?.districts ?? [], options = districts.map(row => [districtKey(row), [row.regionName, row.name].filter(Boolean).join(' / ')] as const), draftHelp = admin && context?.confirmed ? '임시 저장한 대상자 변경은 ‘수정 반영’을 누르면 대상자 정보와 확정 일보에 반영됩니다.' : '임시 저장한 대상자 변경은 구역 일보 확정 시 대상자 관리에 반영됩니다.';
+  const districts: District[] = context?.districts ?? [], options = districts.map(row => [districtKey(row), [row.regionName, row.name].filter(Boolean).join(' / ')] as const), draftHelp = admin && context?.confirmed ? '임시 저장한 대상자 변경은 ‘수정 반영’을 누르면 대상자 정보와 확정 일보에 반영됩니다.' : '임시 저장한 대상자 변경은 구역 일보 확정 시 대상자 관리에 반영됩니다.';
   const shownViews = views.filter(([key]) => key !== 'deletions' || admin), view = shownViews.some(([key]) => key === tab) ? tab : 'activities', deletions = useReport<Row[]>(admin && view === 'deletions' ? url + '/deletion-requests?status=ALL' : null), pending = deletions.data?.filter(row => row.status === 'PENDING').length ?? 0;
   const tabText = (key: string, label: string) => key === 'activities' && unsaved ? `구성원 활동 (${count(unsaved)})` : key === 'report' && !admin ? '일일 보고' : key === 'deletions' && pending ? `삭제 내역 (검토 대기 ${count(pending)})` : label;
   const choose = (key: string) => { if (blocked) return; setTab(key); saveView(key); };
-  return <Page bodyClass="daily-evangelism"><form className="panel daily-report-scope" aria-label="일보 조회 조건" onSubmit={(event: FormEvent) => { event.preventDefault(); go({ date: form.date, ...splitDistrict(form.district) }); }}><Field label="일보 일자"><DateInput label="일보 일자" value={form.date} required disabled={blocked} onChange={date => setForm({ ...form, date })} /></Field>
+  const [managing, setManaging] = useState(false);
+  const manage = admin && permission.write && <Button look="small" disabled={blocked} aria-haspopup="dialog" onClick={() => setManaging(true)}>출결 제외 관리</Button>;
+  function attendanceSaved(excluded: string[]) {
+    setTyped(values => Object.fromEntries(Object.entries(values).filter(([id]) => !excluded.includes(id))));
+    setManaging(false);
+  }
+  return <Page bodyClass="daily-evangelism">{managing && <AttendanceExclusions {...{ scope, districts }} onClose={() => setManaging(false)} onSaved={attendanceSaved} />}<form className="panel daily-report-scope" aria-label="일보 조회 조건" onSubmit={(event: FormEvent) => { event.preventDefault(); go({ date: form.date, ...splitDistrict(form.district) }); }}><Field label="일보 일자"><DateInput label="일보 일자" value={form.date} required disabled={blocked} onChange={date => setForm({ ...form, date })} /></Field>
       <Field label="구역" className="daily-district-field"><Select required value={form.district} disabled={blocked} options={[['', '구역을 선택하세요'], ...options]} onValue={district => setForm({ ...form, district })} /></Field><div className="daily-report-filter-actions"><Button look="ghost" disabled={blocked} onClick={() => setDay(shiftDay(today, -1))}>어제</Button><Button look="ghost" disabled={blocked} onClick={() => setDay(today)}>오늘</Button><Button look="primary" type="submit" icon="search" disabled={blocked}>조회</Button></div></form>
     <div role="status">{query.error && !query.fetching ? <LoadError error={query.error} retry={reload} previous={!!loaded} /> : progress.error && !progress.fetching ? <LoadError error={progress.error} retry={progress.reload} previous={!!progress.data} /> : query.fetching ? <Notice>전도 일보를 조회하는 중입니다.</Notice> : message && <Notice kind={message.kind}>{message.text}</Notice>}</div>
     {context && <div className="daily-confirm-controls" inert={blocked}><Confirmation {...{ scope, context, admin, editable, cutoff, draftHelp }} write={permission.write} regions={progress.data?.regions ?? []} run={confirmWork} onDistrict={row => go({ date: scope.date, regionCode: row.regionCode, districtCode: row.districtCode })} /></div>}
     <div className={`daily-report-tabs status-tabs status-tabs-count-${shownViews.length}`} role="tablist" aria-label="전도 일보 보기" onKeyDown={event => { const at = shownViews.findIndex(([key]) => key === view), next = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: shownViews.length - 1 }[event.key]; if (next === undefined) return; event.preventDefault(); const key = shownViews[(next + shownViews.length) % shownViews.length][0]; choose(key); document.getElementById('daily-report-tab-' + key)?.focus(); }}>
       {shownViews.map(([key, label, glyph]) => <button key={key} id={'daily-report-tab-' + key} type="button" className="btn" role="tab" aria-controls="daily-report-content" aria-selected={key === view} tabIndex={key === view ? 0 : -1} disabled={blocked} onClick={() => choose(key)}><Icon name={glyph} /><span>{tabText(key, label)}</span></button>)}</div>
     <div id="daily-report-content" className="daily-report-view" role="tabpanel" aria-labelledby={'daily-report-tab-' + view} aria-busy={blocked} inert={blocked}>{!context ? null : view === 'deletions' ? <Deletions query={deletions} onChanged={() => { deletions.reload(); reload(); }} />
-      : view === 'report' ? <DailyReports {...{ scope, context, admin }} /> : !scope.districtCode ? <Notice>{districts.length ? '구역과 일자를 선택한 뒤 조회하세요.' : '조회할 수 있는 구역이 없습니다.'}</Notice>
+      : view === 'report' ? <DailyReports {...{ scope, context, admin, manage }} /> : !scope.districtCode ? <>{view === 'activities' && manage && <div className="daily-report-heading">{manage}</div>}<Notice>{districts.length ? '구역과 일자를 선택한 뒤 조회하세요.' : '조회할 수 있는 구역이 없습니다.'}</Notice></>
       : view === 'targets' ? <>{!focused && <Holds scope={scope} canRestore={permission.write && context.writable !== false && !cutoff} cutoff={cutoff} onRestored={result => { if (result.date !== scope.date && unsaved) { toast('오늘 날짜로 복귀했습니다. 작성 중인 활동 상태는 유지했습니다. 오늘 일자로 조회하면 대상자를 볼 수 있습니다.', 'info'); reload(); } else if (result.date === scope.date) reload(); else move({ date: result.date, regionCode: result.regionCode, districtCode: result.districtCode }); }} />}
         <Targets key={districtKey(scope) + scope.date} {...{ scope, context, canWrite, focused, draftHelp }} onAll={() => setFocused('')} onSaved={reload} /></>
-      : <Roster {...{ scope, context, canWrite, draft }} onChange={values => setTyped(current => ({ ...current, ...values }))} onBusy={setBusy} onSaved={() => { setTyped({}); reload(); }} />}</div></Page>;
+      : <Roster {...{ scope, context, canWrite, draft, manage }} onChange={values => setTyped(current => ({ ...current, ...values }))} onBusy={setBusy} onSaved={() => { setTyped({}); reload(); }} />}</div></Page>;
 }
 
 function Confirmation({ scope, context, regions, admin, write, editable, cutoff, draftHelp, run, onDistrict }: { scope: Scope; context: Row; regions: Row[]; admin: boolean; write: boolean; editable: boolean; cutoff: string | null; draftHelp: string; run: (endpoint: string, body: Row, text: string) => Promise<void>; onDistrict: (row: Row) => void }) {
