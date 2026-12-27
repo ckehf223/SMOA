@@ -118,13 +118,20 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
         return filtered(q, scope).sorted(SheetMatcher.comparator(q)).limit(max).toList();
     }
 
+    @Override
+    public synchronized long count(SheetQuery q, ScopeSpec scope) {
+        return filtered(q, scope).count();
+    }
+
     private java.util.stream.Stream<SheetRow> filtered(SheetQuery q, ScopeSpec scope) {
         if (scope.isEmpty()) {
             return java.util.stream.Stream.empty();
         }
         return rows.values().stream().map(r -> projected(r, scope))
                 .map(r -> q.notion() ? r.withNotionStatus() : r)
-                .filter(r -> SheetMatcher.matches(r, q, scope));
+                .filter(r -> SheetMatcher.matches(r, q, scope))
+                .filter(r -> q.assignment().pending() == null || q.assignment().pending() ==
+                        RoundEntry.pending(r, scope, projection == null ? null : projection.getIfAvailable()));
     }
 
     @Override

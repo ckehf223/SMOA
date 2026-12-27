@@ -325,7 +325,7 @@ export function mountAssignmentHistory({ root, today, members, canAssign, distri
     root.scrollIntoView({ block: 'start' });
     let feedback;
     try {
-      const count = await saveRounds(chosen.map(x => assignmentChange(x.row, x.round.code, member?.id)));
+      const count = await saveRounds(chosen.map(x => assignmentChange(x.row, x.round.code, member?.id, !!member)));
       feedback = notice('info', count + '건의 ' + operation + '했습니다.' + (member ? ' 새 콜링자 · ' + member.name : ''));
     } catch (error) {
       const reason = error.status === 409 ? '그 사이 결과나 배분이 바뀌었습니다. 새 내역을 확인하세요.' : errorMessage(error);

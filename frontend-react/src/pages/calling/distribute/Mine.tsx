@@ -1,4 +1,5 @@
 import '@legacy-css/calling-sheet.css';
+import { markAssignmentsChanged } from '../assignmentChanges';
 import '@legacy-css/calling-sheet-notion.css';
 import '@legacy-css/calling-distribute.css';
 import { callingMessage, isManpikResult, koreaDay, myTasks, previousResult } from '@legacy/calling-distribute-model.js';
@@ -125,6 +126,7 @@ function TaskDialog({ item, index, total, more, me, canRecord, canPreview, editi
       if (error instanceof ApiError && error.status === 409) { setStale(true); setMessage('그 사이 배분이나 결과가 바뀌었습니다. '); } else setMessage(errorMessage(error));
       return;
     }
+    markAssignmentsChanged();
     toast(row.targetName + (reset ? ' 결과를 초기화했습니다. 배분은 유지됩니다.' : editing ? ' 결과를 수정했습니다.' : ' 결과를 저장했습니다.'), 'ok'); onSaved(next);
   }
   const info = ([['구역', districtName(row)], ['연락처', row.phone || (row.phoneLast4 ? '끝 ' + row.phoneLast4 : '')], ['인도자', row.introducerName], ['찾기일', row.foundDate], ['나이', row.ageText], ['거주지', row.residence], ['선호 장소',row.preferredPlace?.trim() ? <Tag text={row.preferredPlace.trim()} />:'—'], ['컨설팅 주제',row.consultTopic?.trim()? <Tag text={row.consultTopic.trim()}/> : row.topicUnavailable ? '신청 원문 확인 불가':'—'], ['비고', row.applicationRemarks], ['특이사항', row.notes], ['이전 결과', previousResult(row as never,task as never) && <ResultTag value={previousResult(row as never, task as never) as string}/>]] as [string,ReactNode][]).filter(([, text]) => text);

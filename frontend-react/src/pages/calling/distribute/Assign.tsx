@@ -1,5 +1,6 @@
 import '@legacy-css/calling-distribute.css';
-import { assignmentBatches, assignmentChange, assignmentEntries, assignPreviewToCaller, assignmentProgress, callingMessage, candidatePriority, classifyCandidate, countByPerson, distribute, koreaDay, previousNotes, teamStatus } from '@legacy/calling-distribute-model.js';
+import { markAssignmentsChanged } from '../assignmentChanges';
+import { assignmentBatches, assignmentChange, assignmentEntries, assignPreviewToCaller, assignmentProgress, callingMessage, candidatePriority, classifyCandidate, pendingRound, countByPerson, distribute, koreaDay, previousNotes, teamStatus } from '@legacy/calling-distribute-model.js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useViewState } from '../../../lib/viewState';
@@ -17,7 +18,7 @@ import { DialogHead, MessageDialog, type Message } from './Messages';
 import { ProgressBar, readStore, useCallers } from './shared';
 
 export const BASE = '/api/programs/callingAssign';
-const reasons: Record<string, string> = { new: '신규', next: '다음 회차', pending: '미완료', excluded: '제외' };
+const reasons: Record<string, string> = { new: '신규', next: '다음 회차', pending: '미진행', excluded: '제외' };
 export interface Person { id: string; name: string }
 interface Load { name: string; count: number; pending: Row[]; done: Row[]; employeeId?: string }
 export interface AssignContext { opts: Row; today: string; canAssign: boolean; districtName: (row: Row) => string; members: (q: string) => Promise<MemberOption[]>; saveRounds: (changes: unknown[]) => Promise<number> }
@@ -41,13 +42,14 @@ const messagesOf = (people: Iterable<Load>, districtName: (row: Row) => string):
 export default function Assign() {
   const client = useQueryClient(), opts = useBoot<Row>(BASE + '/options'), { districtName, members } = useCallers(BASE, opts), today: string = opts.today || koreaDay(), canAssign = opts.canWrite === true, sheet = useRef<SheetHandle>(null);
   const [team, setTeam] = useState<Person[]>([]), [busy, setBusy] = useState(true), [picked, setPicked] = useState<ReadonlyMap<string, Row>>(new Map()), condition = useRef(''), dirtySheet = useRef(false), historyBusy = useRef(false);
+  const [pendingView, setPendingView] = useState(false), [pendingTotal, setPendingTotal] = useState<number>();
   const [showHistory, setShowHistory] = useViewState('callingAssign','history.open',false), [visited, setVisited] = useState(showHistory), [refreshing, setRefreshing] = useState(false), [adding, setAdding] = useState<HTMLElement|null>(null), [assigning, setAssigning] = useState(false), [progress, setProgress] = useState(false), [messages, setMessages] = useState<Message[] | null>(null);
   const entries = useQuery({ queryKey: entriesKey(today, today), enabled: team.length > 0, queryFn: () => loadEntries(today, today) }), status = useMemo(() => entries.data && !entries.error ? teamStatus(team as never, entries.data as never) as Map<string, Load> : null, [team, entries.data, entries.error]);
   useEffect(() => { if (entries.error) toast('오늘 배분 수를 불러오지 못했습니다. ' + errorMessage(entries.error), 'error'); }, [entries.error]);
   const refreshStatus = useCallback(() => void client.invalidateQueries({ queryKey: ['assign-entries'] }), [client]);
   const saveRounds = useCallback(async (changes: unknown[]) => {
     let done = 0;
-    try { for (const part of assignmentBatches(changes as never) as unknown[][]) { await api.post(BASE + '/assignments', { items: part }); done += part.length; } } catch (error) { throw new PartialSaveError(error, done); }
+    try { for (const part of assignmentBatches(changes as never) as unknown[][]) { await api.post(BASE + '/assignments', { items: part }); markAssignmentsChanged(); done += part.length; } } catch (error) { throw new PartialSaveError(error, done); }
     return done;
   }, []);
   const context: AssignContext = { opts, today, canAssign, districtName, members, saveRounds };
@@ -72,13 +74,15 @@ export default function Assign() {
   useEffect(() => { if (!initialized.current) { initialized.current = true; void defaults('init'); } }, [defaults]);
 
   // 보기·필터·검색 조건이 바뀌면 선택을 비운다. 페이지 이동은 유지하고 다시 조회된 행은 최신 값으로 바꾼다.
-  const onWorksheet = useCallback(({ query, items }: Worksheet) => {
+  const onWorksheet = useCallback(({ query, items, pendingTotal }: Worksheet) => {
+    setPendingTotal(pendingTotal);
     const { page: _page, size: _size, ...rest } = query, key = JSON.stringify(rest), changed = key !== condition.current; condition.current = key;
-    setPicked(old => { if (!old.size) return old; if (changed) return new Map(); const next = new Map(old); for (const row of items) if (next.has(row.id)) next.set(row.id, row); return next; });
+    setPicked(old => { if (!old.size) return old; if (changed) return new Map(); const next = new Map(old); for (const row of items) if (next.has(row.id)) { if (pendingRound(row)) next.delete(row.id); else next.set(row.id, row); } return next; });
   }, []);
   const clearPicked = useCallback(() => setPicked(new Map()), []);
-  async function changeTab(history: boolean) {
-    if (historyBusy.current || history === showHistory || history && !await sheet.current?.finishEdits()) return;
+  async function changeTab(history: boolean, pending = false) {
+    if (historyBusy.current || history === showHistory && pending === pendingView || !await sheet.current?.finishEdits()) return;
+    if (pending !== pendingView) { clearPicked(); setPendingView(pending); }
     setShowHistory(history); if (history) setVisited(true);
     if (!history) { if (dirtySheet.current && await sheet.current?.finishEdits()) { dirtySheet.current = false; void sheet.current?.reload(); } refreshStatus(); }
   }
@@ -91,19 +95,20 @@ export default function Assign() {
       .catch(error => toast('배분 문자를 만들지 못했습니다. 진행 현황에서 다시 만들 수 있습니다. ' + errorMessage(error), 'error'));
   }
   const ready = canAssign && picked.size > 0;
-  return <Page bodyClass="calling-distribute calling-assign"><nav className="ca-tabs" aria-label="콜링 배분 관리"><Button aria-current={showHistory ? undefined : 'page'} onClick={() => void changeTab(false)}>배분하기</Button><Button aria-current={showHistory ? 'page' : undefined} onClick={() => void changeTab(true)}>배분 내역</Button>
+  return <Page bodyClass="calling-distribute calling-assign"><nav className="ca-tabs" aria-label="콜링 배분 관리"><Button aria-current={!showHistory && !pendingView ? 'page' : undefined} onClick={() => void changeTab(false)}>배분하기</Button>
+      <Button aria-current={pendingView ? 'page' : undefined} onClick={() => void changeTab(false,true)}>미진행{pendingTotal != null && <span className="pending-badge">{pendingTotal}건</span>}</Button><Button aria-current={showHistory ? 'page' : undefined} onClick={() => void changeTab(true)}>배분 내역</Button>
       {!showHistory && <Button className="calling-sheet-refresh" icon="refresh" look="small" disabled={refreshing || busy} onClick={async () => {
         setRefreshing(true);
         try { if (await sheet.current?.refresh() && team.length) await entries.refetch(); }
         finally { setRefreshing(false); }
       }}>새로고침</Button>}</nav>
-    {!showHistory && <section className="ca-bar panel" aria-label="배분" inert={busy}><div className="ca-row"><span className="ca-title"><strong>오늘 콜링자</strong><small className="muted">이름 옆 숫자는 오늘 배분한 건수입니다. 기본 명단은 다음에 열 때 자동 적용됩니다.</small></span>
+    {!showHistory && !pendingView && <section className="ca-bar panel" aria-label="배분" inert={busy}><div className="ca-row"><span className="ca-title"><strong>오늘 콜링자</strong><small className="muted">이름 옆 숫자는 오늘 배분한 건수입니다. 기본 명단은 다음에 열 때 자동 적용됩니다.</small></span>
       <span className="ca-actions">{canAssign && <Button look="small" onClick={() => void defaults('save', team)}>기본 명단 저장</Button>}<Button look="small" onClick={() => void defaults('load')}>기본 명단 불러오기</Button><Button look="small" onClick={() => setProgress(true)}>진행 현황</Button><Button look="primary" disabled={!ready} onClick={() => void openAssign()}>{picked.size ? `선택한 ${picked.size}건 배분` : '표에서 대상을 체크하세요'}</Button></span></div>
       <div className="ca-team">{team.map(person => { const info = status?.get(person.id); return <span key={person.id} className="ca-person"><span className="cd-avatar" aria-hidden="true">{person.name.slice(0, 1)}</span><strong>{person.name}</strong><small title="오늘 배분된 건수">{info ? info.count + '건' : '–'}</small><button type="button" className="ca-remove" aria-label={person.name + ' 빼기'} onClick={() => setTeam(team.filter(({ id }) => id !== person.id))}>×</button></span>; })}<Button look="small" onClick={event => setAdding(event.currentTarget)}>+ 콜링자</Button></div>
       {!canAssign && <Notice kind="warn">이 계정은 콜링 배분 관리 쓰기 권한이 없어 조회만 할 수 있습니다.</Notice>}</section>}
     <section className="ca-history panel" aria-label="배분 내역" hidden={!showHistory}>{visited && <AssignmentHistory {...context} active={showHistory} busy={historyBusy} openResult={(row, code, anchor, saved) => sheet.current!.openResult(row, code, anchor, saved)} onChanged={() => { clearPicked(); dirtySheet.current = true; }} />}</section>
-    <div className={'ca-sheet' + (showHistory ? ' ca-history-open' : '')}><NotionSheet ref={sheet} allowCreate={false} allowExport={false} onRoundsSaved={refreshStatus} onWorksheet={onWorksheet} selection={{ has: id => picked.has(id), set: (rows, checked) => setPicked(old => { const next = new Map(old); for (const row of rows) if (checked) next.set(row.id, row); else next.delete(row.id); return next; }) }} /></div>
-    <div className="ca-selection" role="region" aria-label="선택한 대상" hidden={showHistory || !picked.size}><span className="ca-selection-count"><strong>{picked.size}명</strong> 선택됨</span><button type="button" className="ca-selection-action" disabled={!ready} onClick={() => void openAssign()}>배분 미리보기</button><button type="button" className="ca-selection-clear" onClick={clearPicked}>선택 해제</button></div>
+    <div className={'ca-sheet' + (showHistory ? ' ca-history-open' : '')}><NotionSheet ref={sheet} pendingView={pendingView} allowCreate={false} allowExport={false} onRoundsSaved={refreshStatus} onWorksheet={onWorksheet} selection={{ has: id => picked.has(id), set: (rows, checked) => setPicked(old => { const next = new Map(old); for (const row of rows) if (checked && !pendingRound(row)) next.set(row.id, row); else next.delete(row.id); return next; }) }} /></div>
+    <div className="ca-selection" role="region" aria-label="선택한 대상" hidden={showHistory || pendingView || !picked.size}><span className="ca-selection-count"><strong>{picked.size}명</strong> 선택됨</span><button type="button" className="ca-selection-action" disabled={!ready} onClick={() => void openAssign()}>배분 미리보기</button><button type="button" className="ca-selection-clear" onClick={clearPicked}>선택 해제</button></div>
     {adding && <DialogHost value={adding.closest('.program-page')?.querySelector<HTMLElement>('.calling-sheet-notion') ?? null}><MemberPicker compact anchor={adding} title="오늘 참여하는 콜링자 추가" emptyLabel="" queryKey={['calling-members', BASE]} load={members} onClose={() => setAdding(null)} onSelect={({ id, name }) => { if (id && !team.some(person => person.id === id)) setTeam([...team, { id, name }]); }} /></DialogHost>}
     {assigning && <AssignDialog {...context} people={team} picked={[...picked.values()]} onClose={() => setAssigning(false)} onDone={finished} />}
     {progress && <ProgressDialog {...context} team={team} onMessages={setMessages} onClose={() => setProgress(false)} onChanged={() => { void sheet.current?.reload(); refreshStatus(); }} />}{messages && <MessageDialog title="배분 문자" messages={messages} onClose={() => setMessages(null)} />}</Page>;
@@ -112,9 +117,9 @@ export default function Assign() {
 interface Candidate { row: Row; info: Row; priority: number }
 function AssignDialog({ people, picked, today, districtName, saveRounds, onClose, onDone }: AssignContext & { people: Person[]; picked: Row[]; onClose: () => void; onDone: (callers: string[] | null) => void }) {
   const query = useQuery({ queryKey: entriesKey(today, today), refetchOnMount: 'always', queryFn: () => loadEntries(today, today) }), ready = query.isFetchedAfterMount && !query.error, counts = useMemo(() => teamStatus(people as never, (query.data ?? []) as never) as Map<string, Load>, [people, query.data]);
-  const [rows] = useState(() => picked.map((row): Candidate => { const info = classifyCandidate(row as never) as Row; return { row, info, priority: candidatePriority(row as never, info as never) as number }; }).sort((a, b) => a.priority - b.priority)), usable = rows.filter(({ info }) => info.reason !== 'excluded');
+  const [rows] = useState(() => picked.map((row): Candidate => { const info = classifyCandidate(row as never) as Row; return { row, info, priority: candidatePriority(row as never, info as never) as number }; }).sort((a, b) => a.priority - b.priority)), usable = rows.filter(({ info }) => info.reason === 'new' || info.reason === 'next');
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set(usable.map(({ row }) => row.id))), [excluded, setExcluded] = useState(false), [reason, setReason] = useState(''), [plan, setPlan] = useState<{ assignments: Map<string, string>; left: number } | null>(null), [saving, setSaving] = useState(false), [bulk, setBulk] = useState<string | null>(null), bulkSelect = useRef<HTMLDivElement>(null), preview = useRef<HTMLElement>(null);
-  const number = (key: string) => rows.filter(({ info }) => info.reason === key).length, visible = rows.filter(({ info }) => (excluded || info.reason !== 'excluded') && (!reason || info.reason === reason || reason === 'callback' && info.callback)), all = visible.filter(({ info }) => info.reason !== 'excluded'), chosen = usable.filter(({ row }) => selected.has(row.id)), byId = new Map(rows.map(item => [item.row.id, item])), added = countByPerson((plan?.assignments ?? new Map()) as never) as Map<string, number>;
+  const number = (key: string) => rows.filter(({ info }) => info.reason === key).length, visible = rows.filter(({ info }) => (excluded || info.reason !== 'excluded') && (!reason || info.reason === reason || reason === 'callback' && info.callback)), all = visible.filter(item => usable.includes(item)), chosen = usable.filter(({ row }) => selected.has(row.id)), byId = new Map(rows.map(item => [item.row.id, item])), added = countByPerson((plan?.assignments ?? new Map()) as never) as Map<string, number>;
   function toggle(items: Candidate[], on: boolean) { const next = new Set(selected); for (const { row } of items) if (on) next.add(row.id); else next.delete(row.id); setSelected(next); setPlan(null); }
   // 미리보기가 모두 한 사람이면 그 사람을 먼저 보여준다.
   const only = added.size === 1 ? [...added.keys()][0] : '', bulkCaller = bulk ?? only;
@@ -132,15 +137,16 @@ function AssignDialog({ people, picked, today, districtName, saveRounds, onClose
     setSaving(true);
     try { toast(await saveRounds(changes) + '건을 배분했습니다.', 'ok'); onDone([...new Set(plan!.assignments.values())]); }
     catch (error) {
-      const saved = error instanceof PartialSaveError ? error.saved : 0, text = isConflict(error) ? '다른 사람이 그 사이 일부 행을 바꿨습니다. 다시 열어 확인해 주세요.' : errorMessage(error);
+      const saved = error instanceof PartialSaveError ? error.saved : 0, cause = error instanceof PartialSaveError ? error.cause : error;
+      const text = cause instanceof ApiError && cause.code === 'ASSIGNMENT_PENDING' ? errorMessage(cause) : isConflict(error) ? '다른 사람이 그 사이 일부 행을 바꿨습니다. 다시 열어 확인해 주세요.' : errorMessage(error);
       toast(saved ? `${saved}건은 저장됐고 나머지는 저장하지 못했습니다. ${text}` : text, 'error'); setSaving(false); if (saved || isConflict(error)) onDone(null);
     }
   }
-  const chips = [['', `전체 ${usable.length}`], ['callback', `재콜링 요청 ${usable.filter(({ info }) => info.callback).length}`], ['pending', `미완료 ${number('pending')}`], ['next', `다음 회차 ${number('next')}`], ['new', `신규 ${number('new')}`]] as const;
+  const chips = [['', `전체 ${usable.length}`], ['callback', `재콜링 요청 ${usable.filter(({ info }) => info.callback).length}`], ['pending', `미진행 ${number('pending')}`], ['next', `다음 회차 ${number('next')}`], ['new', `신규 ${number('new')}`]] as const;
   return <Dialog className="panel cd-dialog ca-dialog" label="배분하기" locked={saving} onClose={onClose}><DialogHead title="배분하기" locked={saving} note="표에서 체크한 대상을 나눕니다. 배분 후에는 배분 내역에서 변경하거나 취소할 수 있습니다." onClose={onClose} />
     {query.error ? <><Notice kind="error">{errorMessage(query.error)}</Notice><Button look="small" onClick={() => void query.refetch()}>다시 조회</Button></> : !ready ? <Notice>대상을 불러오는 중입니다.</Notice> : <><div className="cd-chips" inert={saving}>{chips.map(([key, text]) => <button key={key} type="button" className="cd-chip" aria-pressed={reason === key} onClick={() => setReason(key)}>{text}</button>)}<label className="cd-check"><input type="checkbox" checked={excluded} onChange={event => setExcluded(event.target.checked)} /> 제외 {number('excluded')}건 보기</label></div>
       <div className="cd-list" inert={saving}>{!visible.length ? <Notice>이 구분에 해당하는 대상이 없습니다.</Notice> : <><div className="cd-list-head"><label className="cd-check"><input type="checkbox" checked={all.length > 0 && all.every(({ row }) => selected.has(row.id))} onChange={event => toggle(all, event.target.checked)} /> 보이는 대상 {all.length}건 모두 선택</label></div>
-        <ul className="cd-rows">{visible.map(item => { const { row, info } = item, disabled = info.reason === 'excluded'; return <li key={row.id} className={'cd-row' + (disabled ? ' is-excluded' : '')}><label className="cd-row-main"><input type="checkbox" disabled={disabled} checked={!disabled && selected.has(row.id)} onChange={event => toggle([item], event.target.checked)} />
+        <ul className="cd-rows">{visible.map(item => { const { row, info } = item, disabled = info.reason === 'excluded' || info.reason === 'pending'; return <li key={row.id} className={'cd-row' + (disabled ? ' is-excluded' : '')}><label className="cd-row-main"><input type="checkbox" disabled={disabled} checked={!disabled && selected.has(row.id)} onChange={event => toggle([item], event.target.checked)} />
           <span className="cd-row-text"><strong>{row.targetName || '(이름 없음)'}</strong><small>{[districtName(row), row.introducerName && '인도 ' + row.introducerName, row.foundDate && '찾기 ' + row.foundDate].filter(Boolean).join(' · ')}</small>{(previousNotes(row as never) as Row[]).map((entry, at) => <small key={at} className="ca-previous-note"><b>{entry.label}</b><span>{entry.notes}</span></small>)}{disabled && <small>{info.why}</small>}</span>
           <span className={'cd-tag cd-tag-' + info.reason}>{info.callback && !disabled ? '재콜링' : reasons[info.reason]}</span>{info.roundCode && <span className="cd-round">{info.roundCode}차</span>}</label></li>; })}</ul></>}</div>
       <section ref={preview} className="cd-preview" inert={saving}>{plan && <><h3>미리보기</h3><div className="cd-summary">{people.map(({ id, name }) => <div key={id} className="cd-summary-item"><strong>{name}</strong><span>오늘 {counts.get(id)!.count}건</span><small>이번 배분 +{added.get(id) || 0}건</small></div>)}</div>{plan.left > 0 && <Notice kind="warn">{plan.left}건은 이번 배분에서 뺐습니다.</Notice>}
@@ -163,7 +169,7 @@ function PersonProgress({ info, recipients, canAssign, districtName, saveRounds,
     if (!chosen.length || !target) return toast('옮길 건과 대상을 고르세요.', 'error');
     if (!window.confirm(`${chosen.length}건을 ${person ? person.name + '에게 이관' : '회수'}할까요? 완료한 건은 그대로 둡니다.`)) return;
     setBusy(true);
-    try { await saveRounds(chosen.map(({ row, task }) => assignmentChange(row, task.roundCode, person?.id as never))); toast('반영했습니다.', 'ok'); setPicked(new Set()); onSaved(); }
+    try { await saveRounds(chosen.map(({ row, task }) => assignmentChange(row, task.roundCode, person?.id as never, !!person))); toast('반영했습니다.', 'ok'); setPicked(new Set()); onSaved(); }
     catch (error) { toast(isConflict(error) ? '그 사이 결과가 저장되었거나 행이 바뀌었습니다. 새로고침 후 다시 시도하세요.' : errorMessage(error), 'error'); if (error instanceof PartialSaveError && error.saved) onSaved(); }
     setBusy(false);
   }

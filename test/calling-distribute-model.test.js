@@ -1,11 +1,22 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  previousResult, isManpikResult,
+  previousResult, isManpikResult, pendingRound,
   assignmentBatches, assignmentChange, assignmentEntries, assignmentProgress, assignPreviewToCaller, teamStatus, previousNotes, candidatePriority, chunk, classifyCandidate, countByPerson, distribute, isFinalResult, koreaDay, myTask, myTasks, roundDone,
 } from '../frontend/assets/modules/calling-distribute-model.js';
 
 const round = (code, name, id) => ({ code, callerName: name, callerEmployeeId: id });
+
+test('미진행은 날짜와 무관하게 담당이 있는 마지막 정규 차수 자체의 결과로 판정한다', () => {
+  const current = { ...round('2', '가상 나', '12'), assignedAt: '2024-01-01T00:00:00Z' };
+  const row = { rounds: [current, round('1', '가상 가', '11'), round('3', '', null), round('001', '당일', '13')],
+    callResult: '부재', roundResults: { '1': { result:'부재' }, '001': { result:'부재' } } };
+  assert.equal(pendingRound(row), current);
+  assert.equal(pendingRound({ ...row, roundRevisions: { '2':'r' } }), null);
+  assert.equal(pendingRound({ ...row, roundMigrated: { '2':'거절' } }), null);
+  assert.equal(pendingRound({ rounds:[round('001', '당일', '13')] }), null);
+  assert.equal(pendingRound({ rounds:[round('5', '가상', '14')] }).code, '5');
+});
 
 test('내 콜링은 이번 결과와 직전 차수의 결과를 분리하고 이후 차수의 결과를 섞지 않는다', () => {
   const row = { rounds:['1','2','3'].map(code=>round(code,'가상','11')),
@@ -178,7 +189,10 @@ test('배분 내역은 한국 날짜와 차수별로 나누고, 기존 취소 �
   assert.deepEqual(current.map(x=>[x.state,x.hasChanges,x.round.callerName]),[['pending',true,'A']]);
   assert.deepEqual(assignmentEntries([row],'2026-12-20','2026-12-20').map(x=>[x.state,x.hasChanges]),[['done',false]]);
   assert.deepEqual(assignmentChange(row,'2',null),{id:'9',rowVersion:7,roundRevisions:{1:'rev'},code:'2',remove:true});
-  assert.deepEqual(assignmentChange(row,'2','12'),{id:'9',rowVersion:7,roundRevisions:{1:'rev'},code:'2',callerEmployeeId:'12'});
+  assert.throws(() => assignmentChange(row,'2','12'), /미진행/);
+  assert.throws(() => assignmentChange(row,'3','12'), /미진행/);
+  assert.throws(() => assignmentChange(row,'3','12',true), /미진행/);
+  assert.deepEqual(assignmentChange(row,'2','12',true),{id:'9',rowVersion:7,roundRevisions:{1:'rev'},code:'2',callerEmployeeId:'12',reassign:true});
 });
 
 test('담당자가 여러 번 바뀌어도 현재 배분만 남고 취소한 차수는 이력만으로 다시 나오지 않는다', () => {

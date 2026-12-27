@@ -13,7 +13,8 @@ import { openMessageDialog } from './calling-message-dialog.js';
 const BASE = '/api/programs/callingAssign';
 const STORE = 'smoa.calling-assign.v1';
 const OLD_STORE = 'smoa.calling-distribute.v1';
-const REASONS = { new: '신규', next: '다음 회차', pending: '미완료', excluded: '제외' };
+const REASONS = { new: '신규', next: '다음 회차', pending: '미진행', excluded: '제외' };
+const assignable = ({ info }) => info.reason === 'new' || info.reason === 'next';
 const read = key => { try { return JSON.parse(localStorage.getItem(key)) || {}; } catch { return {}; } };
 const btn = (text, onclick, cls = 'btn') => h('button', { type: 'button', class: cls, text, onclick });
 const params = values => new URLSearchParams(Object.entries(values).filter(([, v]) => v !== '' && v != null && v !== false));
@@ -222,8 +223,7 @@ export async function mount(ctx) {
       renderBar();
       state.rows = [...picked.values()].map(row => { const info = classifyCandidate(row); return { row, info, priority: candidatePriority(row, info) }; })
         .sort((a, b) => a.priority - b.priority);
-      // 종결 결과와 5차 완료 건은 표시하더라도 배분할 수 없다.
-      state.selected = new Set(state.rows.filter(x => x.info.reason !== 'excluded').map(x => x.row.id));
+      state.selected = new Set(state.rows.filter(assignable).map(x => x.row.id));
       renderList();
     } catch (error) { clear(list).append(notice('error', errorMessage(error))); return; }
 
@@ -234,15 +234,16 @@ export async function mount(ctx) {
     function renderList() {
       const counts = {};
       for (const x of state.rows) counts[x.info.reason] = (counts[x.info.reason] || 0) + 1;
-      const callbacks = state.rows.filter(x => x.info.callback && x.info.reason !== 'excluded').length;
-      clear(chips).append(...[['', `전체 ${state.rows.length - (counts.excluded || 0)}`], ['callback', `재콜링 요청 ${callbacks}`],
-        ['pending', `미완료 ${counts.pending || 0}`], ['next', `다음 회차 ${counts.next || 0}`], ['new', `신규 ${counts.new || 0}`]]
+      const usable = state.rows.filter(assignable);
+      const callbacks = usable.filter(x => x.info.callback).length;
+      clear(chips).append(...[['', `전체 ${usable.length}`], ['callback', `재콜링 요청 ${callbacks}`],
+        ['pending', `미진행 ${counts.pending || 0}`], ['next', `다음 회차 ${counts.next || 0}`], ['new', `신규 ${counts.new || 0}`]]
         .map(([key, text]) => h('button', { type: 'button', class: 'cd-chip', 'aria-pressed': String(state.reasonFilter === key), text,
           onclick: () => { state.reasonFilter = key; renderList(); } })),
       h('label', { class: 'cd-check' }, h('input', { type: 'checkbox', checked: state.showExcluded,
         onchange: e => { state.showExcluded = e.target.checked; renderList(); } }), ` 제외 ${counts.excluded || 0}건 보기`));
       const rows = visibleRows();
-      const all = rows.filter(x => x.info.reason !== 'excluded');
+      const all = rows.filter(assignable);
       const allChecked = all.length && all.every(x => state.selected.has(x.row.id));
       clear(list);
       if (!rows.length) { list.append(notice('info', '이 구분에 해당하는 대상이 없습니다.')); renderFoot(); return; }
@@ -252,7 +253,7 @@ export async function mount(ctx) {
           state.preview = null; clear(previewBox); renderList();
         } }), ` 보이는 대상 ${all.length}건 모두 선택`)));
       list.append(h('ul', { class: 'cd-rows' }, rows.map(x => {
-        const disabled = x.info.reason === 'excluded';
+        const disabled = !assignable(x);
         return h('li', { class: 'cd-row' + (disabled ? ' is-excluded' : '') },
           h('label', { class: 'cd-row-main' },
             h('input', { type: 'checkbox', disabled, checked: state.selected.has(x.row.id), onchange: e => {
@@ -272,7 +273,7 @@ export async function mount(ctx) {
     }
     function buildPreview() {
       const people = team();
-      const chosen = state.rows.filter(x => state.selected.has(x.row.id) && x.info.reason !== 'excluded');
+      const chosen = state.rows.filter(x => state.selected.has(x.row.id) && assignable(x));
       const items = chosen.map(x => ({ id: x.row.id, priority: x.priority, previousId: x.info.previousCallerId || x.info.currentCallerId }));
       const result = distribute(items, people.map(p => ({ id: p.id, load: state.counts.get(p.id).count })));
       state.preview = { assignments: result.assignments, unassigned: result.unassigned };
@@ -344,7 +345,7 @@ export async function mount(ctx) {
       refreshStatus();
     }
     function renderFoot() {
-      const selected = state.rows.filter(x => state.selected.has(x.row.id) && x.info.reason !== 'excluded').length;
+      const selected = state.rows.filter(x => state.selected.has(x.row.id) && assignable(x)).length;
       const count = state.preview?.assignments.size ?? selected;
       clear(foot).append(h('span', { class: 'cd-sticky-count', text: `선택 ${count}건 · 콜링자 ${team().length}명` }),
         state.preview
@@ -401,7 +402,7 @@ export async function mount(ctx) {
           if (!pick.size || !moveTo.value) return toast('옮길 건과 대상을 고르세요.', 'error');
           const target = recipients.find(p => p.id === moveTo.value);
           const changes = s.pending.filter(x => pick.has(x.row.id)).map(x =>
-            assignmentChange(x.row, x.task.roundCode, target?.id));
+            assignmentChange(x.row, x.task.roundCode, target?.id, !!target));
           if (!window.confirm(`${changes.length}건을 ${target ? `${target.name}에게 이관` : '회수'}할까요? 완료한 건은 그대로 둡니다.`)) return;
           try { await saveRounds(changes); toast('반영했습니다.', 'ok'); render(); sheet?.reload(); refreshStatus(); }
           catch (error) { toast(error.status === 409 ? '그 사이 결과가 저장되었거나 행이 바뀌었습니다. 새로고침 후 다시 시도하세요.' : errorMessage(error), 'error'); }

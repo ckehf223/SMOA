@@ -18,6 +18,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.smoa.callingsheet.CallingSheetRepository.Update;
+import com.smoa.callingsheet.RoundEntry;
 import com.smoa.callingsheet.ScopeSpec;
 import com.smoa.callingsheet.SheetLocalEdits;
 import com.smoa.callingsheet.SheetField;
@@ -101,8 +102,14 @@ class CallingSheetNotionEditTest extends ApiTestBase {
         }
         var nullStatus = new LinkedHashMap<String,Object>(); nullStatus.put("rowVersion", 2); nullStatus.put("callStatus", null);
         writer.patch(path, nullStatus).andExpect(status().isBadRequest());
-        var fifth = writer.json(writer.patch(path, Map.of("rowVersion", 2, "rounds",
-                List.of(Map.of("code", "5", "callerEmployeeId", "E-VIRT-1")))).andExpect(status().isOk()));
+        writer.patch(path, Map.of("rowVersion", 2, "rounds",
+                List.of(Map.of("code", "5", "callerEmployeeId", "E-VIRT-1"))))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ASSIGNMENT_PENDING"));
+        // 기존에 여러 차수가 배분된 이관 자료는 최고 차수를 표시하고 취소하면 이전 차수로 돌아간다.
+        var legacy = new RoundEntry("5", "5차", null, "가상 콜링자", "E-VIRT-1");
+        sheets.update(numericId, new Update(Map.of(), List.of(legacy), List.of(), false, null, false, null), 2,
+                new ScopeSpec(true, java.util.Set.of(new com.smoa.permission.DistrictKey("R1", "D1"))), AuditStamp.system());
+        var fifth = writer.json(writer.get(path).andExpect(status().isOk()));
         assertThat(fifth.path("callStatus").asText()).isEqualTo("5차");
         for (String endpoint : List.of("/items", "/worksheet", "/stats")) {
             writer.get(NOTION + endpoint + "?q=가상 자동 차수&notion=false&callStatus=5차")

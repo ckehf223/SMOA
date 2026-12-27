@@ -37,6 +37,12 @@ export function roundDone(row, code) {
   return Number(code) < highest;
 }
 
+// 배분일과 시트의 대표 결과는 무관하다. 마지막 정규 차수에 연결된 결과만 확인한다.
+export function pendingRound(row) {
+  const last = assignedRounds(row).at(-1);
+  return last && !roundDone(row, last.code) ? last : null;
+}
+
 /**
  * 배분 후보 판정. 다음 회차·미완료·신규·제외를 구분하고 배분할 차수를 정한다.
  * reason: new | next | pending | excluded
@@ -205,10 +211,13 @@ export function previousNotes(row) {
     .map(entry => ({ label: entry.label || (entry.code === '001' ? '당일콜링' : entry.code + '차'), notes: entry.notes }));
 }
 
-export function assignmentChange(row, code, employeeId) {
+export function assignmentChange(row, code, employeeId, reassign = false) {
   if (employeeId == null && roundDone(row, code)) throw Error('완료한 차수는 배분을 취소할 수 없습니다.');
+  const pending = pendingRound(row);
+  if (employeeId != null && pending && (!reassign || String(code) !== String(pending.code)))
+    throw Error('이미 배분된 미진행 건입니다.');
   return { id: row.id, rowVersion: row.rowVersion, roundRevisions: row.roundRevisions || {}, code: String(code),
-    ...(employeeId == null ? { remove: true } : { callerEmployeeId: String(employeeId) }) };
+    ...(employeeId == null ? { remove: true } : { callerEmployeeId: String(employeeId), ...(reassign ? { reassign: true } : {}) }) };
 }
 
 // Keep cancellations for one sheet in one version-checked write, even at the 100-change boundary.

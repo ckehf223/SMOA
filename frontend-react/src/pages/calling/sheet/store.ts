@@ -4,6 +4,7 @@ import { useSyncExternalStore } from 'react';
 import { api, errorMessage } from '../../../api/client';
 import { toast } from '../../../components/ui/toast';
 import type { Row } from '../../../types/common';
+import { assignmentRevision, markAssignmentsChanged } from '../assignmentChanges';
 
 export interface Draft { id: string; rowVersion: unknown; fields: Row; rounds: Map<string, Row>; attempts: Map<string, Row> }
 export interface Entry { row: Row; draft: Draft; problem: { kind: string; error?: unknown; latest?: Row; sent?: unknown } | null }
@@ -17,7 +18,8 @@ interface Request { params: string; page: number; size: number }
 
 /** 표·목록·팝업이 같이 쓰는 행과 미저장 입력. 행 하나가 바뀌면 그 행만 다시 그린다. */
 export class SheetStore {
-  result: { items: Row[]; total: number; size: number } | null = null;
+  result: { items: Row[]; total: number; size: number; pendingTotal?: number; pendingView: boolean } | null = null;
+  private loadedRevision = assignmentRevision;
   readonly drafts = new Map<string, Draft>();
   autosave: Autosave | null = null;
   saving = false; loading = true; fresh = true; error: unknown = null; savedButStale = false;
@@ -44,6 +46,7 @@ export class SheetStore {
     if (notion && opts.canWrite) this.autosave = createNotionAutosave({
       api: { get: api.get, post: api.post }, base, drafts: this.drafts, paint: (row: Row) => this.paint(row),
       committed: (_row: Row, body: Row) => {
+        if (body.rounds.length || body.attempts.length) markAssignmentsChanged();
         if (body.rounds.length) { remember(body.rounds); onRoundsSaved?.(); }
         if (affected(body)) this.scheduleReconcile();
       },
@@ -70,7 +73,7 @@ export class SheetStore {
   private applied?: Row;
   query(want: Request, applied: Row) {
     if (this.result && !this.loading && this.applied === applied && this.want?.params === want.params &&
-        this.want.page === want.page && this.want.size === want.size) return;
+        this.want.page === want.page && this.want.size === want.size && (this.loadedRevision === assignmentRevision || this.pending)) return;
     this.want = want; this.applied = applied;
     if (this.running) void this.load();
   }
@@ -87,7 +90,12 @@ export class SheetStore {
     this.loading = !background; this.error = null;
     this.emit();
     try {
-      const result = await api.get<Row>(`${this.setup.base}/worksheet?${want.params}${want.params ? '&' : ''}page=${want.page}&size=${want.size}`, { signal });
+      const revision = assignmentRevision, params = new URLSearchParams(want.params);
+      const pendingView = params.get('pending') === 'only', countFromPage = pendingView && !params.get('q');
+      params.set('page', String(want.page));
+      params.set('size', String(want.size));
+      if (!countFromPage) params.set('includePendingCount', 'true');
+      const result = await api.get<Row>(`${this.setup.base}/worksheet?${params}`, { signal });
       if (token !== this.token) return false;
       if (this.autosave && (this.autosave.generation !== generation || background && editing())) {
         if (!background) toast('편집 중인 행을 유지했습니다. 편집을 마친 뒤 다시 조회합니다.', 'info');
@@ -96,7 +104,9 @@ export class SheetStore {
       }
       this.fresh = true; this.savedButStale = false;
       if (want.page > 1 && !result.items.length) { this.setPage(Math.min(want.page - 1, Math.max(1, Math.ceil(result.total / result.size)))); return true; }
-      this.result = { items: result.items, total: Number(result.total) || 0, size: result.size };
+      this.loadedRevision = revision;
+      this.result = { items: result.items, total: Number(result.total) || 0, size: result.size, pendingView,
+        pendingTotal: countFromPage ? Number(result.total) : result.pendingTotal };
       this.shown = want.params; this.loading = false; this.emit();
       return true;
     } catch (error) {
@@ -168,6 +178,7 @@ export class SheetStore {
       if (pending.some(draft => draft.attempts.size)) await api.post(this.setup.base + '/items/with-results', { items: pending.map(draft => ({ id: draft.id, rowVersion: draft.rowVersion, fields: draft.fields, rounds: rounds(draft), attempts: [...draft.attempts.values()] })) });
       else await api.post(this.setup.base + '/items/batch', { items: pending.map(draft => ({ id: draft.id, rowVersion: draft.rowVersion, ...draft.fields, ...(draft.rounds.size ? { rounds: rounds(draft) } : {}) })) });
       this.setup.remember(pending.flatMap(rounds));
+      if (pending.some(draft => draft.attempts.size || draft.rounds.size)) markAssignmentsChanged();
       for (const draft of pending) this.drafts.delete(draft.id);
       this.saving = false;
       toast('콜링시트 변경을 저장했습니다.', 'success');
@@ -193,18 +204,22 @@ export class SheetStore {
   /** 자동저장 화면은 결과 창을 열기 전에 담당·결과가 그 사이 바뀌지 않았는지 확인한다. */
   async beforeResult(row: Row, detached = false): Promise<boolean> {
     const autosave = this.autosave;
-    if (!autosave) return true;
-    const current = autosave.entry(row.id);
+    if (!autosave && !detached) return true;
+    const current = autosave?.entry(row.id);
     if (current?.problem?.kind === 'invalid' && current.draft.attempts.size) return true;
-    if (current && !await autosave.flush(row.id)) { toast('이 행의 자동저장 상태를 먼저 확인해 주세요.', 'warn'); return false; }
+    if (current && autosave && !await autosave.flush(row.id)) { toast('이 행의 자동저장 상태를 먼저 확인해 주세요.', 'warn'); return false; }
     const version = row.rowVersion;
     try {
       const { item } = await api.get<Row>(`${this.setup.base}/items/${row.id}/worksheet`);
-      if (!this.running || !detached && !this.result?.items.includes(row) || autosave.entry(row.id) || row.rowVersion !== version) return false;
+      if (!this.running || !detached && !this.result?.items.includes(row) || autosave?.entry(row.id) || row.rowVersion !== version) return false;
       if (item.id !== row.id || item.rowVersion == null) throw new Error('최신 콜링 정보를 확인하지 못했습니다.');
       const moved = item.rowVersion !== version || callsChanged(row.roundRevisions, item.roundRevisions);
       if (moved || detached) replaceWorksheetRow(row, item);
-      if (moved) { this.paint(row); toast('다른 변경을 반영했습니다. 담당과 결과를 확인하고 다시 열어 주세요.', 'warn'); }
+      if (moved) {
+        if (detached) void this.load();
+        else this.paint(row);
+        toast('다른 변경을 반영했습니다. 담당과 결과를 확인하고 다시 열어 주세요.', 'warn');
+      }
       return !moved;
     } catch (error) { toast(errorMessage(error), 'error'); return false; }
   }

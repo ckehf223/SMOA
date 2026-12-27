@@ -26,6 +26,21 @@ public record RoundEntry(String code, String label, String callerUserId, String 
         return "6".equals(code) ? SAME_DAY_CODE : code;
     }
 
+    /** Only the most recent assigned numbered round can be outstanding. */
+    public static String latestAssigned(List<RoundEntry> rounds) {
+        return rounds.stream().filter(r -> r.code().matches("[1-5]"))
+                .filter(r -> present(r.callerEmployeeId()) || present(r.callerUserId()) || present(r.callerName()))
+                .map(RoundEntry::code).max(String::compareTo).orElse(null);
+    }
+
+    private static boolean present(String value) { return value != null && !value.isBlank(); }
+
+    public static boolean pending(SheetRow row, ScopeSpec scope, CallingSheetResultProjection projection) {
+        String code = latestAssigned(row.rounds());
+        return code != null && !MigratedRoundResults.read(row.sourceEnc()).containsKey(code)
+                && (projection == null || !projection.hasRoundResults(row, scope, List.of(code)));
+    }
+
     public static boolean sameDay(String value) {
         return value != null && List.of(SAME_DAY_CODE, "6", "당일", SAME_DAY_LABEL)
                 .contains(value.replaceAll("(?U)\\s+", ""));

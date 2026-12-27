@@ -337,6 +337,49 @@ class CallingDistributeAccessTest extends ApiTestBase {
         assertThat(lead.json(lead.get(item)).at("/item/roundResults/1/notes").asText()).isEqualTo("첫 통화 메모");
     }
 
+    @Test void pendingIgnoresDatesProtectsBatchesAndReopensOnlyAfterResultOrCancellation() throws Exception {
+        var admin = loggedInAdmin();
+        var lead = loggedIn(createAccount(createPackage("가상 미진행", perms("callingAssign",rw()), org("R1","D1"))));
+        var target = create(admin,"가상 대기","R1");
+        var next = create(admin,"가상 신규","R1");
+        var other = create(admin,"가상 타지역","R2");
+        String path = ASSIGN+"/assignments", id = target.get("id").asText(), item = ASSIGN+"/items/"+id+"/worksheet";
+        var first = change(target,"1","E-VIRT-1");
+        admin.post(path,Map.of("items",List.of(first,change(other,"1","E-VIRT-1")))).andExpect(status().isOk());
+        var row = lead.json(lead.get(item)).get("item");
+        lead.put(path+"/date",Map.of("id",id,"rowVersion",row.get("rowVersion"),"code","1","assignedDate","2025-01-01"))
+                .andExpect(status().isOk());
+        row = lead.json(lead.get(item)).get("item");
+        String pending = "/worksheet?pending=only&includePendingCount=true&q="+tag+"&assignedFrom=2026-12-27&foundFrom=2026-12-27";
+        for (var base : List.of(ASSIGN,NOTION,"/api/programs/callingSheet")) {
+            var result = admin.json(admin.get(base+pending+"&size=1").andExpect(status().isOk()));
+            assertThat(result.path("total").asLong()).isEqualTo(2);
+            assertThat(result.path("items")).hasSize(1);
+            assertThat(result.path("pendingTotal").asLong()).isGreaterThanOrEqualTo(2);
+        }
+        lead.get(ASSIGN+pending).andExpect(jsonPath("$.total").value(1)).andExpect(jsonPath("$.items[0].id").value(id));
+        lead.get(ASSIGN+"/worksheet?pending=exclude&q="+tag).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].id").value(next.get("id").asText()));
+        lead.get(ASSIGN+"/worksheet?pending=exclude&q="+tag+"&callStatus=1차").andExpect(jsonPath("$.total").value(0));
+        for (String code : List.of("1","2")) {
+            lead.post(path,Map.of("items",List.of(change(next,"1","E-VIRT-1"),change(row,code,"E-VIRT-2"))))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ASSIGNMENT_PENDING"));
+        }
+        admin.patch(NOTION+"/items/"+id, Map.of("rowVersion",row.get("rowVersion"),"rounds",
+                List.of(Map.of("code","2","callerEmployeeId","E-VIRT-2")))).andExpect(status().isConflict());
+        lead.get(ASSIGN+"/items/"+next.get("id").asText()+"/worksheet").andExpect(jsonPath("$.item.rounds").isEmpty());
+        lead.post(ASSIGN+"/items/with-results",Map.of("items",List.of(Map.of("id",id,"rowVersion",row.get("rowVersion"),
+                "attempts",List.of(attempt("create")))))).andExpect(status().isOk());
+        lead.get(ASSIGN+pending).andExpect(jsonPath("$.total").value(0));
+        lead.get(ASSIGN+"/worksheet?pending=exclude&q="+tag+"&callStatus=1차").andExpect(jsonPath("$.total").value(1));
+        row = lead.json(lead.get(item)).get("item");
+        lead.post(path,Map.of("items",List.of(change(row,"2","E-VIRT-2")))).andExpect(status().isOk());
+        lead.get(ASSIGN+pending).andExpect(jsonPath("$.total").value(1));
+        row = lead.json(lead.get(item)).get("item");
+        lead.post(path,Map.of("items",List.of(change(row,"2",null)))).andExpect(status().isOk());
+        lead.get(ASSIGN+pending).andExpect(jsonPath("$.total").value(0));
+    }
+
     @Test void bulkCancelClearsOnlyPendingAssignmentsWithoutWritingArchiveEntries() throws Exception {
         var lead = loggedInAdmin();
         var one = create(lead, "가상 취소 하나", "R1");
@@ -352,7 +395,11 @@ class CallingDistributeAccessTest extends ApiTestBase {
         String secondView = ASSIGN + "/items/" + second + "/worksheet";
         var a = lead.json(lead.get(firstView)).get("item");
         var b = lead.json(lead.get(secondView)).get("item");
-        lead.post(path, Map.of("items", List.of(change(b,"1","E-VIRT-2")))).andExpect(status().isOk());
+        var replacement = change(b,"1","E-VIRT-2");
+        lead.post(path, Map.of("items", List.of(replacement))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ASSIGNMENT_PENDING"));
+        replacement.put("reassign", true);
+        lead.post(path, Map.of("items", List.of(replacement))).andExpect(status().isOk());
         b = lead.json(lead.get(secondView)).get("item");
         String original = repository.find(first,scope,false).orElseThrow().sourceEnc();
         String reassigned = repository.find(second,scope,false).orElseThrow().sourceEnc();

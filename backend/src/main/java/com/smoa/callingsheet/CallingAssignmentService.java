@@ -23,7 +23,7 @@ import com.smoa.program.ProgramAction;
 @Service
 public class CallingAssignmentService {
     public record Change(Long id, Long rowVersion, String code, String callerEmployeeId, boolean remove, boolean clearResults,
-            Map<String,String> roundRevisions) {}
+            Map<String,String> roundRevisions, boolean reassign) {}
 
     private final CallingSheetService sheets;
     private final ObjectProvider<CallingSheetAttemptsService> attempts;
@@ -153,7 +153,8 @@ public class CallingAssignmentService {
             for (var item : items) {
                 if (item == null || item.id() == null || item.id() < 1 || item.rowVersion() == null ||
                         item.code() == null || !item.code().matches("[1-5]") || item.roundRevisions() == null ||
-                        item.remove() != (item.callerEmployeeId() == null) || item.clearResults() && !item.remove())
+                        item.remove() != (item.callerEmployeeId() == null) || item.clearResults() && !item.remove()
+                        || item.reassign() && item.remove())
                     throw ApiException.badRequest("INVALID_ASSIGNMENT", "대상과 회차, 콜링자를 확인하세요.");
                 grouped.computeIfAbsent(item.id(), ignored -> new ArrayList<>()).add(item);
             }
@@ -168,6 +169,8 @@ public class CallingAssignmentService {
                         || !first.roundRevisions().equals(c.roundRevisions()))) throw CallingSheetService.versionConflict();
                 calls.checkRevisions(grant, first.id(), first.roundRevisions());
                 var migrated = MigratedRoundResults.read(row.sourceEnc());
+                var latest = RoundEntry.latestAssigned(row.rounds());
+                boolean pending = latest != null && !first.roundRevisions().containsKey(latest) && !migrated.containsKey(latest);
                 var rounds = new ArrayList<Map<String,Object>>();
                 for (var item : changes) {
                     String code = item.code();
@@ -179,6 +182,11 @@ public class CallingAssignmentService {
                             throw ApiException.conflict("ROUND_CLOSED", "이미 취소한 배분입니다. 배분 내역을 다시 확인하세요.");
                         rounds.add(Map.of("code", code, "remove", true));
                     } else {
+                        if (item.reassign()) {
+                            if (!pending || !code.equals(latest)) throw CallingSheetService.versionConflict();
+                        } else if (pending) {
+                            throw CallingSheetService.pendingAssignment();
+                        }
                         rounds.add(Map.of("code", code, "callerEmployeeId", item.callerEmployeeId()));
                     }
                 }

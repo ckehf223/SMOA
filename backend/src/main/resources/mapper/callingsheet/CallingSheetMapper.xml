@@ -248,9 +248,35 @@
         </choose>, '')
     </sql>
 
+    <!-- The last assigned regular round is the only open one. A result on another round is irrelevant. -->
+    <sql id="pendingAssignment">
+        EXISTS (
+            SELECT 1 FROM CALLING_ASSIGN P
+             WHERE P.SHEET_ID=S.SHEET_ID AND P.CALL_SEQ IN ('1','2','3','4','5')
+               AND (NULLIF(TRIM(P.CALL_USER_NAME),'') IS NOT NULL OR NULLIF(TRIM(P.CALL_USER_ID),'') IS NOT NULL
+                    OR NULLIF(TRIM(P.CALL_EMPL_ID),'') IS NOT NULL)
+               AND NOT EXISTS (
+                   SELECT 1 FROM CALLING_ASSIGN N WHERE N.SHEET_ID=P.SHEET_ID
+                     AND N.CALL_SEQ IN ('1','2','3','4','5') AND N.CALL_SEQ &gt; P.CALL_SEQ
+                     AND (NULLIF(TRIM(N.CALL_USER_NAME),'') IS NOT NULL OR NULLIF(TRIM(N.CALL_USER_ID),'') IS NOT NULL
+                          OR NULLIF(TRIM(N.CALL_EMPL_ID),'') IS NOT NULL)
+               )
+               AND NOT EXISTS (
+                   SELECT 1 FROM CALLING_SHEET_CALL L JOIN CALLING C ON C.CALL_ID=L.CALL_ID
+                    WHERE L.SHEET_ID=P.SHEET_ID AND C.CALL_SEQ=P.CALL_SEQ
+                      AND C.ORG_MSTR_CODE &lt;=&gt; S.ORG_MSTR_CODE AND C.ORG_CODE &lt;=&gt; S.ORG_CODE
+               )
+               AND NOT (COALESCE(JSON_VALUE(S.SOURCE_ENC,'$.f._notionRounds.v'),'')='1'
+                   AND COALESCE(CHAR_LENGTH(TRIM(JSON_VALUE(S.SOURCE_ENC,
+                        CONCAT('$.f._notionRounds.r."',P.CALL_SEQ,'"')))),0) BETWEEN 1 AND 100)
+        )
+    </sql>
     <sql id="filters">
         WHERE 1 = 1
         <include refid="scope"/>
+        <if test="f.pending != null">
+            AND <if test="!f.pending">NOT</if> <include refid="pendingAssignment"/>
+        </if>
         <!-- An exact duplicate of an imported row stays available to the original sheet. -->
         <if test="f.notion">
             AND JSON_VALUE(S.SOURCE_ENC,'$.f._notionImport.duplicateOf') IS NULL

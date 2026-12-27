@@ -210,7 +210,18 @@ public class CallingSheetService {
     /** Dedicated worksheet response. Other screens, write responses and exports retain their masked projections. */
     public Map<String, Object> worksheet(AccessGrant grant, Map<String, String> params) {
         var page = list(grant, params);
-        return Map.of("items", worksheetItems(grant, page.items()), "total", page.total(), "page", page.page(), "size", page.size(), "sort", page.sort(), "dir", page.desc() ? "desc" : "asc");
+        var result = new LinkedHashMap<String,Object>();
+        result.put("items", worksheetItems(grant, page.items()));
+        result.put("total", page.total());
+        result.put("page", page.page());
+        result.put("size", page.size());
+        result.put("sort", page.sort());
+        result.put("dir", page.desc() ? "desc" : "asc");
+        if ("true".equals(params.get("includePendingCount"))) {
+            var pending = parseQuery(grant, Map.of("pending","only"), false);
+            result.put("pendingTotal", repository.count(pending, ScopeSpec.of(grant, reference)));
+        }
+        return result;
     }
 
     List<Map<String,Object>> worksheetItems(AccessGrant grant, List<SheetRow> rows) {
@@ -533,6 +544,10 @@ public class CallingSheetService {
             List<String> changed) {
     }
 
+    static ApiException pendingAssignment() {
+        return ApiException.conflict("ASSIGNMENT_PENDING", "이미 배분된 미진행 건입니다. 결과를 입력하거나 배분 내역에서 담당자를 변경하세요.");
+    }
+
     private Prepared prepare(AccessGrant grant, ScopeSpec scope, long id, Map<String, Object> body) {
         boolean notion = CallingSheetAccess.notion(grant);
         validateEditPolicy(body, notion, false);
@@ -576,6 +591,10 @@ public class CallingSheetService {
         List<RoundEntry> upserts = new ArrayList<>();
         List<String> removals = new ArrayList<>();
         mergeRounds(current.rounds(), p.rounds, upserts, removals, scope);
+        // Direct sheet edits also cannot advance an outstanding assignment to a later round.
+        var latest = RoundEntry.latestAssigned(current.rounds());
+        if (latest != null && upserts.stream().anyMatch(r -> r.code().matches("[1-5]") && r.code().compareTo(latest) > 0)
+                && RoundEntry.pending(current, scope, calculator)) throw pendingAssignment();
         // 시트의 미배정 선택, 일괄 저장, 자동저장에도 배분 취소와 같은 완료 기준을 적용한다.
         var cancelled = removals.stream().filter(code -> code.matches("[1-5]")).toList();
         if (!cancelled.isEmpty()) {
@@ -1101,6 +1120,17 @@ public class CallingSheetService {
     // ================= 질의 파라미터 =================
 
     SheetQuery parseQuery(AccessGrant grant, Map<String, String> params, boolean paged) {
+        Boolean pending = switch (params.getOrDefault("pending", "")) {
+            case "only" -> Boolean.TRUE;
+            case "exclude" -> Boolean.FALSE;
+            case "" -> null;
+            default -> throw ApiException.badRequest("INVALID_QUERY", "미진행 조회 조건을 확인하세요.");
+        };
+        if (Boolean.TRUE.equals(pending)) {
+            params = new LinkedHashMap<>(params);
+            // Pending means all outstanding work, independent of the previous view's dates.
+            for (var key : List.of("assignedFrom","assignedTo","foundFrom","foundTo","createdFrom","trash")) params.remove(key);
+        }
         String region = trimOrNull(params.get("regionCode"), 64);
         String district = trimOrNull(params.get("districtCode"), 64);
         if (region != null && !CODE.matcher(region).matches() || district != null && !CODE.matcher(district).matches()) {
@@ -1155,7 +1185,8 @@ public class CallingSheetService {
                 .withNotion(CallingSheetAccess.notion(grant) || "true".equalsIgnoreCase(params.get("notion")))
                 .withAdvanced(SheetAdvancedFilter.parse(params.get("rules")), SheetSort.parse(params.get("sortBy")))
                 .withColumns(SheetColumnFilter.parse(params.get("columns")))
-                .withAssignment(new SheetAssignmentQuery(callerEmployeeId, mine ? grant.account().id() : null, assignedFrom, assignedTo))
+                .withAssignment(new SheetAssignmentQuery(callerEmployeeId, mine ? grant.account().id() : null,
+                        assignedFrom, assignedTo, false, pending))
                 .withNames(trimOrNull(params.get("targetName"),100), trimOrNull(params.get("introducerName"),100));
     }
 

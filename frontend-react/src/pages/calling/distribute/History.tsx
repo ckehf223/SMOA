@@ -62,7 +62,7 @@ export function AssignmentHistory({ opts, today, canAssign, districtName, member
     if (!window.confirm(member ? `${what}의 콜링자를 ${member.name}(으)로 변경할까요?` : what + ' 배분을 취소할까요? 취소 이력은 남지 않으며 다른 차수와 시트 메모는 유지됩니다.')) return;
     setSaving(true); setFeedback({ kind: 'info', text: '변경 사항을 저장하고 있습니다.' }); root.current?.scrollIntoView({ block: 'start' });
     let result: Feedback;
-    try { const count = await saveRounds(chosen.map(({ row, round }) => assignmentChange(row, round.code, member?.id as never))); result = { kind: 'info', text: `${count}건의 ${member ? '콜링자를 변경' : '배분을 취소'}했습니다.${member ? ' 새 콜링자 · ' + member.name : ''}` }; }
+    try { const count = await saveRounds(chosen.map(({ row, round }) => assignmentChange(row, round.code, member?.id as never, !!member))); result = { kind: 'info', text: `${count}건의 ${member ? '콜링자를 변경' : '배분을 취소'}했습니다.${member ? ' 새 콜링자 · ' + member.name : ''}` }; }
     catch (error) { const saved = error instanceof PartialSaveError ? error.saved : 0; result = { kind: 'error', text: (saved ? saved + '건 저장 후 중단했습니다. ' : '') + (isConflict(error) ? '그 사이 결과나 배분이 바뀌었습니다. 새 내역을 확인하세요.' : errorMessage(error)) }; }
     setSaving(false); onChanged(); load(applied, result);
   }

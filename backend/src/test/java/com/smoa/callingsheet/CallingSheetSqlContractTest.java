@@ -38,6 +38,23 @@ class CallingSheetSqlContractTest {
         }
     }
 
+    @Test void pendingIsScopedToTheHighestAssignedRoundBeforeCountingAndPaging() {
+        var p = new HashMap<String,Object>();
+        p.put("scopeUnassigned", false);
+        p.put("districts", List.of(Map.of("regionCode","R1","districtCode","D1")));
+        for (boolean pending : List.of(true,false)) {
+            p.put("f",Map.of("pending",pending,"notion",true,"sort","updatedAt"));
+            for (String query : List.of("countSheets","selectSheets","selectStatsSummary")) {
+                String sql = normalized(sql(query,p));
+                assertThat(sql).contains((pending ? "AND EXISTS" : "AND NOT EXISTS")+" ( SELECT 1 FROM CALLING_ASSIGN P",
+                        "N.CALL_SEQ > P.CALL_SEQ","P.CALL_EMPL_ID","N.CALL_USER_ID","C.CALL_SEQ=P.CALL_SEQ",
+                        "L.SHEET_ID=P.SHEET_ID","C.ORG_MSTR_CODE <=> S.ORG_MSTR_CODE","C.ORG_CODE <=> S.ORG_CODE",
+                        "_notionRounds.r.", "_dailyDeletion", "duplicateOf").doesNotContain("P.SYS_MUSR_DTTM >=");
+                if (query.equals("selectSheets")) assertThat(sql.indexOf("CALLING_ASSIGN P")).isLessThan(sql.indexOf("LIMIT ?"));
+            }
+        }
+    }
+
     @Test void simpleCountsKeepScopeAndOnlyJoinHistoryForDependentFilters(){
         var p=new java.util.HashMap<String,Object>();
         p.put("scopeUnassigned",true);p.put("districts",List.of());
