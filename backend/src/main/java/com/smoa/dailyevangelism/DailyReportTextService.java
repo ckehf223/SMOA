@@ -38,6 +38,7 @@ public class DailyReportTextService {
     public record Report(LocalDate date,String regionCode,String regionName,LocalDate weekFrom,LocalDate weekTo,
             String dailyText,String weeklyText) {}
     private record Attendance(DistrictKey district,String districtName,RecordedActivity row) {}
+    private static final String LEADER_GROUP="부장가편";
     private static final List<String> METRICS=List.of("findB","manpik","findA","hapB");
     private static final Comparator<Attendance> ORDER=Comparator
             .comparingInt((Attendance entry)->leader(entry) ? -1 : ActivityRosterOrder.number(entry.districtName()))
@@ -93,7 +94,7 @@ public class DailyReportTextService {
         var fixedLeader=ActivityRosterOrder.regionalLeader(List.of(new DailyEvangelismWorkbook.Input(
                 districts.getFirst(),List.of(),List.of(),Map.of())));
         Attendance regionalLeader=roster.values().stream().filter(DailyReportTextService::leader).findFirst().orElse(null);
-        if(regionalLeader==null && fixedLeader!=null) regionalLeader=new Attendance(null,"구역 미입력",
+        if(regionalLeader==null && fixedLeader!=null) regionalLeader=new Attendance(null,LEADER_GROUP,
                 new RecordedActivity(day,Long.MIN_VALUE,fixedLeader.name(),fixedLeader.className(),1,"지역장"));
         var daily=strongest(all,day,day);
         var weekly=strongest(all,from,to);
@@ -139,7 +140,7 @@ public class DailyReportTextService {
         if(leader==null) return;
         rows.values().removeIf(row->leader(row) || row.row().employeeId()==leader.row().employeeId());
         var activity=leader.row();
-        rows.put(activity.employeeId(),new Attendance(null,"구역 미입력",new RecordedActivity(date,activity.employeeId(),activity.name(),activity.className(),1,"지역장")));
+        rows.put(activity.employeeId(),new Attendance(null,LEADER_GROUP,new RecordedActivity(date,activity.employeeId(),activity.name(),activity.className(),1,"지역장")));
     }
 
     private static int missing(Map<Long,Attendance> roster,Map<Long,Attendance> recorded) {
@@ -204,9 +205,11 @@ public class DailyReportTextService {
     }
 
     private static void grouped(List<String> lines,List<Attendance> rows) {
-        var groups=new LinkedHashMap<String,List<Attendance>>();
-        rows.stream().filter(row->!leader(row)).forEach(row->groups.computeIfAbsent(row.districtName(),ignored->new ArrayList<>()).add(row));
-        rows.stream().filter(DailyReportTextService::leader).forEach(row->groups.computeIfAbsent("구역 미입력",ignored->new ArrayList<>()).add(row));
-        groups.forEach((district,members)->lines.add("-"+district+": "+members.stream().map(DailyReportTextService::name).collect(Collectors.joining(" "))));
+        var groups=new LinkedHashMap<String,List<String>>();
+        for(var row:rows) {
+            String group=leader(row)?LEADER_GROUP:row.districtName();
+            groups.computeIfAbsent(group,ignored->new ArrayList<>()).add(name(row));
+        }
+        groups.forEach((district,names)->lines.add("-"+district+": "+String.join(" ",names)));
     }
 }

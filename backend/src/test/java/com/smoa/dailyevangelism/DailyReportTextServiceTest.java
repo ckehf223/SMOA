@@ -176,17 +176,16 @@ class DailyReportTextServiceTest {
     }
 
     @Test
-    void regionalLeaderIsOneActivePersonAndDoesNotAppearInADistrictTwice() {
-        when(reference.regions()).thenReturn(List.of(new Region("L3","3지역",true)));
-        var district=new DistrictKey("L3","G1");
-        when(reference.districts()).thenReturn(List.of(new District(district,"1구역",true)));
-        when(reference.activeDistricts()).thenReturn(java.util.Set.of(district));
-        when(records.roster(district,DAY)).thenReturn(List.of(new Employee(10,"김신영","1","지역장")));
-        when(records.activity(district,LocalDate.of(2026,12,5),LocalDate.of(2026,12,18))).thenReturn(List.of(row(10,"김신영",1,DAY,"지역장")));
-        var report=service.report(grant(DataScope.all()),DAY.toString(),"L3");
-        assertThat(report.dailyText()).contains("활동자수 1명", "활동자 1명\n김신영\n1");
-        assertThat(report.weeklyText()).contains("(1) 적극적활동: 1명\n-구역 미입력: 김신영");
-        assertThat(report.dailyText().split("김신영",-1)).hasSize(2);
+    void regionalLeaderAppearsOnceAboveTheNumberedDistrictsInTheWeeklyList() {
+        when(records.roster(TEN,DAY)).thenReturn(List.of(new Employee(10,"가상 리더","1","지역장"),new Employee(11,"가상 나무","1")));
+        when(records.activity(TEN,LocalDate.of(2026,12,5),LocalDate.of(2026,12,18))).thenReturn(List.of(
+                row(10,"가상 리더",1,DAY,"지역장"),row(11,"가상 나무",1,DAY,"구역장")));
+        when(records.activity(TWO,LocalDate.of(2026,12,5),LocalDate.of(2026,12,18))).thenReturn(List.of(row(12,"가상 가람",1,DAY,"구역장")));
+        var report=service.report(grant(DataScope.all()),DAY.toString(),"R1");
+        assertThat(report.weeklyText()).contains("(1) 적극적활동: 3명\n-부장가편: 가상 리더\n-2구역: 가상 가람\n-10구역: 가상 나무")
+                .containsOnlyOnce("가상 리더").doesNotContain("구역 미입력");
+        assertThat(report.dailyText()).contains("활동자수 3명").endsWith("활동자 3명\n가상 리더\n2 가상 가람\n10 가상 나무")
+                .containsOnlyOnce("가상 리더").doesNotContain("부장가편");
     }
 
     @Test
@@ -200,7 +199,8 @@ class DailyReportTextServiceTest {
         var report=service.report(grant(DataScope.all()),DAY.toString(),"L3");
         assertThat(report.dailyText()).contains("활동자수 2명").endsWith("활동자 2명\n김신영\n1 김신영")
                 .doesNotContain("미기록","※");
-        assertThat(report.weeklyText()).contains("(1) 적극적활동: 1명", "(3) 소극적활동: 1명\n-1구역: 김신영", "미기록 1명");
+        assertThat(report.weeklyText()).contains("(1) 적극적활동: 1명\n-부장가편: 김신영", "(3) 소극적활동: 1명\n-1구역: 김신영", "미기록 1명")
+                .doesNotContain("구역 미입력");
     }
 
     @Test
