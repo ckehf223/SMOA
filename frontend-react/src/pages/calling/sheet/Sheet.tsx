@@ -39,6 +39,9 @@ import { PendingAssignments } from './PendingAssignments';
 import { SaveStatus } from './SaveStatus';
 import { SheetStore, statusValue, useStore } from './store';
 import { sortLabels, useNotionToolbar, type ViewLibrary } from './Toolbar';
+import { ViewTabs } from './ViewTabs';
+import { orderedViews } from './viewOrder';
+import { useViewOrder, type ViewOrder } from './useViewOrder';
 
 const notionKeys = ['callStatus', 'foundDate', 'callResult', 'history', 'targetName', 'phone', 'introducerName', 'district', 'sexCode', 'ageText', 'residence', 'preferredPlace', 'notes', 'consultTopic', 'manpikConfirmedAt', 'manpikInfo', 'round-1', 'round-2', 'round-3', 'round-4', 'round-5'];
 const readLocal = (key: string, fallback: string, allowed?: string[]) => { try { const saved = localStorage.getItem(key); return saved !== null && (!allowed || allowed.includes(saved)) ? saved : fallback; } catch { return fallback; } };
@@ -56,11 +59,12 @@ export function PlainSheet(props: Omit<Props, 'notion'>) {
 }
 export function NotionSheet(props: Omit<Props, 'notion'>) {
   const { programId } = useProgram(), base = `/api/programs/${programId}`, opts = useBoot<Row>(base + '/options'), results = useResultCodes(base + '/notion/result-options', opts.resultCodes);
-  const { data: library } = useSuspenseQuery({ queryKey: ['notion-views', base], staleTime: Infinity, structuralSharing: false, queryFn: () => loadNotionViewLibrary({ api: putApi, columnKeys: notionKeys, endpoint: base + '/notion/views' } as never) as unknown as Promise<ViewLibrary> });
-  return <ResultColors url={base+'/notion/result-options'} initial={opts.resultColors} options={results}><SheetView {...props} notion {...{ opts, results, library }} /></ResultColors>;
+  const order = useViewOrder(base);
+  const { data: library } = useSuspenseQuery({ queryKey: ['notion-views', base], refetchOnMount: 'always', structuralSharing: false, queryFn: () => loadNotionViewLibrary({ api: putApi, columnKeys: notionKeys, endpoint: base + '/notion/views' } as never) as unknown as Promise<ViewLibrary> });
+  return <ResultColors url={base+'/notion/result-options'} initial={opts.resultColors} options={results}><SheetView {...props} notion {...{ opts, results, library, order }} /></ResultColors>;
 }
 
-function SheetView({ pendingView, onPendingChange, notion = false, opts: source, results, library, allowCreate = true, allowExport = true, selection, onWorksheet, onRoundsSaved, ref }: Props & { opts: Row; results: string[]; library?: ViewLibrary }) {
+function SheetView({ pendingView, onPendingChange, notion = false, opts: source, results, library, order, allowCreate = true, allowExport = true, selection, onWorksheet, onRoundsSaved, ref }: Props & { opts: Row; results: string[]; library?: ViewLibrary; order?: ViewOrder }) {
   const { programId: program } = useProgram(), base = `/api/programs/${program}`, { weekStart } = useCalendar(), narrow = useMediaQuery('(max-width: 760px)'), [host, setHost] = useState<HTMLElement | null>(null);
   const setup = useMemo(() => {
     const first = (rounds: Row[]) => [...rounds].sort((a, b) => Number(b.code === '001') - Number(a.code === '001')), names = new Map<string, number>();
@@ -71,12 +75,20 @@ function SheetView({ pendingView, onPendingChange, notion = false, opts: source,
   }, [source]);
   const { opts, rounds, districts, districtName } = setup, canDelete = opts.canDelete === true || opts.canDelete == null && opts.canWrite && !opts.assignmentOnly, sheetTrash = notion && canDelete, prefix = notion ? 'smoa.calling-sheet-notion' : 'smoa.calling-sheet';
 
-  // 보기: 기본 제공 보기 뒤에 공용 저장 보기를 둔다.
+  // 순서만 바뀌면 선택한 보기와 그 조회 조건은 그대로 유지한다.
   const [layouts, setLayouts] = useViewState<Record<string, string[]>>(program, 'notion-column-layouts', {}), [libraryVersion, setLibraryVersion] = useState(0);
-  const views = useMemo((): SheetView[] => !notion ? [{ key: 'all', label: '전체 콜링' }, { key: 'mine', label: '내 콜링' }] : [...notionViews(districts) as SheetView[], ...library!.list()].map(view => layouts[view.key]?.length ? { ...view, columnLayout: layouts[view.key], columnLayoutVersion: 2 } : view),
+  const defaults = useMemo((): SheetView[] => !notion ? [{ key: 'all', label: '전체 콜링' }, { key: 'mine', label: '내 콜링' }] : [...notionViews(districts) as SheetView[], ...library!.list()].map(view => layouts[view.key]?.length ? { ...view, columnLayout: layouts[view.key], columnLayoutVersion: 2 } : view),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [notion, districts, library, layouts, libraryVersion]);
-  const query = useSheetQuery({ program, notion, today: opts.today, views, sortKeys: opts.sortKeys }), view = views.find(item => item.key === query.viewKey) ?? views[0];
+  const views = useMemo(() => order ? orderedViews(defaults, order.keys) : defaults, [defaults, order?.keys]);
+  const query = useSheetQuery({ program, notion, today: opts.today, views, sortKeys: opts.sortKeys }), view = views.find(item => item.key === query.viewKey) ?? defaults[0];
+  useEffect(() => {
+    if (query.viewKey !== view.key) query.activate(view.key);
+  }, [query.viewKey, view.key]);
+  const changedViews = (key?: string) => {
+    setLibraryVersion(value => value + 1);
+    if (key) query.activate(key);
+  };
   const [recent, setRecent] = useViewState<string[]>(program, 'sheet-recent-callers', []);
   const [pendingSearch, setPendingSearch] = useState('');
   const [pendingCaller, setPendingCaller] = useState('');
@@ -221,9 +233,9 @@ function SheetView({ pendingView, onPendingChange, notion = false, opts: source,
   const discard = store.drafts.size > 0 && !notion && <Button disabled={store.saving} onClick={() => { if (window.confirm('저장하지 않은 변경을 취소하시겠습니까?')) store.discard(); }}>변경 취소</Button>;
 
   const toolbar = <NotionTools when={notion} make={{ query, view, views, library: library!, columns: notionKeys.map(key => ({ key, label: labels.get(key) ?? key })), shownColumns: shownColumns.filter(column => column.key !== 'rowMenu').map(column => column.key), sortKeys: opts.sortKeys, calendar: { weekStart, today: opts.today }, total: sheet?.total ?? null, canDelete, sheetTrash, openFilter: setFilter, chooseMember: setPicker,
-    saveView: async (name, asNew) => { if (params.length > 6000) throw new Error('필터 조건이 너무 깁니다. 조건이나 선택한 값을 줄여 주세요.'); const saved = await library!.save(name, { ...query.applied, columnLayout: shownColumns.filter(column => column.key !== 'rowMenu').map(column => column.key) }, !asNew && view.custom ? view.key : undefined); setLibraryVersion(value => value + 1); setTimeout(() => query.activate(saved.key, true)); toast('공용 보기를 저장했습니다. 같은 자료실에서 함께 사용할 수 있습니다.', 'success'); },
-    changedViews: key => { setLibraryVersion(value => value + 1); if (key) query.activate(key); }, setColumns: keys => setLayouts({ ...layouts, [view.key]: keys }), settings: <>{layoutControl}{sizeControl}{densityControl}{pinControl}<ColorSettings />{narrow && exportControl}</>, extra: <>{refreshButton}{register && <SaveStatus />}{register}</> }}>
-    {(tools, bar) => <><nav className="panel calling-sheet-views" aria-label="콜링시트 보기"><div className="notion-view-host"><ViewTabs {...{ views, view }} panel={program + '-sheet-panel'} onPick={query.activate} /></div>{tools}</nav>{bar}</>}</NotionTools>;
+    saveView: async (name, asNew) => { if (params.length > 6000) throw new Error('필터 조건이 너무 깁니다. 조건이나 선택한 값을 줄여 주세요.'); const saved = await library!.save(name, { ...query.applied, columnLayout: shownColumns.filter(column => column.key !== 'rowMenu').map(column => column.key) }, !asNew && view.custom ? view.key : undefined); changedViews(); setTimeout(() => query.activate(saved.key, true)); toast('공용 보기를 저장했습니다. 같은 자료실에서 함께 사용할 수 있습니다.', 'success'); },
+    changedViews, order: order!, setColumns: keys => setLayouts({ ...layouts, [view.key]: keys }), settings: <>{layoutControl}{sizeControl}{densityControl}{pinControl}<ColorSettings />{narrow && exportControl}</>, extra: <>{refreshButton}{register && <SaveStatus />}{register}</> }}>
+    {(tools, bar) => <><nav className="panel calling-sheet-views" aria-label="콜링시트 보기"><div className="notion-view-host"><ViewTabs {...{ views, view }} order={order!} writable={library!.writable} panel={program + '-sheet-panel'} onPick={query.activate} /></div>{tools}</nav>{bar}</>}</NotionTools>;
   const narrowed = Object.entries(applied).some(([key, value]) => !['sort', 'dir', 'notion'].includes(key) && !!value), empty = applied.trash ? '휴지통에서 조회 조건에 맞는 항목이 없습니다.' : narrowed ? '조회 조건에 맞는 콜링시트가 없습니다.' : '콜링시트에 등록된 항목이 없습니다.';
   const pages = sheet ? Math.max(1, Math.ceil(sheet.total / sheet.size)) : 1, tableId = [program, notion ? view.key + (view.columnLayout ? '-' + view.columnLayout.join() : '') : 'sheet', density, selection && (pickable ? 'pick' : 'pick-trash'), sheetTrash && 'manage'].filter(Boolean).join('.'), workRow = work && rows.find(row => row.id === work.id);
   const title = [query.viewKey === 'mine' ? '내 콜링' : '', applied.callStatus ? statusLabel(applied.callStatus) : '', applied.districtCode ? districtName(applied) : ''].filter(Boolean).join(' · ') || '전체 콜링';
@@ -272,16 +284,6 @@ function ToolsBody({ make, children }: { make: Parameters<typeof useNotionToolba
   const { tools, bar, dialog } = useNotionToolbar(make);
   return <>{children(tools, bar)}{dialog}</>;
 }
-function ViewTabs({ views, view, panel, onPick }: { views: SheetView[]; view: SheetView; panel: string; onPick: (key: string) => void }) {
-  const list = useRef<HTMLDivElement>(null);
-  useEffect(() => { list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }, [view.key]);
-  return <div className="calling-sheet-view-group"><div ref={list} className="calling-sheet-view-tabs" role="tablist" aria-label="빠른 조회" onKeyDown={event => {
-    const index = views.indexOf(view), next = event.key === 'ArrowRight' ? (index + 1) % views.length : event.key === 'ArrowLeft' ? (index + views.length - 1) % views.length : event.key === 'Home' ? 0 : event.key === 'End' ? views.length - 1 : -1;
-    if (next < 0) return;
-    event.preventDefault(); onPick(views[next].key); list.current?.querySelectorAll<HTMLElement>('[role=tab]')[next]?.focus();
-  }}>{views.map(item => <button key={item.key} type="button" role="tab" className="btn small" aria-controls={panel} aria-selected={item === view} aria-pressed={item === view} tabIndex={item === view ? 0 : -1} onClick={() => onPick(item.key)}><Icon name="databaseTable" />{item.label}</button>)}</div></div>;
-}
-
 function PlainFilters({ query, canDelete, weekStart, onMember }: { query: ReturnType<typeof useSheetQuery>; canDelete: boolean; weekStart: number; onMember: (anchor: HTMLElement) => void }) {
   const { programId } = useProgram(), { opts, districts, rounds } = useSheet(), [open, setOpen] = useViewState(programId, 'sheet-filters-expanded', false), [warning, setWarning] = useState(''), values = query.draft.query, set = query.set;
   const others = [...new Set<string>((opts.statuses ?? []).map(statusValue))].filter(value => value && !statuses.some(([key]) => key === value)).map(value => [value, value] as const);

@@ -9,6 +9,7 @@ import com.smoa.reference.ReferenceRepository;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import org.springframework.stereotype.Service;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -24,6 +25,10 @@ import com.smoa.program.ProgramAction;
 @Service
 public class CallingNotionPreferencesService {
     static final String VIEWS = "CALLING_NOTION_VIEWS_V1";
+    static final String VIEW_ORDER = "CALLING_VIEW_ORDER_V1";
+    private static final Pattern VIEW_KEY = Pattern.compile(
+            "all|new|unassigned|manpik|round-[1-4]|custom-[a-zA-Z0-9-]{1,80}"
+            + "|(?:district|recall)-[\\p{L}\\p{N}_.:@-]{1,64}\\u001f[\\p{L}\\p{N}_.:@-]{1,64}");
     static final String RESULT_COLORS = "CALLING_RESULT_COLORS_V1";
     private static final Set<String> COLORS = Set.of("gray","brown","orange","yellow","green","blue","purple","pink","red");
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -42,6 +47,86 @@ public class CallingNotionPreferencesService {
     }
 
     public Map<String,Object> readViews(AccessGrant grant) { require(grant,false);return read(grant,VIEWS,"views"); }
+
+    // 두 메뉴가 자료실별 순서를 공유한다. 이동만으로 공용 필터·열 설정의 버전이 바뀌지 않는다.
+    public Map<String,Object> readViewOrder(AccessGrant grant) {
+        require(grant,false);
+        String raw = repository.read(VIEW_ORDER);
+        var visible = JSON.createArrayNode();
+        var scope = orderScope(grant);
+        for (var key : storedOrder(raw)) if (visibleKey(key.asText(),scope)) visible.add(key);
+        return Map.of("revision", revision(raw), "keys", visible);
+    }
+
+    private static ArrayNode storedOrder(String raw) {
+        try {
+            return raw == null ? JSON.createArrayNode() : orderKeys(JSON.readTree(raw));
+        } catch (JsonProcessingException | ApiException error) {
+            throw ApiException.conflict("VIEW_ORDER_UNAVAILABLE", "저장된 보기 순서를 확인할 수 없습니다.");
+        }
+    }
+
+    public Map<String,Object> saveViewOrder(AccessGrant grant, JsonNode body) {
+        require(grant,true);
+        only(body, Set.of("revision", "keys"));
+        String previous = text(body.get("revision"), 64, false);
+        if (!previous.equals("default") && !previous.matches("[a-f0-9]{64}")) throw invalidOrder();
+        ArrayNode keys = orderKeys(body.get("keys"));
+        var scope = orderScope(grant);
+        for (var key : keys) if (!visibleKey(key.asText(),scope)) throw invalidOrder();
+        return repository.serialized(() -> {
+            String current = repository.read(VIEW_ORDER);
+            if (!revision(current).equals(previous))
+                throw ApiException.conflict("VIEW_ORDER_CONFLICT", "다른 사용자가 보기 순서를 변경했습니다. 최신 순서를 확인하고 다시 이동해 주세요.");
+            // 편집자에게 보이지 않는 구역은 기존 위치를 지킨다. 빈 배열은 전체 기본 순서 복원이다.
+            var merged = JSON.createArrayNode();
+            if (!keys.isEmpty()) {
+                checkSavedKeys(keys);
+                var next = keys.elements();
+                for (var old : storedOrder(current)) {
+                    if (!visibleKey(old.asText(),scope)) merged.add(old);
+                    else if (next.hasNext()) merged.add(next.next());
+                }
+                next.forEachRemaining(merged::add);
+            }
+            String encoded = orderKeys(merged).toString();
+            if (!encoded.equals(current)) repository.save(VIEW_ORDER, encoded, AuditStamp.current());
+            return Map.of("revision", revision(encoded), "keys", keys);
+        });
+    }
+
+    private void checkSavedKeys(ArrayNode keys) {
+        var saved = new HashSet<String>();
+        for (var view : data(VIEWS, repository.read(VIEWS))) saved.add(view.path("key").asText());
+        var requested = new HashSet<String>();
+        for (var key : keys) if (key.asText().startsWith("custom-")) requested.add(key.asText());
+        if (!saved.equals(requested))
+            throw ApiException.conflict("SHARED_VIEWS_CHANGED", "저장된 보기가 변경되었습니다. 공용 보기 새로고침 후 다시 이동해 주세요.");
+    }
+
+    private ScopeSpec orderScope(AccessGrant grant) {
+        return ScopeSpec.of(grant.forProgram(CallingSheetAccess.NOTION_PROGRAM, ProgramAction.READ), reference);
+    }
+
+    private static boolean visibleKey(String key, ScopeSpec scope) {
+        int split = key.indexOf('\u001f');
+        return split < 0 || scope.covers(key.substring(key.indexOf('-') + 1, split), key.substring(split + 1));
+    }
+
+    private static ArrayNode orderKeys(JsonNode keys) {
+        if (!(keys instanceof ArrayNode array) || array.size() > 500) throw invalidOrder();
+        var seen = new HashSet<String>();
+        for (JsonNode item : array) {
+            if (!item.isTextual() || !VIEW_KEY.matcher(item.textValue()).matches() || !seen.add(item.textValue()))
+                throw invalidOrder();
+        }
+        return array;
+    }
+
+    private static ApiException invalidOrder() {
+        return ApiException.badRequest("INVALID_VIEW_ORDER", "이동할 보기와 순서를 확인해 주세요.");
+    }
+
     public Map<String,Object> readOptions(AccessGrant grant) {
         require(grant,false);
         var values = CallingResultCodes.options(reference);

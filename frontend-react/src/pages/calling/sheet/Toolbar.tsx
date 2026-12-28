@@ -9,9 +9,12 @@ import { calendarPeriod } from '../../../lib/dates';
 import { roundHeading, statuses, useSheet } from './context';
 import { filterValueLabel, type FilterTarget } from './Filters';
 import { canFilter, emptyValues, type ColumnFilters, type SheetQuery, type SheetValues, type SheetView } from './query';
+import type { ViewOrder } from './useViewOrder';
+import { moveView } from './viewOrder';
 
 export interface ViewLibrary { readonly writable: boolean; list(): SheetView[]; refresh(): Promise<SheetView[]>; save(name: string, snapshot: unknown, key?: string): Promise<SheetView>; rename(key: string, name: string): Promise<SheetView>; remove(key: string): Promise<void> }
 export interface ToolbarProps {
+  order: ViewOrder;
   query: SheetQuery; view: SheetView; views: SheetView[]; library: ViewLibrary; columns: { key: string; label: string }[]; shownColumns: string[]; sortKeys: string[]; calendar: { weekStart: number; today: string }; total: number | null; canDelete: boolean; sheetTrash: boolean;
   openFilter: (target: FilterTarget) => void; chooseMember: (anchor: HTMLElement) => void; saveView: (name: string, asNew: boolean) => Promise<void>; changedViews: (key?: string) => void; setColumns: (keys: string[]) => void; settings: ReactNode; extra: ReactNode;
 }
@@ -27,7 +30,7 @@ const swap = <T,>(list: T[], a: number, b: number) => { const next = [...list]; 
 export function Action({ label, icon, compact, onClick, ...rest }: { label: string; icon?: string; compact?: boolean; onClick: (anchor: HTMLElement) => void; hidden?: boolean; disabled?: boolean; className?: string; 'aria-pressed'?: boolean; 'aria-expanded'?: boolean; title?: string }) {
   return <button type="button" aria-label={label} title={label} {...rest} className={('notion-action ' + (rest.className ?? '')).trim()} onClick={event => onClick(event.currentTarget)}>{icon && <Icon name={icon} />}{!compact && label}</button>;
 }
-type Opened = { kind: 'rules' | 'sorts' | 'add' | 'views' | 'settings' | 'properties' | 'name' | 'rename' | 'copy' | 'remove'; anchor: HTMLElement } | { kind: 'filter'; key: string; anchor: HTMLElement };
+type Opened = { kind: 'rules' | 'sorts' | 'add' | 'views' | 'order' | 'settings' | 'properties' | 'name' | 'rename' | 'copy' | 'remove'; anchor: HTMLElement } | { kind: 'filter'; key: string; anchor: HTMLElement };
 
 /** 노션 시트의 보기 도구와 조건 표시줄. 조건은 적용을 눌러야 조회에 반영된다. */
 export function useNotionToolbar(props: ToolbarProps) {
@@ -68,27 +71,63 @@ export function useNotionToolbar(props: ToolbarProps) {
     {sheetTrash && <Button look="small" className="sheet-trash-toggle" aria-pressed={values.trash} onClick={() => query.set({ trash: !values.trash })}>{values.trash ? '휴지통 닫기' : '휴지통'}</Button>}</div>;
 
   const addOptions = (): PickerOption[] => [['고급 필터 (AND / OR)', 'filterLines', show('rules'), rules.conditions.length > 0], ...Object.entries(filters).filter(([key]) => key !== 'trash' || canDelete).map(([key, [label]]): PickerOption => [label, glyph(key), anchor => edit(key, anchor), !!shown(key)]), ...columns.filter(({ key }) => canFilter(key, true)).map(({ key, label }): PickerOption => [label + (filters[key] ? ' 값 선택' : ''), glyph(key), anchor => openFilter({ key, label, anchor }), !!filterColumns[key]])];
-  const viewOptions = (): PickerOption[] => [...views.map((item): PickerOption => [item.label, 'databaseTable', () => query.activate(item.key), item.key === view.key]), ['공용 보기 새로고침', 'databaseTable', () => void library.refresh().then(() => props.changedViews(), error => window.alert(errorMessage(error))), false], ...(library.writable ? [['새 보기로 저장', 'plus', show('copy'), false], ...(view.custom ? [['보기 이름 변경', 'edit', show('rename'), false], ['현재 보기 삭제', 'close', show('remove'), false]] : [])] as PickerOption[] : [])];
+  const refreshViews = () => void Promise.all([library.refresh().then(() => props.changedViews()), props.order.refresh()])
+    .catch(error => window.alert(errorMessage(error)));
+  const viewOptions = (): PickerOption[] => [...views.map((item): PickerOption => [item.label, 'databaseTable', () => query.activate(item.key), item.key === view.key, item.key]), ['공용 보기 새로고침', 'databaseTable', refreshViews, false], ...(library.writable ? [['새 보기로 저장', 'plus', show('copy'), false], ...(view.custom ? [['보기 이름 변경', 'edit', show('rename'), false], ['현재 보기 삭제', 'close', show('remove'), false]] : [])] as PickerOption[] : [])];
+  const orderAction = library.writable && open && <Action icon="sortArrows" label="보기 순서 변경" onClick={() => show('order')(open.anchor)} />;
   const dialog = !open ? null : open.kind === 'filter' ? <Popup title={filters[open.key][0]} anchor={open.anchor} onClose={close}><FilterForm field={open.key} {...{ query, calendar }} onClose={close} onClear={() => { close(); clear(open.key); }} /></Popup>
     : open.kind === 'rules' ? <Popup wide title="고급 필터" anchor={open.anchor} onClose={close}><RulesForm value={rules} onApply={next => { close(); query.set({ rules: next }); }} /></Popup>
     : open.kind === 'sorts' ? <Popup wide title="정렬" anchor={open.anchor} onClose={close}><SortForm allowed={sortKeys} value={sorts.length ? sorts : [{ key: values.sort, dir: values.dir }]} onApply={next => { close(); query.set({ sortBy: next.length ? JSON.stringify(next) : '', sort: next[0]?.key ?? 'foundDate', dir: next[0]?.dir ?? 'desc' }); }} onReset={() => { close(); query.set({ sortBy: '', sort: 'foundDate', dir: 'desc' }); }} /></Popup>
-    : open.kind === 'add' || open.kind === 'views' ? <Popup key={open.kind} title={open.kind === 'add' ? '필터 추가' : '보기'} anchor={open.anchor} onClose={close}><Picker title={open.kind === 'add' ? '필터 추가' : '보기'} options={open.kind === 'add' ? addOptions() : viewOptions()} anchor={open.anchor} onPick={close} /></Popup>
-    : open.kind === 'settings' ? <Popup title="보기 설정" anchor={open.anchor} onClose={close}><div><Action icon="sliders" label="표시 속성" onClick={() => show('properties')(open.anchor)} /><div className="notion-settings" onChange={close} onClick={event => { if ((event.target as Element).closest('button')) close(); }}>{props.settings}</div></div></Popup>
+    : open.kind === 'add' || open.kind === 'views' ? <Popup key={open.kind} title={open.kind === 'add' ? '필터 추가' : '보기'} anchor={open.anchor} onClose={close}
+      action={open.kind === 'views' && orderAction}>
+      <Picker title={open.kind === 'add' ? '필터 추가' : '보기'} options={open.kind === 'add' ? addOptions() : viewOptions()} anchor={open.anchor} onPick={close} /></Popup>
+    : open.kind === 'order' ? library.writable && <Popup title="보기 순서 변경" anchor={open.anchor} onClose={close}><ViewOrderForm views={views} view={view} order={props.order} onClose={close} /></Popup>
+    : open.kind === 'settings' ? <Popup title="보기 설정" anchor={open.anchor} onClose={close}><div><Action icon="sliders" label="표시 속성" onClick={() => show('properties')(open.anchor)} />{orderAction}<div className="notion-settings" onChange={close} onClick={event => { if ((event.target as Element).closest('button')) close(); }}>{props.settings}</div></div></Popup>
     : open.kind === 'properties' ? <Popup title="표시 속성" anchor={open.anchor} onClose={close}><PropertyForm {...{ columns }} shown={props.shownColumns} onApply={keys => { props.setColumns(keys); close(); }} /></Popup>
     : open.kind === 'remove' ? <Popup title="보기 삭제" anchor={open.anchor} onClose={close}><SaveForm submit="삭제" danger onClose={close} run={async () => { await library.remove(view.key); props.changedViews('all'); }}><p>{view.label} 공용 보기를 삭제하시겠습니까?</p><small className="muted">이 자료실의 모든 사용자에게 적용됩니다. 콜링 자료는 보존됩니다.</small></SaveForm></Popup>
     : <Popup title={{ name: '보기 저장', copy: '새 보기로 저장', rename: '보기 이름 변경' }[open.kind]} anchor={open.anchor} onClose={close}><NameForm initial={open.kind === 'copy' ? view.label + ' 복사' : view.custom ? view.label : ''} onClose={close} run={async name => { if (open.kind === 'rename') { await library.rename(view.key, name); props.changedViews(); } else await props.saveView(name, open.kind === 'copy'); }} /></Popup>;
   return { tools, bar, dialog };
 }
 
-function Popup({ title, anchor, wide, onClose, children }: { title: string; anchor: HTMLElement; wide?: boolean; onClose: () => void; children: ReactNode }) {
-  return <Dialog key={title} anchor={anchor} backdropClose className={'notion-popup' + (wide ? ' notion-popup-wide' : '')} label={title} onClose={onClose}><div className="notion-popup-head"><strong>{title}</strong><Action compact icon="close" label="닫기" onClick={onClose} /></div>{children}</Dialog>;
+function Popup({ title, anchor, wide, action, onClose, children }: { title: string; anchor: HTMLElement; wide?: boolean; action?: ReactNode; onClose: () => void; children: ReactNode }) {
+  return <Dialog key={title} anchor={anchor} backdropClose className={'notion-popup' + (wide ? ' notion-popup-wide' : '')} label={title} onClose={onClose}><div className="notion-popup-head"><strong>{title}</strong>{action}<Action compact icon="close" label="닫기" onClick={onClose} /></div>{children}</Dialog>;
 }
-type PickerOption = [label: string, icon: string, pick: (anchor: HTMLElement) => void, active: boolean];
+
+function ViewOrderForm({ views, view, order, onClose }: Pick<ToolbarProps, 'views' | 'view' | 'order'> & { onClose: () => void }) {
+  const [key, setKey] = useState(view.key), [to, setTo] = useState(views.indexOf(view));
+  const [reset, setReset] = useState(false), [error, setError] = useState('');
+  const keys = views.map(item => item.key), from = keys.indexOf(key), others = views.filter(item => item.key !== key);
+  const places = views.map((_, index) => [index, (index + 1) + '번째 · ' +
+    (index === 0 ? '맨 앞' : index === others.length ? '맨 뒤' : others[index].label + ' 앞')] as const);
+  const disabled = order.busy || (!reset && (from < 0 || from === to || to >= views.length));
+  const submit = async () => {
+    if (disabled) return;
+    setError('');
+    try { await order.save(reset ? [] : moveView(keys, key, to)); onClose(); }
+    catch (failure) { setError(errorMessage(failure)); }
+  };
+  return <form className="notion-filter-form notion-view-order" onSubmit={submitted(submit)} aria-busy={order.busy}>
+    <small className="muted">이 자료실의 모든 사용자에게 적용됩니다. 콜링시트와 콜링 배분하기의 순서가 함께 바뀝니다.</small>
+    {reset ? <p>모든 보기를 기본 순서로 되돌릴까요? 저장한 보기와 필터는 유지됩니다.</p> : <>
+      <Field label="이동할 보기"><Select data-autofocus="" value={key} disabled={order.busy}
+        options={views.map((item, index) => [item.key, (index + 1) + '. ' + item.label] as const)}
+        onValue={value => { setKey(value); setTo(keys.indexOf(value)); }} /></Field>
+      <Field label="이동할 위치"><Select value={String(to)} disabled={order.busy} onValue={value => setTo(Number(value))} options={places} /></Field>
+    </>}
+    {error && <small className="notion-warning" role="alert">{error}</small>}
+    <div className="notion-filter-footer">
+      {order.keys.length > 0 && !reset && <Action label="기본 순서로" disabled={order.busy} onClick={() => setReset(true)} />}
+      <Action label="취소" disabled={order.busy} onClick={onClose} />
+      <Submit busy={disabled}>{reset ? '되돌리기' : '이동'}</Submit>
+    </div>
+  </form>;
+}
+type PickerOption = [label: string, icon: string, pick: (anchor: HTMLElement) => void, active: boolean, key?: string];
 function Picker({ title, options, anchor, onPick }: { title: string; options: PickerOption[]; anchor: HTMLElement; onPick: () => void }) {
   const [text, setText] = useState(''), list = useRef<HTMLDivElement>(null), found = options.filter(([label]) => label.toLocaleLowerCase().includes(text.trim().toLocaleLowerCase()));
   const first = () => list.current?.querySelector('button');
   return <div className="notion-choices"><input data-autofocus="" type="search" autoComplete="off" placeholder={title + ' 검색'} aria-label={title + ' 검색'} value={text} onChange={event => setText(event.target.value)} onKeyDown={event => { if (event.nativeEvent.isComposing) return; if (event.key === 'Enter') first()?.click(); if (event.key === 'ArrowDown') first()?.focus(); }} />
-    <div ref={list} className="notion-options">{found.map(([label, icon, pick, active]) => <button key={label} type="button" className="notion-action" onClick={() => { onPick(); pick(anchor); }}><Icon name={icon} />{label}{active && <Icon name="check" />}</button>)}{!found.length && <small className="muted">검색 결과가 없습니다.</small>}</div></div>;
+    <div ref={list} className="notion-options">{found.map(([label, icon, pick, active, key]) => <button key={key ?? label} type="button" className="notion-action" onClick={() => { onPick(); pick(anchor); }}><Icon name={icon} />{label}{active && <Icon name="check" />}</button>)}{!found.length && <small className="muted">검색 결과가 없습니다.</small>}</div></div>;
 }
 const submitted = (run: () => void) => (event: FormEvent) => { event.preventDefault(); event.stopPropagation(); run(); };
 const Submit = ({ children, danger, busy }: { children: ReactNode; danger?: boolean; busy?: boolean }) => <button type="submit" className={'btn small ' + (danger ? 'danger' : 'primary')} disabled={busy}>{children}</button>;

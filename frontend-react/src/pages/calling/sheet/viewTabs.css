@@ -1,0 +1,21 @@
+.calling-sheet-notion .calling-sheet-view-tabs [role=tab][draggable=true] { cursor: grab; user-select: none; }
+.calling-sheet-notion .calling-sheet-view-tabs [role=tab][data-insert] { position: relative; }
+.calling-sheet-notion .calling-sheet-view-tabs [role=tab][data-insert]::before {
+  content: "";
+  position: absolute;
+  inset: 5px auto 5px 0;
+  width: 3px;
+  border-radius: 3px;
+  background: var(--notion-blue);
+  pointer-events: none;
+}
+.calling-sheet-notion .calling-sheet-view-tabs [role=tab][data-insert=after]::before { left: auto; right: 0; }
+.calling-sheet-notion .notion-view-order select { min-width: 0; width: 100%; max-width: 100%; text-overflow: ellipsis; }
+.calling-sheet-notion .notion-view-order small { line-height: 1.5; word-break: keep-all; }
+.calling-sheet-notion .notion-view-order .notion-filter-footer { flex-wrap: wrap; gap: 4px; }
+@media (max-width: 760px) {
+  html .shell-body .calling-sheet-module.calling-sheet-notion dialog.calling-anchored-popup:modal .notion-view-order .btn {
+    min-height: 44px;
+    min-width: 56px;
+  }
+}

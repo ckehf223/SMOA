@@ -18,6 +18,65 @@ class CallingNotionPreferencesApiTest extends ApiTestBase {
     @Autowired private MemoryNotionPreferenceRepository preferences;
     @BeforeEach void clearPreferences(){preferences.clear();}
 
+    @Test void editorsShareOrderAcrossMenusAndAccountsWithoutEditingViewContents() throws Exception {
+        var admin = loggedInAdmin();
+        var shared = admin.json(admin.put(BASE+"/views", Map.of("revision","default","views",
+                List.of(view("custom-one","가상 보기")))).andExpect(status().isOk()));
+        var writer = loggedIn(createAccount(createPackage("시트 편집",perms("callingSheetNotion",full()),org("R1","D1"))));
+        var other = loggedIn(createAccount(createPackage("배분 편집",perms("callingAssign",full()),org("R1","D1"))));
+        var reader = loggedIn(createAccount(createPackage("두 화면 조회",
+                perms("callingSheetNotion",ro(),"callingAssign",ro()),org("R1","D1"))));
+        String sheet = BASE+"/view-order", assign = "/api/programs/callingAssign/notion/view-order";
+        var keys = List.of("custom-one","all","round-1","district-R1\u001fD1","recall-R1\u001fD1","manpik","new","unassigned");
+        var body = Map.of("revision","default","keys",keys);
+        writer.put(sheet,Map.of("revision","default","keys",List.of("all","custom-old"))).andExpect(status().isConflict());
+        writer.put(sheet,Map.of("revision","default","keys",List.of("all","new"))).andExpect(status().isConflict());
+        var first = writer.json(writer.put(sheet,body).andExpect(status().isOk()));
+        assertThat(reader.json(reader.get(assign).andExpect(status().isOk()))).isEqualTo(first);
+        assertThat(other.json(other.get(assign).andExpect(status().isOk()))).isEqualTo(first);
+        assertThat(first.path("keys").get(3).asText()).isEqualTo(keys.get(3));
+        reader.put(assign,body).andExpect(status().isForbidden());
+        reader.put(sheet,body).andExpect(status().isForbidden());
+        other.put(sheet,body).andExpect(status().isForbidden());
+        writer.get(assign).andExpect(status().isForbidden());
+        client().get(sheet).andExpect(status().isUnauthorized());
+        reader.put(BASE+"/views",Map.of("revision",shared.path("revision").asText(),"views",List.of())).andExpect(status().isForbidden());
+        assertThat(admin.json(admin.get(BASE+"/views").andExpect(status().isOk()))).isEqualTo(shared);
+        other.put(assign,Map.of("revision","default","keys",List.of())).andExpect(status().isConflict());
+        other.put(assign,Map.of("revision",first.path("revision").asText(),"keys",List.of())).andExpect(status().isOk());
+        reader.get(sheet).andExpect(status().isOk()).andExpect(jsonPath("$.keys").isEmpty());
+        writer.get(sheet).andExpect(jsonPath("$.keys").isEmpty());
+    }
+
+    @Test void editingVisibleTabsDoesNotExposeOrDiscardOtherDistricts() throws Exception {
+        var admin = loggedInAdmin();
+        var editor = loggedIn(createAccount(createPackage("배분 구역 편집",perms("callingAssign",full()),org("R1","D1"))));
+        String sheet = BASE+"/view-order", assign = "/api/programs/callingAssign/notion/view-order";
+        String local = "district-R1\u001fD1", hidden = "district-R2\u001fD1";
+        admin.put(sheet,Map.of("revision","default","keys",List.of("all",hidden,local))).andExpect(status().isOk());
+        var order = editor.json(editor.get(assign).andExpect(status().isOk()));
+        assertThat(order.path("keys").size()).isEqualTo(2);
+        assertThat(order.path("keys").get(1).asText()).isEqualTo(local);
+        String revision = order.path("revision").asText();
+        editor.put(assign,Map.of("revision",revision,"keys",List.of(hidden,"all"))).andExpect(status().isBadRequest());
+        editor.put(assign,Map.of("revision",revision,"keys",List.of(local,"all"))).andExpect(status().isOk());
+        var after = admin.json(admin.get(sheet).andExpect(status().isOk())).path("keys");
+        assertThat(after.get(0).asText()).isEqualTo(local);
+        assertThat(after.get(1).asText()).isEqualTo(hidden);
+        assertThat(after.get(2).asText()).isEqualTo("all");
+    }
+
+    @Test void invalidOrderAndAttemptsToSetAnotherAccountAreRejected() throws Exception {
+        var writer = loggedInAdmin();
+        String route = BASE+"/view-order";
+        for (Object keys : List.of("all",List.of(1),List.of("all","all"),List.of("district-D1"),List.of("round-7"),
+                List.of("custom-"),List.of("permissions"),List.of(Map.of("key","all")))) {
+            writer.put(route,Map.of("revision","default","keys",keys)).andExpect(status().isBadRequest());
+        }
+        writer.put(route,Map.of("revision","default","keys",List.of("all"),"accountId","OTHER")).andExpect(status().isBadRequest());
+        writer.get(route).andExpect(jsonPath("$.revision").value("default")).andExpect(jsonPath("$.keys").isEmpty());
+    }
+
     @Test void sharedColorsAreEditableByMenuReadersAndIndependentOfCodesViewsAndRows() throws Exception {
         var reader=loggedIn(createAccount(createPackage("시트 색상",perms("callingSheetNotion",ro()),org("R1","D1"))));
         var assign=loggedIn(createAccount(createPackage("배분 색상",perms("callingAssign",ro()),org("R2","D1"))));
