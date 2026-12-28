@@ -15,6 +15,7 @@ async function run(browser, width, height) {
   page.on('pageerror', error => errors.push(error.message));
   const sample = respond(base + '/assignments', new URLSearchParams(), {}).items[0];
   const first = { ...sample, roundRevisions: {}, roundAttemptCounts: {} };
+  const remarks = ['상세 조회 비고', '가상비고'.repeat(60), '마지막 줄'].join('\n');
   const row = { ...first, id: '2', targetName: '가상재통화', callStatus: '2차', callResult: '부재',
     rounds: [{ ...first.rounds[0], assignedAt: '2026-12-01T00:00:00Z' },
       { ...first.rounds[0], code: '2', label: '2차', callerEmployeeId: '2', callerName: '가상담당' }],
@@ -64,7 +65,7 @@ async function run(browser, width, height) {
     if (p === base + '/assignments') return route.fulfill({ json: { items: [first, row], total: 2 } });
     if (p === base + '/items/1/worksheet') return route.fulfill({ json: { item: first } });
     if (p === base + '/items/2/worksheet') return route.fulfill({ json: { item: {
-      ...row, applicationRemarks: '상세 조회 비고', consultTopic: '가상 주제', phoneLast4: '1234'
+      ...row, applicationRemarks: remarks, consultTopic: '가상 주제', phoneLast4: '1234'
     } } });
     if (p.startsWith('/api/')) return route.fulfill({ json: respond(p, args, {}) ?? {} });
     const file = path.join(dist, p.startsWith('/assets/') ? p : 'index.html');
@@ -76,28 +77,52 @@ async function run(browser, width, height) {
   const entry = record(row.targetName), dialog = page.locator('dialog.cd-personal-attempt[open]');
   const action = name => entry.getByRole('button', { name, exact: true });
   const notes = dialog.locator('.calling-sheet-attempt-notes');
+  const remark = dialog.locator('details.cd-remarks'), prior = dialog.locator('details.cd-history');
+  const content = remark.locator('div'), priorNote = prior.getByText('이전 통화 메모', { exact: true });
+  async function checkExpanded(showRemarks, showPrior) {
+    assert.equal(await remark.evaluate(el => el.open), showRemarks);
+    assert.equal(await prior.evaluate(el => el.open), showPrior);
+    assert.equal(await content.isVisible(), showRemarks);
+    assert.equal(await priorNote.isVisible(), showPrior);
+  }
   async function open(label) {
     await click(action(label));
     await dialog.waitFor();
     assert.match(await dialog.locator('h3').innerText(), /가상재통화 · 2차 결과/);
     const info = await dialog.locator('.cd-info').innerText();
-    for (const text of ['1구역', '1234', '가상활동자', '가상동', '가상역', '가상 주제', '상세 조회 비고', '부재']) {
+    for (const text of ['1구역', '1234', '가상활동자', '가상동', '가상역', '가상 주제', '부재']) {
       assert.ok(info.includes(text), text);
     }
+    assert.ok(!info.includes('상세 조회 비고'));
     assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), '팝업 가로 넘침');
-    const prior = dialog.locator('.cd-history');
-    await click(prior.getByText('이전 통화 1건', { exact: true }));
-    await prior.getByText('이전 통화 메모', { exact: true }).waitFor();
-    await click(prior.locator('summary'));
+    assert.equal(await remark.locator('summary').innerText(), '비고');
+    assert.equal(await prior.locator('summary').innerText(), '이전 통화 1건');
+    await checkExpanded(false, false);
   }
   async function save(result, memo, next = false) {
     await click(dialog.getByRole('combobox', { name: /콜링 결과/ }));
     await click(page.getByRole('option', { name: result, exact: true }));
     await notes.fill(memo);
+    await click(remark.locator('summary'));
+    await checkExpanded(true, false);
+    assert.equal(await content.innerText(), remarks);
+    await click(prior.locator('summary'));
+    await checkExpanded(true, true);
+    for (const area of [content, dialog]) {
+      assert.ok(await area.evaluate(el => el.scrollWidth <= el.clientWidth + 1), '긴 비고를 펼친 뒤 가로 넘침');
+    }
+    await click(remark.locator('summary'));
+    await checkExpanded(false, true);
+    await click(prior.locator('summary'));
+    await checkExpanded(false, false);
+    assert.equal(await notes.inputValue(), memo);
+    assert.equal(await dialog.getByRole('combobox', { name: /콜링 결과/ }).innerText(), result);
     await click(dialog.getByRole('button', { name: next ? '저장 후 다음' : '결과 저장', exact: true }));
     if (next) {
       await dialog.locator('h3').filter({ hasText: first.targetName }).waitFor();
       assert.equal(await notes.inputValue(), '');
+      assert.equal(await remark.count(), 0);
+      assert.equal(await prior.count(), 0);
       await click(dialog.getByRole('button', { name: '닫기', exact: true }));
     }
     await dialog.waitFor({ state: 'hidden' });
@@ -108,7 +133,8 @@ async function run(browser, width, height) {
   await click(page.getByRole('button', { name: '배분 내역', exact: true }));
   await click(record(first.targetName).getByRole('button', { name: '결과 입력', exact: true }));
   await dialog.waitFor();
-  assert.equal(await dialog.locator('.cd-history').count(), 0);
+  assert.equal(await remark.count(), 0);
+  assert.equal(await prior.count(), 0);
   await click(dialog.getByRole('button', { name: '닫기', exact: true }));
   await dialog.waitFor({ state: 'hidden' });
   assert.deepEqual(writes, []);
@@ -134,7 +160,7 @@ async function run(browser, width, height) {
   assert.equal(await entry.getByRole('button', { name: /결과 (입력|수정)/ }).count(), 0);
   assert.deepEqual(errors, []);
   await page.close();
-  console.log(width, height, '배분 내역 대상자 정보와 이전 통화, 결과 등록·수정·초기화, 권한 검사 통과');
+  console.log(width, height, '배분 내역 대상자 정보, 비고와 이전 통화 독립 접기, 결과 등록·수정·초기화, 권한 검사 통과');
 }
 
 (async () => {

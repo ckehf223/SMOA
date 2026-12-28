@@ -31,13 +31,17 @@ function TargetInfo({ item, district }: { item: Task; district: string }) {
     ['인도자', row.introducerName], ['찾기일', row.foundDate], ['나이', row.ageText], ['거주지', row.residence],
     ['선호 장소', row.preferredPlace?.trim() ? <Tag text={row.preferredPlace.trim()} /> : '—'],
     ['컨설팅 주제', row.consultTopic?.trim() ? <Tag text={row.consultTopic.trim()} /> : row.topicUnavailable ? '신청 원문 확인 불가' : '—'],
-    ['비고', row.applicationRemarks], ['특이사항', row.notes], ['이전 결과', prior && <ResultTag value={prior} />],
+    ['특이사항', row.notes], ['이전 결과', prior && <ResultTag value={prior} />],
   ];
   const history = (Object.values(row.roundResults || {}) as Row[]).filter(call => call !== task.result)
     .sort((a, b) => String(b.date + b.time).localeCompare(String(a.date + a.time)));
   return <>
     <dl className="cd-info">{info.filter(([, text]) => text).map(([label, text]) =>
       [<dt key={label}>{label}</dt>, <dd key={label + '-value'}>{text}</dd>])}</dl>
+    {row.applicationRemarks?.trim() && <details className="cd-remarks">
+      <summary>비고</summary>
+      <div>{row.applicationRemarks}</div>
+    </details>}
     {history.length > 0 && <details className="cd-history"><summary>이전 통화 {history.length}건</summary>
       <ul>{history.map((call, at) => {
         const meeting = [call.details?.meetingDate, call.details?.meetingTime].filter(Boolean).join(' ');
