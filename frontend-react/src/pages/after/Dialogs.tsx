@@ -14,7 +14,7 @@ import { clockText, readTimeRanges } from './times';
 const scores = [['1', '1 아니다'], ['2', '2 때때로'], ['3', '3 그렇다']] as const, checks = [['yes', '예'], ['no', '아니오']] as const, number = new Intl.NumberFormat('ko-KR'), maxRanges = 24;
 function ReportDialog({ title, onClose, locked, children }: { title: string; onClose: () => void; locked?: boolean; children: ReactNode }) {
   const id = useId();
-  return <Dialog className="record-dialog after-report-dialog" labelledBy={id} onClose={onClose} locked={locked}><div className="record-form"><h3 id={id} className="after-report-heading">{title}</h3>{children}</div></Dialog>;
+  return <Dialog className="record-dialog after-report-dialog" labelledBy={id} onClose={onClose} locked={locked}><div className="record-form"><h3 id={id} tabIndex={-1} data-autofocus className="after-report-heading">{title}</h3>{children}</div></Dialog>;
 }
 
 export function ReportDetail({ report, options, district, onClose, onRename }: { report: Row; options: Row; district: string; onClose: () => void; onRename?: () => void }) {

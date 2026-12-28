@@ -5,11 +5,13 @@ import { asDate, asIso, normalizeDay, normalizeMonth, shiftDay, shiftMonth, toda
 interface Props {
   value: string; onChange: (value: string) => void; type?: 'date' | 'month'; name?: string;
   min?: string; max?: string; required?: boolean; disabled?: boolean; readOnly?: boolean; label?: string; autoFocus?: boolean;
+  /** 입력 즉시 보고서를 갱신하는 경우, 미완성 날짜로 이전 결과를 사용하지 않도록 한다. */
+  clearOnInvalid?: boolean;
 }
 const invalidText = '실제 날짜를 연도, 월, 일 순서로 입력해 주세요.';
 const weekdays = '일월화수목금토';
 
-export function DateInput({ value, onChange, type = 'date', name, min = '', max = '', required, disabled, readOnly, label, autoFocus }: Props) {
+export function DateInput({ value, onChange, type = 'date', name, min = '', max = '', required, disabled, readOnly, label, autoFocus, clearOnInvalid }: Props) {
   const [text, setText] = useState(value);
   const [open, setOpen] = useState(false);
   const wrapper = useRef<HTMLSpanElement>(null);
@@ -23,7 +25,8 @@ export function DateInput({ value, onChange, type = 'date', name, min = '', max 
     const parsed = type === 'month' ? normalizeMonth(raw) : normalizeDay(raw);
     const invalid = !!raw.trim() && !parsed;
     edit.current?.setCustomValidity(invalid ? invalidText : parsed && !inRange(parsed) ? '선택할 수 있는 날짜 범위를 확인해 주세요.' : '');
-    if (!invalid && parsed !== value) { committed.current = parsed; onChange(parsed); }
+    const next = clearOnInvalid && !inRange(parsed) ? '' : parsed;
+    if ((!invalid || clearOnInvalid) && next !== value) { committed.current = next; onChange(next); }
   }
   function commit(day: string) {
     if (day ? !inRange(day) : required) return;

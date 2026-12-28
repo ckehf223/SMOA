@@ -100,8 +100,8 @@
   overflow-wrap: anywhere;
 }
 
-.goal-entry-grid .field input {
-  width: calc(100% - 12px);
+html .shell-body .goal-entry-grid .field input[type="number"] {
+  inline-size: calc(100% - 12px);
   margin: 6px;
   padding-inline: 4px;
   appearance: textfield;

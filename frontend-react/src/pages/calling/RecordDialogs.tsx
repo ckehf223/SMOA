@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { api, errorMessage } from '../../api/client';
 import { Button, Field, LoadError, Notice, Select } from '../../components/ui/basic';
 import { DateInput } from '../../components/ui/DateInput';
@@ -10,6 +10,7 @@ import { todayInSeoul } from '../../lib/dates';
 import { queryString, type Values } from '../../lib/query';
 import type { Row } from '../../types/common';
 import { manage } from './Records';
+import { copyCallingText } from './copy';
 import { callingReportText, initialReportDay, reportRange } from './report';
 
 interface Props { onClose: () => void; onSaved: () => void }
@@ -23,10 +24,20 @@ export function ReportDialog({ summary, filters, params, today, onClose }: { sum
   const [mode, setMode] = useState<keyof typeof modes>('daily'), [day, setDay] = useState(() => initialReportDay(filters, today)), [message, setMessage] = useState(''), preview = useRef<HTMLTextAreaElement>(null), range = mode === 'range' || !day ? null : reportRange(day, mode === 'weekly'), search = new URLSearchParams(params), same = !!range && range.from === filters.from && range.to === filters.to;
   if (range) for (const [key, value] of Object.entries(range)) search.set(key, value);
   const query = useReport<Row>(range && !same ? `${manage}/summary?${search}` : null), data = same ? summary : query.stale || query.fetching || query.error ? undefined : query.data, text: string = mode === 'range' ? summary.report ?? '' : range && data ? callingReportText(data, range) : '', filtered = !!(filters.caller || filters.search.trim() || filters.district || filters.result);
-  async function copy() { try { await navigator.clipboard.writeText(text); setMessage('보고 내용을 복사했습니다.'); } catch { preview.current!.focus(); preview.current!.select(); setMessage('자동 복사가 되지 않아 내용을 선택했습니다. 직접 복사해 주세요.'); } }
+  useLayoutEffect(() => { if (preview.current) preview.current.scrollTop = 0; }, [text]);
+  async function copy() {
+    const area = preview.current;
+    if (!area || !text) return;
+    const copied = await copyCallingText(text, area);
+    if (area.isConnected && area.value === text) setMessage(copied ? '보고 내용을 복사했습니다.' : '자동 복사가 되지 않아 내용을 선택했습니다. 직접 복사해 주세요.');
+  }
   const status = message || (mode !== 'range' && !day ? '기준일을 선택해 주세요.' : mode !== 'range' && !data ? query.error ? errorMessage(query.error) : '콜링 결과를 조회하고 있습니다.' : (filtered ? '현재 조회 조건 적용 · ' : '') + hints[mode]);
   return <CallingDialog title="콜링 결과 보고 복사" onClose={onClose}><div className="calling-editor calling-report-editor"><div className="calling-report-modes" role="group" aria-label="보고 종류">{(Object.keys(modes) as (keyof typeof modes)[]).map(key => <Button key={key} look={key === mode ? 'small primary' : 'small'} aria-pressed={key === mode} onClick={() => { setMode(key); setMessage(''); }}>{modes[key]}</Button>)}</div>
-    {mode !== 'range' && <Field label="기준일"><DateInput label="기준일" value={day} required onChange={value => { setDay(value); setMessage(''); }} /></Field>}<div className="muted" role="status">{status}</div><textarea ref={preview} className="calling-report-preview" aria-label="복사할 보고 내용" readOnly rows={13} value={text} /><div className="actions calling-dialog-foot"><Button look="primary" disabled={!text} onClick={() => void copy()}>{modes[mode]} 복사</Button></div></div></CallingDialog>;
+    {mode !== 'range' && <Field label="기준일"><DateInput label="기준일" value={day} min="1000-01-01" max="9999-12-31" required clearOnInvalid onChange={value => { setDay(value); setMessage(''); }} /></Field>}
+    <div className="muted" role="status">{status}</div>
+    <textarea ref={preview} className="calling-report-preview" aria-label="복사할 보고 내용" readOnly rows={15} value={text} />
+    <div className="actions calling-dialog-foot"><Button look="primary" disabled={!text} onClick={() => void copy()}>{modes[mode]} 복사</Button></div>
+  </div></CallingDialog>;
 }
 
 export function RecordEditor({ record, options, today, onClose, onSaved }: Props & { record?: Row; options: Row; today?: string }) {

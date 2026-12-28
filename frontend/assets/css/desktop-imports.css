@@ -62,3 +62,7 @@
   .file-filter-hint { width: 100%; margin: 0; }
   .file-dialog-head, .file-dialog-body, .file-dialog-foot { padding-left: 16px; padding-right: 16px; }
 }
+@media (max-width: 360px) {
+  .file-filter-dates { grid-template-columns: minmax(0, 1fr); }
+  .file-filter-dates > [aria-hidden="true"] { display: none; }
+}

@@ -15,7 +15,7 @@ export function districtLabeler(options: readonly (readonly [string, string])[])
 export const statusLabels: Record<string, string> = { active: '진행', dropped: '탈락' };
 
 export function RecordDialog({ title, head, children, onClose, locked }: { title: ReactNode; head?: (title: ReactNode) => ReactNode; children: ReactNode; onClose: () => void; locked?: boolean }) {
-  const id = useId(), heading = <h3 id={id} className={head ? undefined : 'record-form-title'}>{title}</h3>;
+  const id = useId(), heading = <h3 id={id} tabIndex={-1} data-autofocus className={head ? undefined : 'record-form-title'}>{title}</h3>;
   return <Dialog className="record-dialog" labelledBy={id} onClose={onClose} locked={locked}><section className="record-form">{head ? head(heading) : heading}{children}</section><Button look="record-dialog-close ghost" aria-label="닫기" disabled={locked} onClick={onClose}>×</Button></Dialog>;
 }
 export const DetailGrid = ({ entries }: { entries: (readonly [string, unknown])[] }) => <dl className="record-detail-grid">{entries.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value === '' || value == null ? '—' : String(value)}</dd></div>)}</dl>;

@@ -525,11 +525,11 @@
 
 /* 배분 문자 창 */
 .calling-distribute .cd-message-dialog { width: min(640px, calc(100vw - 24px)); }
-.calling-distribute .cd-message-all { display: flex; flex-wrap: wrap; gap: 6px; }
+.calling-distribute .cd-message-all { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .calling-distribute .cd-message-list { display: grid; gap: 14px; }
 .calling-distribute .cd-message { display: grid; gap: 6px; }
 .calling-distribute .cd-message-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.calling-distribute .cd-message-actions { display: inline-flex; gap: 6px; }
+.calling-distribute .cd-message-actions { display: inline-flex; align-items: center; gap: 6px; }
 .calling-distribute .cd-message-text { width: 100%; min-height: 120px; resize: vertical; font-size: 13px; line-height: 1.55; white-space: pre; overflow: auto; border: 1px solid var(--cn-line-strong); border-radius: 8px; background: var(--cn-soft); color: var(--cn-text); }
 @media (max-width: 640px) { .calling-distribute .cd-message-text { font-size: 16px; } }
 .calling-distribute .cd-message-head strong { color: var(--cn-text); font-size: 15px; }
@@ -543,7 +543,7 @@
 .calling-distribute .cd-result-message .cd-range[hidden] { display: none; }
 .calling-distribute .cd-result-message .cd-message-text { margin-top: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
 .calling-distribute .cd-result-message .cd-message-head .btn { min-width: 76px; min-height: 38px; }
-.calling-distribute .cd-result-message [role="status"]:not(:empty) { padding: 20px 0; text-align: center; }
+.calling-distribute .cd-result-message > [role="status"]:not(:empty) { padding: 20px 0; text-align: center; }
 @media (max-width: 640px) {
   .calling-distribute .cd-result-dates .cd-range { flex: 1 1 0; min-width: 0; }
   .calling-distribute .cd-result-dates .cd-range .smoa-date-control { min-width: 0; max-width: 166px; }

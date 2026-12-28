@@ -161,6 +161,17 @@ html .shell-body .table-view-controls[hidden] { display: none; }
 /* The viewport owns the outside edge; each cell draws only an internal divider. */
 .table-scroll-viewport > .smoa-grid > :is(thead, tbody, tfoot) > tr > :is(th, td):last-child { border-inline-end-width: 0; }
 .table-scroll-viewport > .smoa-grid > thead > tr > th { box-shadow: none; }
+/* 열이 많은 표도 빈 결과 안내는 현재 보이는 영역 가운데에 둔다. */
+.table-scroll-viewport:has(> .smoa-grid > tbody > tr > td > .grid-empty-message) { container-type: inline-size; }
+.table-scroll-viewport > .smoa-grid > tbody > tr > td:has(> .grid-empty-message) { overflow: visible; }
+.grid-empty-message {
+  position: sticky;
+  inset-inline-start: 1rem;
+  inline-size: min(100%, calc(100cqi - 2rem));
+  text-align: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .table-scroll-viewport > .smoa-grid > :is(tbody, tfoot) > tr > :is(th, td) {
   position: static !important;
   padding-inline: 6px;

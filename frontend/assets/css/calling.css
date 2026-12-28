@@ -258,18 +258,38 @@ html .shell-body .calling-report-grid > section > .table-view-heading-row { min-
 .calling-lag-count { margin: 0; padding: 8px var(--calling-inset); font-size: 13px; }
 .calling-rate-cell { display: flex; justify-content: center; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
 .calling-rate-cell progress { width: min(9cqi, 100%, 100px); height: 6px; accent-color: var(--calling-accent); }
-.calling-report-editor { display:grid; grid-template-columns:minmax(0, 1fr); gap:12px; }
+/* 짧은 화면에서는 미리보기 높이부터 줄여 복사 버튼이 본문을 덮지 않게 한다. */
+.calling-dialog[open]:has(> .calling-report-editor) { display:flex; flex-direction:column; }
+.calling-dialog-head { flex:none; }
+.calling-report-editor { display:flex; flex-direction:column; gap:12px; min-height:0; }
+.calling-report-editor > :not(.calling-report-preview) { flex:none; }
 .calling-report-modes { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px; }
 .calling-report-modes .btn { min-width:0; min-height:40px; padding-inline:4px; }
 .calling-report-editor .field { margin:0; }
 .calling-report-editor .field[hidden] { display:none; }
 .calling-report-editor .calling-report-preview {
-  box-sizing:border-box; width:100%; min-width:0; max-height:45dvh; resize:vertical;
+  box-sizing:border-box; width:100%; min-width:0; min-height:7rem; max-height:50dvh; resize:vertical;
   padding:12px; border:1px solid var(--line); border-radius:8px;
   background:var(--panel); color:var(--text); font:inherit; line-height:1.6; overflow-wrap:anywhere;
 }
 .calling-report-editor .calling-dialog-foot { padding-top:0; }
 .calling-report-editor .calling-dialog-foot .btn { width:100%; min-height:44px; }
+@media (max-height: 650px) {
+  .calling-dialog:has(> .calling-report-editor) .calling-dialog-head { padding-block:6px; }
+  .calling-report-editor { gap:8px; padding-block:8px; }
+}
+@media (min-width: 560px) and (max-height: 460px) {
+  .calling-report-editor:has(> .field) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 200px;
+    grid-template-rows: auto auto minmax(5rem, 1fr) auto;
+  }
+  .calling-report-editor > .field { flex-direction: row; align-items: center; gap: 8px; }
+  .calling-report-editor .field-label { flex: none; }
+  .calling-report-editor > :is([role="status"], textarea, .calling-dialog-foot) { grid-column: 1 / -1; }
+  .calling-report-editor .calling-report-preview { min-height: 5rem; height: 100%; }
+  .calling-report-editor .actions.calling-dialog-foot { padding-block: 0; }
+}
 
 @container calling-module (max-width: 1020px) {
   .calling-result-popup { inset-inline-start: 0; inset-inline-end: auto; }

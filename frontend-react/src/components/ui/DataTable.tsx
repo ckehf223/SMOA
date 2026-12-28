@@ -383,7 +383,7 @@ export function DataTable<R>(props: DataTableProps<R>) {
           </th>;
         })}</tr>)}</thead>
         <tbody>
-          {!rows.length && empty !== null && <tr><td colSpan={ordered.length} className="muted">{empty}</td></tr>}
+          {!rows.length && empty !== null && <tr><td colSpan={ordered.length} className="muted"><div className="grid-empty-message">{empty}</div></td></tr>}
           {shown.map(item => renderRow(item.row, item.index, rowKey(item.row, item.index)))}
         </tbody>
         {foot && foot.length > 0 && <tfoot>{foot.map((row, index) => renderRow(row, index, 'foot-' + index))}</tfoot>}

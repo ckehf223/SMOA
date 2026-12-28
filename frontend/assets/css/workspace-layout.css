@@ -296,7 +296,7 @@
   min-inline-size: 0;
 }
 
-.program-body > .panel:not(:last-child) {
+.program-body > .panel:where(:not(dialog)):has(~ :not(dialog)) {
   margin-block-end: var(--workspace-gap);
 }
 

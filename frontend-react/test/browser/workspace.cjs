@@ -22,6 +22,13 @@ function report(context) {
 async function run(browser, width, all) {
   const page = await browser.newPage({ viewport:{ width, height:840 }, locale:'ko-KR', timezoneId:'Asia/Seoul', isMobile:width < 700, hasTouch:width < 700 });
   const requests = [], errors = [], versions = {}, captured = [];
+  // 공용 보기를 쓰는 두 메뉴는 복귀할 때마다 보기와 순서만 다시 읽는다.
+  const checkReturn = (id, start, visits) => {
+    const expected = ['callingSheetNotion', 'callingAssign'].includes(id)
+      ? Array.from({ length: visits }, () => ['views', 'view-order'].map(key => '/api/programs/' + id + '/notion/' + key)).flat()
+      : [];
+    assert.deepEqual(requests.slice(start).sort(), expected.sort(), id + ' 복귀 시 조회 범위');
+  };
   let release, releaseCalendar, sessionRequests = 0;
   const calendarGate = new Promise(resolve => { releaseCalendar = resolve; });
   const submitted = new Promise(resolve => { release = resolve; });
@@ -135,7 +142,7 @@ async function run(browser, width, all) {
       assert.deepEqual(await state(), before, id+' 탭 복원');
       await open('dashboard'); await menu(id);
       assert.deepEqual(await state(), before, id+' 메뉴 복원');
-      assert.deepEqual(requests.slice(start), [], id+' 재조회');
+      checkReturn(id, start, 2);
     }
     await pick(toggle);
     assert.equal(await choices.count(),me.menus.length);
@@ -159,7 +166,7 @@ async function run(browser, width, all) {
     await menu('dashboard'); await menu(id);
     await page.goBack(); await ready('dashboard');
     await page.goForward(); await ready(id);
-    assert.deepEqual(requests.slice(start), [], id+' 자동 조회');
+    checkReturn(id, start, 3);
     if (id !== 'callingSheet') {
       await page.locator('.notion-row-menu-trigger').first().click();
       const duplicate = page.getByRole('button',{ name:'복제', exact:true });
@@ -241,7 +248,7 @@ async function run(browser, width, all) {
   await menu('callingAssign');
   await menu('dashboard'); await open('callingAssign');
   assert.equal(await historySearch.inputValue(), '가상대상2');
-  assert.deepEqual(requests.slice(saved), [], '배분 내역 복귀 시 재조회');
+  checkReturn('callingAssign', saved, 2);
   await page.reload();
   await ready('callingAssign');
   await historySearch.waitFor();

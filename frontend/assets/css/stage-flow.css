@@ -1,5 +1,5 @@
 .stage-flow-form { display: grid; gap: 12px; container: stage-filters / inline-size; }
-.stage-flow-primary { display: grid; grid-template-columns: minmax(135px, 1.4fr) minmax(118px, .8fr) minmax(255px, 1.4fr) minmax(95px, .6fr) auto; align-items: end; gap: 10px; }
+.stage-flow-primary { display: grid; grid-template-columns: minmax(135px, 1.4fr) minmax(118px, .8fr) minmax(290px, 1.4fr) minmax(95px, .6fr) auto; align-items: end; gap: 10px; }
 .stage-flow-primary :is(select, input) { inline-size: 100%; min-inline-size: 0; }
 .stage-flow-primary .report-date-pair { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 6px; }
 .stage-flow-primary .report-date-pair .field-label { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; }
