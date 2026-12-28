@@ -1,13 +1,13 @@
 import '@legacy-css/calling-sheet.css';
-import { markAssignmentsChanged } from '../assignmentChanges';
+import { TaskDialog, manpikTitle, roundOf, type Task, type SaveResult } from './TaskDialog';
 import '@legacy-css/calling-sheet-notion.css';
 import '@legacy-css/calling-distribute.css';
 import { callingMessage, isManpikResult, koreaDay, myTasks, previousResult } from '@legacy/calling-distribute-model.js';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type ReactNode } from 'react';
-import { api, ApiError, errorMessage } from '../../../api/client';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { api, errorMessage } from '../../../api/client';
 import { Page } from '../../../components/layout/Page';
-import { Button, Field, Notice } from '../../../components/ui/basic';
+import { Button, Notice } from '../../../components/ui/basic';
 import { DataTable, type Column } from '../../../components/ui/DataTable';
 import { DateInput } from '../../../components/ui/DateInput';
 import { Dialog, DialogHost } from '../../../components/ui/Dialog';
@@ -16,24 +16,21 @@ import { TablePagination } from '../../../components/ui/Pagination';
 import { toast } from '../../../components/ui/toast';
 import { useBoot } from '../../../hooks/useData';
 import type { Row } from '../../../types/common';
-import { AttemptHeading, AttemptInputs, changeAttempt, firstAttempt, readAttempt, type AttemptValue } from '../AttemptForm';
 import { useMe } from '../../../hooks/useSession';
 import { useViewState } from '../../../lib/viewState';
 import { Icon } from '../../../components/ui/Icon';
 import { ColorSettings, ResultColors, ResultTag } from '../sheet/ResultColors';
-import { Tag, ResultSelect, useResultCodes } from '../sheet/ResultSelect';
+import { Tag, useResultCodes } from '../sheet/ResultSelect';
 import { AssignmentTextDialog, canExtract, type ManpikTarget } from './Manpik';
 import { ResultMessageDialog } from './Messages';
 import { ProgressBar, readStore, useCallers } from './shared';
 
 const BASE = '/api/programs/callingDistribute', STORE = 'smoa.calling-distribute.v1', PER_PAGE = 10, SIZE = 200, MAX_PAGES = 10;
 
-interface Task { row: Row; task: { roundCode: string; done: boolean; result: Row | null } }
-const roundOf = ({ row, task }: Task): Row => row.rounds.find((round: Row) => String(round.code) === task.roundCode), dayAgo = (days: number) => koreaDay(new Date(), -days);
+const dayAgo = (days: number) => koreaDay(new Date(), -days);
 const assignedDay = (item: Task) => { const at = roundOf(item)?.assignedAt, date = at && new Date(at); return date && !Number.isNaN(date.getTime()) ? koreaDay(date) : ''; };
 
 const never = () => false;
-const manpikTitle = (enabled: boolean) => enabled ? '이 차수의 만픽 정보 추출' : '이 차수에 만픽 결과를 저장한 뒤 추출할 수 있습니다.';
 /** 내 콜링. 공용 계정에서 자기 이름을 고르고 배분된 건을 차례로 처리한다. */
 export default function Mine() {
   const opts = useBoot<Row>(BASE + '/options'), { districtName, members } = useCallers(BASE, opts), today: string = opts.today || koreaDay(), canRecord = opts.canRecordAttempts === true;
@@ -99,7 +96,7 @@ export default function Mine() {
       {shown.length > 0 && <div className="cd-pager"><small className="cd-pager-count">{shown.length}건 중 {start + 1}–{Math.min(start + PER_PAGE, shown.length)}</small><TablePagination page={current} pages={pages} label="내 콜링 페이지" onPage={setPage} /></div>}</>}</div></div>
     {picking && <DialogHost value={host}><MemberPicker compact anchor={picking} title="콜링자 선택" emptyLabel="" selected={me?.id ?? ''} queryKey={['calling-members', BASE]} load={members} onSelect={member => { if (!member.id) return; const next = { id: member.id, name: member.name }; setMe(next); try { localStorage.setItem(accountKey,JSON.stringify({me:next})); } catch { /* 이번 방문 */ } setPage(1); }} onClose={() => setPicking(null)} /></DialogHost>}
     {messaging && me && <ResultMessageDialog callerName={me.name} queryKey={['calling-mine-message', me.id]} onClose={() => setMessaging(false)} load={async (from, to) => { const entries = (await api.get<Row[]>(`${BASE}/result-message?${new URLSearchParams({ callerEmployeeId: me.id, from, to })}`)).map(row => ({ ...row, district: districtName(row) })); return entries.length ? callingMessage({ callerName: me.name, withResults: true, entries } as never) : ''; }} />}
-    <div ref={setHost} className="calling-sheet-module calling-sheet-notion cd-editor-host" /><DialogHost value={host}>{open && me && <TaskDialog key={open.row.id + open.task.roundCode + open.row.rowVersion} item={open} index={opened!} total={shown.length} more={shown.some((other, at) => at !== opened && !other.task.done)} {...{ me, canRecord, canPreview, resultOptions, districtName }} editing={canCorrect(open)} onManpik={setManpik} onClose={() => setOpened(null)} onSaved={next => void saved(next)} />}</DialogHost>
+    <div ref={setHost} className="calling-sheet-module calling-sheet-notion cd-editor-host" /><DialogHost value={host}>{open && me && <TaskDialog key={open.row.id + open.task.roundCode + open.row.rowVersion} item={open} personal save={saveResult(open, me.name)} more={shown.some((other, at) => at !== opened && !other.task.done)} {...{ canRecord, canPreview, resultOptions, districtName }} editing={canCorrect(open)} onClose={() => setOpened(null)} onSaved={next => void saved(next)} />}</DialogHost>
     {finished && <SummaryDialog items={shown.filter(({ task }) => task.done)} onClose={() => setFinished(false)} />}{manpik && <AssignmentTextDialog programId="callingDistribute" target={manpik} onClose={() => setManpik(null)} />}</Page></ResultColors>;
 }
 function SummaryDialog({ items, onClose }: { items: Task[]; onClose: () => void }) {
@@ -107,37 +104,16 @@ function SummaryDialog({ items, onClose }: { items: Task[]; onClose: () => void 
   return <Dialog className="panel cd-dialog" label="배분된 콜링을 모두 마쳤습니다" onClose={onClose}><h3>배분된 콜링을 모두 마쳤습니다</h3><p>완료 {items.length}건</p><ul>{[...counts].map(([result, rows]) => <li key={result}>{result} {rows.length}건</li>)}</ul><div className="cd-dialog-actions"><Button look="primary" onClick={onClose}>닫기</Button></div></Dialog>;
 }
 
-interface TaskProps { item: Task; index: number; total: number; more: boolean; me: { id: string; name: string }; canRecord: boolean; canPreview: boolean; editing: boolean; resultOptions: string[]; districtName: (row: Row) => string; onManpik: (target: ManpikTarget) => void; onClose: () => void; onSaved: (next: boolean) => void }
-function TaskDialog({ item, index, total, more, me, canRecord, canPreview, editing, resultOptions, districtName, onManpik, onClose, onSaved }: TaskProps) {
-  const { row, task } = item, existing = task.result, readOnly = !canRecord || task.done && !editing, code = task.roundCode, title = `${row.targetName} · ${code}차 결과 ${editing ? '수정' : readOnly ? '보기' : '입력'}`, [requestId] = useState(() => crypto.randomUUID()), form = useRef<HTMLFormElement>(null);
-  const [value, setValue] = useState(() => firstAttempt(existing, roundOf(item).callerName || '')), [busy, setBusy] = useState(''), [message, setMessage] = useState(''), [stale, setStale] = useState(false), disabled = readOnly || !!busy, change = (patch: Partial<AttemptValue>) => setValue(old => changeAttempt(old, patch));
-  const history = (Object.values(row.roundResults || {}) as Row[]).filter(call => call !== existing).sort((a, b) => String(b.date + b.time).localeCompare(String(a.date + a.time)));
-  async function submit(next: boolean, reset = false) {
-    if (disabled || reset && !editing) return;
-    if (!reset && !form.current!.reportValidity()) return;
-    if (reset && !window.confirm(`${row.targetName} · ${code}차 결과를 초기화할까요?\n이 통화 1건과 함께 입력한 내용이 삭제됩니다. 배분과 다른 통화 기록은 유지됩니다.`)) return;
-    const change = { id: row.id, rowVersion: row.rowVersion }, { time, result, details, notes } = readAttempt(value, existing), fields = { time, result, details, notes };
-    setBusy(reset ? '초기화 중입니다…' : '저장 중입니다…'); setMessage(''); setStale(false);
-    try {
-      if (editing) await api.post(BASE + '/results/change', { ...change, roundCode: code, callerEmployeeId: roundOf(item).callerEmployeeId, callingId: existing!.id, callingVersion: existing!.rowVersion, action: reset ? 'reset' : 'edit', ...(!reset && fields) });
-      else await api.post(BASE + '/results', { items: [{ ...change, attempts: [{ action: 'create', roundCode: code, requestId, date: koreaDay(), caller: me.name, ...fields }] }] });
-    } catch (error) {
-      setBusy('');
-      if (error instanceof ApiError && error.status === 409) { setStale(true); setMessage('그 사이 배분이나 결과가 바뀌었습니다. '); } else setMessage(errorMessage(error));
-      return;
-    }
-    markAssignmentsChanged();
-    toast(row.targetName + (reset ? ' 결과를 초기화했습니다. 배분은 유지됩니다.' : editing ? ' 결과를 수정했습니다.' : ' 결과를 저장했습니다.'), 'ok'); onSaved(next);
-  }
-  const info = ([['구역', districtName(row)], ['연락처', row.phone || (row.phoneLast4 ? '끝 ' + row.phoneLast4 : '')], ['인도자', row.introducerName], ['찾기일', row.foundDate], ['나이', row.ageText], ['거주지', row.residence], ['선호 장소',row.preferredPlace?.trim() ? <Tag text={row.preferredPlace.trim()} />:'—'], ['컨설팅 주제',row.consultTopic?.trim()? <Tag text={row.consultTopic.trim()}/> : row.topicUnavailable ? '신청 원문 확인 불가':'—'], ['비고', row.applicationRemarks], ['특이사항', row.notes], ['이전 결과', previousResult(row as never,task as never) && <ResultTag value={previousResult(row as never, task as never) as string}/>]] as [string,ReactNode][]).filter(([, text]) => text);
-  // 저장된 결과가 만픽이고 지금 고른 결과도 만픽일 때만 문자를 만든다.
-  const target: ManpikTarget = { row, round: roundOf(item), draft: readAttempt(value, existing) }, extract = isManpikResult(existing?.result) && canExtract(target);
-  return <Dialog className="panel calling-sheet-dialog calling-sheet-attempt-dialog cd-personal-attempt" label={`${row.targetName} · ${code}차 결과`} locked={!!busy} onClose={onClose}><form ref={form} aria-busy={!!busy} onSubmit={(event: FormEvent) => { event.preventDefault(); event.stopPropagation(); void submit(false); }}><AttemptHeading {...{ title, readOnly }} />
-    <div className="calling-sheet-attempt-prior"><dl className="cd-info">{info.map(([label, text]) => [<dt key={label}>{label}</dt>, <dd key={label + '-value'}>{text}</dd>])}</dl>
-      {history.length > 0 && <details className="cd-history"><summary>이전 통화 {history.length}건</summary><ul>{history.map((call, at) => { const meeting = [call.details?.meetingDate, call.details?.meetingTime].filter(Boolean).join(' '); return <li key={at}><span className="cd-history-meta"><Tag text={call.roundLabel} /><ResultTag value={call.result} />{[call.date,call.time,call.caller].filter(Boolean).join(' · ')}</span>{meeting && <div>만남 {meeting}</div>}{call.notes && <div>{call.notes}</div>}</li>; })}</ul></details>}
-      {readOnly && canRecord && <Notice>{existing?.migrated ? '이관한 결과에는 연결된 통화 기록이 없습니다.' : '이 차수에 수정할 통화 기록이 없습니다.'}</Notice>}
-      {canPreview && <Button look="small" className="cd-manpik" disabled={!extract || !!busy} title={manpikTitle(extract)} onClick={() => onManpik(target)}>만픽 추출</Button>}{editing && <Button look="small danger" disabled={!!busy} onClick={() => void submit(false, true)}>결과 초기화</Button>}</div>
-    <div role="status" tabIndex={-1}>{busy || message}{stale && <Button look="small" onClick={() => onSaved(false)}>목록 새로고침</Button>}</div>
-    <AttemptInputs personal {...{ value, disabled }} label={code + '차'} onChange={change} result={<Field label="콜링 결과"><ResultSelect options={resultOptions} label="콜링 결과" value={value.result} required={!readOnly} disabled={disabled} onChange={result => change({ result })} /></Field>} />
-    <div className="row calling-sheet-attempt-actions">{!readOnly && <button type="submit" className="btn primary" disabled={!!busy}>결과 저장</button>}{!editing && !readOnly && <Button disabled={!!busy} onClick={() => void submit(true)}>{more ? '저장 후 다음' : '저장 후 마치기'}</Button>}<Button className="cd-close" disabled={!!busy} onClick={onClose}>닫기</Button></div></form></Dialog>;
+function saveResult(item: Task, caller: string): SaveResult {
+  return ({ time, result, details, notes }, requestId, reset) => {
+    const { row, task } = item, existing = task.result, roundCode = task.roundCode;
+    const change = { id: row.id, rowVersion: row.rowVersion }, fields = { time, result, details, notes };
+    if (existing) return api.post(BASE + '/results/change', {
+      ...change, roundCode, callerEmployeeId: roundOf(item).callerEmployeeId, callingId: existing.id,
+      callingVersion: existing.rowVersion, action: reset ? 'reset' : 'edit', ...(!reset && fields)
+    });
+    return api.post(BASE + '/results', { items: [{ ...change, attempts: [
+      { action: 'create', roundCode, requestId, date: koreaDay(), caller, ...fields }
+    ] }] });
+  };
 }

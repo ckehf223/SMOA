@@ -10,10 +10,35 @@ import { AttemptHeading, AttemptInputs, changeAttempt, firstAttempt, readAttempt
 import { stamp, useSheet } from './context';
 import { PlainResultSelect, ResultSelect } from './ResultSelect';
 import { useRow } from './store';
+import { TaskDialog, type SaveResult } from '../distribute/TaskDialog';
 
-export interface AttemptTarget { row: Row; code: string; anchor: HTMLElement; manualSave?: (attempt: Row) => Promise<unknown> }
+export interface AssignmentActions { more: boolean; refresh: (next: boolean) => void }
+export interface AttemptTarget { row: Row; code: string; anchor: HTMLElement; assignment?: AssignmentActions }
+
+/** 배분 관리에서는 조회한 차수의 결과만 저장하며 시트의 자동저장 초안과 섞지 않는다. */
+export function AttemptDialog({ target, onClose }: { target: AttemptTarget; onClose: () => void }) {
+  const { store, base, opts, districtName, results } = useSheet();
+  const { row, code, assignment } = target;
+  if (!assignment) return <SheetAttemptDialog target={target} onClose={onClose} />;
+  const existing: Row | null = row.roundResults?.[code] ?? null;
+  const save: SaveResult = (fields, requestId, reset) => {
+    const attempt = reset ? { action: 'reset', roundCode: code, revision: row.roundRevisions?.[code] }
+      : { action: existing ? 'edit' : 'create', roundCode: code, ...fields,
+        ...(existing ? { callingId: existing.id, callingVersion: existing.rowVersion } : { requestId }) };
+    return api.post(base + '/items/with-results', { items: [{ id: row.id, rowVersion: row.rowVersion, attempts: [attempt] }] });
+  };
+  return <TaskDialog item={{ row, task: { roundCode: code, done: !!existing, result: existing } }}
+    more={assignment.more} canRecord={opts.canRecordAttempts} canPreview={opts.canRecordAttempts || opts.canExport}
+    editing={!!existing} resultOptions={results} {...{ districtName, save, onClose }}
+    onSaved={next => {
+      onClose();
+      void store.load('saved');
+      assignment.refresh(next && assignment.more);
+    }} />;
+}
+
 /** 결과 입력 창. 차수는 누른 위치로 고정한다. 결과 저장을 누르면 이 대상자의 담당과 결과를 함께 저장한다. */
-export function AttemptDialog({ target: { row, code, manualSave }, onClose }: { target: AttemptTarget; onClose: () => void }) {
+function SheetAttemptDialog({ target: { row, code }, onClose }: { target: AttemptTarget; onClose: () => void }) {
   const { store, notion, narrow, rounds, openHistory } = useSheet(), label = rounds.find(round => round.code === code)?.label || code;
   const [start] = useState(() => {
     const stored: Row | undefined = row.roundResults?.[code], pending = store.draft(row)?.attempts.get(code), previous = pending ? pending.action === 'reset' ? null : pending : stored, fields = firstAttempt(previous, store.callerName(row, code));
@@ -29,10 +54,10 @@ export function AttemptDialog({ target: { row, code, manualSave }, onClose }: { 
     const attempt: Row = reset ? { action: 'reset', roundCode: code, revision: row.roundRevisions?.[code] }
       : { action: stored ? 'edit' : 'create', roundCode: code, ...readAttempt(value, previous), ...(stored ? { callingId: stored.id, callingVersion: stored.rowVersion } : { requestId: start.requestId }) };
     // 응답을 받지 못한 등록은 보관해 둔 같은 요청 번호와 내용으로만 다시 보낸다.
-    if (!manualSave && store.problem(row)?.kind !== 'uncertain' && !store.setAttempt(row, code, attempt)) return;
+    if (store.problem(row)?.kind !== 'uncertain' && !store.setAttempt(row, code, attempt)) return;
     setBusy(reset ? 'reset' : 'save'); setMessage(reset ? '이 차수의 결과를 초기화하고 있습니다.' : '콜링 결과를 저장하고 있습니다.');
     let saved = false, reason = '저장하지 못했습니다. 입력 내용은 유지됩니다. 다시 저장해 주세요.';
-    try { if (manualSave) { await manualSave(attempt); saved = true; } else saved = await store.persist(row); } catch (error) { reason = errorMessage(error); }
+    try { saved = await store.persist(row); } catch (error) { reason = errorMessage(error); }
     setBusy('');
     if (saved) return onClose();
     const failed = store.problem(row), kind = failed?.kind;

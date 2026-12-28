@@ -25,7 +25,7 @@ import { calendarPeriod, todayInSeoul } from '../../../lib/dates';
 import { useListPage } from '../../../hooks/useListPage';
 import { useViewState } from '../../../lib/viewState';
 import type { Row } from '../../../types/common';
-import { AttemptDialog, History, HistoryButton, HistoryDialog, ResultCell, type AttemptTarget } from './Attempts';
+import { AttemptDialog, History, HistoryButton, HistoryDialog, ResultCell, type AssignmentActions, type AttemptTarget } from './Attempts';
 import { roundHeading, SheetCtx, statuses, statusLabel, useSheet, type SheetContext } from './context';
 import { DetailDialog, NewDialog, NotionDetails } from './Details';
 import { notionFields, NotionField, PhoneCell, RoundCell, SheetInput } from './Fields';
@@ -49,7 +49,7 @@ const writeLocal = (key: string, value: string) => { try { localStorage.setItem(
 const putApi = { get: api.get, put: (url: string, body: unknown) => api.write('PUT', url, body) };
 
 export interface Worksheet { query: Row; total: number; items: Row[]; pendingTotal?: number }
-export interface SheetHandle { refresh: () => Promise<boolean>; finishEdits: () => Promise<boolean>; reload: () => Promise<boolean>; openResult: (row: Row, code: string, anchor: HTMLElement, onSaved?: () => void) => Promise<void> }
+export interface SheetHandle { refresh: () => Promise<boolean>; finishEdits: () => Promise<boolean>; reload: () => Promise<boolean>; openResult: (row: Row, code: string, anchor: HTMLElement, assignment: AssignmentActions) => Promise<void> }
 export interface Selection { has: (id: string) => boolean; set: (rows: Row[], checked: boolean) => void }
 interface Props { pendingView?: boolean; onPendingChange?: (changes: unknown[], name?: string) => Promise<void>; notion?: boolean; allowCreate?: boolean; allowExport?: boolean; selection?: Selection; onWorksheet?: (sheet: Worksheet) => void; onRoundsSaved?: () => void; ref?: Ref<SheetHandle> }
 
@@ -143,17 +143,17 @@ function SheetView({ pendingView, onPendingChange, notion = false, opts: source,
     if (narrow && anchor.closest('.calling-sheet-grid tbody > tr')) setExpanded(open => { const next = new Set(open); if (!next.delete(row.id)) next.add(row.id); return next; });
     else setHistory({ row, anchor, code });
   }, [narrow]);
-  const openAttempt = useCallback(async (row: Row, code: string, anchor: HTMLElement, manualSave?: AttemptTarget['manualSave']) => {
+  const openAttempt = useCallback(async (row: Row, code: string, anchor: HTMLElement, assignment?: AttemptTarget['assignment']) => {
     if (!opts.canRecordAttempts || row.deleted) return openHistory(row, anchor, code);
-    if (store.autosave || manualSave) {
+    if (store.autosave || assignment) {
       if (checking.current === row.id) return;
       checking.current = row.id;
-      const ready = await store.beforeResult(row, !!manualSave);
+      const ready = await store.beforeResult(row, !!assignment);
       checking.current = null;
       if (!ready || !anchor.isConnected) return;
     }
     if (!store.callerName(row, code).trim()) return toast('이 차수의 담당자를 먼저 선택해 주세요.', 'warn');
-    setAttempt({ row, code, anchor, manualSave });
+    setAttempt({ row, code, anchor, assignment });
   }, [openHistory, opts, store]);
   const deleting = useRef(new Set<string>()), remove = useCallback(async (row: Row): Promise<boolean> => {
     if (deleting.current.has(row.id) || notion && !await store.finishEdits()) return false;
@@ -176,14 +176,9 @@ function SheetView({ pendingView, onPendingChange, notion = false, opts: source,
     return store.load();
   }
   const refreshButton = !selection && <Button className="calling-sheet-refresh" icon="refresh" look="small" disabled={store.loading || store.saving} onClick={() => void refresh()}>새로고침</Button>;
-  const openResult: SheetHandle['openResult'] = async (row, code, anchor, onSaved) => {
+  const openResult: SheetHandle['openResult'] = async (row, code, anchor, assignment) => {
     if (!await store.finishEdits()) return;
-    await openAttempt({ ...row }, code, anchor, async value => {
-      await api.post(base + '/items/with-results', { items: [{ id: row.id, rowVersion: row.rowVersion, attempts: [value] }] });
-      markAssignmentsChanged();
-      onSaved?.();
-      return store.load('saved');
-    });
+    await openAttempt({ ...row }, code, anchor, assignment);
   };
   useImperativeHandle(ref, () => ({ refresh, finishEdits: () => store.finishEdits(), reload: () => store.load('saved'), openResult }));
 
@@ -252,7 +247,7 @@ function SheetView({ pendingView, onPendingChange, notion = false, opts: source,
     {!pending && !narrow && exportControl && <PageActions>{exportControl}</PageActions>}
     {pending ? null : notion ? toolbar : <><nav className="panel calling-sheet-views" aria-label="콜링시트 보기"><div className="calling-sheet-view-group"><div className="calling-sheet-view-tabs" role="group" aria-label="빠른 조회"><Button look="small" aria-pressed={query.viewKey === 'all'} onClick={() => query.activate('all')}>전체 콜링</Button><Button look="small" aria-pressed={query.viewKey === 'mine'} onClick={event => query.draft.member ? query.activate('mine') : setPicker(event.currentTarget)}>내 콜링</Button></div></div>{refreshButton}</nav><PlainFilters {...{ query, canDelete, weekStart }} onMember={setPicker} /></>}
     <div id={program + '-sheet-panel'} role={notion ? 'tabpanel' : undefined} aria-label={notion ? '콜링시트 보기 결과' : undefined} aria-busy={store.loading}>{needsMember ? <Notice>콜링자를 선택하면 해당 콜링 내역을 조회합니다.</Notice> : <>{store.error ? <>{store.savedButStale && <Notice kind="warn">저장은 완료되었습니다. 최신 목록을 다시 조회한 뒤 계속 기록해 주세요.</Notice>}<LoadError error={store.error} previous={!!sheet} retry={() => void store.load()} /></> : null}{pending ? <PendingAssignments rows={store.current && sheet?.pendingView ? rows : []} total={store.current && sheet?.pendingView ? sheet.total : 0} {...{ page, pages, setPage }} search={pendingSearch} onSearch={setPendingSearch}
-          caller={pendingCaller} onCaller={setPendingCaller} onChange={onPendingChange} onResult={(row, code, anchor) => void openResult(row, code, anchor, onRoundsSaved)} />
+          caller={pendingCaller} onCaller={setPendingCaller} onChange={onPendingChange} onResult={openResult} onSaved={onRoundsSaved} />
         : sheet && !sheet.pendingView ? results_ : !store.error && <Notice>콜링시트를 조회하고 있습니다.</Notice>}</>}</div>
     {!notion && store.drafts.size > 0 && <div className="calling-sheet-mobile-savebar"><small role="status">{store.saving ? '변경 내용을 저장하고 있습니다.' : `${store.drafts.size}명 미저장`}</small>{saveButton('변경 저장')}</div>}
     {workRow && <Workspace rows={rows} id={workRow.id} anchor={work!.anchor} query={applied} onMove={row => setWork({ ...work!, id: row.id })} onClose={() => setWork(null)} onRemove={canDelete ? remove : undefined} />}

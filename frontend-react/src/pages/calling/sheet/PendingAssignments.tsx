@@ -5,7 +5,9 @@ import { MemberPicker, type MemberOption } from '../../../components/ui/MemberPi
 import { TablePagination } from '../../../components/ui/Pagination';
 import { toast } from '../../../components/ui/toast';
 import type { Row } from '../../../types/common';
-import { useSheet } from './context';
+import { displayPhone, useSheet } from './context';
+import type { SheetHandle } from './Sheet';
+import { useAssignmentResult } from '../distribute/useAssignmentResult';
 import './pending.css';
 
 interface Props {
@@ -13,11 +15,11 @@ interface Props {
   search: string; onSearch: (value: string) => void;
   caller: string; onCaller: (key: string) => void;
   onChange?: (changes: unknown[], name?: string) => Promise<void>;
-  onResult: (row: Row, code: string, anchor: HTMLElement) => void;
+  onResult: SheetHandle['openResult']; onSaved?: () => void;
 }
 interface Entry { row: Row; round: Row }
 
-export function PendingAssignments({ rows, total, page, pages, setPage, search, onSearch, caller, onCaller, onChange, onResult }: Props) {
+export function PendingAssignments({ rows, total, page, pages, setPage, search, onSearch, caller, onCaller, onChange, onResult, onSaved }: Props) {
   const { opts, store, base, members, districtName, openHistory, openDetails } = useSheet();
   const [draft, setDraft] = useState(search), [choosing, setChoosing] = useState(false);
   const [picked, setPicked] = useState<ReadonlyMap<string, Entry>>(new Map());
@@ -29,6 +31,11 @@ export function PendingAssignments({ rows, total, page, pages, setPage, search, 
   });
   const selected = entries.filter(({ row }) => picked.has(row.id)).length;
   const busy = store.loading || store.saving, writable = !!onChange && store.fresh && !store.error;
+  const result = useAssignmentResult({
+    openResult: onResult, refresh: () => onSaved?.(), pending: entries, total, version: data, busy,
+    disabled: !opts.canRecordAttempts || !!store.error || !store.fresh || !store.current || !data ||
+      !!caller && !callers.some(person => person.key === caller),
+  });
   useEffect(() => {
     if (all.current) all.current.indeterminate = selected > 0 && selected < entries.length;
   });
@@ -65,7 +72,7 @@ export function PendingAssignments({ rows, total, page, pages, setPage, search, 
     await store.changePending(() => onChange(changes, member?.name));
   }
 
-  return <section className="panel pending-calls" aria-label="배분 후 미진행 목록" aria-busy={busy}>
+  return <section ref={result.root} className="panel pending-calls" aria-label="배분 후 미진행 목록" aria-busy={busy}>
     <header>
       <div><h3>콜링자별 미진행</h3>
         <small className="muted">배분일 전체 · 현재 차수에 결과가 없는 건</small></div>
@@ -89,18 +96,19 @@ export function PendingAssignments({ rows, total, page, pages, setPage, search, 
         <small className="muted">조회 {total.toLocaleString('ko-KR')}건</small>
       </div>
       <ul className="pending-call-list">{entries.map(({ row, round }) => {
-        const code = String(round.code), checked = picked.has(row.id);
+        const code = String(round.code), checked = picked.has(row.id), phone = displayPhone(row);
         return <li key={row.id} className={checked ? 'is-picked' : ''}>
           <div className="pending-identity">
             {writable && <label><input type="checkbox" aria-label={`${row.targetName} ${code}차 선택`} checked={checked}
               onChange={event => toggle([{ row, round }], event.target.checked)} /></label>}
             <div className="pending-target"><button type="button" onClick={e => openDetails(row, e.currentTarget)}>{row.targetName || '이름 없음'}</button>
+              {phone && <small className="pending-phone">{phone}</small>}
               <small className="muted">{[districtName(row), row.introducerName && '인도자 ' + row.introducerName].filter(Boolean).join(' · ')}</small></div>
           </div>
           <div className="pending-caller"><b>{code}차</b><strong>{round.callerName || '담당자 미표시'}</strong></div>
           <span className="pending-date muted">배분일 {round.assignedAt ? koreaDay(new Date(round.assignedAt)) : '미상'}</span>
           <div className="pending-actions"><Button look="small" onClick={e => openHistory(row, e.currentTarget, code)}>이력</Button>
-            {opts.canRecordAttempts && round.callerName && <Button look="small primary" onClick={e => onResult(row, code, e.currentTarget)}>결과 입력</Button>}</div>
+            {opts.canRecordAttempts && round.callerName && <Button look="small primary" aria-haspopup="dialog" onClick={e => void result.open(row, code, e.currentTarget)}>결과 입력</Button>}</div>
         </li>;
       })}</ul>
     </>}

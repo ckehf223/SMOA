@@ -16,13 +16,13 @@ async function run(browser, width, height) {
   const first = { ...sample.rounds[1], assignedAt:'2025-01-01T15:00:00Z' };
   const afterOne = { roundResults:{ 1:{ id:'5', roundCode:'1', result:'부재', caller:'가상콜러' } }, roundRevisions:{ 1:'r1' }, callResult:'부재' };
   const rows = [
-    { ...sample, id:'1', targetName:'가상과거', rounds:[first], callStatus:'1차', roundRevisions:{} },
+    { ...sample, id:'1', targetName:'가상과거', phone:'010-0000-0000', rounds:[first], callStatus:'1차', roundRevisions:{} },
     { ...sample, ...afterOne, id:'2', targetName:'가상재시도', rounds:[first,{...first,code:'2',label:'2차',callerName:'가상담당',callerEmployeeId:'2',assignedAt:'2026-12-20T01:00:00Z'}], callStatus:'2차' },
     { ...sample, ...afterOne, id:'3', targetName:'가상완료', rounds:[first], callStatus:'1차' },
     { ...sample, id:'4', targetName:'가상신규', rounds:[], roundRevisions:{} },
   ];
   rows.push({ ...rows[0], id:'5',targetName:'가상추가',rounds:[{...first}] });
-  const changes = [];
+  const changes = [], results = [];
   let last, writable = true;
   const pendingFor = row => {
     const round = row.rounds.at(-1);
@@ -30,6 +30,20 @@ async function run(browser, width, height) {
   };
   await page.route('**/*', async route => {
     const req = route.request(), url = new URL(req.url()), p = url.pathname, args = url.searchParams;
+    if (url.origin === origin && p === '/api/programs/callingAssign/items/with-results' && req.method() === 'POST' && writable) {
+      assert.equal(req.headers()['x-csrf-token'], 'fixture');
+      const { items } = req.postDataJSON();
+      assert.equal(items.length, 1);
+      const [item] = items, [attempt] = item.attempts, row = rows[1];
+      assert.deepEqual([item.id, item.rowVersion, attempt.action, attempt.roundCode, attempt.caller, attempt.result],
+        [row.id, row.rowVersion, 'create', '2', '가상담당', '거절']);
+      assert.match(attempt.requestId, /^[0-9a-f-]{36}$/i);
+      results.push(attempt.requestId);
+      if (results.length === 1) return route.fulfill({status:503,json:{message:'가상 저장 실패'}});
+      row.roundResults = { ...row.roundResults, 2: { ...attempt, id: '11', rowVersion: '1' } };
+      row.rowVersion++;
+      return route.fulfill({json:{saved:1}});
+    }
     if (url.origin === origin && p === '/api/programs/callingAssign/assignments' && req.method() === 'POST' && writable) {
       assert.equal(req.headers()['x-csrf-token'],'fixture');
       const {items} = req.postDataJSON();
@@ -54,7 +68,7 @@ async function run(browser, width, height) {
     if (url.origin !== origin || req.method() !== 'GET') { errors.push(p); return route.abort(); }
     if (p === '/api/auth/me') return route.fulfill({ json:me });
     if (p === '/api/auth/csrf') return route.fulfill({ json:{ headerName:'X-CSRF-TOKEN',token:'fixture' } });
-    if (p.endsWith('/callingAssign/options')) return route.fulfill({json:{...respond(p,args,{}),canWrite:writable}});
+    if (p.endsWith('/callingAssign/options')) return route.fulfill({json:{...respond(p,args,{}),canWrite:writable,canRecordAttempts:writable}});
     if (p.endsWith('/callingAssign/members')) return route.fulfill({json:[{id:'3',name:'가상새담당',regionCode:'R1',districtCode:'D1'}]});
     if (p.endsWith('/assignments/defaults')) return route.fulfill({ json:{configured:true,members:[]} });
     if (/\/items\/\d+\/worksheet$/.test(p)) return route.fulfill({json:{item:rows[Number(p.split('/').at(-2))-1]}});
@@ -109,6 +123,13 @@ async function run(browser, width, height) {
   assert.equal(last.get('pending'),'only');
   assert.match(await list.first().innerText(),/가상과거[\s\S]*1차[\s\S]*가상콜러[\s\S]*2025-01-02/);
   assert.match(await list.nth(1).innerText(),/2차[\s\S]*가상담당/);
+  assert.equal(await list.first().locator('.pending-phone').innerText(), rows[0].phone);
+  assert.match(await list.nth(1).locator('.pending-phone').innerText(), /끝 0000/);
+  assert.ok(await list.first().locator('.pending-phone').evaluate(el => {
+    const name = el.previousElementSibling;
+    return el.getBoundingClientRect().top >= name.getBoundingClientRect().bottom &&
+      parseFloat(getComputedStyle(el).fontSize) < parseFloat(getComputedStyle(name).fontSize);
+  }), '연락처가 이름 아래 작은 글씨로 표시됨');
   assert.equal(await page.locator('.calling-sheet-pick:visible').count(),0);
   await person(/가상콜러\s*2건/).waitFor();
   await person(/가상담당\s*1건/).waitFor();
@@ -120,7 +141,10 @@ async function run(browser, width, height) {
   await click(button('초기화'));
   await list.nth(1).waitFor();
   await click(button('결과 입력').first());
-  await page.locator('.calling-sheet-attempt-dialog').waitFor();
+  const dialog = page.locator('dialog.cd-personal-attempt[open]');
+  await dialog.waitFor();
+  assert.ok((await dialog.locator('.cd-info').innerText()).includes(rows[0].phone));
+  await screen('pending-result');
   await page.keyboard.press('Escape');
   await page.locator('dialog[open]').waitFor({state:'hidden'});
   const check = name => page.getByRole('checkbox',{name,exact:true});
@@ -155,6 +179,27 @@ async function run(browser, width, height) {
   await person(/전체\s*1건/).waitFor();
   await check('가상재시도 2차 선택').waitFor();
   assert.deepEqual(changes[1].map(x=>[x.id,x.remove]),[['1',true],['5',true]]);
+  rows.push({ ...sample, id:'6', targetName:'가상다음', phoneLast4:'', rounds:[first], roundRevisions:{} });
+  await click(person(/전체\s*1건/));
+  await list.nth(1).waitFor();
+  assert.equal(await list.nth(1).locator('.pending-phone').count(),0);
+  await click(list.first().getByRole('button',{name:'결과 입력'}));
+  await dialog.getByText('이전 통화 1건').waitFor();
+  assert.match(await dialog.locator('.cd-info').innerText(), /끝 0000[\s\S]*이전 결과[\s\S]*부재/);
+  await click(dialog.getByRole('combobox',{name:/콜링 결과/}));
+  await click(page.getByRole('option',{name:'거절',exact:true}));
+  await dialog.locator('textarea').fill('가상 메모');
+  await click(button('저장 후 다음'));
+  await dialog.locator('[role=status]').filter({hasText:/실패|오류|다시|잠시/}).waitFor();
+  assert.equal(await dialog.locator('textarea').inputValue(), '가상 메모');
+  await click(button('저장 후 다음'));
+  await dialog.locator('h3').filter({hasText:'가상다음'}).waitFor();
+  assert.equal(await dialog.locator('textarea').inputValue(), '');
+  assert.equal(results.length,2);
+  assert.equal(results[0],results[1]);
+  await click(dialog.getByRole('button',{name:'닫기'}));
+  await person(/전체\s*1건/).waitFor();
+  assert.equal(await list.filter({hasText:'가상재시도'}).count(),0);
   await click(button('배분하기'));
   await tab('1차콜링').waitFor();
   await page.locator('.calling-sheet-module [id$="-sheet-panel"][aria-busy=false]').waitFor();
@@ -180,6 +225,7 @@ async function run(browser, width, height) {
   await click(pending);
   await list.first().waitFor();
   assert.equal(await page.locator('.pending-calls input[type=checkbox]').count(),0);
+  assert.equal(await button('결과 입력').count(),0);
   assert.deepEqual(errors,[]);
   console.log(width,height,'콜링자별 전체 집계, 필터, 선택 해제, 일괄 재배분·취소, 페이지 간 선택, 읽기 권한, 시트 복원 통과');
   await page.close();

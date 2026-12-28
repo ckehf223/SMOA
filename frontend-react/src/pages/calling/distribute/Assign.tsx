@@ -24,12 +24,13 @@ interface Load { name: string; count: number; pending: Row[]; done: Row[]; emplo
 export interface AssignContext { opts: Row; today: string; canAssign: boolean; districtName: (row: Row) => string; members: (q: string) => Promise<MemberOption[]>; saveRounds: (changes: unknown[]) => Promise<number> }
 
 /** 기간 안의 배분을 모두 읽는다. 페이지를 넘기는 동안 바뀌면 다시 조회하게 한다. */
-export async function loadEntries(from: string, to: string): Promise<Row[]> {
+type AssignmentEntry = Row & { row: Row; round: Row };
+export async function loadEntries(from: string, to: string): Promise<AssignmentEntry[]> {
   const rows = new Map<string, Row>();
   for (let page = 1; ; page++) {
     const data = await api.get<Row>(`${BASE}/assignments?${new URLSearchParams({ assignedFrom: from, assignedTo: to, page: String(page) })}`), before = rows.size;
     for (const row of data.items) rows.set(row.id, row);
-    if (rows.size >= data.total) return assignmentEntries([...rows.values()] as never, from as never, to as never) as Row[];
+    if (rows.size >= data.total) return assignmentEntries([...rows.values()] as never, from as never, to as never) as AssignmentEntry[];
     if (before === rows.size) throw new Error('조회 중 배분 내역이 바뀌었습니다. 다시 조회하세요.');
   }
 }
@@ -116,7 +117,7 @@ export default function Assign() {
       <span className="ca-actions">{canAssign && <Button look="small" onClick={() => void defaults('save', team)}>기본 명단 저장</Button>}<Button look="small" onClick={() => void defaults('load')}>기본 명단 불러오기</Button><Button look="small" onClick={() => setProgress(true)}>진행 현황</Button><Button look="primary" disabled={!ready} onClick={() => void openAssign()}>{picked.size ? `선택한 ${picked.size}건 배분` : '표에서 대상을 체크하세요'}</Button></span></div>
       <div className="ca-team">{team.map(person => { const info = status?.get(person.id); return <span key={person.id} className="ca-person"><span className="cd-avatar" aria-hidden="true">{person.name.slice(0, 1)}</span><strong>{person.name}</strong><small title="오늘 배분된 건수">{info ? info.count + '건' : '–'}</small><button type="button" className="ca-remove" aria-label={person.name + ' 빼기'} onClick={() => setTeam(team.filter(({ id }) => id !== person.id))}>×</button></span>; })}<Button look="small" onClick={event => setAdding(event.currentTarget)}>+ 콜링자</Button></div>
       {!canAssign && <Notice kind="warn">이 계정은 콜링 배분 관리 쓰기 권한이 없어 조회만 할 수 있습니다.</Notice>}</section>}
-    <section className="ca-history panel" aria-label="배분 내역" hidden={!showHistory}>{visited && <AssignmentHistory {...context} active={showHistory} busy={historyBusy} openResult={(row, code, anchor, saved) => sheet.current!.openResult(row, code, anchor, saved)} onChanged={() => { clearPicked(); dirtySheet.current = true; }} />}</section>
+    <section className="ca-history panel" aria-label="배분 내역" hidden={!showHistory}>{visited && <AssignmentHistory {...context} active={showHistory} busy={historyBusy} openResult={(row, code, anchor, actions) => sheet.current!.openResult(row, code, anchor, actions)} onChanged={() => { clearPicked(); dirtySheet.current = true; }} />}</section>
     <div className={'ca-sheet' + (showHistory ? ' ca-history-open' : '')}><NotionSheet ref={sheet} pendingView={pendingView} onPendingChange={canAssign ? changePending : undefined} allowCreate={false} allowExport={false} onRoundsSaved={refreshStatus} onWorksheet={onWorksheet} selection={{ has: id => picked.has(id), set: (rows, checked) => setPicked(old => { const next = new Map(old); for (const row of rows) if (checked && !pendingRound(row)) next.set(row.id, row); else next.delete(row.id); return next; }) }} /></div>
     <div className="ca-selection" role="region" aria-label="선택한 대상" hidden={showHistory || pendingView || !picked.size}><span className="ca-selection-count"><strong>{picked.size}명</strong> 선택됨</span><button type="button" className="ca-selection-action" disabled={!ready} onClick={() => void openAssign()}>배분 미리보기</button><button type="button" className="ca-selection-clear" onClick={clearPicked}>선택 해제</button></div>
     {adding && <DialogHost value={adding.closest('.program-page')?.querySelector<HTMLElement>('.calling-sheet-notion') ?? null}><MemberPicker compact anchor={adding} title="오늘 참여하는 콜링자 추가" emptyLabel="" queryKey={['calling-members', BASE]} load={members} onClose={() => setAdding(null)} onSelect={({ id, name }) => { if (id && !team.some(person => person.id === id)) setTeam([...team, { id, name }]); }} /></DialogHost>}
