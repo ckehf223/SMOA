@@ -21,6 +21,7 @@ import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
+import com.smoa.account.AccountAdminService;
 import com.smoa.account.UnitOfWork;
 import com.smoa.audit.AuditStamp;
 import com.smoa.common.ApiException;
@@ -42,8 +43,9 @@ public class ApplicationViewerAccess {
     private static final String KEY = ApplicationViewerAccess.class.getName() + ".personal";
     private static final Duration IDLE = Duration.ofMinutes(30), MAX_AGE = Duration.ofHours(8);
     private static final UUID NEW_ACCOUNT = new UUID(0, 0);
+    private static final String VIEWER_REGION = "L3";
 
-    public record Setting(boolean enabled, boolean configured) {}
+    public record Setting(boolean enabled) {}
     public record Member(String employeeId, String name, String username, String district, String group, boolean changed) {
         @Override public String toString() { return "ViewerMember[redacted]"; }
     }
@@ -53,7 +55,7 @@ public class ApplicationViewerAccess {
     private record Ticket(UUID global, long employeeId, UUID revision, boolean pending, Instant issuedAt, Instant lastRead, UUID key) {
         @Override public String toString() { return "ViewerTicket[redacted]"; }
     }
-    private record Policy(boolean enabled, UUID revision, String initialHash) {
+    private record Policy(boolean enabled, UUID revision) {
         @Override public String toString() { return "ViewerPolicy[redacted]"; }
     }
     private record Credential(UUID revision, String hash) {
@@ -67,6 +69,7 @@ public class ApplicationViewerAccess {
     private final UnitOfWork tx;
     private final String library;
     private final PasswordEncoder encoder;
+    private final String initialHash;
     private final ContactVault vault;
     private final Clock clock;
     private final LoginAttemptLimiter attempts, contactReads;
@@ -75,16 +78,18 @@ public class ApplicationViewerAccess {
     @Autowired
     public ApplicationViewerAccess(SystemSettingsMapper settings, LibraryContext library, YeobeakIntakeMapper roster,
             ContactVault vault, SmoaProperties props, UnitOfWork tx) {
-        this(settings, library, roster, vault, props, tx, Clock.systemUTC(), Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8());
+        this(settings, library, roster, vault, props, tx, Clock.systemUTC(),
+                Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8(), AccountAdminService.INITIAL_PASSWORD);
     }
 
     ApplicationViewerAccess(SystemSettingsMapper settings, LibraryContext library, YeobeakIntakeMapper roster,
-            ContactVault vault, SmoaProperties props, UnitOfWork tx, Clock clock, PasswordEncoder encoder) {
+            ContactVault vault, SmoaProperties props, UnitOfWork tx, Clock clock, PasswordEncoder encoder, String initialPassword) {
         this.settings = settings;
         this.library = library.id();
         this.roster = roster;
         this.tx = tx;
         this.encoder = encoder;
+        this.initialHash = encoder.encode(initialPassword);
         this.vault = vault;
         this.clock = clock;
         var policy = props.security();
@@ -98,11 +103,12 @@ public class ApplicationViewerAccess {
 
     // V1 공용 비밀번호는 읽지 않는다. 개인 비밀번호와 공유 설정은 서로 다른 문맥으로 봉인한다.
     private Policy policy(String raw) {
-        if (raw == null) return new Policy(false, NEW_ACCOUNT, null);
+        if (raw == null) return new Policy(false, NEW_ACCOUNT);
         try {
             String[] parts = vault.openText(raw, aad()).split(":", 3);
-            if (parts.length == 3 && ("on".equals(parts[0]) || "off".equals(parts[0])) && !parts[2].isBlank()) {
-                return new Policy("on".equals(parts[0]), UUID.fromString(parts[1]), parts[2]);
+            // 이전 V2 설정의 세 번째 필드(관리자가 설정한 초기 비밀번호 해시)는 사용하지 않는다.
+            if (parts.length >= 2 && ("on".equals(parts[0]) || "off".equals(parts[0]))) {
+                return new Policy("on".equals(parts[0]), UUID.fromString(parts[1]));
             }
         } catch (ContactCryptoException | IllegalArgumentException ignored) { }
         throw unavailable();
@@ -132,28 +138,23 @@ public class ApplicationViewerAccess {
         return new Credential(revision, hash);
     }
 
-    public Setting setting() {
-        var policy = current();
-        return new Setting(policy.enabled(), policy.initialHash() != null);
-    }
+    public Setting setting() { return new Setting(current().enabled()); }
 
-    public Setting configure(Boolean enabled, String password) {
-        if (enabled == null || (password != null && (!enabled || !valid(password)))) throw invalidPassword();
-        String hash = password == null ? null : encoder.encode(password);
+    public Setting configure(boolean enabled) {
         return tx.execute(() -> {
             var old = policy(settings.lockViewerSetting(library));
-            String initial = hash == null ? old.initialHash() : hash;
-            if (initial == null) throw invalidPassword();
-            String sealed = vault.sealText((enabled ? "on:" : "off:") + UUID.randomUUID() + ":" + initial, aad());
-            if (settings.saveViewerSetting(library, sealed, AuditStamp.current()) < 1) throw unavailable();
-            return new Setting(enabled, true);
+            if (old.enabled() != enabled) {
+                String sealed = vault.sealText((enabled ? "on:" : "off:") + UUID.randomUUID(), aad());
+                if (settings.saveViewerSetting(library, sealed, AuditStamp.current()) < 1) throw unavailable();
+            }
+            return new Setting(enabled);
         });
     }
 
     // 로그인에는 추천인 매칭의 영문 접미사 생략 규칙을 적용하지 않는다.
     private List<Member> roster() {
         String today = LocalDate.ofInstant(clock.instant(), ZoneId.of("Asia/Seoul")).format(DateTimeFormatter.BASIC_ISO_DATE);
-        var rows = roster.members(today).stream().filter(row -> "Y".equals(row.get("assignable"))
+        var rows = roster.viewerMembers(today, VIEWER_REGION).stream().filter(row -> VIEWER_REGION.equals(row.get("regionCode"))
                 && row.get("memberId") instanceof Number id && id.longValue() > 0
                 && !MemberNames.key(text(row, "name")).isEmpty()).toList();
         var names = new HashMap<String, Integer>();
@@ -183,7 +184,7 @@ public class ApplicationViewerAccess {
 
     public void reset(long id) {
         tx.run(() -> {
-            if (settings.lockViewerSetting(library) == null) throw invalidPassword();
+            settings.lockViewerSetting(library);
             if (member(id) == null) throw ApiException.notFound("현재 명부에서 인도자를 확인할 수 없습니다.");
             save(id, "");
         });
@@ -214,7 +215,7 @@ public class ApplicationViewerAccess {
                 var matches = roster().stream().filter(m -> MemberNames.key(m.username()).equals(key)).toList();
                 Member member = matches.size() == 1 ? matches.getFirst() : null;
                 var personal = member == null ? null : credential(Long.parseLong(member.employeeId()));
-                String hash = personal == null || personal.initial() ? policy.initialHash() : personal.hash();
+                String hash = personal == null || personal.initial() ? initialHash : personal.hash();
                 if (encoder.matches(password, hash) && member != null) {
                     attempts.recordSuccess(ip, key);
                     return install(request, policy, member, personal);
@@ -250,7 +251,7 @@ public class ApplicationViewerAccess {
                 attempts.recordFailure(ip, key);
                 throw ApiException.badRequest("VIEWER_CURRENT_PASSWORD", "현재 비밀번호가 올바르지 않습니다.");
             }
-            if (password.equals(oldPassword) || encoder.matches(password, policy.initialHash())) {
+            if (password.equals(oldPassword) || encoder.matches(password, initialHash)) {
                 throw ApiException.badRequest("VIEWER_REUSE", "초기 비밀번호 및 현재 비밀번호와 다른 비밀번호를 입력해 주세요.");
             }
             String hash = encoder.encode(password);

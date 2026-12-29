@@ -3,10 +3,12 @@ package com.smoa.intake.persistence;
 import java.util.Map;
 
 import org.apache.ibatis.annotations.Mapper;
+import org.apache.ibatis.annotations.Param;
 
 @Mapper
 public interface YeobeakIntakeMapper {
     java.util.List<Map<String,Object>> members(String date);
+    java.util.List<Map<String,Object>> viewerMembers(@Param("date") String date, @Param("regionCode") String regionCode);
     String findApplication(String applicationId);
 
     String findArchivedApplication(String applicationId);

@@ -54,7 +54,7 @@ class ApplicationViewerApiTest extends ApiTestBase {
         @Bean ApplicationViewerAccess viewerAccess(SystemSettingsMapper mapper, SmoaProperties props,
                 ContactVault vault, Clock viewerClock, YeobeakIntakeMapper roster, UnitOfWork tx) {
             return new ApplicationViewerAccess(mapper, new LibraryContext(props), roster, vault, props, tx, viewerClock,
-                    Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8());
+                    Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8(), SECRET);
         }
         @Bean ApplicationViewerController viewerController(ApplicationViewerAccess access, YeobeakApplicationService data) {
             return new ApplicationViewerController(access, data);
@@ -66,6 +66,7 @@ class ApplicationViewerApiTest extends ApiTestBase {
 
     @Autowired YeobeakIntakeMapper roster;
     @Autowired SystemSettingsMapper settings;
+    @Autowired ContactVault vault;
     final Map<Long,String> passwords = new HashMap<>();
     @Autowired YeobeakApplicationService data;
     @Autowired Clock viewerClock;
@@ -73,8 +74,8 @@ class ApplicationViewerApiTest extends ApiTestBase {
 
     @BeforeEach void init() {
         reset(settings, data, viewerClock, roster);
-        when(roster.members(anyString())).thenReturn(List.of(member(41L, USER), member(42L, OTHER),
-                member(43L, "동명이인"), member(44L, "동명이인"), Map.of("assignable", "N", "name", "비활성", "memberId", 45L)));
+        when(roster.viewerMembers(anyString(), eq("L3"))).thenReturn(List.of(member(41L, USER), member(42L, OTHER),
+                member(43L, "동명이인"), member(44L, "동명이인"), Map.of("regionCode", "L2", "name", "다른지역", "memberId", 45L)));
         when(settings.lockViewerSetting("SYSTEM")).thenAnswer(inv -> stored.get());
         when(settings.selectViewerPassword(eq("SYSTEM"), anyLong())).thenAnswer(inv -> passwords.get((long)inv.getArgument(1)));
         when(settings.saveViewerPassword(eq("SYSTEM"), anyLong(), anyString(), any())).thenAnswer(inv -> {
@@ -96,15 +97,16 @@ class ApplicationViewerApiTest extends ApiTestBase {
 
     private TestClient enabled() throws Exception {
         var admin = loggedInAdmin();
-        var result = admin.put(ADMIN, Map.of("enabled", true, "password", SECRET))
+        var result = admin.put(ADMIN, Map.of("enabled", true))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(true));
-        assertThat(admin.json(result).size()).isEqualTo(2);
+        assertThat(admin.json(result).size()).isOne();
+        assertThat(vault.openText(stored.get(), "SMOA:v1:SYSTEM:APPLICATION_VIEWER_V2")).matches("on:[0-9a-f-]{36}");
         assertThat(stored.get()).isNotEmpty().doesNotContain(SECRET, "$2");
         return admin;
     }
 
     static Map<String, Object> member(long id, String name) {
-        return Map.of("memberId", id, "name", name, "districtName", "가상구역", "assignable", "Y");
+        return Map.of("memberId", id, "name", name, "districtName", "가상구역", "regionCode", "L3");
     }
     static Map<String, String> credentials(String name, String password) {
         return Map.of("username", name, "password", password);
@@ -136,7 +138,7 @@ class ApplicationViewerApiTest extends ApiTestBase {
         var first = client();
         first.refreshCsrf();
         first.post(BASE + "login", Map.of("password", SECRET)).andExpect(status().isUnauthorized());
-        first.post(BASE + "login", credentials("비활성", SECRET)).andExpect(status().isUnauthorized());
+        first.post(BASE + "login", credentials("다른지역", SECRET)).andExpect(status().isUnauthorized());
         first.post(BASE + "login", credentials("동명이인", SECRET)).andExpect(status().isUnauthorized());
         initial(first, USER);
         var second = initial(client(), USER);
@@ -188,8 +190,32 @@ class ApplicationViewerApiTest extends ApiTestBase {
         two.get(BASE + "session").andExpect(jsonPath("$.active").value(true));
         one.post(BASE + "login", credentials(USER, PERSONAL)).andExpect(status().isUnauthorized());
         initial(one, USER);
-        when(roster.members(anyString())).thenReturn(List.of(member(41L, USER)));
+        when(roster.viewerMembers(anyString(), eq("L3"))).thenReturn(List.of(member(41L, USER)));
         two.post(BASE + "page", Map.of()).andExpect(status().isUnauthorized());
+    }
+
+    @Test void eligibilityFollowsKoreanMidnightForLoginPasswordResetAndEveryRead() throws Exception {
+        var admin = enabled();
+        var before = Instant.parse("2026-03-01T14:59:59Z");
+        when(viewerClock.instant()).thenReturn(before);
+        when(roster.viewerMembers("20260301", "L3")).thenReturn(List.of(member(41L, USER), member(42L, OTHER)));
+        when(roster.viewerMembers("20260302", "L3")).thenReturn(List.of(
+                Map.of("memberId", 55L, "name", "신규소속", "regionCode", "L3"),
+                Map.of("memberId", 41L, "name", USER, "regionCode", "L4")));
+        var first = enter(client());
+        var pending = initial(client(), OTHER);
+        var newcomer = client();
+        newcomer.refreshCsrf();
+        newcomer.post(BASE + "login", credentials("신규소속", SECRET)).andExpect(status().isUnauthorized());
+        when(viewerClock.instant()).thenReturn(before.plusSeconds(1));
+        first.post(BASE + "detail", ITEM).andExpect(status().isUnauthorized());
+        first.post(BASE + "login", credentials(USER, PERSONAL)).andExpect(status().isUnauthorized());
+        pending.post(BASE + "password", Map.of("newPassword", PERSONAL)).andExpect(status().isUnauthorized());
+        admin.put(ADMIN + "/reset", Map.of("employeeId", 42)).andExpect(status().isNotFound());
+        admin.get(ADMIN + "/members").andExpect(jsonPath("$.length()").value(1))
+                .andExpect(jsonPath("$[0].username").value("신규소속"));
+        initial(newcomer, "신규소속");
+        verifyNoInteractions(data);
     }
 
     @Test void publicViewerUsesOneCleanAddressAndRedirectsOldLinksWithoutQueryParameters() throws Exception {
@@ -219,18 +245,19 @@ class ApplicationViewerApiTest extends ApiTestBase {
         viewer.refreshCsrf();
         viewer.post(BASE + "login", Map.of("password", SECRET)).andExpect(status().isUnauthorized());
         viewer.get(ADMIN).andExpect(status().isUnauthorized());
-        viewer.put(ADMIN, Map.of("enabled", true, "password", SECRET)).andExpect(status().isUnauthorized());
+        viewer.put(ADMIN, Map.of("enabled", true)).andExpect(status().isUnauthorized());
         var staff = loggedIn(createAccount(createPackage("가상", Map.of(), org())));
         staff.get(ADMIN).andExpect(status().isForbidden());
         staff.get(ADMIN + "/members").andExpect(status().isForbidden());
         staff.put(ADMIN + "/reset", Map.of("employeeId", 41)).andExpect(status().isForbidden());
-        staff.put(ADMIN, Map.of("enabled", true, "password", SECRET)).andExpect(status().isForbidden());
+        staff.put(ADMIN, Map.of("enabled", true)).andExpect(status().isForbidden());
         var admin = loggedInAdmin();
         admin.perform(MockMvcRequestBuilders.put(ADMIN)).andExpect(status().isForbidden());
-        for (String invalid : List.of("", "short", "a".repeat(7), "한".repeat(7))) {
-            admin.put(ADMIN, Map.of("enabled", true, "password", invalid)).andExpect(status().isBadRequest());
-        }
-        admin.put(ADMIN, Map.of("enabled", true)).andExpect(status().isBadRequest());
+        admin.put(ADMIN, Map.of("enabled", true, "password", SECRET)).andExpect(status().isBadRequest());
+        admin.put(ADMIN, Map.of("enabled", "true")).andExpect(status().isBadRequest());
+        admin.put(ADMIN, Map.of()).andExpect(status().isBadRequest());
+        admin.put(ADMIN + "/reset", Map.of("employeeId", 41)).andExpect(status().isOk());
+        viewer.post(BASE + "login", credentials(USER, SECRET)).andExpect(status().isUnauthorized());
         assertThat(stored.get()).isNull();
         verifyNoInteractions(data);
     }
@@ -268,23 +295,42 @@ class ApplicationViewerApiTest extends ApiTestBase {
         admin.get(ADMIN).andExpect(status().isOk());
     }
 
-    @Test void rotationAndStoppingRevokeExistingTicketsWithoutNewLogin() throws Exception {
+    @Test void legacySharingStateIsRetainedButItsInitialPasswordIsIgnored() throws Exception {
+        var admin = loggedInAdmin();
+        String old = UUID.randomUUID().toString();
+        String hash = Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8().encode(old);
+        String aad = "SMOA:v1:SYSTEM:APPLICATION_VIEWER_V2";
+        stored.set(vault.sealText("on:" + UUID.randomUUID() + ":" + hash, aad));
+        admin.get(ADMIN).andExpect(jsonPath("$.enabled").value(true)).andExpect(jsonPath("$.configured").doesNotExist());
+        var viewer = client();
+        viewer.refreshCsrf();
+        viewer.post(BASE + "login", credentials(USER, old)).andExpect(status().isUnauthorized());
+        initial(viewer, USER);
+        stored.set(vault.sealText("off:" + UUID.randomUUID() + ":" + hash, aad));
+        viewer.get(BASE + "session").andExpect(jsonPath("$.enabled").value(false));
+        admin.put(ADMIN, Map.of("enabled", true)).andExpect(status().isOk());
+        initial(viewer, USER);
+    }
+
+    @Test void stoppingRevokesExistingTicketsAndKeepsPersonalPasswords() throws Exception {
         var admin = enabled();
         var one = enter(client());
         var two = enter(client());
         var original = passwords.get(41L);
-        admin.put(ADMIN, Map.of("enabled", true, "password", UUID.randomUUID().toString())).andExpect(status().isOk());
+        admin.put(ADMIN, Map.of("enabled", true)).andExpect(status().isOk());
+        one.get(BASE + "session").andExpect(jsonPath("$.active").value(true));
+        admin.put(ADMIN, Map.of("enabled", false)).andExpect(status().isOk());
         one.post(BASE + "detail", ITEM).andExpect(status().isUnauthorized());
         one.post(BASE + "copy", ITEM).andExpect(status().isUnauthorized());
         two.get(BASE + "session").andExpect(jsonPath("$.active").value(false));
         two.post(BASE + "login", credentials(USER, SECRET)).andExpect(status().isUnauthorized());
         assertThat(passwords.get(41L)).isEqualTo(original);
-        admin.put(ADMIN, Map.of("enabled", true, "password", SECRET)).andExpect(status().isOk());
-        enter(one);
-        admin.put(ADMIN, Map.of("enabled", false)).andExpect(status().isOk());
+        admin.put(ADMIN + "/reset", Map.of("employeeId", 42)).andExpect(status().isOk());
         one.post(BASE + "page", Map.of()).andExpect(status().isUnauthorized());
         one.get(BASE + "session").andExpect(jsonPath("$.enabled").value(false));
         admin.put(ADMIN, Map.of("enabled", true)).andExpect(status().isOk());
+        initial(two, OTHER);
+        one.post(BASE + "login", credentials(USER, SECRET)).andExpect(status().isUnauthorized());
         enter(one);
         verifyNoInteractions(data);
     }

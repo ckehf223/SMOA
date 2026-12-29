@@ -1,6 +1,7 @@
 package com.smoa.web;
 
 import java.util.List;
+import java.util.Map;
 
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.MediaType;
@@ -10,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.smoa.common.ApiException;
 import com.smoa.intake.ApplicationViewerAccess;
 
 @RestController
@@ -22,9 +24,6 @@ public class ApplicationViewerAdminController {
         this.access = access;
     }
 
-    public record Change(Boolean enabled, String password) {
-        @Override public String toString() { return "Change[redacted]"; }
-    }
     public record Reset(long employeeId) {}
 
     @GetMapping("/members")
@@ -46,8 +45,11 @@ public class ApplicationViewerAdminController {
     }
 
     @PutMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
-    ApplicationViewerAccess.Setting save(@RequestBody Change input) {
+    ApplicationViewerAccess.Setting save(@RequestBody Map<String, Object> input) {
         AdminGuard.superAdmin();
-        return access.configure(input.enabled(), input.password());
+        if (input.size() != 1 || !(input.get("enabled") instanceof Boolean enabled)) {
+            throw ApiException.badRequest("INVALID_VIEWER_SETTING", "신청서 공유 여부만 설정할 수 있습니다.");
+        }
+        return access.configure(enabled);
     }
 }

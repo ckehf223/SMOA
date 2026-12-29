@@ -401,6 +401,16 @@ class MapperSqlContractTest {
     }
 
     @Test
+    void 신청서_로그인은_현재일에_유효한_최신_소속을_지역으로_제한한다() {
+        String method = YeobeakIntakeMapper.class.getName() + ".viewerMembers";
+        var input = map("date", "20260302", "regionCode", "L3");
+        assertThat(sql(method, input)).contains("FROM PSMSTR E", "O.USE_IND='Y'", "E.EFF_DATE_FROM <= ?",
+                "E.EFF_DATE_TO >= ?", "MAX(M.EFF_DATE_FROM)", "M.EMPL_ID=E.EMPL_ID", "M.EFF_DATE_FROM <= ?",
+                "M.EFF_DATE_TO >= ?", "E.ORG_MSTR_CODE=?").doesNotContain("M.ORG_MSTR_CODE");
+        assertThat(params(method, input)).containsExactly("date", "date", "date", "date", "regionCode");
+    }
+
+    @Test
     void 시스템_설정과_업무_저장_잠금은_SYSCFG를_사용한다() {
         var parameters = map("libId", "SYSTEM");
         String lock = "com.smoa.module.mapper.RecordsMapper.lockBusinessWrites";

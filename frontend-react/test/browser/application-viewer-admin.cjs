@@ -1,6 +1,6 @@
 // npm run build:spring 후 node test/browser/application-viewer-admin.cjs. 모든 요청과 클립보드는 가상 환경 안에서만 처리한다.
 const assert = require('node:assert/strict');
-const { randomBytes, randomUUID, randomInt } = require('node:crypto');
+const { randomUUID, randomInt } = require('node:crypto');
 const fs = require('node:fs'), path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const { me, respond } = require('./fixtures.cjs');
@@ -22,7 +22,7 @@ async function run(browser, width, admin, telegramVisible = true) {
       },
     } });
   });
-  const errors = [], writes = [], secrets = [randomBytes(4).toString('hex'), randomBytes(12).toString('hex')];
+  const errors = [], writes = [];
   const phone = '000' + String(randomInt(1e8)).padStart(8, '0');
   const row = { applicationId: randomUUID(), name: '가상신청자', phoneLast4: phone.slice(-4),
     submittedAt: '2026-12-23T03:00:00Z', referral: '가상추천인', location: '가상역', districtName: '1구역', assigned: true };
@@ -41,7 +41,7 @@ async function run(browser, width, admin, telegramVisible = true) {
   await page.route('**/*', route => {
     const req = route.request(), url = new URL(req.url()), p = url.pathname;
     const deny = () => { errors.push('허용하지 않은 요청 또는 형식'); return route.abort(); };
-    if (url.origin !== origin || [...secrets, phone].some(value => req.url().includes(value))) return deny();
+    if (url.origin !== origin || req.url().includes(phone)) return deny();
     if (p === settings + '/members' && admin && req.method() === 'GET') return route.fulfill({ json: members });
     if (p === settings + '/reset') {
       if (!admin || req.method() !== 'PUT' || req.headers()['x-csrf-token'] !== csrf || req.postDataJSON().employeeId !== '89') return deny();
@@ -55,13 +55,11 @@ async function run(browser, width, admin, telegramVisible = true) {
       else if (req.method() === 'PUT') {
         const body = req.postDataJSON();
         if (req.headers()['x-csrf-token'] !== csrf || writes.length > 2) return deny();
-        if (writes.length < 2) {
-          if (body.enabled !== true || body.password !== secrets[writes.length] || Object.keys(body).length !== 2) return deny();
-        } else if (body.enabled !== false || Object.keys(body).length !== 1) return deny();
+        if (Object.keys(body).length !== 1 || body.enabled !== !enabled) return deny();
         enabled = body.enabled;
         writes.push(enabled);
       } else return deny();
-      return route.fulfill({ json: { enabled, configured: writes.length > 0 } });
+      return route.fulfill({ json: { enabled } });
     }
     if (p === '/api/auth/samdong' && req.method() === 'POST') {
       if (req.headers()['x-csrf-token'] !== csrf || req.postDataJSON().action !== 'status') return deny();
@@ -121,29 +119,16 @@ async function run(browser, width, admin, telegramVisible = true) {
     await click(button(panel, '주소 복사'));
     await panel.getByText('열람 주소를 복사했습니다.').waitFor();
     assert.equal(await page.evaluate(() => window.copied), address);
-    const inputs = panel.locator('input[type=password]');
-    assert.equal(await inputs.count(), 2);
-    const submit = async (password, repeat = password) => {
-      await inputs.first().fill(password);
-      await inputs.last().fill(repeat);
-      if (enabled) page.once('dialog', dialog => dialog.accept());
-      await click(button(panel, enabled ? '초기 비밀번호 변경' : '공유 시작'));
-    };
-    for (const value of [secrets[0].slice(0, 7), '가'.repeat(7)]) {
-      await submit(value);
-      await panel.getByRole('alert').filter({ hasText: /8자 이상/ }).waitFor();
-    }
-    await submit(secrets[0], secrets[1]);
-    await panel.getByText(/두 비밀번호가 일치하지 않습니다/).waitFor();
+    assert.equal(await panel.locator('input[type=password]').count(), 0);
+    await panel.getByText(/오늘 기준 3지역/).waitFor();
+    await panel.getByLabel('인도자 검색').waitFor();
     assert.equal(writes.length, 0);
-    for (const [index, value] of secrets.entries()) {
-      await submit(value);
-      await panel.getByText(index ? /비밀번호를 변경했습니다/ : /공유를 시작했습니다/).waitFor();
-      await panel.getByText('공유 중', { exact: true }).waitFor();
-      assert.ok(await inputs.evaluateAll(list => list.every(input => !input.value)), '저장 후 입력 비우기');
-      assert.equal(writes.length, index + 1);
-      await checkWidth();
-    }
+    await click(button(panel, '공유 시작'));
+    await panel.getByText('공유를 시작했습니다.').waitFor();
+    await panel.getByText('공유 중', { exact: true }).waitFor();
+    assert.equal(await panel.locator('input[type=password]').count(), 0);
+    await checkWidth();
+    if (process.env.VIEWER_SHOTS) await page.screenshot({ path: path.join(process.env.VIEWER_SHOTS, 'settings-' + width + '.png') });
     await panel.getByLabel('인도자 검색').fill('가상2구역');
     assert.equal(await panel.getByText('가상인도자#88').count(), 0);
     page.once('dialog', dialog => dialog.accept());
@@ -156,7 +141,9 @@ async function run(browser, width, admin, telegramVisible = true) {
     page.once('dialog', dialog => dialog.accept());
     await click(button(panel, '공유 중지'));
     await panel.getByText('공유를 중지했습니다.').waitFor();
-    assert.deepEqual(writes, [true, true, false]);
+    assert.deepEqual(writes, [true, false]);
+    await panel.getByLabel('인도자 검색').waitFor();
+    assert.equal(await panel.locator('input[type=password]').count(), 0);
     assert.equal(await button(panel, '공유 중지').count(), 0);
     assert.deepEqual(botReads, []);
     if (canManageBot) {
@@ -212,7 +199,7 @@ async function run(browser, width, admin, telegramVisible = true) {
   await click(button(dialog, '닫기'));
   await dialog.waitFor({ state: 'hidden' });
   const saved = await page.evaluate(() => JSON.stringify([localStorage, sessionStorage, location.href]));
-  assert.ok(![...secrets, phone].some(value => saved.includes(value)), '비밀번호 또는 연락처 저장');
+  assert.ok(![phone, ...members.map(m => m.username)].some(value => saved.includes(value)), '명부 또는 연락처 저장');
   assert.equal(reads, admin ? 1 : 0);
   assert.deepEqual(errors, []);
   await page.close();

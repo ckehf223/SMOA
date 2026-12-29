@@ -4,6 +4,21 @@
     <select id="findDeletedApplication" resultType="string">
         SELECT SUBSTRING(CONFIG_CODE,6) FROM SYSCFG WHERE CONFIG_CODE=CONCAT('YAD1_',#{applicationId}) LIMIT 1
     </select>
+    <sql id="effectiveMembership">
+         WHERE E.EFF_DATE_FROM &lt;= #{date} AND E.EFF_DATE_TO &gt;= #{date}
+           AND E.EFF_DATE_FROM = (SELECT MAX(M.EFF_DATE_FROM) FROM PSMSTR M WHERE M.EMPL_ID=E.EMPL_ID
+                                AND M.EFF_DATE_FROM &lt;= #{date} AND M.EFF_DATE_TO &gt;= #{date})
+    </sql>
+    <!-- 조직정보의 현 소속을 먼저 결정한다. 이전 소속이나 미래 발령으로 열람을 허용하지 않는다. -->
+    <select id="viewerMembers" resultType="map">
+        SELECT E.EMPL_ID AS memberId, E.EMPL_NAME_HAN AS name, E.ORG_MSTR_CODE AS regionCode,
+               E.BAN_CODE AS className, D.ORG_NAME_HAN AS districtName
+          FROM PSMSTR E
+          JOIN ORGMSTR O ON O.ORG_MSTR_CODE=E.ORG_MSTR_CODE AND O.USE_IND='Y'
+          LEFT JOIN ORGDTL D ON D.ORG_MSTR_CODE=E.ORG_MSTR_CODE AND D.ORG_CODE=E.ORG_CODE
+        <include refid="effectiveMembership"/>
+           AND E.ORG_MSTR_CODE=#{regionCode}
+    </select>
     <select id="members" resultType="map">
         SELECT DISTINCT E.EMPL_ID AS memberId, E.EMPL_NAME_HAN AS name,
                E.ORG_MSTR_CODE AS regionCode, E.ORG_CODE AS districtCode, E.BAN_CODE AS className,
@@ -12,9 +27,7 @@
           FROM PSMSTR E
           LEFT JOIN ORGMSTR O ON O.ORG_MSTR_CODE=E.ORG_MSTR_CODE
           LEFT JOIN ORGDTL D ON D.ORG_MSTR_CODE=E.ORG_MSTR_CODE AND D.ORG_CODE=E.ORG_CODE
-         WHERE E.EFF_DATE_FROM &lt;= #{date} AND E.EFF_DATE_TO &gt;= #{date}
-           AND E.EFF_DATE_FROM = (SELECT MAX(M.EFF_DATE_FROM) FROM PSMSTR M WHERE M.EMPL_ID=E.EMPL_ID
-                                AND M.EFF_DATE_FROM &lt;= #{date} AND M.EFF_DATE_TO &gt;= #{date})
+        <include refid="effectiveMembership"/>
     </select>
     <select id="findApplication" resultType="string">
         SELECT APPLICATION_ID FROM CALLING_SHEET
