@@ -205,9 +205,15 @@ class DailyHoldServiceTest {
         var old=form("가상 동시 수정");old.put("place","천호역");
         old.put("revision",editor.read(grant,"people","R1","D1",Long.parseLong(id)).get("revision").toString());
         drafts.saveForm(grant,Long.parseLong(id),old);
+        var staleDraft=repo.draft(PAIR,LocalDate.parse(DAY));
         var request=request(id);
         var changed=form("가상 동시 수정");changed.put("place","강동역");changed.put("revision",old.get("revision"));
         editor.save(grant,"people",Long.parseLong(id),changed);
+        assertThat(repo.draft(PAIR,LocalDate.parse(DAY))).isEmpty();
+        assertThatThrownBy(()->service.hold(grant,id,request)).isInstanceOf(ApiException.class).extracting("code").isEqualTo("TARGET_CHANGED");
+        assertThat(drafts.readForm(grant,DAY,"R1","D1",Long.parseLong(id))).containsEntry("place","강동역");
+        // 배포 전부터 남아 있던 구버전 초안도 원본처럼 보류함에 들어가면 안 된다.
+        repo.saveDraft(PAIR,LocalDate.parse(DAY),staleDraft,AuditStamp.system());
         assertThatThrownBy(()->service.hold(grant,id,request)).isInstanceOf(ApiException.class).extracting("code").isEqualTo("TARGET_CHANGED");
         assertThat(stored).isEmpty();
         assertThat(repo.draft(PAIR,LocalDate.parse(DAY))).isNotEmpty();

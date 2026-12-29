@@ -64,6 +64,13 @@ public interface DailyEvangelismMapper {
 
     int updateTarget(Map<String, Object> row);
 
+    List<String> targetDraftDays(Map<String,Object> query);
+    Map<String,Object> lastPromotion(Map<String,Object> query);
+    List<Map<String,Object>> promotionsOn(Map<String,Object> query);
+    int correctPromotionTarget(Map<String,Object> row);
+    int movePromotion(Map<String,Object> row);
+    int removePromotion(Map<String,Object> row);
+
     boolean journalAvailable();
 
     int insertChange(Map<String, Object> row);

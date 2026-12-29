@@ -293,6 +293,12 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
             events.publishEvent(new DailyConfirmationSignal.Changed());
     }
 
+    @Override public List<LocalDate> draftDays(DistrictKey district,long personId,LocalDate from) {
+        var row=storedDayQuery(district,from,LocalDate.of(9999,12,31),"DD1_");
+        row.put("personId",personId);
+        return mapper.targetDraftDays(row).stream().map(DailyEvangelismRules::storedDate).toList();
+    }
+
     @Override
     public List<DailyEvangelismData.DraftEdit> draft(DistrictKey district,LocalDate day) {
         String value = mapper.selectDraft(storedDayQuery(district,day,day,"DD1_"));
@@ -534,6 +540,35 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
             mapper.insertChange(restored);
         }
         mapper.saveDropout(row);
+    }
+
+    @Override public Promotion lastPromotion(DistrictKey district,long personId) {
+        requireJournal();
+        var row=mapper.lastPromotion(Map.of("personId",personId,"regionCode",district.regionCode(),"districtCode",district.districtCode()));
+        return promotion(row);
+    }
+
+    @Override public Map<String,Promotion> promotionsOn(DistrictKey district,LocalDate day) {
+        if(!mapper.journalAvailable())return Map.of();
+        var result=new HashMap<String,Promotion>();
+        for(var row:mapper.promotionsOn(Map.of("regionCode",district.regionCode(),"districtCode",district.districtCode(),"date",databaseDate(day))))
+            result.put(Long.toString(number(row,"personId")),promotion(row));
+        return result;
+    }
+
+    private Promotion promotion(Map<String,Object> row) {
+        return row==null ? null : new Promotion(number(row,"logId"),storedDate(row.get("eventDate")),
+                text(row,"fromStage"),text(row,"toStage"),storedDate(row.get("previousDate")));
+    }
+
+    @Override public void correctPromotion(DistrictKey district,Person person,Promotion promotion,LocalDate newDate,
+            boolean adjustMilestone,AuditStamp stamp) {
+        var row=query(district,promotion.date(),promotion.date());
+        row.put("personId",person.id());row.put("logId",promotion.logId());row.put("date",databaseDate(promotion.date()));
+        row.put("fromStage",promotion.from());row.put("toStage",promotion.to());
+        row.put("adjustMilestone",adjustMilestone);row.put("newDate",databaseDate(newDate));row.put("stamp",stamp);
+        if(mapper.correctPromotionTarget(row)!=1 ||
+                (newDate==null ? mapper.removePromotion(row) : mapper.movePromotion(row))!=1) throw DailyEvangelismService.stale();
     }
 
     @Override

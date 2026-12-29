@@ -125,6 +125,11 @@ public class DailyEvangelismController {
         return drafts.assign(CurrentAccount.require(),personId,input);
     }
 
+    @PostMapping("/data/targets/{personId}/stage-correction")
+    public void correctStage(@PathVariable String personId,@RequestBody DailyReportDraftService.Correction input) {
+        drafts.correctStage(CurrentAccount.require(),personId,input);
+    }
+
     @DeleteMapping("/data/targets/{personId}/draft")
     public void discard(@PathVariable String personId, @RequestParam String date,
             @RequestParam String regionCode, @RequestParam String districtCode) {

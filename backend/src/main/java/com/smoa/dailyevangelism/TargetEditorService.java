@@ -301,6 +301,7 @@ public class TargetEditorService {
             records.saveDropout(row);
         }
         // Daily drafts are committed in one batch by DailyReportDraftService. Direct people corrections refresh closed reports here.
+        if (peopleEdit) daily.useUpdatedPerson(key,id);
         if (peopleEdit && (touchesReport || !peopleOnlyStage && !peopleOnlyMilestones)) {
             changedDays.add(day);
             for (var changedDay:changedDays) daily.refreshConfirmed(grant,key,changedDay,java.util.Set.of(Long.toString(id)));

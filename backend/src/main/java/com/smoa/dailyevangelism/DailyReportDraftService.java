@@ -29,6 +29,7 @@ import com.smoa.dailyevangelism.DailyEvangelismData.DatedTarget;
 import com.smoa.dailyevangelism.DailyEvangelismData.DraftAction;
 import com.smoa.dailyevangelism.DailyEvangelismData.DraftEdit;
 import com.smoa.dailyevangelism.DailyEvangelismData.DraftBaseline;
+import com.smoa.dailyevangelism.DailyEvangelismData.StageCorrection;
 import com.smoa.dailyevangelism.DailyEvangelismData.Target;
 import com.smoa.dailyevangelism.DailyEvangelismData.UpdateTargetRequest;
 import com.smoa.permission.DistrictKey;
@@ -97,7 +98,43 @@ public class DailyReportDraftService {
                 : records.qualificationDecisions(reportScope.district(),newFindings);
         return new Context(projected.date(),projected.districts(),projected.members(),projected.targets(),projected.stages(),
                 projected.pendingIntake(),projected.type1Options(),projected.activityOptions(),projected.confirmed(),projected.pendingChanges(),
-                projected.writable(),List.copyOf(changed),projected.latestConfirmedDate(),decisions,projected.excludedMemberCount());
+                projected.writable(),List.copyOf(changed),projected.latestConfirmedDate(),decisions,projected.excludedMemberCount(),
+                projected.writable() && (!current.confirmed() || grant.superAdmin())
+                        ? corrections(reportScope,current,edits) : Map.of());
+    }
+
+    private static boolean promotionOn(DailyEvangelismRepository.Promotion last, LocalDate day, String stage) {
+        return last!=null && day.equals(last.date()) && last.to().equals(stage)
+                && StageRollback.rank(last.from())>=0 && StageRollback.rank(last.from())<StageRollback.rank(last.to())
+                && DailyEvangelismRules.STAGES.stream().anyMatch(s->s.code().equals(stage))
+                && (last.previous()==null || !last.previous().isAfter(day));
+    }
+
+    private Map<String,StageCorrection> corrections(ReportScope scope,Context current,List<DraftEdit> edits) {
+        var result=new HashMap<String,StageCorrection>();
+        var drafts=edits.stream().collect(java.util.stream.Collectors.groupingBy(DraftEdit::id));
+        var promotions=records.promotionsOn(scope.district(),scope.day());
+        for(var row:current.targets()) {
+            var mine=drafts.remove(Long.parseLong(row.personId()));
+            if(mine!=null) {
+                if(mine.stream().anyMatch(e->e.action()==DraftAction.ASSIGN))continue;
+                var edit=mine.getFirst();
+                boolean canMove=mine.size()==1 && edit.action()==DraftAction.STAGE
+                        && Objects.equals(row.revision(),edit.baseRevision())
+                        && StageRollback.rank(row.stageCode())<StageRollback.rank(edit.target().stageCode());
+                result.put(row.personId(),new StageCorrection("DRAFT",canMove,row.stageName()));
+            } else {
+                var last=promotions.get(row.personId());
+                if(!"DROPPED".equals(row.status()) && promotionOn(last,scope.day(),row.stageCode()))
+                    result.put(row.personId(),new StageCorrection("STAGE",true,DailyEvangelismRules.displayStage(last.from(),current.stages())));
+            }
+        }
+        // 원본의 찾기일이 이동해 이 일보에 임시본만 남아 있어도 취소는 가능해야 한다.
+        drafts.forEach((id,mine)->{
+            if(id>0 && mine.stream().noneMatch(e->e.action()==DraftAction.ASSIGN))
+                result.put(Long.toString(id),new StageCorrection("DRAFT",false,null));
+        });
+        return Map.copyOf(result);
     }
 
     private List<DraftEdit> visibleEdits(Context current,AccessGrant grant,DistrictKey district) {
@@ -147,7 +184,7 @@ public class DailyReportDraftService {
         return new Context(context.date(),context.districts(),context.members(),List.copyOf(targets.values()),
                 context.stages(),pending,context.type1Options(),context.activityOptions(),context.confirmed(),
                 edits.stream().map(edit -> edit.target().personId()).distinct().toList(),context.writable(),
-                context.changedTargets(),context.latestConfirmedDate(),context.qualificationDecisions(),context.excludedMemberCount());
+                context.changedTargets(),context.latestConfirmedDate(),context.qualificationDecisions(),context.excludedMemberCount(),Map.of());
     }
 
     private List<DraftEdit> applicableEdits(LocalDate day,List<DraftEdit> edits) {
@@ -337,6 +374,86 @@ public class DailyReportDraftService {
         records.saveDraft(scope.district(),scope.day(),edits,AuditStamp.current());
     }
 
+    public record Correction(String date,String regionCode,String districtCode,String revision,
+            String source,String action,String newDate) {}
+
+    @Transactional(isolation=Isolation.READ_COMMITTED)
+    public void correctStage(AccessGrant grant,String rawId,Correction input) {
+        var scope=editable(grant,input.date(),input.regionCode(),input.districtCode());
+        var key=scope.district();
+        if(!DailyEvangelismService.writable(grant,key))
+            throw ApiException.forbidden("REPORT_SCOPE_DENIED","해당 구역의 전도일보를 정정할 권한이 없습니다.");
+        var day=scope.day();
+        long id=DailyEvangelismRules.id(rawId);
+        if(blank(input.revision()) || !Long.toString(id).equals(rawId)) throw stale();
+        boolean move="MOVE".equals(input.action());
+        if(!move && (!"UNDO".equals(input.action()) || !blank(input.newDate())))
+            throw ApiException.badRequest("INVALID_CORRECTION","되돌리기 또는 날짜 변경을 선택해 주세요.");
+        LocalDate next=move ? DailyEvangelismRules.date(input.newDate(),false) : null;
+        if(move && (next.equals(day) || next.isAfter(LocalDate.now(java.time.ZoneId.of("Asia/Seoul")))))
+            throw ApiException.badRequest("INVALID_CORRECTION_DATE","기존 날짜와 다른 오늘까지의 날짜를 선택해 주세요.");
+        if(records.deletionRequests().stream().anyMatch(r->"PENDING".equals(r.status()) && r.personId().equals(rawId)
+                && r.regionCode().equals(key.regionCode()) && r.districtCode().equals(key.districtCode())))
+            throw ApiException.conflict("DELETE_REQUEST_PENDING","삭제 검토 중인 대상자는 정정할 수 없습니다.");
+        if(move) {
+            daily.requireEditable(grant,key,next);
+            if(records.draft(key,next).stream().anyMatch(e->e.id()==id))
+                throw ApiException.conflict("DESTINATION_DRAFT","변경할 날짜에 이 대상자의 임시 변경이 있습니다. 해당 일보를 먼저 확인해 주세요.");
+        }
+        var edits=records.draft(key,day);
+        var mine=edits.stream().filter(e->e.id()==id).toList();
+        if("DRAFT".equals(input.source())) {
+            if(mine.isEmpty() || !input.revision().equals(mine.getLast().target().revision())
+                    || mine.stream().anyMatch(e->e.action()==DraftAction.ASSIGN))throw stale();
+            if(move) {
+                if(mine.size()!=1 || mine.getFirst().action()!=DraftAction.STAGE)
+                    throw ApiException.conflict("NOT_SINGLE_STAGE","여러 항목을 수정한 건은 임시 변경을 되돌린 뒤 원하는 날짜에 다시 입력해 주세요.");
+                var edit=mine.getFirst();
+                var dest=target(daily.context(grant,next.toString(),key.regionCode(),key.districtCode()).targets(),id);
+                if(!Objects.equals(dest.revision(),edit.baseRevision()))throw stale();
+                var original=target(daily.context(grant,input.date(),key.regionCode(),key.districtCode()).targets(),id);
+                if(!Objects.equals(original.stageCode(),dest.stageCode()) || dest.findDate()!=null && dest.findDate().isAfter(next)
+                        || StageRollback.rank(dest.stageCode())>=StageRollback.rank(edit.target().stageCode()))
+                    throw ApiException.conflict("INVALID_STAGE_ORDER","변경할 날짜의 기존 단계와 순서를 확인해 주세요.");
+                change(grant,rawId,new UpdateTargetRequest(next.toString(),key.regionCode(),key.districtCode(),
+                        edit.target().stageCode(),null,dest.revision(),edit.values().get("teacher")),false);
+            }
+            records.saveDraft(key,day,edits.stream().filter(e->e.id()!=id).toList(),AuditStamp.current());
+            return;
+        }
+        if(!"STAGE".equals(input.source()) || !mine.isEmpty())throw stale();
+        var person=records.lockTarget(key,day,id);
+        if(person==null || !input.revision().equals(person.revision()))throw stale();
+        var last=records.lastPromotion(key,id);
+        if(!promotionOn(last,day,person.stageCode()) || person.failDate()!=null || records.firstDropDate(id)!=null)
+            throw ApiException.conflict("NOT_LAST_PROMOTION","해당 일자의 마지막 단계 상신만 정정할 수 있습니다. 이후 이력을 확인해 주세요.");
+        if(move && (person.findDate()!=null && next.isBefore(person.findDate())
+                || last.previous()!=null && next.isBefore(last.previous())))
+            throw ApiException.badRequest("INVALID_STAGE_ORDER","찾기일이나 이전 단계보다 앞선 날짜로 옮길 수 없습니다.");
+        var fields=records.targetForm(key,id);
+        if(fields==null)throw stale();
+        var toField=DailyTargetHistory.milestoneField(last.to());
+        boolean adjust=!Objects.equals(toField,DailyTargetHistory.milestoneField(last.from()));
+        if(toField==null || adjust && !day.equals(StageRollback.arrival(last.to(),fields)))
+            throw ApiException.conflict("INVALID_STAGE_DATES","대상자 관리의 단계 도달일과 상신 이력을 확인해 주세요.");
+        // 이관 자료에는 상신 로그 없이 도달일만 남은 단계도 있다.
+        for(var milestone:StageRollback.DATES.entrySet()) {
+            if(adjust && milestone.getKey().equals(toField))continue;
+            var date=DailyEvangelismRules.storedDate(Objects.toString(fields.get(milestone.getKey()),"").replace("-",""));
+            if(date!=null && (milestone.getValue()>StageRollback.rank(last.from()) || date.isAfter(move?next:day)))
+                throw ApiException.conflict("INVALID_STAGE_ORDER","다른 단계 도달일과 순서가 맞지 않습니다. 대상자 관리에서 날짜를 확인해 주세요.");
+        }
+        if(move && records.lockTarget(key,next,id)==null)throw stale();
+        var latest=daily.latestConfirmedDate(key,true);
+        var pending=records.draftDays(key,id,latest==null ? LocalDate.of(1000,1,1) : latest);
+        if(!pending.isEmpty())throw ApiException.conflict("OTHER_DRAFT",pending.getFirst()+" 일보에 이 대상자의 임시 변경이 있습니다. 먼저 해당 일보에서 되돌려 주세요.");
+        records.correctPromotion(key,person,last,next,adjust,AuditStamp.current());
+        daily.refreshConfirmed(grant,key,day);
+        if(grant.superAdmin() && records.isConfirmed(key,day))rememberConfirmedFingerprints(grant,scope,rawId);
+        if(move) daily.refreshConfirmed(grant,key,next);
+        if(move && grant.superAdmin() && records.isConfirmed(key,next))rememberConfirmedFingerprints(grant,new ReportScope(key,next),rawId);
+    }
+
     /** Called inside DailyHoldService's transaction after the common business lock. */
     record HoldSnapshot(Target target,Map<String,String> form,Map<String,String> originalForm) {
         @Override public String toString() { return "HoldSnapshot[protected]"; }
@@ -421,7 +538,7 @@ public class DailyReportDraftService {
             master.pendingIntake().forEach(row -> live.put(row.personId(),row.revision()));
             for (var edit : edits) {
                 if (edit.id()>0 && !Objects.equals(edit.baseRevision(),live.get(edit.target().personId())))
-                    throw ApiException.conflict("TARGET_CHANGED","대상자 원본이 변경되었습니다. 일보의 임시 변경을 취소하고 다시 저장해 주세요.");
+                    throw ApiException.conflict("TARGET_CHANGED",scope.day()+" 일보에서 "+edit.target().name()+" 님의 원본이 변경되었습니다. 대상자 탭에서 되돌리기를 눌러 임시 변경을 취소한 뒤 다시 확인해 주세요.");
             }
             // Legacy drafts also capture their original comparison before any master write.
             var baselines=new LinkedHashMap<>(records.baselines(scope.district(),scope.day()));
@@ -492,16 +609,17 @@ public class DailyReportDraftService {
                     .filter(edit -> pendingIds.contains(edit.target().personId())).toList(),AuditStamp.current());
         }
         daily.confirm(grant,input,editedForms);
-        if(writesConfirmation)rememberConfirmedFingerprints(grant,scope);
+        if(writesConfirmation)rememberConfirmedFingerprints(grant,scope,null);
         return context(grant,input.date(),input.regionCode(),input.districtCode());
     }
 
-    private void rememberConfirmedFingerprints(AccessGrant grant,ReportScope scope) {
+    private void rememberConfirmedFingerprints(AccessGrant grant,ReportScope scope,String onlyId) {
         var baselines=new LinkedHashMap<>(records.baselines(scope.district(),scope.day()));
         if(baselines.isEmpty())return;
         var confirmed=daily.context(grant,scope.day().toString(),scope.district().regionCode(),scope.district().districtCode());
         boolean changed=false;
         for(var row:confirmed.targets()) {
+            if(onlyId!=null && !onlyId.equals(row.personId()))continue;
             var original=baselines.get(row.personId());
             if(original==null || !original.existed())continue;
             String applied=fingerprint(readForm(grant,scope,row,List.of(),true));

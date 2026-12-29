@@ -37,6 +37,7 @@ interface DailyEvangelismRepository {
     default boolean isFinalized(String region, LocalDate day) { return false; }
     default void setFinalized(String region, LocalDate day, boolean finalized, AuditStamp stamp) { throw new UnsupportedOperationException(); }
     List<DailyEvangelismData.DraftEdit> draft(DistrictKey district, LocalDate day);
+    List<LocalDate> draftDays(DistrictKey district, long personId, LocalDate from);
     void saveDraft(DistrictKey district, LocalDate day, List<DailyEvangelismData.DraftEdit> draft, AuditStamp stamp);
     Map<String,DailyEvangelismData.DraftBaseline> baselines(DistrictKey district, LocalDate day);
     void saveBaselines(DistrictKey district, LocalDate day, Map<String,DailyEvangelismData.DraftBaseline> values, AuditStamp stamp);
@@ -74,6 +75,12 @@ interface DailyEvangelismRepository {
     void saveDropout(Map<String, Object> values);
 
     Person updateTarget(TargetChange input, AuditStamp stamp);
+
+    record Promotion(long logId, LocalDate date, String from, String to, LocalDate previous) {}
+    Promotion lastPromotion(DistrictKey district, long personId);
+    Map<String,Promotion> promotionsOn(DistrictKey district, LocalDate day);
+    void correctPromotion(DistrictKey district, Person person, Promotion promotion, LocalDate newDate,
+            boolean adjustMilestone, AuditStamp stamp);
 
     List<Change> changes(DistrictKey district, LocalDate from, LocalDate to);
 

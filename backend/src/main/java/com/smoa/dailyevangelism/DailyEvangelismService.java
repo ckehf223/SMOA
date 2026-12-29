@@ -137,6 +137,23 @@ public class DailyEvangelismService {
             throw ApiException.conflict("REPORT_CONFIRMED","해당 일자와 구역의 전도일보가 최종 확정되어 수정할 수 없습니다.");
     }
 
+    // 대상자 관리에서 저장한 원본이 열려 있는 일보의 이전 사본보다 우선한다. 구역 잠금 안에서 호출한다.
+    void useUpdatedPerson(DistrictKey key,long id) {
+        LocalDate latest=latestConfirmedDate(key,true);
+        var days=records.draftDays(key,id,latest==null ? LocalDate.of(1000,1,1) : latest);
+        if(days.isEmpty())return;
+        var protectedDays=records.deletionRequests().stream().filter(r->"PENDING".equals(r.status())
+                && r.personId().equals(Long.toString(id)) && r.regionCode().equals(key.regionCode())
+                && r.districtCode().equals(key.districtCode())).map(DailyDeletionData.Request::date).toList();
+        for(var day:days) {
+            if(protectedDays.contains(day))continue;
+            var edits=records.draft(key,day);
+            if(edits.stream().anyMatch(e->e.id()==id && e.action()==DailyEvangelismData.DraftAction.ASSIGN))continue;
+            var remaining=edits.stream().filter(e->e.id()!=id).toList();
+            if(remaining.size()!=edits.size()) records.saveDraft(key,day,remaining,AuditStamp.current());
+        }
+    }
+
     /** Refresh the frozen report in the same transaction as an administrator's direct business correction. */
     public void refreshConfirmed(AccessGrant grant,DistrictKey district,LocalDate day) {
         refreshConfirmed(grant,district,day,java.util.Set.of());

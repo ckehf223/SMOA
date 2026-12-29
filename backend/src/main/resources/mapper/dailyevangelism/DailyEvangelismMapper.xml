@@ -181,6 +181,13 @@
         ON DUPLICATE KEY UPDATE CONFIG_VALUE=VALUES(CONFIG_VALUE),SYS_MUSR_ID=#{stamp.userId},
             SYS_MUSR_IP=#{stamp.ip},SYS_MUSR_DTTM=#{stamp.utcNow}
     </insert>
+    <select id="targetDraftDays" resultType="string">
+        SELECT RIGHT(CONFIG_CODE,8) FROM SYSCFG
+         WHERE LIB_ID=#{storageKey} AND CONFIG_CODE BETWEEN #{fromKey} AND #{toKey}
+           AND JSON_CONTAINS(CONFIG_VALUE,JSON_OBJECT('id',CAST(#{personId} AS SIGNED)),'$')
+         ORDER BY CONFIG_CODE
+    </select>
+
     <select id="selectDraft" resultType="string">
         SELECT CONFIG_VALUE FROM SYSCFG WHERE LIB_ID=#{storageKey} AND CONFIG_CODE=#{fromKey}
     </select>
@@ -465,6 +472,44 @@
          SYS_MUSR_DTTM = GREATEST(#{stamp.utcNow}, DATE_ADD(COALESCE(SYS_MUSR_DTTM,'2000-01-01'), INTERVAL 1 SECOND))
          WHERE PERSON_ID = #{personId}
     </update>
+
+    <!-- 구역 및 대상자 잠금 후 마지막 사건 한 건만 정정한다. 다른 구역·후속 사건은 넘지 않는다. -->
+    <sql id="latestStageEvents">
+        SELECT j.PERSON_ID AS personId,j.LOG_ID AS logId,j.BASE_DATE AS eventDate,j.FROM_STAGE AS fromStage,j.TO_STAGE AS toStage,
+            (SELECT MAX(p.BASE_DATE) FROM DAILY_EVANGELISM_TARGET_LOG p
+              WHERE p.PERSON_ID=j.PERSON_ID AND p.LOG_ID!=j.LOG_ID) AS previousDate
+          FROM DAILY_EVANGELISM_TARGET_LOG j
+         WHERE j.ORG_MSTR_CODE=#{regionCode} AND j.ORG_CODE=#{districtCode}
+           AND j.EVENT_KIND='STAGE' AND j.TO_STAGE IS NOT NULL
+           AND j.LOG_ID=(SELECT MAX(x.LOG_ID) FROM DAILY_EVANGELISM_TARGET_LOG x WHERE x.PERSON_ID=j.PERSON_ID)
+    </sql>
+    <select id="promotionsOn" resultType="map">
+        <include refid="latestStageEvents"/> AND j.BASE_DATE=#{date}
+    </select>
+    <select id="lastPromotion" resultType="map">
+        <include refid="latestStageEvents"/> AND j.PERSON_ID=#{personId} FOR UPDATE
+    </select>
+    <update id="correctPromotionTarget">
+        UPDATE PERSON_MSTR SET
+            <if test="newDate == null">STATUS_CODE=#{fromStage},</if>
+            <if test="adjustMilestone"><include refid="milestoneColumn"/>=#{newDate},</if>
+            SYS_MUSR_ID=#{stamp.userId},SYS_MUSR_IP=#{stamp.ip},
+            SYS_MUSR_DTTM=GREATEST(#{stamp.utcNow},DATE_ADD(COALESCE(SYS_MUSR_DTTM,'2000-01-01'),INTERVAL 1 SECOND))
+         WHERE PERSON_ID=#{personId} AND STATUS_CODE=#{toStage}
+            <if test="adjustMilestone">AND <include refid="milestoneColumn"/>=#{date}</if>
+    </update>
+    <sql id="promotionMatch">
+        LOG_ID=#{logId} AND PERSON_ID=#{personId} AND ORG_MSTR_CODE=#{regionCode} AND ORG_CODE=#{districtCode}
+        AND BASE_DATE=#{date} AND EVENT_KIND='STAGE' AND FROM_STAGE=#{fromStage} AND TO_STAGE=#{toStage}
+    </sql>
+    <update id="movePromotion">
+        UPDATE DAILY_EVANGELISM_TARGET_LOG SET BASE_DATE=#{newDate},SYS_MUSR_ID=#{stamp.userId},
+               SYS_MUSR_IP=#{stamp.ip},SYS_MUSR_DTTM=#{stamp.utcNow}
+         WHERE <include refid="promotionMatch"/>
+    </update>
+    <delete id="removePromotion">
+        DELETE FROM DAILY_EVANGELISM_TARGET_LOG WHERE <include refid="promotionMatch"/>
+    </delete>
 
     <insert id="insertChange">
         INSERT INTO DAILY_EVANGELISM_TARGET_LOG (

@@ -257,6 +257,10 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
         if (createRequests.putIfAbsent(key,value)!=null)
             throw ApiException.conflict("REPORT_CREATE_REQUEST_CONFLICT","등록 요청이 이미 처리되었습니다. 일보를 다시 조회해 주세요.");
     }
+    @Override public synchronized List<LocalDate> draftDays(DistrictKey district,long personId,LocalDate from) {
+        return drafts.getOrDefault(district,Map.of()).entrySet().stream().filter(e->!e.getKey().isBefore(from)
+                && e.getValue().stream().anyMatch(edit->edit.id()==personId)).map(Map.Entry::getKey).sorted().toList();
+    }
     @Override public synchronized List<DailyEvangelismData.DraftEdit> draft(DistrictKey district,LocalDate day) {
         return drafts.getOrDefault(district,Map.of()).getOrDefault(day,List.of());
     }
@@ -316,6 +320,46 @@ class MemoryDailyEvangelismRepository implements DailyEvangelismRepository {
                 "NEW", null, row.stageCode(), null, row.employeeName(), row.className(), row.findDate(),
                 row.type1(), row.type2())));
         return row;
+    }
+
+    @Override public synchronized Promotion lastPromotion(DistrictKey district,long personId) {
+        int last=-1;
+        LocalDate previous=null;
+        for(int i=0;i<changes.size();i++) {
+            if(!changes.get(i).change().personId().equals(Long.toString(personId))) continue;
+            if(last>=0) previous=DailyEvangelismService.laterDate(previous,changes.get(last).change().date());
+            last=i;
+        }
+        if(last<0 || !district.equals(changes.get(last).district()))return null;
+        var e=changes.get(last).change();
+        return "STAGE".equals(e.action()) && e.toStage()!=null ? new Promotion(last,e.date(),e.fromStage(),e.toStage(),previous) : null;
+    }
+
+    @Override public synchronized Map<String,Promotion> promotionsOn(DistrictKey district,LocalDate day) {
+        var result=new LinkedHashMap<String,Promotion>();
+        for(var entry:changes) {
+            if(!district.equals(entry.district()) || !day.equals(entry.change().date()))continue;
+            String id=entry.change().personId();
+            var last=lastPromotion(district,Long.parseLong(id));
+            if(last!=null && day.equals(last.date()))result.put(id,last);
+        }
+        return result;
+    }
+
+    @Override public synchronized void correctPromotion(DistrictKey district,Person p,Promotion promotion,LocalDate newDate,
+            boolean adjustMilestone,AuditStamp stamp) {
+        if(!promotion.equals(lastPromotion(district,p.id())) || !p.equals(lockTarget(district,promotion.date(),p.id())))
+            throw DailyEvangelismService.stale();
+        int index=Math.toIntExact(promotion.logId());
+        var e=changes.get(index).change();
+        if(newDate==null) changes.remove(index);
+        else changes.set(index,new StoredChange(district,new Change(newDate,e.personId(),e.name(),e.action(),e.fromStage(),
+                e.toStage(),e.dropReason(),e.employeeName(),e.className(),e.findDate(),e.type1(),e.type2())));
+        if(adjustMilestone) profiles.get(p.id()).put(DailyTargetHistory.milestoneField(promotion.to()),
+                newDate==null?"":DailyEvangelismRules.databaseDate(newDate));
+        people.put(p.id(),new StoredPerson(district,new Person(p.id(),p.employeeId(),p.name(),p.employeeName(),p.className(),
+                newDate==null ? promotion.from() : p.stageCode(),p.findDate(),p.failDate(),p.failReason(),p.source(),
+                Long.toString(Long.parseLong(p.revision())+1),p.type1(),p.type2(),p.teacher())));
     }
 
     @Override

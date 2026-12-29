@@ -210,20 +210,26 @@ class StageRollbackIntegrationTest {
     }
 
     @Test
-    void aChangedCanonicalRevisionRejectsConfirmationAndRetainsTheUnconfirmedDraft() {
+    void peopleEditSupersedesThatPersonsDraftButRejectsStaleInputAndPreservesOtherPeople() {
         long id = historicalHb();
+        long other = historicalHb();
         var old = target(id, DAY);
         change(id, DAY, "HA");
+        change(other,DAY,"HA");
+        change(id,"2026-12-12","HA");
         assertThatThrownBy(() -> drafts.change(district, Long.toString(id),
                 new UpdateTargetRequest(DAY, "R1", "D1", "CA", null, old.revision()), false))
                 .isInstanceOf(ApiException.class).extracting("code").isEqualTo("TARGET_CHANGED");
         var outside = stringValues(master(id));
         outside.putAll(Map.of("date", DAY, "regionCode", "R1", "districtCode", "D1", "tool", "가상 동시 수정"));
         editor.save(admin, "people", id, outside);
-        assertThatThrownBy(() -> drafts.confirm(district, scope(DAY)))
-                .isInstanceOf(ApiException.class).extracting("code").isEqualTo("TARGET_CHANGED");
-        assertThat(repo.isConfirmed(KEY, LocalDate.parse(DAY))).isFalse();
-        assertThat(repo.draft(KEY, LocalDate.parse(DAY))).hasSize(1);
+        assertThat(repo.draft(KEY,LocalDate.parse("2026-12-12"))).isEmpty();
+        assertThat(drafts.context(district,DAY,"R1","D1").pendingChanges()).containsExactly(Long.toString(other));
+        assertThat(target(id,DAY).stageCode()).isEqualTo("HB");
+        assertThat(drafts.readForm(district,DAY,"R1","D1",id)).containsEntry("tool","가상 동시 수정");
+        drafts.confirm(district, scope(DAY));
+        assertThat(repo.isConfirmed(KEY, LocalDate.parse(DAY))).isTrue();
+        assertThat(master(other)).containsEntry("stageCode","HA");
         assertThat(master(id)).containsEntry("stageCode", "HB").containsEntry("habADate", "")
                 .containsEntry("habBDate", HB_DAY).containsEntry("tool", "가상 동시 수정");
     }
@@ -364,6 +370,130 @@ class StageRollbackIntegrationTest {
             assertThat(cell(teacher,1,"합A").getCellType()).isEqualTo(CellType.BLANK);
         }
         assertThat(master(id)).containsEntry("stageCode","HA").containsEntry("habADate",next);
+    }
+
+    private void correct(long id,String day,String source,String newDay) {
+        drafts.correctStage(district,Long.toString(id),new DailyReportDraftService.Correction(day,"R1","D1",
+                target(id,day).revision(),source,newDay==null?"UNDO":"MOVE",newDay));
+    }
+
+    @Test void temporaryStageCanMoveToYesterdayOrBeDiscardedBeforeConfirmation() {
+        long id=historicalHb();
+        var before=master(id);
+        String prior="2026-12-12";
+        var edit=change(id,DAY,"HA");
+        assertThat(drafts.context(district,DAY,"R1","D1").stageCorrections()).containsEntry(""+id,
+                new DailyEvangelismData.StageCorrection("DRAFT",true,"합B"));
+        correct(id,DAY,"DRAFT",prior);
+        assertThat(repo.draft(KEY,LocalDate.parse(DAY))).isEmpty();
+        assertThat(target(id,prior).stageCode()).isEqualTo("HA");
+        assertThat(master(id)).isEqualTo(before);
+        assertThatThrownBy(()->drafts.correctStage(district,""+id,new DailyReportDraftService.Correction(
+                DAY,"R1","D1",edit.revision(),"DRAFT","UNDO",null))).isInstanceOf(ApiException.class);
+        correct(id,prior,"DRAFT",null);
+        assertThat(target(id,prior).stageCode()).isEqualTo("HB");
+        assertThat(master(id)).isEqualTo(before);
+        assertNoNewStageFor(id,prior);
+    }
+
+    @Test void onlyTheLastConfirmedDayCanBeCorrectedByAnAdministratorWithoutReopeningIt() {
+        long id=historicalHb();
+        change(id,DAY,"HA");
+        drafts.confirm(district,scope(DAY));
+        assertThat(drafts.context(district,DAY,"R1","D1").stageCorrections()).isEmpty();
+        var context=drafts.context(admin,DAY,"R1","D1");
+        assertThat(context.stageCorrections()).containsEntry(""+id,new DailyEvangelismData.StageCorrection("STAGE",true,"합B"));
+        var rev=target(id,DAY).revision();
+        var undo=new DailyReportDraftService.Correction(DAY,"R1","D1",rev,"STAGE","UNDO",null);
+        assertThatThrownBy(()->drafts.correctStage(district,""+id,undo)).isInstanceOf(ApiException.class);
+        assertThatThrownBy(()->drafts.correctStage(admin,""+id,new DailyReportDraftService.Correction(
+                DAY,"R1","D1",rev,"STAGE","MOVE","2026-12-12"))).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("REPORT_BEFORE_LATEST_CONFIRMATION");
+        drafts.correctStage(admin,""+id,undo);
+        var after=drafts.context(admin,DAY,"R1","D1");
+        assertThat(after.confirmed()).isTrue();
+        assertThat(after.changedTargets()).doesNotContain(""+id);
+        assertThat(after.stageCorrections()).doesNotContainKey(""+id);
+        assertThat(target(id,DAY).stageCode()).isEqualTo("HB");
+        assertNoNewStageFor(id,DAY);
+    }
+
+    @Test void correctionsProtectOtherDaysMixedEditsAndOtherDistricts() {
+        long id=historicalHb();
+        String prior="2026-12-12";
+        var original=change(id,DAY,"HA");
+        assertThatThrownBy(()->drafts.correctStage(district,""+id,new DailyReportDraftService.Correction(
+                DAY,"R1","D2",original.revision(),"DRAFT","UNDO",null))).isInstanceOf(ApiException.class);
+        change(id,prior,"HA");
+        assertThatThrownBy(()->correct(id,DAY,"DRAFT",prior)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("DESTINATION_DRAFT");
+        change(id,DAY,"YD");
+        assertThat(drafts.context(district,DAY,"R1","D1").stageCorrections().get(""+id).canMove()).isFalse();
+        assertThatThrownBy(()->correct(id,DAY,"DRAFT","2026-12-11")).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("NOT_SINGLE_STAGE");
+        correct(id,DAY,"DRAFT",null);
+        drafts.confirm(district,scope(prior));
+        finalization.cancelDistrict(district,scope(prior));
+        change(id,DAY,"YD");
+        assertThatThrownBy(()->correct(id,prior,"STAGE",null)).isInstanceOf(ApiException.class)
+                .extracting("code").isEqualTo("OTHER_DRAFT");
+        assertThat(target(id,DAY).stageCode()).isEqualTo("YD");
+        assertThat(master(id)).containsEntry("stageCode","HA");
+    }
+
+    @Test void correctingAnAppliedPromotionMovesOneLogThenUndoRemovesItWithoutAReverseLog() {
+        long id=historicalHb();
+        String prior="2026-12-12";
+        change(id,DAY,"HA");
+        drafts.confirm(district,scope(DAY));
+        assertThatThrownBy(()->correct(id,DAY,"STAGE",prior)).isInstanceOf(ApiException.class);
+        finalization.cancelDistrict(district,scope(DAY));
+        assertThatThrownBy(()->correct(id,DAY,"STAGE","2026-12-02")).isInstanceOf(ApiException.class);
+        correct(id,DAY,"STAGE",prior);
+        assertThat(master(id)).containsEntry("stageCode","HA").containsEntry("habADate",prior);
+        assertThat(target(id,prior).reportGroup()).isEqualTo("NEW");
+        assertThat(target(id,DAY).reportGroup()).isEqualTo("KEEP");
+        var from=LocalDate.parse(prior);var through=LocalDate.parse(DAY);
+        assertThat(repo.changes(KEY,from,through)).filteredOn(e->e.personId().equals(""+id))
+                .singleElement().satisfies(e->assertThat(e.date()).isEqualTo(from));
+        correct(id,prior,"STAGE",null);
+        assertThat(master(id)).containsEntry("stageCode","HB").containsEntry("habADate","").containsEntry("habBDate",HB_DAY);
+        assertThat(repo.changes(KEY,from,through)).noneMatch(e->e.personId().equals(""+id));
+        assertThat(repo.lastPromotion(KEY,id)).isNull();
+        assertThat(target(id,DAY).stageCode()).isEqualTo("HB");
+        assertThatThrownBy(()->correct(id,prior,"STAGE",null)).isInstanceOf(ApiException.class);
+    }
+
+    @Test void aDirectBokAPromotionCanMoveToThePreviousDayAndUndoBackToYoungTta() {
+        long id=historicalHb();
+        String base="2026-12-08", prior="2026-12-12";
+        daily.changeTarget(district,KEY,LocalDate.parse(base),id,
+                new UpdateTargetRequest(base,"R1","D1","YD",null,target(id,base).revision()));
+        change(id,DAY,"BA");
+        drafts.confirm(district,scope(DAY));
+        finalization.cancelDistrict(district,scope(DAY));
+        correct(id,DAY,"STAGE",prior);
+        assertThat(master(id)).containsEntry("stageCode","BA").containsEntry("bokshinDate",prior);
+        assertThat(target(id,prior).stageCode()).isEqualTo("BA");
+        assertNoNewStageFor(id,DAY);
+        correct(id,prior,"STAGE",null);
+        assertThat(master(id)).containsEntry("stageCode","YD").containsEntry("youngTtaDate",base)
+                .containsEntry("bokshinDate","").containsEntry("teacher","가상 원본 교사");
+        assertNoNewStageFor(id,prior);
+        assertThat(target(id,DAY).stageCode()).isEqualTo("YD");
+    }
+
+    @Test void undoOfBokAAfterBokBRetainsSharedFirstArrivalAndLaterRecordsProtectEarlierPromotions() {
+        long id=historicalHb();
+        String prior="2026-12-12";
+        daily.changeTarget(district,KEY,LocalDate.parse(prior),id,
+                new UpdateTargetRequest(prior,"R1","D1","BB",null,target(id,prior).revision()));
+        daily.changeTarget(district,KEY,LocalDate.parse(DAY),id,
+                new UpdateTargetRequest(DAY,"R1","D1","BA",null,target(id,DAY).revision()));
+        assertThatThrownBy(()->correct(id,prior,"STAGE",null)).isInstanceOf(ApiException.class);
+        correct(id,DAY,"STAGE",null);
+        assertThat(master(id)).containsEntry("stageCode","BB").containsEntry("bokshinDate",prior);
+        assertNoNewStageFor(id,DAY);
     }
 
     private long historicalHb() {

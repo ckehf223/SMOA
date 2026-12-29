@@ -271,6 +271,17 @@ class MapperSqlContractTest {
         assertThat(sql(namespace + "listHistoricalChanges", parameters)).contains("MP_DATE", "FAIL_DATE")
                 .doesNotContain("DAILY_EVANGELISM_TARGET_LOG");
         assertThat(sql(namespace + "updateTarget", parameters)).contains("MP_DATE = COALESCE");
+        assertThat(sql(namespace+"targetDraftDays",parameters)).contains("LIB_ID=?", "JSON_CONTAINS", "CONFIG_CODE BETWEEN");
+        assertThat(sql(namespace+"lastPromotion",parameters)).contains("MAX(x.LOG_ID)", "ORG_MSTR_CODE=?", "ORG_CODE=?", "FOR UPDATE");
+        assertThat(sql(namespace+"promotionsOn",parameters)).contains("x.PERSON_ID=j.PERSON_ID","j.BASE_DATE=?","ORG_MSTR_CODE=?", "ORG_CODE=?")
+                .doesNotContain("FOR UPDATE","j.PERSON_ID=?");
+        for(String statement:List.of("removePromotion","movePromotion"))
+            assertThat(sql(namespace+statement,parameters)).contains("LOG_ID=?", "PERSON_ID=?", "ORG_MSTR_CODE=?", "ORG_CODE=?", "EVENT_KIND='STAGE'");
+        parameters.put("adjustMilestone",true);
+        assertThat(sql(namespace+"correctPromotionTarget",parameters)).contains("MP_DATE", "STATUS_CODE=?", "PERSON_ID=?");
+        parameters.put("adjustMilestone",false);
+        parameters.put("newDate","20261128");
+        assertThat(sql(namespace+"correctPromotionTarget",parameters)).doesNotContain("MP_DATE","SET STATUS_CODE");
         parameters.put("intakeAvailable", true);
         parameters.put("journalAvailable", true);
         assertThat(sql(namespace + "lockTarget", parameters)).contains("CALLING_SHEET", "FOR UPDATE");

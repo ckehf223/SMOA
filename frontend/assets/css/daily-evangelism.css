@@ -113,6 +113,9 @@
 .daily-report-target-search .field { max-width: 360px; }
 .daily-report-target-actions { flex: 0 1 auto; min-width: 0; max-width: 100%; justify-content: flex-end; }
 .daily-report-target-actions .btn { min-width: 0; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.shell-body .workarea .business-editor-framed.daily-correction:modal { width: min(440px, calc(100vw - 24px)); }
+.daily-correction .target-editor-full { min-width: 0; overflow-wrap: anywhere; line-height: 1.55; }
+.daily-correction .target-editor-full p { margin: 4px 0 0; }
 .daily-evangelism dialog.panel { max-width: min(calc(100% - 24px), 520px); max-height: calc(100dvh - 24px); }
 .daily-evangelism dialog .field { margin-bottom: 10px; }
 

@@ -24,21 +24,22 @@ public final class DailyEvangelismData {
             return new Target(personId,name,stageCode,stageName,status,dropReason,source,findDate,revision,introducer,reportGroup,value);
         }
     }
+    public record StageCorrection(String source, boolean canMove, String previousStage) {}
     public record Context(LocalDate date, List<DistrictOption> districts, List<Member> members, List<Target> targets,
             List<Stage> stages, List<Target> pendingIntake, List<Stage> type1Options, List<ActivityOption> activityOptions,
             boolean confirmed, List<String> pendingChanges, boolean writable, List<String> changedTargets, LocalDate latestConfirmedDate,
-            Map<String,String> qualificationDecisions, int excludedMemberCount) {
+            Map<String,String> qualificationDecisions, int excludedMemberCount, Map<String,StageCorrection> stageCorrections) {
         Context forAttendance(java.util.Set<Long> excluded) {
             if (excluded.isEmpty()) return this;
             var visible = members.stream().filter(row -> !excluded.contains(DailyEvangelismRules.id(row.employeeId()))).toList();
             return new Context(date,districts,visible,targets,stages,pendingIntake,type1Options,activityOptions,
-                    confirmed,pendingChanges,writable,changedTargets,latestConfirmedDate,qualificationDecisions,members.size()-visible.size());
+                    confirmed,pendingChanges,writable,changedTargets,latestConfirmedDate,qualificationDecisions,members.size()-visible.size(),stageCorrections);
         }
         public Context(LocalDate date, List<DistrictOption> districts, List<Member> members, List<Target> targets,
                 List<Stage> stages, List<Target> pendingIntake, List<Stage> type1Options, List<ActivityOption> activityOptions,
                 boolean confirmed, List<String> pendingChanges, boolean writable, List<String> changedTargets, LocalDate latestConfirmedDate) {
             this(date,districts,members,targets,stages,pendingIntake,type1Options,activityOptions,confirmed,pendingChanges,
-                    writable,changedTargets,latestConfirmedDate,Map.of(),0);
+                    writable,changedTargets,latestConfirmedDate,Map.of(),0,Map.of());
         }
         public Context(LocalDate date, List<DistrictOption> districts, List<Member> members, List<Target> targets,
                 List<Stage> stages, List<Target> pendingIntake, List<Stage> type1Options, List<ActivityOption> activityOptions,
