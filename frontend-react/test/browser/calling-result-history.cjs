@@ -9,7 +9,7 @@ const origin = 'https://react.test', base = '/api/programs/callingAssign';
 async function run(browser, width, height) {
   const mobile = width < 800, errors = [], writes = [];
   const page = await browser.newPage({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile,
-    locale: 'ko-KR', timezoneId: 'Asia/Seoul', serviceWorkers: 'block' });
+    locale: 'ko-KR', timezoneId: 'Asia/Seoul', reducedMotion: 'reduce', serviceWorkers: 'block' });
   page.setDefaultTimeout(20000);
   await page.clock.setFixedTime(new Date('2026-12-23T05:00:00Z'));
   page.on('pageerror', error => errors.push(error.message));

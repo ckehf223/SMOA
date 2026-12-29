@@ -32,6 +32,8 @@ async function run(browser, width, all) {
   let release, releaseCalendar, sessionRequests = 0;
   const calendarGate = new Promise(resolve => { releaseCalendar = resolve; });
   const submitted = new Promise(resolve => { release = resolve; });
+  let finishSearch;
+  const searchGate = new Promise(resolve => { finishSearch = resolve; });
   let account = me, reasons = false;
   page.setDefaultTimeout(6000);
   await page.clock.setFixedTime(new Date('2026-12-23T05:00:00Z'));
@@ -65,6 +67,7 @@ async function run(browser, width, all) {
       return route.fulfill({ json:account, headers:{'Cache-Control':'no-store'} });
     }
     if (p === '/api/auth/calendar') await calendarGate;
+    if (p.endsWith('/callingAssign/members') && url.searchParams.get('q') === '가상활동자') await searchGate;
     requests.push(p);
     let data = respond(p === '/api/programs/callingDistribute/worksheet' ? '/api/programs/callingAssign/assignments' : p, url.searchParams, {});
     if (p.endsWith('/defaults')) data = { configured:true, members:[{ id:'1', name:'가상활동자1' }] };
@@ -292,13 +295,25 @@ async function run(browser, width, all) {
   await historySearch.waitFor({state:'hidden'});
   await page.getByRole('button',{name:'+ 콜링자',exact:true}).click();
   const chooser = page.locator('.member-picker-dialog');
-  await chooser.getByRole('searchbox').fill('가상활동자');
   const choice = chooser.locator('.member-picker-choice').first();
   await choice.waitFor();
-  await choice.evaluate(button => {
-    const mousedown = new MouseEvent('mousedown',{ bubbles:true, cancelable:true, button:0 });
-    if (button.dispatchEvent(mousedown)) throw Error('한글 입력 중 클릭이 검색창 포커스를 잃게 함');
-  });
+  const original = await choice.elementHandle();
+  try {
+    const search = page.waitForRequest(req => {
+      const url = new URL(req.url());
+      return url.pathname.endsWith('/callingAssign/members') && url.searchParams.get('q') === '가상활동자';
+    });
+    await chooser.getByRole('searchbox').fill('가상활동자');
+    await search;
+    await chooser.locator('.member-picker-results[aria-busy=true]').waitFor();
+    await original.evaluate(button => {
+      if (!button.isConnected) throw Error('검색 중 선택할 수 있는 구성원이 사라짐');
+      const mousedown = new MouseEvent('mousedown',{ bubbles:true, cancelable:true, button:0 });
+      if (button.dispatchEvent(mousedown)) throw Error('한글 입력 중 클릭이 검색창 포커스를 잃게 함');
+    });
+  } finally { finishSearch(); }
+  await chooser.locator('.member-picker-results[aria-busy=false]').waitFor();
+  assert.ok(await original.evaluate(button => button.isConnected));
   await choice.click();
   await chooser.waitFor({state:'hidden'});
   reasons = true;

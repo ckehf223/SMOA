@@ -27,7 +27,13 @@ export function MemberPicker({ title = '인도자 선택', selected = '', curren
     const timer = setTimeout(() => setKeyword(text.trim()), 180);
     return () => clearTimeout(timer);
   }, [text]);
-  const query = useQuery({ queryKey: [...queryKey, 'picker', keyword], queryFn: () => load(keyword) });
+  const query = useQuery({
+    queryKey: [...queryKey, 'picker', keyword], queryFn: () => load(keyword),
+    // 같은 명단의 검색어만 바뀌면 새 응답까지 이름으로 거른 행을 유지한다.
+    // 마우스를 누르고 떼는 사이에 선택 버튼이 사라지지 않도록 한다.
+    placeholderData: (rows, previous) => previous && previous.queryKey.length === queryKey.length + 2 &&
+      queryKey.every((key, i) => key === previous.queryKey[i]) ? rows : undefined,
+  });
   const term = normalize(useDeferredValue(text));
   const rows = query.data ?? [];
   const values = [...new Map(rows.map(row => [String(row.id), { ...row, id: String(row.id) }])).values()];
