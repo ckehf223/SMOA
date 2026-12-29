@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { MenuLink } from '../../lib/menuRouter';
 import { useMe } from '../../hooks/useSession';
-import { favoriteMenus, isProgram, menuKey, menuPath, readList, save, searchMenus, visibleMenuTree, type MenuNode } from '../../lib/menu';
+import { favoriteMenus, isProgram, menuKey, menuPath, readList, save, searchMenus, visibleMenuTree, workspaceMenus, type MenuNode } from '../../lib/menu';
 import { Icon } from '../ui/Icon';
 
 type Props = { active?: string; expanded: boolean; favorites: Set<string>; onNavigate: () => void };
@@ -21,8 +21,9 @@ export function Navigation({ active, expanded, favorites, onNavigate }: Props) {
   const [folded, setFolded] = useState(new Set<string>());
   const input = useRef<HTMLInputElement>(null), nav = useRef<HTMLDivElement>(null);
   const searching = !!query.trim();
-  const tree = savedOnly ? searchMenus(favoriteMenus(me.menus, [...favorites]), query)
-    : visibleMenuTree(me.menus, me.menuGroups, query);
+  const menus = workspaceMenus(me);
+  const tree = savedOnly ? searchMenus(favoriteMenus(menus, [...favorites]), query)
+    : visibleMenuTree(menus, me.menuGroups, query);
   const group = me.menus.find(menu => menu.programId === active)?.group ?? '';
 
   useEffect(() => {
@@ -139,7 +140,7 @@ export function Navigation({ active, expanded, favorites, onNavigate }: Props) {
     </div>
     <div ref={nav} id="nav" role="tabpanel" className="sidenav" aria-labelledby={'nav-tab-' + tab}>
       <div role="status" className={!tree.length ? 'nav-empty' : 'nav-status'}>
-        {tree.length ? me.menus.find(item => item.programId === cursor)?.name
+        {tree.length ? menus.find(item => item.programId === cursor)?.name
           : searching ? '검색 결과가 없습니다.' : savedOnly ? '화면 오른쪽 위 별을 눌러 즐겨찾기에 추가하세요.' : '사용할 수 있는 메뉴가 없습니다.'}
       </div>
       <ul className={'nav-tree' + (savedOnly ? ' nav-favorites' : '')}>

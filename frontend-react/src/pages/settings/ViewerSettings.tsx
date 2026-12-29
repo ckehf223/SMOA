@@ -2,7 +2,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useId, useRef, useState, type FormEvent } from 'react';
 import { api, errorMessage } from '../../api/client';
 import { Badge, Button, Field, LoadError, Notice } from '../../components/ui/basic';
-import { ApplicationDialog } from './shared';
 import './viewer-settings.css';
 
 const endpoint = '/api/admin/application-viewer';
@@ -10,14 +9,6 @@ const queryKey = ['application-viewer-settings'];
 type Settings = { enabled: boolean };
 
 export function ViewerSettings() {
-  const [open, setOpen] = useState(false);
-  return <>
-    <Button className="ya-viewer-trigger" icon="settings" aria-haspopup="dialog" onClick={() => setOpen(true)}>공유 설정</Button>
-    {open && <SettingsDialog onClose={() => setOpen(false)} />}
-  </>;
-}
-
-function SettingsDialog({ onClose }: { onClose: () => void }) {
   const client = useQueryClient();
   const query = useQuery({
     queryKey, gcTime: 0, refetchOnMount: 'always', refetchOnWindowFocus: false,
@@ -76,11 +67,11 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
     }
   }
 
-  return <ApplicationDialog className="ya-viewer-settings" title="신청서 공유 설정" locked={busy} onClose={onClose}>
+  return <section className="panel ya-viewer-settings" aria-label="여백 신청서 공유">
     {query.error ? <LoadError error={query.error} retry={() => void query.refetch()} /> : enabled === undefined ?
       <Notice>공유 상태를 확인하고 있습니다.</Notice> : <>
         <div className="ya-viewer-summary">
-          <div className="ya-viewer-status"><strong>인도자 전용 열람</strong><Badge kind={enabled ? 'ok' : ''}>{enabled ? '공유 중' : '공유 꺼짐'}</Badge></div>
+          <div className="ya-viewer-status"><h3>여백 신청서 공유</h3><Badge kind={enabled ? 'ok' : ''}>{enabled ? '공유 중' : '공유 꺼짐'}</Badge></div>
           <p>비밀번호를 아는 사람은 배정 대기 건을 포함해 모든 구역의 신청서를 볼 수 있습니다. 수정과 일괄 내보내기는 할 수 없습니다.</p>
         </div>
         <Notice kind="warn">목록과 상세에는 연락처 끝 4자리만 표시합니다. <strong>텍스트 복사 시 전체 연락처가 포함됩니다.</strong> 주소와 비밀번호가 외부로 전달되면 다른 사람도 복사할 수 있습니다.</Notice>
@@ -108,5 +99,5 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
           </div>
         </form>
       </>}
-  </ApplicationDialog>;
+  </section>;
 }

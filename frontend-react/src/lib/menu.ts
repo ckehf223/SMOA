@@ -1,4 +1,4 @@
-import type { MenuGroup, MenuItem } from '../types/auth';
+import type { Me, MenuGroup, MenuItem } from '../types/auth';
 
 export interface MenuFolder { path: string; name: string; children: MenuNode[]; sortOrder: number }
 export type MenuNode = MenuFolder | MenuItem;
@@ -32,6 +32,16 @@ export function menuTree(items: MenuItem[], groups: MenuGroup[] = []): MenuNode[
 }
 
 export const homeProgram = (menus: MenuItem[]) => (menus.find(menu => menu.programId === 'dashboard') ?? menus[0])?.programId;
+
+// 알림봇의 서버 권한과 관리자용 메뉴 배치는 유지한다. 일반 설정이 없는 경우에도
+// 기존 봇 관리 권한으로 설정에 진입할 수 있지만 일반 설정 API는 호출하지 않는다.
+export function workspaceMenus(me: Pick<Me, 'menus' | 'admin'>): MenuItem[] {
+  const general = me.menus.some(menu => menu.programId === 'settings');
+  return me.menus.flatMap(menu => {
+    if (menu.programId !== 'telegramSettings') return [menu];
+    return general || !me.admin ? [] : [{ ...menu, name: '설정' }];
+  });
+}
 
 export function readList(key: string): string[] {
   try {

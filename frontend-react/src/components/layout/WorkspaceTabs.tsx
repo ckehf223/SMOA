@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { useMenuNavigate } from '../../lib/menuRouter';
+import { workspaceMenus } from '../../lib/menu';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { useMe } from '../../hooks/useSession';
 import { Icon, ProgramIcon } from '../ui/Icon';
@@ -12,7 +13,7 @@ type Props = {
 };
 
 export function WorkspaceTabs({ open, current, home, onClose }: Props) {
-  const navigate = useMenuNavigate(), { menus } = useMe();
+  const navigate = useMenuNavigate(), menus = workspaceMenus(useMe());
   const compact = useMediaQuery('(max-width: 760px)');
   const strip = useRef<HTMLDivElement>(null), tools = useRef<HTMLDivElement>(null);
   const toggle = useRef<HTMLButtonElement>(null);

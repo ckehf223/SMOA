@@ -140,8 +140,12 @@ async function run(browser, width, all) {
   assert.equal(sessionRequests,1,'시작 시 계정 중복 요청');
   assert.equal(await page.locator('.local-banner').count(),server ? 0 : 1);
   if (all) {
-    for (const {programId:id} of me.menus.slice(1)) {
+    // 알림봇 권한은 응답에 남아 있어도 설정 탭으로 통합되어 별도 작업 탭은 열리지 않는다.
+    const entries = me.menus.filter(item => item.programId !== 'telegramSettings');
+    assert.equal(await page.locator('#nav a[data-program-id="telegramSettings"]').count(), 0);
+    for (const {programId:id} of entries.slice(1)) {
       await menu(id);
+      if (id === 'settings') await page.getByRole('tab', { name: '텔레그램 연동', exact: true }).waitFor();
       await mark();
       await page.waitForTimeout(100);
       const before = await state(), start = requests.length;
@@ -152,14 +156,14 @@ async function run(browser, width, all) {
       checkReturn(id, start, 2);
     }
     await pick(toggle);
-    assert.equal(await choices.count(),me.menus.length);
+    assert.equal(await choices.count(),entries.length);
     assert.ok(await choices.last().evaluate(el => el.getBoundingClientRect().bottom <= el.parentElement.getBoundingClientRect().bottom+1));
     await page.keyboard.press('Home');
     await page.keyboard.press('Enter');
     await ready('dashboard');
     assert.equal(await toggle.getAttribute('aria-expanded'),'false');
     await closeAll();
-    console.log(width, '왕복 '+me.menus.length+'개 메뉴 통과');
+    console.log(width, '왕복 '+entries.length+'개 메뉴 통과');
   }
   for (const id of ['callingSheet', 'callingSheetNotion', 'callingAssign']) {
     await menu(id);

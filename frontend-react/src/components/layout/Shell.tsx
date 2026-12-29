@@ -7,7 +7,7 @@ import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { Workspace } from './Workspace';
 import { useMenuFavorites } from '../../hooks/useMenuFavorites';
 import { useMe } from '../../hooks/useSession';
-import { homeProgram, menuPath, save } from '../../lib/menu';
+import { homeProgram, menuPath, save, workspaceMenus } from '../../lib/menu';
 import { clearViewState } from '../../lib/viewState';
 
 import { Notice } from '../ui/basic';
@@ -28,10 +28,11 @@ export function Shell() {
   const [samdong, setSamdong] = useState(false);
   const collapseButton = useRef<HTMLButtonElement>(null), sidebar = useRef<HTMLElement>(null), toggleButton = useRef<HTMLButtonElement>(null), closeButton = useRef<HTMLButtonElement>(null);
 
-  const home = homeProgram(me.menus);
+  const menus = workspaceMenus(me), home = homeProgram(menus);
   const requested = location.pathname.split('/')[1];
-  const programId = requested || home;
-  const program = me.menus.find(menu => menu.programId === programId);
+  const oldTelegram = requested === 'telegramSettings' && me.admin && me.menus.some(m => m.programId === requested);
+  const program = (oldTelegram && menus.find(menu => menu.programId === 'settings'))
+    || menus.find(menu => menu.programId === (requested || home));
   const path = program ? menuPath(program.group) : [];
   const starred = !!program && favorites.keys.has(program.programId);
 

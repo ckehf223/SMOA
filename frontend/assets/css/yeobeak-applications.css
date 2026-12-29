@@ -460,3 +460,12 @@
   .yeobeak-applications .ya-list-actions { width:100%; justify-content:space-between; }
   .yeobeak-applications .ya-list-actions > .btn { flex: none; }
 }
+.yeobeak-applications .ya-dialog-head:has(> .ya-copy-action) { gap: 6px; }
+.yeobeak-applications .ya-dialog-head:has(> .ya-copy-action) > div { min-width: 0; }
+.yeobeak-applications .ya-dialog-head .ya-copy-action { margin-inline-start: auto; white-space: nowrap; }
+.yeobeak-applications .ya-manual-copy p { margin: 0 0 6px; font-size: 13px; }
+.yeobeak-applications .ya-manual-copy textarea { width: 100%; resize: vertical; line-height: 1.5; }
+@media (max-width: 540px) {
+  .yeobeak-applications .ya-dialog-head .ya-copy-action .ico { display: none; }
+  .yeobeak-applications .ya-manual-copy textarea { font-size: 16px; }
+}

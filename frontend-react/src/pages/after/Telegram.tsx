@@ -3,10 +3,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api, errorMessage } from '../../api/client';
 import { SPRING_BUILD, READ_ONLY_MESSAGE } from '../../api/readonly';
-import { Page } from '../../components/layout/Page';
 import { Button, Field, LoadError, Notice, Select } from '../../components/ui/basic';
 import { DateInput } from '../../components/ui/DateInput';
-import { useReport } from '../../hooks/useData';
 import { normalizeDay } from '../../lib/dates';
 import { queryString } from '../../lib/query';
 import type { Row } from '../../types/common';
@@ -15,9 +13,12 @@ const path = '/api/admin/after-telegram', Hint = ({ children }: { children: Reac
 interface Ask { message: string; label: string; action: string; data?: Row }
 
 export default function Telegram() {
-  const query = useReport<Row>(path), [posted, setPosted] = useState<Row | null>(null), state = posted ?? query.data;
-  return <Page><div className="after-telegram">{query.error && !state ? <LoadError error={query.error} retry={query.reload} /> : !state ? <p className="muted">연동 상태를 확인하고 있습니다.</p>
-    : <Console key={[state.version, state.commentLimit, state.sendTime, state.target].join()} state={state} onState={setPosted} refresh={() => { setPosted(null); query.reload(); }} />}</div></Page>;
+  const query = useQuery({ queryKey: ['report', path], gcTime: 0, refetchOnMount: 'always',
+    queryFn: ({ signal }) => api.get<Row>(path, { signal }) });
+  const [posted, setPosted] = useState<Row | null>(null), state = posted ?? query.data;
+  const refresh = () => { setPosted(null); void query.refetch(); };
+  return <div className="after-telegram">{query.error && !state ? <LoadError error={query.error} retry={refresh} /> : !state ? <p className="muted">연동 상태를 확인하고 있습니다.</p>
+    : <Console key={[state.version, state.commentLimit, state.sendTime, state.target].join()} state={state} onState={setPosted} refresh={refresh} />}</div>;
 }
 
 function Console({ state, onState, refresh }: { state: Row; onState: (state: Row) => void; refresh: () => void }) {

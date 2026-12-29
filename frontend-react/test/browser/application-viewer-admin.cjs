@@ -8,7 +8,7 @@ const origin = 'https://react.test', dist = path.join(__dirname, '../../dist-spr
 const settings = '/api/admin/application-viewer', address = origin + '/applications.html';
 const base = '/api/programs/yeobeakApplications';
 
-async function run(browser, width, admin) {
+async function run(browser, width, admin, telegramVisible = true) {
   const mobile = width < 761, height = mobile ? 760 : 900;
   const page = await browser.newPage({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile,
     locale: 'ko-KR', timezoneId: 'Asia/Seoul', reducedMotion: 'reduce', serviceWorkers: 'block' });
@@ -29,7 +29,10 @@ async function run(browser, width, admin) {
   const detail = { ...row, phone, gender: '여', age: '25', residence: '가상동', plans: { selected: ['여행'], other: '별도 계획' },
     notes: '가상 비고\n두 번째 줄', availability: '평일 오후', personId: randomUUID() };
   const csrf = randomUUID();
-  let enabled = false, reads = 0;
+  const menus = me.menus.filter(menu => telegramVisible || menu.programId !== 'telegramSettings');
+  const canManageBot = admin && telegramVisible;
+  const botPath = '/api/admin/after-telegram', botReads = [];
+  let enabled = false, reads = 0, accountReads = 0;
   page.on('pageerror', error => errors.push(error.name));
   await page.route('**/*', route => {
     const req = route.request(), url = new URL(req.url()), p = url.pathname;
@@ -49,8 +52,21 @@ async function run(browser, width, admin) {
       } else return deny();
       return route.fulfill({ json: { enabled } });
     }
+    if (p === '/api/auth/samdong' && req.method() === 'POST') {
+      if (req.headers()['x-csrf-token'] !== csrf || req.postDataJSON().action !== 'status') return deny();
+      accountReads++;
+      return route.fulfill({ json: { linked: false } });
+    }
     if (req.method() !== 'GET') return deny();
-    if (p === '/api/auth/me') return route.fulfill({ json: { ...me, admin } });
+    if (p === botPath || p === botPath + '/preview') {
+      if (!canManageBot) return deny();
+      botReads.push(p);
+      if (p === botPath) return route.fulfill({ json: { available: true, name: '가상 알림봇', username: 'fixture_bot',
+        today: '2026-12-23', sendTime: '22:00', commentLimit: 3, userId: '1', version: 'fixture' } });
+      if (url.searchParams.get('day') !== '2026-12-23' || url.searchParams.get('commentLimit') !== '3') return deny();
+      return route.fulfill({ json: { day: '2026-12-23', people: 1, text: '가상 사후 미리보기' } });
+    }
+    if (p === '/api/auth/me') return route.fulfill({ json: { ...me, menus, admin } });
     if (p === '/api/auth/csrf') return route.fulfill({ json: { headerName: 'X-CSRF-TOKEN', token: csrf } });
     if (p === base + '/page') return route.fulfill({ json: { items: [row], total: 1, page: 1, size: 25 } });
     if (p === base + '/items/' + row.applicationId) return route.fulfill({ json: detail });
@@ -69,53 +85,91 @@ async function run(browser, width, admin) {
     assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), '팝업의 가로 넘침');
   }
 
-  await page.goto(origin + '/#/yeobeakApplications');
-  const entry = page.getByRole('button', { name: /^가상신청자 신청서 보기/ });
-  await entry.waitFor();
-  const trigger = button(page, '공유 설정');
-  if (!admin) {
-    assert.equal(await trigger.count(), 0);
-  } else {
-    await click(trigger);
-    const dialog = page.getByRole('dialog', { name: '신청서 공유 설정' });
-    await dialog.getByText('공유 꺼짐').waitFor();
-    await dialog.getByText(/텍스트 복사 시 전체 연락처/).waitFor();
-    await checkBounds(dialog);
-    assert.equal(await dialog.getByRole('link').getAttribute('href'), address);
-    await click(button(dialog, '주소 복사'));
-    await dialog.getByText('열람 주소를 복사했습니다.').waitFor();
+  await page.goto(origin + '/#/settings');
+  const panel = page.locator('#main .program-page[data-program-id="settings"]');
+  const tab = name => panel.getByRole('tab', { name, exact: true }).or(button(panel, name));
+  const general = tab('일반 설정'), sharing = tab('신청서 공유'), telegram = tab('텔레그램 연동');
+  const checkWidth = async () => {
+    assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1), '설정 화면 가로 넘침');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), '문서 가로 넘침');
+  };
+  await panel.getByRole('heading', { name: '기간 집계 설정' }).waitFor();
+  assert.equal(await page.locator('#sidebar a[data-program-id="telegramSettings"]').count(), 0);
+  assert.equal(reads, 0);
+  assert.deepEqual(botReads, []);
+  assert.equal(await telegram.count(), canManageBot ? 1 : 0);
+  assert.equal(await sharing.count(), admin ? 1 : 0);
+  if (admin) {
+    await general.waitFor();
+    await click(sharing);
+    await panel.getByText('공유 꺼짐').waitFor();
+    await panel.getByText(/텍스트 복사 시 전체 연락처/).waitFor();
+    assert.equal(await page.locator('dialog[open]').count(), 0);
+    await checkWidth();
+    assert.equal(await panel.getByRole('link', { name: address }).getAttribute('href'), address);
+    await click(button(panel, '주소 복사'));
+    await panel.getByText('열람 주소를 복사했습니다.').waitFor();
     assert.equal(await page.evaluate(() => window.copied), address);
-    const inputs = dialog.locator('input[type=password]');
+    const inputs = panel.locator('input[type=password]');
     assert.equal(await inputs.count(), 2);
     const submit = async (password, repeat = password) => {
       await inputs.first().fill(password);
       await inputs.last().fill(repeat);
-      await click(button(dialog, enabled ? '비밀번호 변경' : '공유 시작'));
+      await click(button(panel, enabled ? '비밀번호 변경' : '공유 시작'));
     };
     for (const value of [secrets[0].slice(0, 11), ' ' + secrets[0], '가'.repeat(25)]) {
       await submit(value);
-      await dialog.getByRole('alert').filter({ hasText: /앞뒤 공백/ }).waitFor();
+      await panel.getByRole('alert').filter({ hasText: /앞뒤 공백/ }).waitFor();
     }
     await submit(secrets[0], secrets[1]);
-    await dialog.getByText(/두 비밀번호가 일치하지 않습니다/).waitFor();
+    await panel.getByText(/두 비밀번호가 일치하지 않습니다/).waitFor();
     assert.equal(writes.length, 0);
     for (const [index, value] of secrets.entries()) {
       await submit(value);
-      await dialog.getByText(index ? /비밀번호를 변경했습니다/ : /공유를 시작했습니다/).waitFor();
-      await dialog.getByText('공유 중', { exact: true }).waitFor();
+      await panel.getByText(index ? /비밀번호를 변경했습니다/ : /공유를 시작했습니다/).waitFor();
+      await panel.getByText('공유 중', { exact: true }).waitFor();
       assert.ok(await inputs.evaluateAll(list => list.every(input => !input.value)), '저장 후 입력 비우기');
       assert.equal(writes.length, index + 1);
-      await checkBounds(dialog);
+      await checkWidth();
     }
     page.once('dialog', dialog => dialog.accept());
-    await click(button(dialog, '공유 중지'));
-    await dialog.getByText('공유를 중지했습니다.').waitFor();
+    await click(button(panel, '공유 중지'));
+    await panel.getByText('공유를 중지했습니다.').waitFor();
     assert.deepEqual(writes, [true, true, false]);
-    assert.equal(await button(dialog, '공유 중지').count(), 0);
-    await click(button(dialog, '닫기'));
-    await dialog.waitFor({ state: 'hidden' });
+    assert.equal(await button(panel, '공유 중지').count(), 0);
+    assert.deepEqual(botReads, []);
+    if (canManageBot) {
+      await click(telegram);
+      await panel.getByText('가상 알림봇 · @fixture_bot').waitFor();
+      await panel.getByText('가상 사후 미리보기').waitFor();
+      assert.equal(await panel.getByLabel(/매일 발송 시간/).inputValue(), '22:00');
+      assert.equal(await panel.getByLabel('랜덤 사후 최대 인원').inputValue(), '3');
+      await checkWidth();
+    }
+    await click(general);
+    await panel.getByRole('heading', { name: '기간 집계 설정' }).waitFor();
   }
+  assert.deepEqual(botReads, canManageBot ? [botPath, botPath + '/preview'] : []);
+  assert.equal(page.url(), origin + '/');
 
+  // 내 계정에서 사용하는 삼동이 연결은 관리자 봇 설정과 독립적이다.
+  if (mobile) {
+    await click(button(page, '메뉴 열기'));
+    await click(page.locator('.sidebar-account summary'));
+  }
+  await click(page.locator('#samdong-account'));
+  const account = page.getByRole('dialog', { name: '내 텔레그램 연동' });
+  await button(account, '텔레그램 연결하기').waitFor();
+  await click(button(account, '닫기'));
+  await account.waitFor({ state: 'hidden' });
+  assert.equal(accountReads, 1);
+
+  if (mobile) await click(button(page, '메뉴 열기'));
+  await page.locator('#program-find').fill('신청서');
+  await click(page.locator('#sidebar a[data-program-id="yeobeakApplications"]'));
+  const entry = page.getByRole('button', { name: /^가상신청자 신청서 보기/ });
+  await entry.waitFor();
+  assert.equal(await button(page, '공유 설정').count(), 0);
   await click(entry);
   const dialog = page.getByRole('dialog', { name: row.name + ' 신청서' });
   await click(button(dialog, '텍스트 복사'));
@@ -141,12 +195,14 @@ async function run(browser, width, admin) {
   assert.equal(reads, admin ? 1 : 0);
   assert.deepEqual(errors, []);
   await page.close();
-  console.log('여백 신청서', width, admin ? '공유 설정·변경·중지' : '일반 계정 설정 숨김', '상세 복사·수동 선택 확인');
+  console.log('설정·신청서', width, !admin ? '일반 계정' : canManageBot ? '관리자' : '봇 메뉴 없는 관리자',
+    '공유·텔레그램 권한, 개인 연동, 상세 복사·수동 선택 확인');
 }
 
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   try {
     for (const width of [1366, 390, 320]) await Promise.all([true, false].map(admin => run(browser, width, admin)));
+    await run(browser, 1366, true, false);
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

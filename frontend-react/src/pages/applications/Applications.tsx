@@ -19,7 +19,6 @@ import type { Row } from '../../types/common';
 import { ApplicationActions, ApplicationEntry } from './Management';
 import { QualificationReview } from './QualificationReview';
 import { Resubmission } from './Resubmission';
-import { ViewerSettings } from './ViewerSettings';
 import { ApplicationDialog, assignmentLabel, display, isUnapplied, submitted, type Changed } from './shared';
 
 const places = ['잠실', '건대', '군자', '천호'], assignments = [['all', '전체'], ['assigned', '배정됨'], ['unassigned', '검토·배정 대기'], ['cancelled', '신규 취소·원본 보관']] as const, uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -49,7 +48,7 @@ export default function Applications() {
       <PeriodPresets className="ya-period-buttons" daysFirst all from={draft.from} to={draft.to} options={calendar} onPick={(from, to) => submit({ from, to })} /></form>
     <div className="ya-status">{query.error && !query.fetching ? <LoadError error={query.error} retry={query.reload} previous={!!query.data} /> : query.fetching && <Notice>신청서를 조회하는 중입니다.</Notice>}</div>
     <section className="panel ya-list" aria-labelledby="yeobeak-list-title"><header className="ya-list-head table-view-heading-row"><div className="ya-list-heading"><h3 id="yeobeak-list-title" tabIndex={-1}>접수 목록</h3><span className="ya-result-count" role="status">{query.data && list.total.toLocaleString('ko-KR') + '건'}</span></div>
-      <div className="ya-list-actions">{me.admin && programId === 'yeobeakApplications' && <ViewerSettings />}{canAdd && <Button onClick={() => setAdding(true)}>신청서 신규 등록</Button>}<PageSize value={list.size} onChange={list.setSize} /></div></header>
+      <div className="ya-list-actions">{canAdd && <Button onClick={() => setAdding(true)}>신청서 신규 등록</Button>}<PageSize value={list.size} onChange={list.setSize} /></div></header>
       {filtered && <p className="ya-applied-filter">{[applied.from || applied.to ? `${applied.from || '처음'} ~ ${applied.to || '최근'}` : '', applied.search && '검색 결과', applied.assigned !== 'all' && assignments.find(([key]) => key === applied.assigned)?.[1], applied.place].filter(Boolean).join(' · ')}</p>}
       <div className="ya-results" aria-busy={query.fetching}>{query.data && (list.items.length ? <><DataTable<Row> id={programId + '.applications'} label="접수 목록" className="ya-table" mobileCards paging={false} rows={list.items} rowKey={row => row.applicationId} columns={[
         column('name', '신청자', row => <button type="button" className="ya-name" aria-label={`${display(row.name)} 신청서 보기 (${submitted(row.submittedAt)})`} onClick={() => setOpen({ row, mode: 'detail' })}>{display(row.name)}<span aria-hidden="true">›</span></button>, { className: 'mobile-record-primary', value: row => display(row.name) }),

@@ -1,0 +1,17 @@
+html .shell-body .program-page .settings-tabs {
+  width: min(100%, 32rem);
+}
+html .shell-body .program-page .settings-tabs.status-tabs-count-2 {
+  width: min(100%, 23rem);
+}
+@media (max-width: 470px) {
+  html .shell-body .program-page .settings-tabs > button > svg { display: none; }
+  html .shell-body .program-page .settings-tabs > button { padding-inline: 2px; font-size: 12px; }
+}
+@media (max-width: 350px) {
+  html .shell-body .program-page .settings-tabs.status-tabs-count-3 {
+    grid-template-columns: 1fr 1.15fr 1.35fr;
+    gap: 1px;
+    padding: 3px;
+  }
+}

@@ -9,7 +9,7 @@ import { queryClient } from '../../api/queries';
 import { useMe } from '../../hooks/useSession';
 import { TabContext, type TabSession } from '../../hooks/useWorkspace';
 import { clearViewState, readViewState, writeViewState } from '../../lib/viewState';
-import { homeProgram } from '../../lib/menu';
+import { homeProgram, workspaceMenus } from '../../lib/menu';
 import { ProgramPage } from '../../pages/ProgramPage';
 import type { Me, MenuItem } from '../../types/auth';
 import { WorkspaceTabs } from './WorkspaceTabs';
@@ -84,16 +84,17 @@ function Panel({ tab, program, active, main }: { tab: Tab; program: MenuItem; ac
 }
 
 export function Workspace({ program, logoutGuard }: { program: MenuItem; logoutGuard: RefObject<(() => Promise<boolean>) | null> }) {
-  const me = useMe(), auth = useQueryClient(), home = homeProgram(me.menus), id = program.programId;
+  const me = useMe(), menus = workspaceMenus(me), auth = useQueryClient(), home = homeProgram(menus), id = program.programId;
   const route = useLocation(), navigate = useMenuNavigate(), type = useNavigationType();
+  const search = id === 'settings' && route.pathname === '/telegramSettings' ? '?tab=telegram' : route.search;
   // 주소창에서 #/메뉴를 바꾸면 서로 다른 방문에도 라우터가 같은 기본 키를 준다.
   // 방문 기록에는 검색 조건을 넣지 않고 메뉴만 구분한다.
   const direct = route.key === 'default';
   const visitKey = direct ? 'direct:' + id : route.key;
-  const entry = visitKey + route.search;
+  const entry = visitKey + search;
   const main = useRef<HTMLElement>(null);
   const [open, setOpen] = useState<Slot[]>(() => {
-    const ids = new Set(me.menus.map(item => item.programId));
+    const ids = new Set(menus.map(item => item.programId));
     const saved = readViewState<Slot[]>(storage, 'tabs', []);
     return Array.isArray(saved) ? saved.filter(t => typeof t?.key === 'string' && ids.delete(t.id)) : [];
   });
@@ -136,7 +137,7 @@ export function Workspace({ program, logoutGuard }: { program: MenuItem; logoutG
       if (type === 'POP' && visits.current[visitKey] && visits.current[visitKey] !== previous?.key) {
         void navigate('/' + home, { replace: true }); return;
       }
-      const explicit = !!route.search && (type !== 'POP' || (direct && !!last.current));
+      const explicit = !!search && (type !== 'POP' || (direct && !!last.current));
       const existing = !explicit && previous && tabs.find(t => t.key === previous.key && !t.session.discard);
       if (existing && existing !== current) {
         setActive('');
@@ -145,7 +146,7 @@ export function Workspace({ program, logoutGuard }: { program: MenuItem; logoutG
         if (verified.passwordChangeRequired || access(verified) !== access(me)) {
           for (const tab of tabs) { tab.session.discard = true; tab.client.clear(); }
           clearViewState(); auth.setQueryData(['me'], verified);
-          void navigate('/' + homeProgram(verified.menus), { replace:true });
+          void navigate('/' + homeProgram(workspaceMenus(verified)), { replace:true });
           return;
         }
       }
@@ -153,7 +154,7 @@ export function Workspace({ program, logoutGuard }: { program: MenuItem; logoutG
       if (!previous) slots = [...slots, slot];
       for (const removed of open) if (!slots.some(t => t.key === removed.key)) clearViewState(removed.id);
       if (explicit) clearViewState(id);
-      const target = existing || createTab(slot,route.search);
+      const target = existing || createTab(slot,search);
       const kept = tabs.filter(t => t.id !== id && !t.session.discard && slots.some(s => s.key === t.key));
       for (const tab of tabs) if (tab !== target && !kept.includes(tab)) { tab.session.discard = true; tab.client.clear(); }
       last.current = entry;
@@ -180,7 +181,7 @@ export function Workspace({ program, logoutGuard }: { program: MenuItem; logoutG
       {failure && <><Notice kind="error">{failure}</Notice><Button onClick={() => setRetry(n => n+1)}>다시 시도</Button></>}
     </main>
     {tabs.map(tab => {
-      const item = me.menus.find(m => m.programId === tab.id);
+      const item = menus.find(m => m.programId === tab.id);
       return item && <Panel key={tab.key} program={item} tab={tab} active={tab.key === active} main={main} />;
     })}
     <WorkspaceTabs open={open} current={id} home={home} onClose={close} />

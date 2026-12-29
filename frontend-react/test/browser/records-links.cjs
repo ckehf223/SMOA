@@ -76,6 +76,10 @@ const dist = path.join(__dirname, '../../dist-spring'), origin = 'https://react.
     await open('telegramSettings');
     const bot = link('텔레그램 연동하기');
     await bot.waitFor();
+    assert.equal(await page.locator('#main .program-page').getAttribute('data-program-id'), 'settings');
+    assert.equal(await page.getByRole('tab', { name:'텔레그램 연동', exact:true }).getAttribute('aria-selected'), 'true');
+    assert.equal(await page.locator('#sidebar [data-program-id="telegramSettings"]').count(), 0);
+    assert.equal(page.url(), origin + '/');
     assert.equal(await bot.getAttribute('href'),'https://t.me/fixture?start=1');
     await page.clock.fastForward(603000);
     await page.locator('a[href="https://t.me/fixture?start=2"]').waitFor();
