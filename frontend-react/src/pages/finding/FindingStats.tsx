@@ -1,5 +1,5 @@
 import '@legacy-css/analysis-detail.css';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { FindingChart } from '../../components/charts/FindingChart';
 import { Page } from '../../components/layout/Page';
 import { ExportButton, FilterForm, PeriodPresets, ReportCards, ReportGrid, ReportStatus, ViewTabs, column } from '../../components/report/Report';
@@ -26,6 +26,8 @@ export default function FindingStats() {
   const [display, setDisplay] = useViewState('findingStats', 'finding.display', { active: 0, empty: false });
   const params = queryString({ from: applied.from, to: applied.to, job: applied.job, ...splitDistrict(applied.district) });
   const query = useReport<Row>(base + '/data/summary' + params), { data } = query;
+  const shown = useRef(applied);
+  if (data && !query.stale) shown.current = applied;
   const labelOf = (code: string) => data?.jobLabels?.[code] || (code === '__unclassified__' ? '미입력' : code);
   const jobs = [...new Set<string>([...(data?.jobCodes ?? []), '__unclassified__', ...(draft.job ? [draft.job] : [])])];
   const change = (patch: Partial<typeof draft>) => { const next = { ...draft, ...patch }; if (next.from && next.to && next.from > next.to) filters.set(patch); else filters.submit(patch); };
@@ -39,7 +41,7 @@ export default function FindingStats() {
       <PeriodPresets className="detail-presets" from={draft.from} to={draft.to} onPick={pick} options={{ weekStart: calendar.weekStart }} all extra={<Button look="small" onClick={() => { setDisplay({ ...display, empty: false }); if (!filters.reset()) query.reload(); }}>조건 초기화</Button>} />
       <div className="detail-actions"><Button look="primary" type="submit" disabled={query.fetching}>조회</Button></div></FilterForm>
     <ReportStatus query={query} loading="노방 찾기와 주관 구간을 조회하는 중입니다." />
-    {data && <Results {...{ data, labelOf, display, setDisplay }} job={query.stale ? '' : applied.job} scope={query.stale ? '' : districts.find(row => JSON.stringify([row.regionCode, row.districtCode]) === applied.district)?.name || '전체 구역'} />}</Page>;
+    {data && <Results {...{ data, labelOf, display, setDisplay }} job={shown.current.job} scope={districts.find(row => JSON.stringify([row.regionCode, row.districtCode]) === shown.current.district)?.name || '전체 구역'} />}</Page>;
 }
 
 function Results({ data, labelOf, job, scope, display, setDisplay }: { data: Row; labelOf: (code: string) => string; job: string; scope: string; display: { active: number; empty: boolean }; setDisplay: (display: { active: number; empty: boolean }) => void }) {

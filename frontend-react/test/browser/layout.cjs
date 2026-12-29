@@ -23,13 +23,16 @@ async function check(browser, width, height) {
     } } });
     document.execCommand = () => false;
   });
-  let empty = false;
+  let empty = false, failReport = false;
   await page.route('**/*', route => {
     const req = route.request(), url = new URL(req.url()), p = url.pathname;
     if (url.origin !== origin || req.method() !== 'GET') { errors.push(p); return route.abort(); }
     if (!p.startsWith('/api/')) return route.fulfill({ path: path.join(dist, p.startsWith('/assets/') ? p : 'index.html') });
     const body = respond(p, url.searchParams, { empty });
-    if (p.endsWith('/callingManage/page')) body.summary.report = '조회 기간 보고';
+    if (p.endsWith('/callingManage/page')) {
+      if (failReport) return route.fulfill({ status: 503, json: { message: '가상 보고 조회 실패' } });
+      body.summary.report = '조회 기간 보고';
+    }
     if (p.endsWith('/callingManage/summary')) {
       body.connected = Array.from({ length: 24 }, (_, i) => ({ caller: '가상콜러', introducer: '가상인도자', personName: '가상대상' + i }));
     }
@@ -96,6 +99,17 @@ async function check(browser, width, height) {
       assert.ok(await popup.locator('.calling-editor').evaluate(e => parseFloat(getComputedStyle(e).paddingLeft) >= 12));
       await close();
     }
+    // 새 기간 조회에 실패하면 이전 집계에 새 날짜를 붙이거나 복사·내보내지 않는다.
+    const caption = page.locator('#calling-report-title + p'), initial = await caption.innerText();
+    failReport = true;
+    await button('어제').click();
+    await page.locator('.calling-results').getByText(/가상 보고 조회 실패/).waitFor();
+    assert.equal(await caption.innerText(), initial);
+    for (const name of ['결과 보고 복사', '결과 보고 엑셀']) assert.ok(await button(name).isDisabled());
+    failReport = false;
+    await button('조회').click();
+    await caption.filter({ hasText: /^조회 기간 2026-12-22$/ }).waitFor();
+    assert.ok(await button('결과 보고 복사').isEnabled());
     await visit('callingDistribute');
     await button('문자 복사').click();
     await button('복사').click();

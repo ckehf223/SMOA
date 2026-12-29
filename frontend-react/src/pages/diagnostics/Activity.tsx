@@ -2,10 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { ReportCards, ReportGrid, ReportStatus, column } from '../../components/report/Report';
 import { Button, Field, Notice, Select } from '../../components/ui/basic';
 import { districtChoices } from '../../domain/scope';
-import { useReport } from '../../hooks/useData';
-import { splitDistrict } from '../../lib/districts';
+import type { ReportQuery } from '../../hooks/useData';
+import { districtKey, splitDistrict } from '../../lib/districts';
 import { reportNumber } from '../../lib/format';
-import { queryString, type Values } from '../../lib/query';
+import type { Values } from '../../lib/query';
 import type { District, Row } from '../../types/common';
 
 export type Place = { place: string; hour: string; weekday: string; district: string };
@@ -19,12 +19,23 @@ export function venueParams(place: Place, scoped: boolean, exporting = false): V
   return { weekday: place.weekday, ...(regionCode ? exporting ? { venueRegionCode: regionCode, venueDistrictCode: districtCode } : { regionCode, districtCode } : {}) } as Values;
 }
 
-export function Activity({ data, params, place, setPlace, districts }: { data: Row | null; params: Values; place: Place; setPlace: (place: Place) => void; districts: District[] }) {
+/** 새 기간의 선택지에 없는 조건은 화면과 엑셀 양쪽에서 제외한다. */
+export function venueSelection(data: Row | null, selected: Place, districts: District[]): Place {
+  const cells: Row[] = data?.cells ?? [];
+  return {
+    place: cells.some(cell => placeValue(cell.place) === selected.place) ? selected.place : '',
+    hour: cells.some(cell => hourValue(cell.hour) === selected.hour) ? selected.hour : '',
+    district: districts.some(row => districtKey(row) === selected.district) ? selected.district : '',
+    weekday: selected.weekday,
+  };
+}
+
+export function Activity({ data, query, place, setPlace, districts }: { data: Row | null; query: ReportQuery<Row>; place: Place; setPlace: (place: Place) => void; districts: District[] }) {
   const local = !!place.weekday || !!(districts.length && place.district);
-  const query = useReport<Row>(data && local ? '/api/programs/diagnostics/data/venue' + queryString({ ...params, ...venueParams(place, !districts.length) }) : null);
+  const { place: chosen, hour } = place;
   if (!data) return <section className="panel diagnostic-activity"><h3>장소·시간대별 노방 활동</h3><Notice>활동 연결 진단을 불러오지 못했습니다. 다시 조회해 주세요.</Notice></section>;
   const activity = local && query.data ? query.data : data, places = [...new Set<string>(data.cells.map((cell: Row) => cell.place || ''))], times = [...new Set<number | null>(data.cells.map((cell: Row) => cell.hour))].sort(byHour);
-  const chosen = places.some(value => placeValue(value) === place.place) ? place.place : '', hour = times.some(value => hourValue(value) === place.hour) ? place.hour : '';
+
   const cells = (activity.cells as Row[]).filter(cell => (!chosen || placeValue(cell.place) === chosen) && (!hour || hourValue(cell.hour) === hour));
   const totals = chosen || hour ? cells.reduce<Row>((sum, cell) => ({ findings: sum.findings + cell.findings, matched: sum.matched + cell.matched, unmatched: sum.unmatched + cell.unmatched, minutes: sum.minutes + cell.minutes }), { findings: 0, matched: 0, unmatched: 0, minutes: 0 }) : activity.totals;
   const set = (patch: Partial<Place>) => setPlace({ ...place, ...patch });

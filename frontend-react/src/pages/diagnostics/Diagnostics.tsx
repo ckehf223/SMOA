@@ -1,5 +1,5 @@
 import '@legacy-css/analysis-detail.css';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Page } from '../../components/layout/Page';
 import { ExportButton, FilterForm, ReportCards, ReportGrid, ReportStatus, ViewTabs, column } from '../../components/report/Report';
 import { Button, Field, Select } from '../../components/ui/basic';
@@ -14,7 +14,7 @@ import { reportNumber } from '../../lib/format';
 import { queryString } from '../../lib/query';
 import { useViewState } from '../../lib/viewState';
 import type { District, Row } from '../../types/common';
-import { Activity, venueParams, type Place } from './Activity';
+import { Activity, venueParams, venueSelection, type Place } from './Activity';
 import { Demographics, PeriodReview, Staffing } from './Groups';
 
 const base = '/api/programs/diagnostics', periodNames = ['선택 기간', '직전 기간', '두 기간 전'], ok = (value: unknown): value is number => Number.isFinite(value);
@@ -26,10 +26,16 @@ const noPlace: Place = { place: '', hour: '', weekday: '', district: '' };
 export default function Diagnostics() {
   const districts = useBoot<District[]>(base + '/options'), today = todayInSeoul();
   const filters = useFilters('diagnostics', 'filters', { anchor: today, kind: 'week', district: '' }), { draft, applied } = filters, month = draft.kind === 'month';
-  const [tab, setTab] = useViewState('diagnostics', 'tab', '0'), [place, setPlace] = useViewState('diagnostics', 'location', noPlace);
+  const [tab, setTab] = useViewState('diagnostics', 'tab', '0'), [selection, setPlace] = useViewState('diagnostics', 'location', noPlace);
   const params = { anchor: applied.kind === 'month' ? applied.anchor.slice(0, 7) + '-01' : applied.anchor, kind: applied.kind, ...splitDistrict(applied.district) };
   const query = useReport<Row>(base + '/data/summary' + queryString(params)), { data } = query;
   const active = tabs.some(([key]) => key === tab) ? tab : '0';
+  const drawn = useRef({ applied, params });
+  if (data && !query.stale) drawn.current = { applied, params };
+  const shown = drawn.current, localDistricts = shown.applied.district ? [] : districts;
+  const place = venueSelection(data?.activity, selection, localDistricts);
+  const local = active === '1' && !!data?.activity && !!(place.weekday || place.district);
+  const venue = useReport<Row>(local ? base + '/data/venue' + queryString({ ...shown.params, ...venueParams(place, !localDistricts.length) }) : null);
   const change = (patch: Partial<typeof draft>) => { const next = { ...draft, ...patch }; if (!next.anchor) filters.set(patch); else if (!filters.submit(patch)) query.reload(); };
   function shift(direction: number) {
     const date = asDate(direction ? month ? (draft.anchor || today).slice(0, 7) + '-01' : draft.anchor || today : today);
@@ -45,11 +51,11 @@ export default function Diagnostics() {
         : <DateInput label="주 기준일" value={draft.anchor} max={today} required onChange={anchor => change({ anchor })} />}</Field>{shiftButton('chevron', '다음 기간', 1)}<Button onClick={() => shift(0)}>{month ? '이번 달' : '이번 주'}</Button></div></div>
     <div className="diagnostic-period-scope"><Field label="구역"><Select value={draft.district} options={[['', '전체 구역'], ...districtChoices(districts)]} onValue={district => change({ district })} /></Field>
       <div className="detail-actions"><Button onClick={() => { setPlace(noPlace); if (!filters.reset()) query.reload(); }}>조건 초기화</Button><Button look="primary" type="submit" disabled={query.fetching}>조회</Button>
-        <ExportButton label="진단 엑셀" url={data ? exportUrl : null} filename="통계 진단.xlsx" disabled={query.fetching || query.stale} /></div></div></FilterForm>
+        <ExportButton label="진단 엑셀" url={data ? exportUrl : null} filename="통계 진단.xlsx" disabled={query.fetching || query.stale || (local && (venue.fetching || venue.stale || !venue.data))} /></div></div></FilterForm>
     <ReportStatus query={query} loading="기간별 통계와 기록 누락을 조회하는 중입니다." />
     {data && <div className="detail-results" aria-busy={query.fetching}><ViewTabs label="통계 진단 보기" items={tabs} value={active} onChange={setTab} />
-      <div className="detail-scope diagnostic-period-caption"><strong>{data.periods[0] ? range(data.periods[0].period) : '선택 기간'}</strong><span>{districtChoices(districts).find(item => item[0] === applied.district)?.[1] || '전체 구역'} · {applied.kind === 'month' ? '월별' : '주별'}</span></div>
-      <div>{active === '0' ? <Comparisons data={data} /> : active === '1' ? <Activity data={data.activity} params={params} place={place} setPlace={setPlace} districts={applied.district ? [] : districts} />
+      <div className="detail-scope diagnostic-period-caption"><strong>{data.periods[0] ? range(data.periods[0].period) : '선택 기간'}</strong><span>{districtChoices(districts).find(item => item[0] === shown.applied.district)?.[1] || '전체 구역'} · {shown.applied.kind === 'month' ? '월별' : '주별'}</span></div>
+      <div>{active === '0' ? <Comparisons data={data} /> : active === '1' ? <Activity data={data.activity} query={venue} place={place} setPlace={setPlace} districts={localDistricts} />
         : active === '2' ? <Cohorts data={data} /> : active === '3' ? <Staffing data={data.staffing} /> : <Demographics data={data.demographics} />}</div>
       {data.periods[0] && <Summary current={data.periods[0]} prior={data.periods[1]} />}</div>}</Page>;
 }

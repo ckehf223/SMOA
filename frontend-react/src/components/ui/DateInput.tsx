@@ -20,17 +20,22 @@ export function DateInput({ value, onChange, type = 'date', name, min = '', max 
   if (committed.current !== value) { committed.current = value; if (text !== value) setText(value); }
   const inRange = (day: string) => !!day && (!min || day >= min) && (!max || day <= max);
 
+  // 반대쪽 날짜나 기간 바로가기를 바꿔도 현재 입력값과 허용 범위로 다시 검사한다.
+  useLayoutEffect(() => {
+    const parsed = type === 'month' ? normalizeMonth(text) : normalizeDay(text);
+    const outside = parsed && ((min && parsed < min) || (max && parsed > max));
+    edit.current?.setCustomValidity(text.trim() && !parsed ? invalidText : outside ? '선택할 수 있는 날짜 범위를 확인해 주세요.' : '');
+  }, [text, type, min, max]);
+
   function type_(raw: string) {
     setText(raw);
     const parsed = type === 'month' ? normalizeMonth(raw) : normalizeDay(raw);
     const invalid = !!raw.trim() && !parsed;
-    edit.current?.setCustomValidity(invalid ? invalidText : parsed && !inRange(parsed) ? '선택할 수 있는 날짜 범위를 확인해 주세요.' : '');
     const next = clearOnInvalid && !inRange(parsed) ? '' : parsed;
     if ((!invalid || clearOnInvalid) && next !== value) { committed.current = next; onChange(next); }
   }
   function commit(day: string) {
     if (day ? !inRange(day) : required) return;
-    edit.current?.setCustomValidity('');
     setText(day);
     committed.current = day;
     onChange(day);

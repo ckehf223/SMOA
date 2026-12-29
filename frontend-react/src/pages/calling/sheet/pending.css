@@ -21,23 +21,35 @@
 .shell-body:has(#workspace-tabs:not([hidden])) .calling-assign .pending-bulk { bottom:calc(var(--tabs-height) + 5px); }
 .pending-calls:has(.pending-bulk) :is(.pending-call-list button, input[type=checkbox]) { scroll-margin-bottom:80px; }
 .pending-clear { margin-right:auto; padding:4px; min-height:40px; border:none; background:none; color:var(--text); font-weight:700; font-size:13px; cursor:pointer; }
-.pending-call-list { margin:0; padding:0; list-style:none; }
-.pending-call-list li { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) auto minmax(140px,auto); align-items:center; gap:8px 16px; padding:12px 4px; border-top:1px solid var(--line); }
+.pending-call-list { container:pending-list / inline-size; margin:0; padding:0; list-style:none; }
+.pending-call-list li { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) auto max-content; align-items:center; gap:8px 16px; padding:12px 4px; border-top:1px solid var(--line); }
 .pending-target { min-width:0; }
 .pending-target button { display:block; border:0; padding:0; margin:0 0 3px; background:none; font:inherit; font-weight:700; color:var(--text); text-align:left; cursor:pointer; }
 .pending-target .pending-phone { display:block; margin-bottom:2px; font-variant-numeric:tabular-nums; color:var(--text); }
 .pending-target button:hover { text-decoration:underline; }
 .pending-caller b { flex:none; padding:3px 8px; border-radius:8px; font-size:12px; color:var(--text); background:color-mix(in srgb, var(--primary) 12%, var(--panel)); }
 .pending-date, .pending-target small { font-size:12px; }
-.pending-actions { justify-content:flex-end; }
+.pending-actions { justify-content:flex-end; gap:6px; }
+.pending-actions .btn { white-space:nowrap; }
 .calling-assign .ca-tabs { align-items:center; flex-wrap:wrap; }
 .calling-assign .ca-tabs .pending-badge { margin-inline-start:4px; }
 .calling-assign .ca-sheet .pending-calls { padding:0; border:0; box-shadow:none; background:transparent; }
 :root[data-theme="dark"] .calling-assign .ca-tabs .btn[aria-current] { color:#a7d9ff; border-color:#87c9ff; }
+@container pending-list (max-width: 800px) {
+  .pending-call-list li { grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:4px 6px; padding:14px 0; }
+  .pending-identity { grid-row:span 2; }
+  .pending-caller { justify-content:flex-end; align-self:end; }
+  .pending-date { align-self:start; text-align:right; }
+  .pending-actions { grid-column:1/-1; gap:4px; margin-top:6px; flex-wrap:wrap; }
+  .pending-actions .btn { min-height:44px; }
+}
+@container pending-list (max-width: 500px) {
+  .pending-call-list .pending-actions .btn { flex:1 0 auto; padding-inline:6px; }
+}
+@container pending-list (max-width: 310px) {
+  .pending-call-list .pending-actions .btn { flex-basis:42%; }
+}
 @media (max-width: 840px) {
-  .pending-call-list li { grid-template-columns:minmax(0,1fr) auto; gap:10px 6px; padding:14px 0; }
-  .pending-caller { justify-content:flex-end; }
-  .pending-actions { gap:4px; }
   .pending-calls form { width:100%; }
   .pending-calls form input { font-size:16px; }
   .pending-calls .btn { min-height:44px; padding-inline:9px; }

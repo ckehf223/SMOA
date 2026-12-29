@@ -1,5 +1,6 @@
 import '@legacy-css/district-daily-report.css';
 import '@legacy-css/district-daily-tables.css';
+import './districtSort.css';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useTabSearch } from '../../hooks/useWorkspace';
 import { Page } from '../../components/layout/Page';
@@ -10,6 +11,7 @@ import { Icon } from '../../components/ui/Icon';
 import { useReport } from '../../hooks/useData';
 import { useFilters } from '../../hooks/useFilters';
 import { shiftDay, todayInSeoul } from '../../lib/dates';
+import { compareGridValues } from '../../lib/grid';
 import { queryString } from '../../lib/query';
 import { useViewState } from '../../lib/viewState';
 import type { Row } from '../../types/common';
@@ -49,11 +51,23 @@ export default function DistrictReport() {
 }
 
 function DistrictTable({ data, definition: { title, key, groups, period, week } }: { data: Row; definition: Definition }) {
+  const [sort, setSort] = useState<{ column: string; direction: number } | null>(null);
   const staged = groups.some(([, , measures]) => measures.some(([name]) => name === 'cumulative')), regions = new Set(data.rows.map((row: Row) => row.regionCode)).size > 1, { from, to } = data.periods[period], main = staged ? 'cumulative' : 'actual', id = `district-table-${key}-details`;
   const line = (row: Row, total = false) => <tr key={total ? 'total' : row.regionCode + '|' + row.districtCode}><th scope="row" className="district-table-district">{row.districtName || (total ? '합계' : row.districtCode)}{!total && regions && row.regionName && <small>{row.regionName}</small>}</th>{groups.map(([group, , measures]) => { const value = row[key]?.[group], amount = metric(value?.[main]), rest = measures.filter(([name]) => name !== main);
     return <td key={group}><strong className={amount === '—' ? 'muted' : ''}>{amount}</strong>{rest.length > 0 && <span className="district-table-measures">{rest.map(([name, label]) => <span key={name}><span className={name === 'rate' ? 'district-table-rate-label' : undefined}>{label} </span><span className="district-table-detail-value">{metric(value?.[name], name)}</span></span>)}</span>}</td>; })}</tr>;
+  const rows: Row[] = data.rows;
+  const value = (row: Row, column: string) => column === 'district' ? row.districtName || row.districtCode : row[key]?.[column]?.[main] ?? null;
+  const ordered = sort ? [...rows].sort((a, b) => compareGridValues(value(a, sort.column), value(b, sort.column), sort.direction)) : rows;
+  function heading(column: string, label: string) {
+    const direction = sort?.column === column ? sort.direction : 0;
+    return <th key={column} scope="col" className={column === 'district' ? 'district-table-district' : undefined}
+      aria-sort={direction === 1 ? 'ascending' : direction === -1 ? 'descending' : undefined}>
+      <button type="button" className="district-sort" aria-label={label + ' 정렬'}
+        onClick={() => setSort(direction === -1 ? null : { column, direction: direction === 1 ? -1 : 1 })}>{label}</button>
+    </th>;
+  }
   return <section id={'district-table-' + key} className="panel district-table-sheet"><header><h3 tabIndex={-1}>{title}</h3><p className="muted">{[from === to ? from : `${from} ~ ${to}`, week].filter(Boolean).join(' · ')}</p></header>{staged && <p id={id} className="district-table-note">큰 숫자는 주간 누적 결과입니다.</p>}
-    <div className="table-wrap district-table-scroll" role="region" tabIndex={0} aria-label={title}><table className="data" aria-label={title} aria-describedby={staged || key === 'day' ? id : undefined}><thead><tr><th scope="col" className="district-table-district">구역</th>{groups.map(([group, label]) => <th key={group} scope="col">{label}</th>)}</tr></thead><tbody>{data.rows.map((row: Row) => line(row))}</tbody>{data.total && <tfoot>{line(data.total, true)}</tfoot>}</table></div>
+    <div className="table-wrap district-table-scroll" role="region" tabIndex={0} aria-label={title}><table className="data" aria-label={title} aria-describedby={staged || key === 'day' ? id : undefined}><thead><tr>{heading('district', '구역')}{groups.map(([group, label]) => heading(group, label))}</tr></thead><tbody>{ordered.map(row => line(row))}</tbody>{data.total && <tfoot>{line(data.total, true)}</tfoot>}</table></div>
     {key === 'day' && <p id={id} className="district-table-note district-table-attribution">영따는 일일 실적을 교사 구역, 주간 실적을 인도자 구역으로 집계합니다.</p>}</section>;
 }
 

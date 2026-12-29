@@ -85,6 +85,11 @@ function Panel({ tab, program, active, main }: { tab: Tab; program: MenuItem; ac
 export function Workspace({ program, logoutGuard }: { program: MenuItem; logoutGuard: RefObject<(() => Promise<boolean>) | null> }) {
   const me = useMe(), auth = useQueryClient(), home = homeProgram(me.menus), id = program.programId;
   const route = useLocation(), navigate = useNavigate(), type = useNavigationType();
+  // 주소창에서 #/메뉴를 바꾸면 서로 다른 방문에도 라우터가 같은 기본 키를 준다.
+  // 방문 기록에는 검색 조건을 넣지 않고 메뉴만 구분한다.
+  const direct = route.key === 'default';
+  const visitKey = direct ? 'direct:' + id : route.key;
+  const entry = visitKey + route.search;
   const main = useRef<HTMLElement>(null);
   const [open, setOpen] = useState<Slot[]>(() => {
     const ids = new Set(me.menus.map(item => item.programId));
@@ -120,17 +125,17 @@ export function Workspace({ program, logoutGuard }: { program: MenuItem; logoutG
   }, [blocker]);
 
   useLayoutEffect(() => {
-    if (last.current === route.key && !retry) return;
+    if (last.current === entry && !retry) return;
     const controller = new AbortController();
     const enter = async () => {
       setFailure('');
-      const close = type === 'REPLACE' && !visits.current[route.key] && route.state?.closeTab;
+      const close = type === 'REPLACE' && !visits.current[visitKey] && route.state?.closeTab;
       let slots = open.filter(s => close !== '*' && s.id !== close);
       const previous = slots.find(s => s.id === id);
-      if (type === 'POP' && visits.current[route.key] && visits.current[route.key] !== previous?.key) {
+      if (type === 'POP' && visits.current[visitKey] && visits.current[visitKey] !== previous?.key) {
         void navigate('/' + home, { replace: true }); return;
       }
-      const explicit = type !== 'POP' && !!route.search;
+      const explicit = !!route.search && (type !== 'POP' || (direct && !!last.current));
       const existing = !explicit && previous && tabs.find(t => t.key === previous.key && !t.session.discard);
       if (existing && existing !== current) {
         setActive('');
@@ -150,14 +155,14 @@ export function Workspace({ program, logoutGuard }: { program: MenuItem; logoutG
       const target = existing || createTab(slot,route.search);
       const kept = tabs.filter(t => t.id !== id && !t.session.discard && slots.some(s => s.key === t.key));
       for (const tab of tabs) if (tab !== target && !kept.includes(tab)) { tab.session.discard = true; tab.client.clear(); }
-      last.current = route.key;
-      visits.current = Object.fromEntries([...Object.entries(visits.current).slice(-199),[route.key, slot.key]]);
+      last.current = entry;
+      visits.current = Object.fromEntries([...Object.entries(visits.current).slice(-199),[visitKey, slot.key]]);
       writeViewState(storage, 'visits', visits.current);
       save(slots); setTabs([...kept, target]); setActive(target.key);
     };
     void enter().catch(err => { if (!controller.signal.aborted) setFailure(errorMessage(err)); });
     return () => controller.abort();
-  }, [route.key, retry]);
+  }, [entry, retry]);
 
   const close = (key: string) => {
     const i = open.findIndex(s => s.id === key);

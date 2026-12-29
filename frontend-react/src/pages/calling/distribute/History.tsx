@@ -1,5 +1,4 @@
 import { assignmentBatches, assignmentChange, isManpikResult, koreaDay } from '@legacy/calling-distribute-model.js';
-import { sexLabel } from '@legacy/calling-manpik.js';
 import { useQuery } from '@tanstack/react-query';
 import { useViewState } from '../../../lib/viewState';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
@@ -12,6 +11,7 @@ import type { Row } from '../../../types/common';
 import { BASE, entriesKey, isConflict, loadEntries, PartialSaveError, type AssignContext } from './Assign';
 import { AssignmentTextDialog, canExtract, ManpikDialog, type ManpikTarget } from './Manpik';
 import { DialogHead } from './Messages';
+import { TargetDialog } from './TargetDialog';
 import type { SheetHandle } from '../sheet/Sheet';
 import { useAssignmentResult } from './useAssignmentResult';
 
@@ -86,7 +86,7 @@ export function AssignmentHistory({ opts, today, canAssign, districtName, member
       {canAssign && ready && selected > 0 && <div className="cd-sticky ca-history-actions"><strong>선택 {selected}건{completed > 0 && ` · 완료 ${completed}건 포함`}</strong><Button look="primary small" onClick={() => setDating(chosen)}>배분일 수정</Button>{!completed && <><Button look="small" onClick={() => setCaller({})}>콜링자 변경</Button><Button look="small danger" onClick={() => void apply(null)}>배분 취소</Button></>}</div>}</div>
     {dating && <DateDialog chosen={dating} period={applied} onClose={() => setDating(null)} onDone={message => { setDating(null); onChanged(); load(applied, message); }} />}{log && <LogDialog item={log} onClose={() => setLog(null)} />}
     {caller && <MemberPicker compact title="새 콜링자 선택" emptyLabel="" queryKey={['calling-members', BASE]} load={members} onClose={() => setCaller(null)} onSelect={({ id, name }) => { if (id) void apply({ id, name }, caller.one); }} />}
-    {target && <TargetDialog item={target} districtName={districtName} onClose={() => setTarget(null)} />}{text && <AssignmentTextDialog programId="callingAssign" target={text} useExport={!canRecord && canExport} onClose={() => setText(null)} />}{bulk && <ManpikDialog programId="callingAssign" rows={bulk} onClose={() => setBulk(null)} />}</div>;
+    {target && <TargetDialog base={BASE} item={target} districtName={districtName} onClose={() => setTarget(null)} />}{text && <AssignmentTextDialog programId="callingAssign" target={text} useExport={!canRecord && canExport} onClose={() => setText(null)} />}{bulk && <ManpikDialog programId="callingAssign" rows={bulk} onClose={() => setBulk(null)} />}</div>;
 }
 /** 배분일만 고친다. 배분 시각과 통화일은 서버가 그대로 둔다. */
 function DateDialog({ chosen, period, onClose, onDone }: { chosen: Row[]; period: { from: string; to: string }; onClose: () => void; onDone: (message: Feedback) => void }) {
@@ -118,10 +118,4 @@ function LogDialog({ item: { row, round }, onClose }: { item: Row; onClose: () =
   const title = `${row.targetName} · ${round.code}차 배분 이력`, query = useQuery({ queryKey: ['assign-history', row.id, round.code, row.rowVersion], gcTime: 0, queryFn: ({ signal }) => api.get<Row[]>(`${BASE}/assignments/history?${new URLSearchParams({ id: String(row.id), code: String(round.code), rowVersion: String(row.rowVersion) })}`, { signal }) });
   const entry = (event: Row, key: string | number, current = false) => { const action = event.nextCaller ? '변경' : '취소'; return <li key={key}><span className="cd-tag">{current ? '현재 배분' : action}</span><div className="cd-row-text"><strong>{!current && event.nextCaller ? `${event.callerName} → ${event.nextCaller}` : event.callerName}</strong><small>배분 {dateTime(event.assignedAt) || '일시 미기록'}</small>{!current && <small>{action} {dateTime(event.endedAt) || '일시 미기록'}</small>}</div></li>; };
   return <Dialog className="panel cd-dialog ca-log-dialog" label={title} onClose={onClose}><DialogHead title={title} onClose={onClose} /><div role="status">{query.error ? <Notice kind="error">{isConflict(query.error) ? '배분 정보가 바뀌었습니다. 창을 닫고 다시 조회하세요.' : errorMessage(query.error)}</Notice> : !query.data ? '배분 이력을 불러오는 중입니다.' : <ol className="ca-log-list">{entry(round, 'now', true)}{[...query.data].reverse().map((event, index) => entry(event, index))}</ol>}</div></Dialog>;
-}
-function TargetDialog({ item: { row, round }, districtName, onClose }: { item: Row; districtName: (row: Row) => string; onClose: () => void }) {
-  const query = useQuery({ queryKey: ['assign-target', row.id], gcTime: 0, queryFn: async ({ signal }) => (await api.get<Row>(`${BASE}/items/${row.id}/worksheet`, { signal })).item as Row }), item = query.data, current: Row | undefined = item?.roundResults?.[round.code], details: Row = current?.details || {};
-  const fields: [string, unknown][] = item ? [['구역', districtName(item)], ['인도자', item.introducerName], ['찾기일', item.foundDate], ['연락처', item.phone || (item.phoneLast4 ? '끝 ' + item.phoneLast4 : '')], ['성별', sexLabel(item.sexCode as never)], ['나이', item.ageText], ['거주지', item.residence], ['학교/직장정보', details.schoolWork], ['MBTI', details.mbti], ['컨설팅 주제', item.consultTopic], ['선호 장소', details.preferredPlace || item.preferredPlace], ['신청 비고', item.applicationRemarks], ['콜링 특이사항', item.notes], [round.code + '차 콜링자', round.callerName],
-    ['결과', current?.result], ['만남 일시', [details.meetingDate, details.meetingTime].filter(Boolean).join(' ')], ['결과 특이사항', current?.notes]] : [];
-  return <Dialog className="panel cd-dialog ca-target-dialog" label="대상자 정보" onClose={onClose}><DialogHead title={row.targetName + ' · 대상자 정보'} onClose={onClose} /><div role="status">{query.error ? <Notice kind="error">{errorMessage(query.error)}</Notice> : !item ? '대상자 정보를 불러오는 중입니다.' : <dl className="cd-info">{fields.map(([label, value]) => [<dt key={label}>{label}</dt>, <dd key={label + '-value'}>{String(value || '—')}</dd>])}</dl>}</div></Dialog>;
 }

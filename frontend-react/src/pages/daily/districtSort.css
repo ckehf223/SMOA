@@ -1,0 +1,13 @@
+.district-table-sheet .district-sort {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  inline-size: 100%;
+  min-block-size: 28px;
+  cursor: pointer;
+}
+.district-table-sheet th[aria-sort] .district-sort::after { content: '↑'; color: var(--primary); }
+.district-table-sheet th[aria-sort="descending"] .district-sort::after { content: '↓'; }
+.district-table-sheet .district-sort:focus-visible { outline: 2px solid var(--primary); outline-offset: -2px; }

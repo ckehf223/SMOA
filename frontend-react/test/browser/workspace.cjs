@@ -312,6 +312,20 @@ async function run(browser, width, all) {
   const detail = await dialog.innerText();
   for (const text of ['자동 판별','AGE 근거','TRAVEL 근거','FIELD 근거']) assert.ok(detail.includes(text), text);
   assert.equal(await dialog.locator('button').count(),1);
+  if (server) {
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    // 주소창에서 연속으로 해시 주소를 열어도 URL과 실제 업무 탭이 일치한다.
+    for (const id of ['regionalActivity', 'diagnostics', 'findingStats']) {
+      await page.goto(origin + '#/' + id);
+      await ready(id);
+      assert.equal(new URL(page.url()).hash, '#/' + id);
+    }
+    await page.goBack();
+    await ready('diagnostics');
+    await page.goForward();
+    await ready('findingStats');
+  }
   assert.deepEqual(errors, []);
   console.log(width, '새로고침·복제·닫기·조회 조건·권한·결과 색상·판별 근거 통과');
   await page.close();

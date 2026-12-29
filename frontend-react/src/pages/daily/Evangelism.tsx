@@ -32,14 +32,17 @@ export default function Evangelism() {
     return { scope: { date: normalizeDay(address.get('date') ?? '') || normalizeDay(remembered.date) || today, ...splitDistrict(district) } as Scope, recover: !address.size && !!(remembered.date || district), target: districtKey(routed) && address.get('tab') === 'targets' && /^[1-9]\d{0,18}$/.test(address.get('targetId') ?? '') ? address.get('targetId')! : '' };
   });
   const [wanted, setWanted] = useState(start.scope), [recover, setRecover] = useState(start.recover), [form, setForm] = useState({ date: wanted.date, district: districtKey(wanted) }), [tab, setTab] = useState(address.get('tab') ?? savedView), [focused, setFocused] = useState(start.target);
-  const query = useReport<Row>(url + '/context' + queryString({ ...wanted })), fresh = !!query.data && !query.stale, progress = useReport<Row>(url + '/confirmations' + queryString({ date: wanted.date })), [loaded, setLoaded] = useState<{ scope: Scope; context: Row } | null>(null), [typed, setTyped] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false), [message, setMessage] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
+  const query = useReport<Row>(url + '/context' + queryString({ ...wanted })), fresh = !!query.data && !query.stale, [loaded, setLoaded] = useState<{ scope: Scope; context: Row } | null>(null), [typed, setTyped] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false), [message, setMessage] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
+  const progress = useReport<Row>(loaded ? url + '/confirmations' + queryString({ date: loaded.scope.date }) : null);
   useEffect(() => {
     if (!fresh) return;
     const context = query.data!, districts = context.districts as Row[];
     if (!wanted.districtCode && districts.length === 1 && !loaded) { move({ date: context.date, regionCode: districts[0].regionCode, districtCode: districts[0].districtCode }); return; }
     setRecover(false);
-    if (loaded && (loaded.scope.date !== wanted.date || districtKey(loaded.scope) !== districtKey(wanted))) setTyped({});
-    setLoaded({ scope: wanted, context });
+    const scope = { ...wanted, date: context.date || wanted.date };
+    if (loaded && (loaded.scope.date !== scope.date || districtKey(loaded.scope) !== districtKey(scope))) setTyped({});
+    if (scope.date !== wanted.date) setForm({ date: scope.date, district: districtKey(scope) });
+    setLoaded({ scope, context });
   }, [query.data, fresh]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!query.error) return;
@@ -60,7 +63,7 @@ export default function Evangelism() {
     if (!same) { if (sameDistrict && unsaved && !confirm('저장하지 않은 구성원 활동이 있습니다. 저장하지 않고 다른 일자로 이동하시겠습니까?')) return setForm({ date: scope.date, district: districtKey(scope) }); setFocused(''); }
     if (next.date === wanted.date && sameDistrict && districtKey(next) === districtKey(wanted)) reload(); else move(next);
   }
-  function reload() { setMessage(null); query.reload(); progress.reload(); }
+  function reload() { setMessage(null); query.reload(); if (loaded) progress.reload(); }
   const setDay = (date: string) => { setForm({ ...form, date }); if (form.district) go({ date, ...splitDistrict(form.district) }); };
   async function confirmWork(endpoint: string, body: Row, text: string) {
     const final = endpoint.endsWith('finalize');
@@ -84,7 +87,7 @@ export default function Evangelism() {
   return <Page bodyClass="daily-evangelism">{view === 'report' && manage && managing && <AttendanceExclusions {...{ scope, districts }} onClose={() => setManaging(false)} onSaved={attendanceSaved} />}<form className="panel daily-report-scope" aria-label="일보 조회 조건" onSubmit={(event: FormEvent) => { event.preventDefault(); go({ date: form.date, ...splitDistrict(form.district) }); }}><Field label="일보 일자"><DateInput label="일보 일자" value={form.date} required disabled={blocked} onChange={date => setForm({ ...form, date })} /></Field>
       <Field label="구역" className="daily-district-field"><Select required value={form.district} disabled={blocked} options={[['', '구역을 선택하세요'], ...options]} onValue={district => setForm({ ...form, district })} /></Field><div className="daily-report-filter-actions"><Button look="ghost" disabled={blocked} onClick={() => setDay(shiftDay(today, -1))}>어제</Button><Button look="ghost" disabled={blocked} onClick={() => setDay(today)}>오늘</Button><Button look="primary" type="submit" icon="search" disabled={blocked}>조회</Button></div></form>
     <div role="status">{query.error && !query.fetching ? <LoadError error={query.error} retry={reload} previous={!!loaded} /> : progress.error && !progress.fetching ? <LoadError error={progress.error} retry={progress.reload} previous={!!progress.data} /> : query.fetching ? <Notice>전도 일보를 조회하는 중입니다.</Notice> : message && <Notice kind={message.kind}>{message.text}</Notice>}</div>
-    {context && <div className="daily-confirm-controls" inert={blocked}><Confirmation {...{ scope, context, admin, editable, cutoff, draftHelp }} write={permission.write} regions={progress.data?.regions ?? []} run={confirmWork} onDistrict={row => go({ date: scope.date, regionCode: row.regionCode, districtCode: row.districtCode })} /></div>}
+    {context && !progress.stale && progress.data && <div className="daily-confirm-controls" inert={blocked || progress.fetching}><Confirmation {...{ scope, context, admin, editable, cutoff, draftHelp }} write={permission.write} regions={progress.data.regions ?? []} run={confirmWork} onDistrict={row => go({ date: scope.date, regionCode: row.regionCode, districtCode: row.districtCode })} /></div>}
     <div className={`daily-report-tabs status-tabs status-tabs-count-${shownViews.length}`} role="tablist" aria-label="전도 일보 보기" onKeyDown={event => { const at = shownViews.findIndex(([key]) => key === view), next = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: shownViews.length - 1 }[event.key]; if (next === undefined) return; event.preventDefault(); const key = shownViews[(next + shownViews.length) % shownViews.length][0]; choose(key); document.getElementById('daily-report-tab-' + key)?.focus(); }}>
       {shownViews.map(([key, label, glyph]) => <button key={key} id={'daily-report-tab-' + key} type="button" className="btn" role="tab" aria-controls="daily-report-content" aria-selected={key === view} tabIndex={key === view ? 0 : -1} disabled={blocked} onClick={() => choose(key)}><Icon name={glyph} /><span>{tabText(key, label)}</span></button>)}</div>
     <div id="daily-report-content" className="daily-report-view" role="tabpanel" aria-labelledby={'daily-report-tab-' + view} aria-busy={blocked} inert={blocked}>{!context ? null : view === 'deletions' ? <Deletions query={deletions} onChanged={() => { deletions.reload(); reload(); }} />

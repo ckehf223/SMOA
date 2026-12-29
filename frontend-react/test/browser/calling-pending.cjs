@@ -16,7 +16,7 @@ async function run(browser, width, height) {
   const first = { ...sample.rounds[1], assignedAt:'2025-01-01T15:00:00Z' };
   const afterOne = { roundResults:{ 1:{ id:'5', roundCode:'1', result:'부재', caller:'가상콜러' } }, roundRevisions:{ 1:'r1' }, callResult:'부재' };
   const rows = [
-    { ...sample, id:'1', targetName:'가상과거', phone:'010-0000-0000', rounds:[first], callStatus:'1차', roundRevisions:{} },
+    { ...sample, id:'1', targetName:'가상과거', phone:'010-0000-0000', rounds:[{...first}], callStatus:'1차', roundRevisions:{} },
     { ...sample, ...afterOne, id:'2', targetName:'가상재시도', rounds:[first,{...first,code:'2',label:'2차',callerName:'가상담당',callerEmployeeId:'2',assignedAt:'2026-12-20T01:00:00Z'}], callStatus:'2차' },
     { ...sample, ...afterOne, id:'3', targetName:'가상완료', rounds:[first], callStatus:'1차' },
     { ...sample, id:'4', targetName:'가상신규', rounds:[], roundRevisions:{} },
@@ -104,6 +104,11 @@ async function run(browser, width, height) {
   const tab = name => page.getByRole('tab',{name});
   const pending = page.getByRole('button',{name:/미진행\s*\d+건/});
   const list = page.locator('.pending-call-list li');
+  const action = (name, label) => list.filter({hasText:name}).getByRole('button',{name:label,exact:true});
+  const bulk = page.getByRole('region',{name:'미진행 일괄 변경'});
+  const change = bulk.getByRole('button',{name:'콜링자 변경'});
+  const cancel = bulk.getByRole('button',{name:'배분 취소'});
+  const target = page.getByRole('dialog',{name:'대상자 정보',exact:true});
   const group = page.getByRole('group',{name:'콜링자별 미진행 건수'});
   const person = name => group.getByRole('button',{name});
   const main = id => page.locator('#main [data-program-id="'+id+'"]');
@@ -134,6 +139,15 @@ async function run(browser, width, height) {
   await person(/가상콜러\s*2건/).waitFor();
   await person(/가상담당\s*1건/).waitFor();
   await screen('pending');
+  assert.ok(await list.first().locator('.pending-actions').evaluate(el =>
+    el.scrollWidth <= el.clientWidth + 1 && [...el.children].every(button => button.scrollWidth <= button.clientWidth + 1)),
+  '행별 동작 단추 글자 잘림 없음 '+width);
+  await click(button('가상과거'));
+  await target.locator('dl.cd-info').waitFor();
+  assert.match(await target.innerText(),/가상과거 · 대상자 정보[\s\S]*010-0000-0000[\s\S]*1차 콜링자[\s\S]*가상콜러/);
+  assert.equal(await target.locator('input,select,textarea,[contenteditable=true]').count(),0);
+  await screen('pending-target');
+  await click(target.getByRole('button',{name:'닫기'}));
   const input = page.getByLabel('미진행 검색');
   await input.fill('재시도'); await input.press('Enter');
   await list.nth(1).waitFor({state:'hidden'});
@@ -152,16 +166,16 @@ async function run(browser, width, height) {
   await click(person(/가상콜러\s*2건/));
   await check('가상추가 1차 선택').waitFor();
   assert.equal(last.get('pendingCaller'),'E:1');
-  assert.equal(await button('배분 취소').count(),0);
+  assert.equal(await bulk.count(),0);
   await click(check('전체 선택'));
-  await button('재배분').waitFor();
+  await change.waitFor();
   await screen('pending-bulk');
-  assert.ok(await button('재배분').evaluate(el=>{
+  assert.ok(await change.evaluate(el=>{
     const box = el.getBoundingClientRect();
     return box.bottom <= document.querySelector('#workspace-tabs').getBoundingClientRect().top &&
       el.contains(document.elementFromPoint(box.x+box.width/2, box.y+box.height/2));
   }), '하단 탭 위에 일괄 변경 단추 표시 '+width);
-  await click(button('재배분'));
+  await click(change);
   page.once('dialog', d=>d.accept());
   await click(page.getByRole('button',{name:/가상새담당/}));
   await person(/가상새담당\s*2건/).waitFor();
@@ -172,10 +186,10 @@ async function run(browser, width, height) {
   await click(check('가상추가 1차 선택'));
   await button('선택 2건 해제').waitFor();
   page.once('dialog',d=>d.dismiss());
-  await click(button('배분 취소'));
+  await click(cancel);
   assert.equal(changes.length,1);
   page.once('dialog',d=>d.accept());
-  await click(button('배분 취소'));
+  await click(cancel);
   await person(/전체\s*1건/).waitFor();
   await check('가상재시도 2차 선택').waitFor();
   assert.deepEqual(changes[1].map(x=>[x.id,x.remove]),[['1',true],['5',true]]);
@@ -200,6 +214,32 @@ async function run(browser, width, height) {
   await click(dialog.getByRole('button',{name:'닫기'}));
   await person(/전체\s*1건/).waitFor();
   assert.equal(await list.filter({hasText:'가상재시도'}).count(),0);
+  // 다른 행이 체크된 상태에서도 개별 동작은 누른 행의 현재 차수만 변경한다.
+  rows.push({ ...sample, ...afterOne, id:'7', targetName:'가상개별', callStatus:'2차',
+    rounds:[first,{...first,code:'2',label:'2차',callerEmployeeId:'2',callerName:'가상담당'}] });
+  await click(person(/전체\s*1건/));
+  await action('가상개별','콜링자 변경').waitFor();
+  await click(check('가상다음 1차 선택'));
+  await click(action('가상개별','콜링자 변경'));
+  let question;
+  page.once('dialog',d=>{ question=d.message(); return d.accept(); });
+  const newCaller = page.locator('dialog[open]').getByRole('button',{name:/가상새담당/});
+  await click(newCaller);
+  await person(/가상새담당\s*1건/).waitFor();
+  assert.match(question,/가상개별 · 2차[\s\S]*가상새담당/);
+  assert.deepEqual(changes[2].map(x=>[x.id,x.code,x.reassign]),[['7','2',true]]);
+  await click(action('가상개별','콜링자 변경'));
+  await click(newCaller);
+  await newCaller.waitFor({state:'hidden'});
+  assert.equal(changes.length,3,'기존 콜링자 선택 시 저장하지 않음');
+  await click(check('가상다음 1차 선택'));
+  page.once('dialog',d=>{ question=d.message(); return d.accept(); });
+  await click(action('가상개별','배분 취소'));
+  await person(/전체\s*1건/).waitFor();
+  assert.match(question,/가상개별 · 2차[\s\S]*배분을 취소/);
+  assert.deepEqual(changes[3].map(x=>[x.id,x.code,x.remove]),[['7','2',true]]);
+  assert.equal(rows[6].rounds.length,1);
+  assert.equal(rows[6].roundResults[1].result,'부재');
   await click(button('배분하기'));
   await tab('1차콜링').waitFor();
   await page.locator('.calling-sheet-module [id$="-sheet-panel"][aria-busy=false]').waitFor();
@@ -226,8 +266,13 @@ async function run(browser, width, height) {
   await list.first().waitFor();
   assert.equal(await page.locator('.pending-calls input[type=checkbox]').count(),0);
   assert.equal(await button('결과 입력').count(),0);
+  assert.equal(await button('콜링자 변경').count(),0);
+  assert.equal(await button('배분 취소').count(),0);
+  await click(button('가상다음'));
+  await target.locator('dl.cd-info').waitFor();
+  assert.equal(await target.locator('input,select,textarea,[contenteditable=true]').count(),0);
   assert.deepEqual(errors,[]);
-  console.log(width,height,'콜링자별 전체 집계, 필터, 선택 해제, 일괄 재배분·취소, 페이지 간 선택, 읽기 권한, 시트 복원 통과');
+  console.log(width,height,'미진행 집계와 필터, 대상자 정보, 개별·선택 변경 및 취소, 페이지 간 선택, 읽기 권한, 시트 복원 통과');
   await page.close();
 }
 

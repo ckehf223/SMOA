@@ -47,12 +47,17 @@ function MessageCard({ message, prefix, text, onText }: { message: Message; pref
 /** 배분 목록의 기간·탭과 별도로 조회한다. 날짜를 바꾸는 동안에는 이전 문자를 복사할 수 없다. */
 export function ResultMessageDialog({ callerName, queryKey, load, onClose }: { callerName: string; queryKey: readonly unknown[]; load: (from: string, to: string) => Promise<string>; onClose: () => void }) {
   const [from, setFrom] = useState(() => koreaDay()), [to, setTo] = useState(from), [range, setRange] = useState(false), area = useRef<HTMLTextAreaElement>(null), finish = range ? to : from, valid = !!from && !!finish && from <= finish;
-  const query = useQuery({ queryKey: [...queryKey, from, finish], enabled: valid, gcTime: 0, queryFn: () => load(from, finish) }), text = valid && !query.isFetching && query.data || '';
-  const day = (offset: number) => { setRange(false); setFrom(koreaDay(new Date(), offset)); };
+  const query = useQuery({ queryKey: [...queryKey, from, finish], enabled: valid, staleTime: 0, gcTime: 0, queryFn: () => load(from, finish) });
+  const text = valid && query.isSuccess && !query.isFetching ? query.data : '';
+  function selectDates(start: string, end: string) {
+    if (valid && start === from && end === finish) void query.refetch();
+    setFrom(start); setTo(end);
+  }
+  const day = (offset: number) => { const next = koreaDay(new Date(), offset); setRange(false); selectDates(next, next); };
   const status = !valid ? '콜링일을 확인해 주세요.' : query.isFetching ? '콜링 결과를 조회하고 있습니다.' : query.error ? errorMessage(query.error) : text ? '' : '선택한 콜링일에 저장된 결과가 없습니다.';
   return <Dialog className="panel cd-dialog cd-message-dialog cd-result-message" label="내 콜링 문자" onClose={onClose}><DialogHead title="내 콜링 문자" note="선택한 콜링일에 진행한 결과만 표시합니다." onClose={onClose} />
-    <div className="cd-result-days"><strong>콜링일</strong><Button look="small" onClick={() => day(0)}>오늘</Button><Button look="small" onClick={() => day(-1)}>어제</Button><label><input type="checkbox" checked={range} onChange={event => { setRange(event.target.checked); setTo(from); }} />기간 선택</label></div>
-    <div className="cd-result-dates"><span className="cd-range"><DateInput required clearOnInvalid label="콜링일" value={from} onChange={setFrom} /></span>{range && <span className="cd-range">–<DateInput required clearOnInvalid label="콜링 종료일" value={to} onChange={setTo} /></span>}</div>
+    <div className="cd-result-days"><strong>콜링일</strong><Button look="small" onClick={() => day(0)}>오늘</Button><Button look="small" onClick={() => day(-1)}>어제</Button><label><input type="checkbox" checked={range} onChange={event => { setRange(event.target.checked); selectDates(from, from); }} />기간 선택</label></div>
+    <div className="cd-result-dates"><span className="cd-range"><DateInput required clearOnInvalid label="콜링일" value={from} onChange={value => selectDates(value, range ? to : value)} /></span>{range && <span className="cd-range">–<DateInput required clearOnInvalid label="콜링 종료일" value={to} onChange={value => selectDates(from, value)} /></span>}</div>
     <div className="cd-message-head"><strong>{callerName}</strong><span className="cd-message-actions"><CopyButton text={text} area={area} /></span></div><div className="muted" role="status">{status}</div>
     {text && <textarea ref={area} className="cd-message-text" readOnly rows={rowsOf(text)} aria-label="콜링 결과 문자" value={text} />}</Dialog>;
 }

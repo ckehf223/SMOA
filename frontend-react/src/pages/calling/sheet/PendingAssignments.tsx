@@ -7,6 +7,7 @@ import { toast } from '../../../components/ui/toast';
 import type { Row } from '../../../types/common';
 import { displayPhone, useSheet } from './context';
 import type { SheetHandle } from './Sheet';
+import { TargetDialog } from '../distribute/TargetDialog';
 import { useAssignmentResult } from '../distribute/useAssignmentResult';
 import './pending.css';
 
@@ -20,8 +21,9 @@ interface Props {
 interface Entry { row: Row; round: Row }
 
 export function PendingAssignments({ rows, total, page, pages, setPage, search, onSearch, caller, onCaller, onChange, onResult, onSaved }: Props) {
-  const { opts, store, base, members, districtName, openHistory, openDetails } = useSheet();
-  const [draft, setDraft] = useState(search), [choosing, setChoosing] = useState(false);
+  const { opts, store, base, members, districtName, openHistory } = useSheet();
+  const [draft, setDraft] = useState(search), [target, setTarget] = useState<Entry | null>(null);
+  const [choosing, setChoosing] = useState<{ one?: Entry } | null>(null);
   const [picked, setPicked] = useState<ReadonlyMap<string, Entry>>(new Map());
   const all = useRef<HTMLInputElement>(null), previousPage = useRef(page);
   const data = store.result?.pendingView ? store.result : null, callers = data?.pendingCallers ?? [];
@@ -57,15 +59,18 @@ export function PendingAssignments({ rows, total, page, pages, setPage, search, 
     setPicked(new Map()); setDraft(value); onSearch(value); onCaller(key);
     if (key === caller && value === search) void store.load();
   }
-  async function apply(member?: MemberOption) {
+  async function apply(member?: MemberOption, one?: Entry) {
     if (!onChange || !writable || busy || !store.current) return;
-    const chosen = [...picked.values()].filter(({ round }) => !member || round.callerEmployeeId !== member.id);
+    const selection = one ? [one] : [...picked.values()];
+    if (!selection.length) return;
+    const chosen = selection.filter(({ round }) => !member || round.callerEmployeeId !== member.id);
     if (!chosen.length) return toast('이미 같은 콜링자에게 배분된 건입니다.', 'info');
-    const skip = picked.size - chosen.length;
+    const skip = selection.length - chosen.length;
+    const what = one ? `${one.row.targetName || '이름 없음'} · ${one.round.code}차` : `선택한 ${chosen.length}건`;
     const who = member && [member.name, member.group].filter(Boolean).join(' · ');
     const question = member
-      ? `${chosen.length}건을 ${who} 님에게 재배분할까요?\n현재 차수는 유지됩니다.${skip ? '\n이미 같은 담당자인 ' + skip + '건은 제외합니다.' : ''}`
-      : `선택한 ${chosen.length}건의 배분을 취소할까요?\n현재 차수의 담당만 해제됩니다. 취소 이력은 남지 않습니다.`;
+      ? `${what}의 콜링자를 ${who} 님으로 변경할까요?\n현재 차수는 유지됩니다.${skip ? '\n이미 같은 담당자인 ' + skip + '건은 제외합니다.' : ''}`
+      : `${what}의 배분을 취소할까요?\n현재 차수의 담당만 해제됩니다. 취소 이력은 남지 않습니다.`;
     if (!window.confirm(question)) return;
     const changes = chosen.map(({ row, round }) => assignmentChange(row, round.code, member?.id as never, !!member));
     setPicked(new Map());
@@ -101,14 +106,19 @@ export function PendingAssignments({ rows, total, page, pages, setPage, search, 
           <div className="pending-identity">
             {writable && <label><input type="checkbox" aria-label={`${row.targetName} ${code}차 선택`} checked={checked}
               onChange={event => toggle([{ row, round }], event.target.checked)} /></label>}
-            <div className="pending-target"><button type="button" onClick={e => openDetails(row, e.currentTarget)}>{row.targetName || '이름 없음'}</button>
+            <div className="pending-target"><button type="button" aria-haspopup="dialog" onClick={() => setTarget({ row, round })}>{row.targetName || '이름 없음'}</button>
               {phone && <small className="pending-phone">{phone}</small>}
               <small className="muted">{[districtName(row), row.introducerName && '인도자 ' + row.introducerName].filter(Boolean).join(' · ')}</small></div>
           </div>
           <div className="pending-caller"><b>{code}차</b><strong>{round.callerName || '담당자 미표시'}</strong></div>
           <span className="pending-date muted">배분일 {round.assignedAt ? koreaDay(new Date(round.assignedAt)) : '미상'}</span>
           <div className="pending-actions"><Button look="small" onClick={e => openHistory(row, e.currentTarget, code)}>이력</Button>
-            {opts.canRecordAttempts && round.callerName && <Button look="small primary" aria-haspopup="dialog" onClick={e => void result.open(row, code, e.currentTarget)}>결과 입력</Button>}</div>
+            {opts.canRecordAttempts && round.callerName && <Button look="small primary" aria-haspopup="dialog" onClick={e => void result.open(row, code, e.currentTarget)}>결과 입력</Button>}
+            {writable && <>
+              <Button look="small" aria-haspopup="dialog" onClick={() => setChoosing({ one: { row, round } })}>콜링자 변경</Button>
+              <Button look="small danger" onClick={() => void apply(undefined, { row, round })}>배분 취소</Button>
+            </>}
+          </div>
         </li>;
       })}</ul>
     </>}
@@ -116,9 +126,10 @@ export function PendingAssignments({ rows, total, page, pages, setPage, search, 
     {writable && !busy && picked.size > 0 && <div className="cd-sticky pending-bulk" role="region" aria-label="미진행 일괄 변경">
       <button type="button" className="pending-clear" aria-label={`선택 ${picked.size}건 해제`} onClick={() => setPicked(new Map())}>{picked.size}건 선택 ×</button>
       <Button look="small danger" onClick={() => void apply()}>배분 취소</Button>
-      <Button look="small primary" onClick={() => setChoosing(true)}>재배분</Button>
+      <Button look="small primary" aria-haspopup="dialog" onClick={() => setChoosing({})}>콜링자 변경</Button>
     </div>}
-    {choosing && <MemberPicker compact title="재배분할 콜링자 선택" emptyLabel="" queryKey={['calling-members', base]}
-      load={members} onClose={() => setChoosing(false)} onSelect={member => { if (member.id) void apply(member); }} />}
+    {choosing && <MemberPicker compact title="새 콜링자 선택" selected={choosing.one?.round.callerEmployeeId} emptyLabel="" queryKey={['calling-members', base]}
+      load={members} onClose={() => setChoosing(null)} onSelect={member => { if (member.id) void apply(member, choosing.one); }} />}
+    {target && <TargetDialog base={base} item={target} districtName={districtName} onClose={() => setTarget(null)} />}
   </section>;
 }

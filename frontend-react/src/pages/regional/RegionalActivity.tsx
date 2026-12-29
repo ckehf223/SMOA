@@ -1,5 +1,5 @@
 import '@legacy-css/regional-activity.css';
-import { useRef, useState, type FormEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { useTabSearch } from '../../hooks/useWorkspace';
 import { api } from '../../api/client';
 import { Page } from '../../components/layout/Page';
@@ -36,26 +36,39 @@ export default function RegionalActivity() {
   const drawn = useRef(view);
   if (data && !query.stale) drawn.current = view;
   const shown = drawn.current;
+  const filters = useRef<HTMLElement>(null), openDayPicker = useRef(false);
+  useLayoutEffect(() => {
+    if (!openDayPicker.current || view.mode !== 'day') return;
+    const trigger = filters.current?.querySelector<HTMLButtonElement>('.regional-day-field .smoa-date-trigger');
+    // 월별 표가 사라질 때 발생하는 스크롤이 달력을 바로 닫지 않게 위치부터 맞춘다.
+    trigger?.scrollIntoView({ block: 'center', behavior: 'instant' });
+    const frame = requestAnimationFrame(() => {
+      openDayPicker.current = false;
+      trigger?.click();
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [view]);
   const districts: Row[] = data?.districts ?? [], repeated = new Set(districts.map(row => row.districtName).filter((name, index, all) => all.indexOf(name) !== index)), scopeLabel = (row: Row) => repeated.has(row.districtName) ? [row.regionName, row.districtName].filter(Boolean).join(' / ') : row.districtName || '구역 이름 없음', district = districts.find(row => districtKey(row) === view.scope);
+  const shownDistrict = districts.find(row => districtKey(row) === shown.scope);
   const change = (patch: Partial<View>) => setView({ ...view, ...patch }), selectDay = (date: string) => change({ mode: 'day', date, month: date ? date.slice(0, 7) : view.month });
   const pickRange = (from: string, to: string) => { setRange({ from, to }); change({ from, to }); };
   const scope = <Field label="구역"><Select value={district ? view.scope : ''} options={[['', '전체 구역'], ...districts.map(row => [districtKey(row), scopeLabel(row)] as const)]} onValue={value => change({ scope: value })} /></Field>;
-  const edit = (row: Row, label = '수정') => <Button look="small" aria-label={`${row.memberName || row.name || '구성원'} ${label}`} onClick={() => setOpen({ kind: 'edit', row })}>{label}</Button>;
-  const remove = (row: Row) => <ActionButton look="small danger" aria-label={(row.memberName || '구성원') + ' 기록 삭제'} confirm="이 날짜의 활동 상태 기록을 지울까요?" success="활동 상태 기록을 지웠습니다." onDone={query.reload} run={() => api.write('DELETE', `${base}/data/items/${encodeURIComponent(row.id)}?version=${encodeURIComponent(row.version)}`)}>삭제</ActionButton>;
+  const edit = (row: Row, label = '수정') => <Button look="small" disabled={query.stale} aria-label={`${row.memberName || row.name || '구성원'} ${label}`} onClick={() => setOpen({ kind: 'edit', row })}>{label}</Button>;
+  const remove = (row: Row) => <ActionButton look="small danger" disabled={query.stale} aria-label={(row.memberName || '구성원') + ' 기록 삭제'} confirm="이 날짜의 활동 상태 기록을 지울까요?" success="활동 상태 기록을 지웠습니다." onDone={query.reload} run={() => api.write('DELETE', `${base}/data/items/${encodeURIComponent(row.id)}?version=${encodeURIComponent(row.version)}`)}>삭제</ActionButton>;
   const allMonth = calendarPeriod('month', 0, view.month + '-01'), exportQuery = view.mode === 'day' && !view.date ? queryString({ mode: 'all', from: allMonth[0], to: allMonth[1], ...splitDistrict(view.scope) }) : parameters(view);
   const submit = (event: FormEvent) => { event.preventDefault(); if (range.from === view.from && range.to === view.to) query.reload(); else change(range); };
-  return <Page bodyClass="regional-page"><section className="panel regional-filters" aria-label="지역활동기록 조회 조건" data-mode={view.mode}>
+  return <Page bodyClass="regional-page"><section ref={filters} className="panel regional-filters" aria-label="지역활동기록 조회 조건" data-mode={view.mode}>
     <div className="regional-mode-bar"><div className="regional-mode-switch" role="group" aria-label="조회 방식">{modes.map(([key, label]) => <Button key={key} look={key === view.mode ? 'primary' : ''} aria-pressed={key === view.mode} onClick={() => key !== view.mode && change({ mode: key, date: '' })}>{label}</Button>)}</div>
-      <div className="regional-tools">{me.dataScope?.type === 'ALL' && <Button look="small" onClick={() => setOpen({ kind: 'rules' })}>활동자 제외·이름 통합</Button>}<ExportButton look="small" url={base + '/export' + exportQuery} filename="지역활동기록.xlsx" disabled={query.fetching} /></div></div>
+      <div className="regional-tools">{me.dataScope?.type === 'ALL' && <Button look="small" onClick={() => setOpen({ kind: 'rules' })}>활동자 제외·이름 통합</Button>}<ExportButton look="small" url={base + '/export' + exportQuery} filename="지역활동기록.xlsx" disabled={!data || query.fetching || query.stale} /></div></div>
     {view.mode === 'range' ? <form className="regional-filter-row" onSubmit={submit}><Field label="시작일"><DateInput label="시작일" value={range.from} max={range.to} required onChange={from => setRange({ ...range, from })} /></Field><Field label="종료일"><DateInput label="종료일" value={range.to} min={range.from} required onChange={to => setRange({ ...range, to })} /></Field>{scope}
       <Field label="활동 상태"><Select value={view.status} options={[['', '전체 상태'], ...codes.map(code => [code, labelOf(data ?? {}, code)] as const)]} onValue={status => change({ status })} /></Field><Button look="primary" type="submit" disabled={!range.from || !range.to || range.from > range.to}>조회</Button><PeriodPresets from={range.from} to={range.to} options={{ ...calendar, today }} onPick={pickRange} /></form>
       : <><div className="regional-filter-row"><div className="regional-picker-field"><span className="field-label">조회월</span><div className="regional-picker-controls"><Button look="regional-month-step" icon="back" aria-label="이전 달" onClick={() => change({ date: '', month: shiftMonth(view.month + '-01', -1).slice(0, 7) })} /><DateInput type="month" label="조회월" value={view.month} onChange={month => month && change({ month, date: '' })} /><Button look="regional-month-step" icon="chevron" aria-label="다음 달" data-regional-control="next-month" onClick={() => change({ date: '', month: shiftMonth(view.month + '-01', 1).slice(0, 7) })} /></div></div>
-        {view.mode === 'day' && <Field label="조회일"><DateInput label="조회일" value={view.date} onChange={selectDay} /></Field>}{scope}{canWrite && <div className="regional-import-control"><input ref={uploader} type="file" hidden accept=".xlsx,.xls" onChange={event => { const file = event.target.files?.[0]; if (file) setOpen({ kind: 'import', file }); event.target.value = ''; }} /><Button look="primary" icon="upload" onClick={() => uploader.current!.click()}>엑셀 불러오기</Button></div>}</div>
+        {view.mode === 'day' && <Field label="조회일" className="regional-day-field"><DateInput label="조회일" value={view.date} onChange={selectDay} /></Field>}{scope}{canWrite && <div className="regional-import-control"><input ref={uploader} type="file" hidden accept=".xlsx,.xls" onChange={event => { const file = event.target.files?.[0]; if (file) setOpen({ kind: 'import', file }); event.target.value = ''; }} /><Button look="primary" icon="upload" disabled={!data || query.stale} onClick={() => uploader.current!.click()}>엑셀 불러오기</Button></div>}</div>
         {canWrite && <p className="regional-note">엑셀의 날짜·이름·활동종류(활동여부) 열을 읽습니다. 활동종류는 1~4를 입력하고, 구역은 구성원 명부를 따릅니다. 이전 양식의 종료시간 열도 사용할 수 있습니다. 날짜 열이 없으면 조회월을 적용합니다.</p>}</>}</section>
     <div className="regional-query-message" aria-live="polite">{query.error && !query.fetching ? <LoadError error={query.error} retry={query.reload} previous={!!data} /> : query.fetching && <Notice>활동기록을 불러오는 중입니다.</Notice>}</div>
     {data && <div className="regional-result" aria-busy={query.fetching}>{shown.mode === 'range' ? <Period data={data} onReport={(label, report) => setOpen({ kind: 'report', label, report })} /> : shown.mode === 'day' ? shown.date ? <DayRoster {...{ data, canWrite, edit, remove }} date={shown.date} onBack={() => selectDay('')} /> : <DailyHistory data={data} month={shown.month} onDay={selectDay} />
-      : <><MonthlySummary data={data} month={shown.month} scope={district ? scopeLabel(district) : '전체 지역'} />{!shown.scope && <DistrictSummary data={data} onPick={row => change({ scope: districtKey(row) })} />}<Transitions data={data} /><MonthlyRoster {...{ data, canWrite, edit }} month={shown.month} onPickDay={() => change({ mode: 'day', date: '' })} /></>}</div>}
-    {open?.kind === 'rules' && <RuleEditor onClose={close} onSaved={query.reload} />}{open?.kind === 'edit' && data && <RecordEditor data={data} row={open.row} month={view.month} day={view.date} onClose={close} onSaved={query.reload} />}
+      : <><MonthlySummary data={data} month={shown.month} scope={shownDistrict ? scopeLabel(shownDistrict) : '전체 지역'} />{!shown.scope && <DistrictSummary data={data} onPick={row => change({ scope: districtKey(row) })} />}<Transitions data={data} /><MonthlyRoster {...{ data, canWrite, edit }} month={shown.month} onPickDay={() => { openDayPicker.current = true; setView({ ...shown, mode: 'day', date: '' }); }} /></>}</div>}
+    {open?.kind === 'rules' && <RuleEditor onClose={close} onSaved={query.reload} />}{open?.kind === 'edit' && data && <RecordEditor data={data} row={open.row} month={shown.month} day={shown.date} onClose={close} onSaved={query.reload} />}
     {open?.kind === 'report' && <ReportText label={open.label} report={open.report} onClose={close} />}{open?.kind === 'import' && <ImportPreview data={data ?? {}} file={open.file} month={view.month} scope={view.scope} onClose={close} onSaved={query.reload} />}</Page>;
 }
 

@@ -12,6 +12,7 @@ import { SheetCtx } from '../sheet/context';
 import { ResultTag } from '../sheet/ResultColors';
 import { ResultSelect, Tag } from '../sheet/ResultSelect';
 import { AssignmentTextDialog, canExtract, type ManpikTarget } from './Manpik';
+import './task-dialog.css';
 
 export interface Task { row: Row; task: { roundCode: string; done: boolean; result: Row | null } }
 export const roundOf = ({ row, task }: Task): Row => row.rounds.find((round: Row) => String(round.code) === task.roundCode);
@@ -62,6 +63,7 @@ export function TaskDialog({ item, more, personal = false, canRecord, canPreview
   const [initial] = useState(() => firstAttempt(existing, roundOf(item).callerName || ''));
   const [value, setValue] = useState(initial), [busy, setBusy] = useState(''), [message, setMessage] = useState(''), [stale, setStale] = useState(false);
   const [manpik, setManpik] = useState<ManpikTarget | null>(null);
+  const [showInfo, setShowInfo] = useState(true);
   const disabled = readOnly || !!busy, change = (patch: Partial<AttemptValue>) => setValue(old => changeAttempt(old, patch));
   const draft = readAttempt(value, existing), unsaved = useRef(false);
   unsaved.current = !!busy || JSON.stringify(draft) !== JSON.stringify(readAttempt(initial, existing));
@@ -100,18 +102,29 @@ export function TaskDialog({ item, more, personal = false, canRecord, canPreview
   return <>
     <Dialog className="panel calling-sheet-dialog calling-sheet-attempt-dialog cd-personal-attempt" label={`${row.targetName} · ${label} 결과`} locked={!!busy} onClose={onClose}>
       <form ref={form} aria-busy={!!busy} onSubmit={event => { event.preventDefault(); event.stopPropagation(); void submit(false); }}>
-        <AttemptHeading {...{ title, readOnly }} />
-        <div className="calling-sheet-attempt-prior">
-          <TargetInfo item={item} district={districtName(row)} />
-          {readOnly && canRecord && <Notice>{existing?.migrated ? '이관한 결과에는 연결된 통화 기록이 없습니다.' : '이 차수에 수정할 통화 기록이 없습니다.'}</Notice>}
-          {canPreview && <Button look="small" className="cd-manpik" disabled={!extract || !!busy} title={manpikTitle(extract)} onClick={() => setManpik(target)}>만픽 추출</Button>}
-          {editing && <Button look="small danger" disabled={!!busy} onClick={() => void submit(false, true)}>결과 초기화</Button>}
+        <div className="cd-attempt-head">
+          <AttemptHeading {...{ title, readOnly }} />
+          <Button look="small" className="cd-attempt-toggle" aria-expanded={showInfo} onClick={() => setShowInfo(!showInfo)}>
+            {showInfo ? '정보 접기' : '정보 펼치기'}
+          </Button>
         </div>
-        <div role="status" tabIndex={-1}>{busy || message}{stale && <Button look="small" onClick={() => onSaved(false)}>목록 새로고침</Button>}</div>
-        <AttemptInputs {...{ personal, value, disabled, label }} onChange={change} result={<Field label="콜링 결과">
-          <ResultSelect options={resultOptions} label="콜링 결과" value={value.result} required={!readOnly} disabled={disabled} onChange={result => change({ result })} />
-        </Field>} />
+        <div className="cd-attempt-body">
+          <div className="calling-sheet-attempt-prior" data-collapsed={!showInfo}>
+            <TargetInfo item={item} district={districtName(row)} />
+            {readOnly && canRecord && <Notice>{existing?.migrated ? '이관한 결과에는 연결된 통화 기록이 없습니다.' : '이 차수에 수정할 통화 기록이 없습니다.'}</Notice>}
+          </div>
+          <div className="cd-attempt-entry">
+            {(canPreview || editing) && <div className="cd-attempt-tools">
+              {canPreview && <Button look="small" className="cd-manpik" disabled={!extract || !!busy} title={manpikTitle(extract)} onClick={() => setManpik(target)}>만픽 추출</Button>}
+              {editing && <Button look="small danger" disabled={!!busy} onClick={() => void submit(false, true)}>결과 초기화</Button>}
+            </div>}
+            <AttemptInputs {...{ personal, value, disabled, label }} onChange={change} result={<Field label="콜링 결과">
+              <ResultSelect options={resultOptions} label="콜링 결과" value={value.result} required={!readOnly} disabled={disabled} onChange={result => change({ result })} />
+            </Field>} />
+          </div>
+        </div>
         <div className="row calling-sheet-attempt-actions">
+          <div role="status" tabIndex={-1}>{busy || message}{stale && <Button look="small" onClick={() => onSaved(false)}>목록 새로고침</Button>}</div>
           {!readOnly && <button type="submit" className="btn primary" disabled={!!busy}>결과 저장</button>}
           {!editing && !readOnly && <Button disabled={!!busy} onClick={() => void submit(true)}>{more ? '저장 후 다음' : '저장 후 마치기'}</Button>}
           <Button className="cd-close" disabled={!!busy} onClick={onClose}>닫기</Button>

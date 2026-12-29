@@ -23,6 +23,7 @@ import { ColorSettings, ResultColors, ResultTag } from '../sheet/ResultColors';
 import { Tag, useResultCodes } from '../sheet/ResultSelect';
 import { AssignmentTextDialog, canExtract, type ManpikTarget } from './Manpik';
 import { ResultMessageDialog } from './Messages';
+import { assignmentRevision } from '../assignmentChanges';
 import { ProgressBar, readStore, useCallers } from './shared';
 
 const BASE = '/api/programs/callingDistribute', STORE = 'smoa.calling-distribute.v1', PER_PAGE = 10, SIZE = 200, MAX_PAGES = 10;
@@ -40,21 +41,37 @@ export default function Mine() {
   const [name,setName] = useViewState('callingDistribute','mine.name',''), [view,setView] = useViewState('callingDistribute','mine.view','all'), [page,setPage] = useViewState('callingDistribute','mine.page',1);
   const [picking, setPicking] = useState<HTMLElement|null>(null), [messaging, setMessaging] = useState(false), [opened, setOpened] = useState<number | null>(null), [manpik, setManpik] = useState<ManpikTarget | null>(null), [finished, setFinished] = useState(false);
   const resultOptions = useResultCodes(BASE + '/result-options', opts.resultCodes), [host, setHost] = useState<HTMLElement | null>(null);
-  const query = useQuery({ queryKey: ['calling-mine', me?.id, period.from, period.to], enabled: !!me, queryFn: async ({ signal }) => {
+  const query = useQuery({ queryKey: ['calling-mine', me?.id, period.from, period.to], enabled: !!me, staleTime: 0, queryFn: async ({ signal }) => {
+    const revision = assignmentRevision;
     const items: Row[] = [];
     for (let number = 1; number <= MAX_PAGES; number++) {
       const params = new URLSearchParams(Object.entries({ callerEmployeeId: me!.id, assignedFrom: period.from, assignedTo: period.to, sort: 'foundDate', dir: 'asc', size: String(SIZE), page: String(number) }).filter(([, value]) => value));
       const result = await api.get<Row>(`${BASE}/worksheet?${params}`, { signal });
       items.push(...result.items || []);
-      if (items.length >= Number(result.total || 0) || !result.items?.length) return { items, truncated: false };
+      if (items.length >= Number(result.total || 0) || !result.items?.length) return { items, truncated: false, revision };
     }
-    return { items, truncated: true };
-  } });
+    return { items, truncated: true, revision };
+  },
+    // 다른 탭에서 배분·결과를 바꾼 경우에만 복귀 시 갱신한다. 작성 중인 결과 창은 유지한다.
+    refetchOnMount: cached => opened === null && cached.state.data?.revision !== assignmentRevision,
+  });
   const tasks = useMemo(() => (query.data?.items ?? []).flatMap(row => (myTasks(row as never, me?.id as never, me?.name as never, period.from as never, period.to as never) as Task['task'][]).map((task): Task => ({ row, task }))).sort((a, b) => Number(a.task.done) - Number(b.task.done) || assignedDay(b).localeCompare(assignedDay(a))), [query.data, me, period]);
   const term = name.trim(), named = term ? tasks.filter(({ row }) => String(row.targetName || '').includes(term)) : tasks, done = named.filter(({ task }) => task.done).length, percent = named.length ? Math.round(done * 100 / named.length) : 0;
   const shown = named.filter(({ task }) => view === 'all' || view === 'done' === task.done), pages = Math.max(1, Math.ceil(shown.length / PER_PAGE)), current = Math.min(page, pages), start = (current - 1) * PER_PAGE;
   const canCorrect = ({ row, task }: Task) => canRecord && !!task.result?.id && !!row.correctableRounds?.includes(task.roundCode), canPreview = canRecord || opts.canExport;
-  function search(from: string, to: string) { const next = from && to && from > to ? { from: to, to: from } : { from, to }; setPeriod(next); setPage(1); }
+  function search(from: string, to: string) {
+    const next = from && to && from > to ? { from: to, to: from } : { from, to };
+    if (next.from !== period.from || next.to !== period.to) setPeriod(next);
+    else if (me) void query.refetch();
+    setPage(1);
+  }
+  function selectCaller(next: { id: string; name: string }) {
+    if (!next.id) return;
+    if (next.id === me?.id) void query.refetch();
+    setMe(next);
+    try { localStorage.setItem(accountKey, JSON.stringify({ me: next })); } catch { /* 이번 방문 */ }
+    setPage(1);
+  }
   const quick = [['오늘', dayAgo(0), 0], ['어제', dayAgo(1), 1], ['최근 3일', dayAgo(2), 0], ['최근 7일', dayAgo(6), 0], ['이번 달', today.slice(0, 8) + '01', 0], ['최근 30일', dayAgo(29), 0]] as const;
   // 저장 뒤 새 목록이 도착하면 남은 첫 건을 이어서 연다.
   async function saved(next: boolean) {
@@ -88,13 +105,13 @@ export default function Mine() {
       <label className="cd-name-search"><Icon name="search"/><input type="search" maxLength={100} placeholder="대상자 이름 검색" autoComplete="off" aria-label="대상자 이름 검색" value={name} onChange={event => { setName(event.target.value); setPage(1); }} /></label>
       <div className="cd-quick" role="group" aria-label="조회 기간 빠른 선택">{quick.map(([text, from, end]) => <button key={text} type="button" className="cd-quick-btn" aria-pressed={period.from === from && period.to === dayAgo(end)} onClick={() => search(from, dayAgo(end))}>{text}</button>)}</div>
       <div className="cd-result-tools"><ColorSettings /><Button look="small" className="cd-message-btn" onClick={() => me ? setMessaging(true) : toast('콜링자를 먼저 골라 주세요.', 'error')}>문자 복사</Button></div></div>
-    <div className="cd-list-area" aria-busy={query.isFetching}>{!me ? <div className="cd-empty"><strong>콜링자를 먼저 골라 주세요</strong><span>선택한 콜링자의 배분 내역이 보입니다. 선택한 이름은 이 기기에 저장됩니다.</span></div> : query.error ? <><Notice kind="error">{errorMessage(query.error)}</Notice><Button onClick={() => void query.refetch()}>다시 조회</Button></> : !query.data ? <div className="cd-empty">내 콜링을 불러오는 중입니다.</div> : <>
+    <div className="cd-list-area" aria-busy={query.isFetching} inert={query.isFetching}>{!me ? <div className="cd-empty"><strong>콜링자를 먼저 골라 주세요</strong><span>선택한 콜링자의 배분 내역이 보입니다. 선택한 이름은 이 기기에 저장됩니다.</span></div> : query.error ? <><Notice kind="error">{errorMessage(query.error)}</Notice><Button onClick={() => void query.refetch()}>다시 조회</Button></> : !query.data ? <div className="cd-empty">내 콜링을 불러오는 중입니다.</div> : <>
       {query.data.truncated && <Notice kind="warn">자료가 많아 {SIZE * MAX_PAGES}건까지만 표시합니다. 배분일을 줄여 주세요.</Notice>}
       <DataTable id={'callingDistribute.mine.v2' + (canPreview ? '.preview' : '')} label="내 콜링 목록" paging={false} bare fill className="cd-table-wrap" tableClass="cd-table" columns={columns} rows={shown.slice(start, start + PER_PAGE)} rowKey={item => item.row.id + '/' + item.task.roundCode} pinnedRow={never} empty={null}
         rowProps={item => ({ tabIndex: 0, onClick: () => openItem.current(item), onKeyDown: event => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); openItem.current(item); } } })} />
       {!shown.length && <div className="cd-empty">{term ? '이름이 맞는 대상이 없습니다.' : view === 'all' ? '이 기간에 선택한 콜링자에게 배분된 건이 없습니다.' : '해당하는 건이 없습니다.'}</div>}
       {shown.length > 0 && <div className="cd-pager"><small className="cd-pager-count">{shown.length}건 중 {start + 1}–{Math.min(start + PER_PAGE, shown.length)}</small><TablePagination page={current} pages={pages} label="내 콜링 페이지" onPage={setPage} /></div>}</>}</div></div>
-    {picking && <DialogHost value={host}><MemberPicker compact anchor={picking} title="콜링자 선택" emptyLabel="" selected={me?.id ?? ''} queryKey={['calling-members', BASE]} load={members} onSelect={member => { if (!member.id) return; const next = { id: member.id, name: member.name }; setMe(next); try { localStorage.setItem(accountKey,JSON.stringify({me:next})); } catch { /* 이번 방문 */ } setPage(1); }} onClose={() => setPicking(null)} /></DialogHost>}
+    {picking && <DialogHost value={host}><MemberPicker compact anchor={picking} title="콜링자 선택" emptyLabel="" selected={me?.id ?? ''} queryKey={['calling-members', BASE]} load={members} onSelect={({ id, name }) => selectCaller({ id, name })} onClose={() => setPicking(null)} /></DialogHost>}
     {messaging && me && <ResultMessageDialog callerName={me.name} queryKey={['calling-mine-message', me.id]} onClose={() => setMessaging(false)} load={async (from, to) => { const entries = (await api.get<Row[]>(`${BASE}/result-message?${new URLSearchParams({ callerEmployeeId: me.id, from, to })}`)).map(row => ({ ...row, district: districtName(row) })); return entries.length ? callingMessage({ callerName: me.name, withResults: true, entries } as never) : ''; }} />}
     <div ref={setHost} className="calling-sheet-module calling-sheet-notion cd-editor-host" /><DialogHost value={host}>{open && me && <TaskDialog key={open.row.id + open.task.roundCode + open.row.rowVersion} item={open} personal save={saveResult(open, me.name)} more={shown.some((other, at) => at !== opened && !other.task.done)} {...{ canRecord, canPreview, resultOptions, districtName }} editing={canCorrect(open)} onClose={() => setOpened(null)} onSaved={next => void saved(next)} />}</DialogHost>
     {finished && <SummaryDialog items={shown.filter(({ task }) => task.done)} onClose={() => setFinished(false)} />}{manpik && <AssignmentTextDialog programId="callingDistribute" target={manpik} onClose={() => setManpik(null)} />}</Page></ResultColors>;

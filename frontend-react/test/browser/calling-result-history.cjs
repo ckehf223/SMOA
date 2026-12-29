@@ -10,7 +10,7 @@ async function run(browser, width, height) {
   const mobile = width < 800, errors = [], writes = [];
   const page = await browser.newPage({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile,
     locale: 'ko-KR', timezoneId: 'Asia/Seoul', serviceWorkers: 'block' });
-  page.setDefaultTimeout(10000);
+  page.setDefaultTimeout(20000);
   await page.clock.setFixedTime(new Date('2026-12-23T05:00:00Z'));
   page.on('pageerror', error => errors.push(error.message));
   const sample = respond(base + '/assignments', new URLSearchParams(), {}).items[0];
@@ -79,6 +79,24 @@ async function run(browser, width, height) {
   const notes = dialog.locator('.calling-sheet-attempt-notes');
   const remark = dialog.locator('details.cd-remarks'), prior = dialog.locator('details.cd-history');
   const content = remark.locator('div'), priorNote = prior.getByText('이전 통화 메모', { exact: true });
+  async function checkLayout() {
+    const panes = await dialog.evaluate(el => {
+      const box = selector => {
+        const node = el.querySelector(selector);
+        const { left, top, right, bottom } = node.getBoundingClientRect();
+        return { left, top, right, bottom, overflow: node.scrollWidth - node.clientWidth };
+      };
+      return [box('.calling-sheet-attempt-prior'), box('.cd-attempt-entry'), box('.calling-sheet-attempt-actions')];
+    });
+    const [info, entry, actions] = panes;
+    assert.ok(panes.every(p => p.overflow <= 1 && p.left >= -1 && p.right <= width + 1), JSON.stringify(panes));
+    assert.ok(actions.top > 0 && actions.bottom <= height + 1, '저장·닫기 버튼은 스크롤 밖에 유지');
+    assert.ok(actions.bottom - actions.top < 80, '저장·다음·닫기 한 줄 배치');
+    if (width >= 640) {
+      assert.ok(info.right <= entry.left + 1 && Math.abs(info.top - entry.top) < 1, '대상자와 입력 영역 가로 배치');
+      assert.ok(entry.bottom <= actions.top + 1 && info.bottom <= actions.top + 1, '긴 내용이 작업 버튼을 가리지 않음');
+    } else assert.ok(info.bottom <= entry.top + 1, '휴대폰 세로 화면은 한 열');
+  }
   async function checkExpanded(showRemarks, showPrior) {
     assert.equal(await remark.evaluate(el => el.open), showRemarks);
     assert.equal(await prior.evaluate(el => el.open), showPrior);
@@ -98,6 +116,7 @@ async function run(browser, width, height) {
     assert.equal(await remark.locator('summary').innerText(), '비고');
     assert.equal(await prior.locator('summary').innerText(), '이전 통화 1건');
     await checkExpanded(false, false);
+    await checkLayout();
   }
   async function save(result, memo, next = false) {
     await click(dialog.getByRole('combobox', { name: /콜링 결과/ }));
@@ -108,6 +127,7 @@ async function run(browser, width, height) {
     assert.equal(await content.innerText(), remarks);
     await click(prior.locator('summary'));
     await checkExpanded(true, true);
+    await checkLayout();
     for (const area of [content, dialog]) {
       assert.ok(await area.evaluate(el => el.scrollWidth <= el.clientWidth + 1), '긴 비고를 펼친 뒤 가로 넘침');
     }
@@ -140,6 +160,19 @@ async function run(browser, width, height) {
   assert.deepEqual(writes, []);
 
   await open('결과 입력');
+  if (width < 640) {
+    await notes.fill('접기 검사');
+    await click(dialog.getByRole('button', { name: '정보 접기' }));
+    assert.equal(await dialog.locator('.cd-info').isVisible(), false);
+    assert.equal(await notes.inputValue(), '접기 검사');
+    await click(dialog.getByRole('button', { name: '정보 펼치기' }));
+    assert.ok(await dialog.locator('.cd-info').isVisible());
+    await notes.fill('');
+  }
+  await click(dialog.getByRole('combobox', { name: /콜링 결과/ }));
+  await click(page.getByRole('option', { name: '만픽', exact: true }));
+  await dialog.locator('.calling-detail-fields').waitFor();
+  await checkLayout();
   await dialog.getByLabel('콜링 시 (24시간제)', { exact: true }).fill('17');
   await save('재콜링 요청', '입력 메모', true);
   await open('결과 수정');
@@ -165,6 +198,10 @@ async function run(browser, width, height) {
 
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
-  try { await Promise.all([run(browser, 390, 844), run(browser, 1366, 900)]); }
+  try {
+    for (const [width, height] of [[1366, 900], [390, 844], [844, 390], [320, 568], [640, 360], [768, 1024]]) {
+      await run(browser, width, height);
+    }
+  }
   finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

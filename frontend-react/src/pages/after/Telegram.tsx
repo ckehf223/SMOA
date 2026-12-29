@@ -24,6 +24,20 @@ function Console({ state, onState, refresh }: { state: Row; onState: (state: Row
   const [ask, setAsk] = useState<Ask | null>(null), [busy, setBusy] = useState(false), [error, setError] = useState(''), [limit, setLimit] = useState(String(state.commentLimit)), [time, setTime] = useState<string>(state.sendTime), [target, setTarget] = useState<string>(state.target || state.groupId || state.userId || ''), token = useRef<HTMLInputElement>(null);
   const [waiting, setWaiting] = useState(false);
   useEffect(() => {
+    // 일회용 연동 링크는 10분 뒤 만료된다. 연동 대기 중에는 아래 poll이 갱신한다.
+    if (!state.expires || busy || waiting) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const next = await api.get<Row>(path, { signal: controller.signal });
+        if (!controller.signal.aborted) onState(next);
+      } catch (failure) {
+        if (!controller.signal.aborted) setError(errorMessage(failure));
+      }
+    }, Math.max(5000, state.expires - Date.now() + 1000));
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [state, busy, waiting, onState]);
+  useEffect(() => {
     if (!waiting || !SPRING_BUILD) return;
     const controller = new AbortController();
     let checking = false;
