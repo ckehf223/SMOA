@@ -243,7 +243,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
                     throw ApiException.conflict("ATTEMPT_REQUEST_REUSED", "이미 사용한 입력 요청입니다. 폼을 다시 열어 주세요.");
                 if (calling.find(enforcer.effectiveScope(grant), receipt.callingId()).isEmpty())
                     throw ApiException.conflict("ATTEMPT_DELETED", "이미 삭제된 콜링 기록입니다. 다시 조회해 주세요.");
-                return Map.of("callingId", receipt.callingId(), "item", CallingSheetService.view(sheet), "duplicate", true);
+                return Map.of("callingId", receipt.callingId(), "item", sheets.assignmentView(sheet), "duplicate", true);
             }
             if (input.rowVersion() == null || input.rowVersion() != sheet.rowVersion())
                 throw ApiException.conflict("STALE_CALLING_VERSION", "행이 변경되었습니다. 다시 조회한 뒤 입력해 주세요.");
@@ -277,7 +277,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
                 var changed = sheetRepository.update(id, update, sheet.rowVersion(), sheetScope, AuditStamp.current());
                 if (changed.outcome() != CallingSheetRepository.Outcome.OK)
                     throw ApiException.conflict("STALE_CALLING_VERSION", "행이 변경되었습니다. 다시 조회한 뒤 입력해 주세요.");
-                return Map.of("callingId", callingId, "item", CallingSheetService.view(changed.row()), "duplicate", false);
+                return Map.of("callingId", callingId, "item", sheets.assignmentView(changed.row()), "duplicate", false);
             } catch (RuntimeException failure) {
                 if (!calling.usesCanonicalSchema()) {
                     calling.undoSheetLink(callingId);
@@ -413,7 +413,9 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
             records.forEach(row -> management.delete(grant,row.id(),row.rowVersion()));
             // If an old sheet-only result belongs to this same round, do not
             // bring it back when its canonical records have all been cleared.
-            var remaining = sheets.get(grant,id,false);
+            // 배분으로 계산된 화면 차수가 기존 시트 결과의 원래 차수를 가릴 수 있다.
+            var remaining = sheetRepository.find(id, new ScopeSpec(scope.type()==com.smoa.permission.ScopeType.ALL,
+                    scope.districts()), false).orElseThrow(CallingSheetAttemptsService::stale);
             String label = RoundEntry.defaultLabel(input.roundCode());
             boolean sameLegacy = !ManualCallingResult.present(remaining.sourceEnc()) && rows(scope,remaining).isEmpty() && (label.equals(remaining.callStatus())
                     || "0".equals(input.roundCode()) && ("NEW".equals(remaining.callStatus()) || "0차".equals(remaining.callStatus()) || "신규".equals(remaining.callStatus())));
@@ -421,11 +423,6 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
                     records.stream().map(CallingRecord::id).toList(), null, true));
             return Map.of("resetCount",records.size(),"roundCode",input.roundCode());
         })));
-    }
-
-    @Override public boolean hasRoundResults(SheetRow sheet, ScopeSpec scope, List<String> codes) {
-        var dataScope = scope.unassigned() ? DataScope.allListed(scope.districts()) : DataScope.org(scope.districts());
-        return rows(dataScope, sheet).stream().anyMatch(call -> codes.contains(code(call)));
     }
 
     private SheetRow checkedSheet(AccessGrant grant,long id,Long version,String code) {
@@ -479,8 +476,10 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
         var latest = history.getFirst();
         String result = ManualCallingResult.applies(row.sourceEnc(), latest.id(), latest.rowVersion())
                 ? row.callResult() : latest.outcome().display();
+        String highest = history.stream().map(CallingSheetAttemptsService::code)
+                .filter(code -> code.matches("[1-5]")).max(String::compareTo).orElse(null);
         return row.with(Map.of(SheetField.CALL_STATUS, status(latest), SheetField.CALL_RESULT, result),
-                null, false, null, false, null, row.rowVersion(), row.updatedAt());
+                null, false, null, false, null, row.rowVersion(), row.updatedAt(), highest);
     }
 
     @Override public void lockForManualWrite() { calling.lock(); }

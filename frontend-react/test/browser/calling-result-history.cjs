@@ -63,6 +63,10 @@ async function run(browser, width, height, mobile) {
     if (p === base + '/options') return route.fulfill({ json: { ...respond(p, args, {}), canRecordAttempts: writable } });
     if (p === base + '/assignments/defaults') return route.fulfill({ json: { configured: true, members: [] } });
     if (p === base + '/assignments') return route.fulfill({ json: { items: [first, row], total: 2 } });
+    if (p === base + '/assignments/history') return route.fulfill({ json: [
+      { merged: true, callerName: '가상원본', assignedAt: '2026-12-18T03:00:00Z', endedAt: '2026-12-19T03:00:00Z', nextCaller: '가상미표시' },
+      ...respond(p, args, {}),
+    ] });
     if (p === base + '/items/1/worksheet') return route.fulfill({ json: { item: first } });
     if (p === base + '/items/2/worksheet') return route.fulfill({ json: { item: {
       ...row, applicationRemarks: remarks, consultTopic: '가상 주제', phoneLast4: '1234'
@@ -167,6 +171,8 @@ async function run(browser, width, height, mobile) {
   await log.getByText('현재 배분', { exact: true }).waitFor();
   await log.getByText('변경', { exact: true }).waitFor();
   await log.getByText('취소', { exact: true }).waitFor();
+  const archived = log.getByRole('listitem').filter({ hasText: '이전 시트' });
+  assert.equal((await archived.innerText()).replace(/\s+/g, ''), '이전시트가상원본배분2026-12-1812:00:00');
   if (height > 480) await page.waitForFunction(() => document.querySelector('.ca-log-list')?.closest('dialog').clientHeight >= 200);
   const bounds = async () => {
     const box = await log.boundingBox();

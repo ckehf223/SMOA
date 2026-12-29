@@ -22,6 +22,18 @@ test('Notion status always follows the highest assigned normal round, including 
   assert.equal(notionCallingStatus({callStatus:'5차'}),'0차');
   assert.equal(row.callStatus,'직접 입력한 상태');
 });
+test('배분과 결과의 최고 차수를 표시하고 미저장 입력과 초기화에 맞춰 갱신한다', () => {
+  const row = { rounds: [{ code:'1',callerEmployeeId:'11' }], callStatus:'0차',
+    roundResults: { 3: { result:'부재' } }, roundRevisions: { 3:'r3' }, roundMigrated: { 2:'부재' } };
+  const draft = { attempts:new Map(), rounds:new Map() };
+  assert.equal(notionCallingStatus(row, draft), '3차');
+  draft.attempts.set('3', { action:'reset' });
+  assert.equal(notionCallingStatus(row, draft), '2차');
+  draft.attempts.set('5', { action:'create', result:'부재' });
+  assert.equal(notionCallingStatus(row, draft), '5차');
+  assert.equal(notionCallingStatus(row), '3차');
+  assert.equal(notionCallingStatus({ rounds:row.rounds }), '1차');
+});
 const saved = (roundCode, result, date = '2026-12-12', time = '10:00') => ({
   id: `saved-${roundCode}`, roundCode, result, date, time, caller: '가상 콜링자',
 });

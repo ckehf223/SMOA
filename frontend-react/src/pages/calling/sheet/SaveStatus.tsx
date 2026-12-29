@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { SPRING_BUILD } from '../../../api/readonly';
-import { errorMessage } from '../../../api/client';
+import { ApiError, errorMessage } from '../../../api/client';
 import { Button } from '../../../components/ui/basic';
 import { Dialog } from '../../../components/ui/Dialog';
 import type { Row } from '../../../types/common';
@@ -24,7 +24,8 @@ function Review({ entry, onClose }: { entry: Entry; onClose: () => void }) {
   const roundName = (code: string) => rounds.find(round => round.code === code)?.label || code + '차', caller = (code: string) => latest?.rounds?.find((round: Row) => round.code === code)?.callerName, sensitive = draft.attempts.size || draft.rounds.size || 'callResult' in draft.fields;
   const edits: [string, string, string?][] = [...Object.entries(draft.fields).filter(([key]) => key !== 'regionCode').map(([key, value]): [string, string, string?] => key === 'districtCode' ? ['구역', districtName(draft.fields), latest && districtName(latest)] : [labels.get(key) || key, value, latest?.[key]]), ...[...draft.rounds].map(([code, value]): [string, string, string?] => [roundName(code) + ' 담당', value.callerName, caller(code)]),
     ...[...draft.attempts].flatMap(([code, value]): [string, string, string?][] => [...(latest && !draft.rounds.has(code) ? [[roundName(code) + ' 담당', value.caller, caller(code)] as [string, string, string?]] : []), [roundName(code) + ' 결과', callText(value), callText(latest?.roundResults?.[code])]])];
-  const message = conflict ? '다른 변경이 확인되어 저장을 멈췄습니다.' + (sensitive ? ' 현재 값을 확인한 뒤 담당과 결과를 다시 입력하세요.' : '') : uncertain ? '응답을 받지 못했습니다. 같은 요청으로 다시 확인해도 중복으로 기록되지 않습니다.' : errorMessage(problem.error);
+  const locked = problem.error instanceof ApiError && ['DUPLICATE_ASSIGNMENT', 'ROUND_CLOSED'].includes(problem.error.code);
+  const message = locked ? errorMessage(problem.error) : conflict ? '다른 변경이 확인되어 저장을 멈췄습니다.' + (sensitive ? ' 현재 값을 확인한 뒤 담당과 결과를 다시 입력하세요.' : '') : uncertain ? '응답을 받지 못했습니다. 같은 요청으로 다시 확인해도 중복으로 기록되지 않습니다.' : errorMessage(problem.error);
   function drop() {
     if (!window.confirm(uncertain ? '서버에 이미 반영됐을 수 있습니다. 대기 중인 입력을 버리고 다시 조회할까요?' : '이 행의 미저장 입력을 버릴까요?')) return;
     onClose(); store.autosave!.resolve(entry, false); store.paint(row);

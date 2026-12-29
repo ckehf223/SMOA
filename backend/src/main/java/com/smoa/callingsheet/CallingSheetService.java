@@ -234,6 +234,28 @@ public class CallingSheetService {
         return worksheetItems(grant, rows, true);
     }
 
+    List<Map<String,Object>> assignmentViews(List<SheetRow> rows) {
+        var items = rows.stream().map(CallingSheetService::view).toList();
+        markDuplicateAssignments(rows, items);
+        return items;
+    }
+
+    public Map<String,Object> assignmentView(SheetRow row) {
+        return assignmentViews(List.of(row)).getFirst();
+    }
+
+    List<RoundEntry> mergedAssignments(SheetRow authorizedRow, String code) {
+        if (authorizedRow.sourceEnc() == null || !authorizedRow.sourceEnc().contains("\"_callingMergedFrom\"")) return List.of();
+        return repository.mergedAssignments(authorizedRow.id(), code);
+    }
+
+    void markDuplicateAssignments(List<SheetRow> rows, List<Map<String,Object>> items) {
+        var duplicates = repository.assignmentDuplicates(rows.stream().map(SheetRow::id).toList());
+        for (int i = 0; i < rows.size(); i++) {
+            if (duplicates.contains(rows.get(i).id())) items.get(i).put("assignmentDuplicate", true);
+        }
+    }
+
     List<Map<String,Object>> worksheetItems(AccessGrant grant, List<SheetRow> rows, boolean contacts) {
         requireAction(grant, ProgramAction.READ);
         var secrets = repository.worksheetSecrets(rows.stream().map(SheetRow::id).toList(), ScopeSpec.of(grant, reference));
@@ -271,6 +293,7 @@ public class CallingSheetService {
         }).toList();
         var calls = resultProjection == null ? null : resultProjection.getIfAvailable();
         if (calls != null) calls.enrich(grant, items, rows);
+        if (contacts) markDuplicateAssignments(rows, items);
         return items;
     }
 
@@ -430,8 +453,10 @@ public class CallingSheetService {
         }
         requireKeyIfNeeded(p);
         AuditStamp stamp = AuditStamp.current();
-        return unitOfWork.execute(() -> {
+        return unitOfWork.execute(() -> repository.executeBatch(() -> {
             repository.lockForWrite();
+            var calculator = resultProjection == null ? null : resultProjection.getIfAvailable();
+            if (calculator != null && !rounds.isEmpty()) calculator.lockForManualWrite();
             SheetRow created = repository.insert(new NewSheet(values, rounds),
                     id -> {
                         var secrets = sealAll(id, p, null, p.fields.keySet());
@@ -448,20 +473,23 @@ public class CallingSheetService {
                                 false, p.phonePresent,
                                 secrets.phone() == null ? null : secrets.phone().envelope(), secrets.phone() == null ? null : secrets.phone().last4()));
                     }, stamp);
+            checkAssignmentDuplicate(created.id(), rounds);
             if (!repository.assignmentOnly()) repository.appendAudit(audit("callingSheet.create", created.id(), grant, null, createdJson(created)), stamp);
             return project(grant, created);
-        });
+        }));
     }
 
     public SheetRow update(AccessGrant grant, long id, Map<String, Object> body) {
         requireAction(grant, ProgramAction.WRITE);
         ScopeSpec scope = ScopeSpec.of(grant, reference);
         AuditStamp stamp = AuditStamp.current();
-        return unitOfWork.execute(() -> {
+        return unitOfWork.execute(() -> repository.executeBatch(() -> {
             repository.lockForWrite();
             Prepared prepared = prepare(grant, scope, id, body);
-            return apply(grant, scope, prepared, stamp);
-        });
+            SheetRow saved = apply(grant, scope, prepared, stamp);
+            if (!prepared.noop()) checkAssignmentDuplicate(id, prepared.update().roundUpserts());
+            return saved;
+        }));
     }
 
     /** Save the receipt in the very same version-checked write as the patch, including attempt-only requests. */
@@ -474,8 +502,10 @@ public class CallingSheetService {
         String source = update.sourceChange() ? update.sourceEnc() : patch.current().sourceEnc();
         var recorded = new Update(update.changes(), update.roundUpserts(), update.roundRemovals(), update.phoneChange(),
                 update.phone(), true, receipt.apply(source));
-        return apply(grant, scope, new Prepared(id, patch.current(), patch.expectedVersion(), recorded, false, patch.changed()),
+        SheetRow saved = apply(grant, scope, new Prepared(id, patch.current(), patch.expectedVersion(), recorded, false, patch.changed()),
                 AuditStamp.current());
+        checkAssignmentDuplicate(id, recorded.roundUpserts());
+        return saved;
     }
 
     /**
@@ -507,6 +537,10 @@ public class CallingSheetService {
             for (Prepared p : prepared) {
                 result.add(apply(grant, scope, p, stamp));
             }
+            // 같은 묶음에서 이름·연락처 등도 바뀔 수 있어 모든 변경을 반영한 뒤 커밋 전에 판정한다.
+            var assigned = prepared.stream().filter(p -> !p.noop() && RoundEntry.latestAssigned(p.update().roundUpserts()) != null)
+                    .map(Prepared::id).toList();
+            if (!assigned.isEmpty() && !repository.assignmentDuplicates(assigned).isEmpty()) throw duplicateAssignment();
             return result;
         }));
     }
@@ -554,6 +588,18 @@ public class CallingSheetService {
         return ApiException.conflict("ASSIGNMENT_PENDING", "이미 배분된 미진행 건입니다. 결과를 입력하거나 배분 내역에서 담당자를 변경하세요.");
     }
 
+    static ApiException closedAssignment() {
+        return ApiException.conflict("ROUND_CLOSED", "완료했거나 이후 차수가 진행된 경우 배분 및 담당 변경·취소를 할 수 없습니다.");
+    }
+
+    private void checkAssignmentDuplicate(long id, List<RoundEntry> upserts) {
+        if (RoundEntry.latestAssigned(upserts) != null && repository.assignmentDuplicate(id)) throw duplicateAssignment();
+    }
+
+    private static ApiException duplicateAssignment() {
+        return ApiException.conflict("DUPLICATE_ASSIGNMENT", "같은 대상자로 보이는 행이 여러 건입니다. 중복 여부를 확인한 뒤 배분하세요.");
+    }
+
     private Prepared prepare(AccessGrant grant, ScopeSpec scope, long id, Map<String, Object> body) {
         boolean notion = CallingSheetAccess.notion(grant);
         validateEditPolicy(body, notion, false);
@@ -597,18 +643,16 @@ public class CallingSheetService {
         List<RoundEntry> upserts = new ArrayList<>();
         List<String> removals = new ArrayList<>();
         mergeRounds(current.rounds(), p.rounds, upserts, removals, scope);
-        // Direct sheet edits also cannot advance an outstanding assignment to a later round.
-        var latest = RoundEntry.latestAssigned(current.rounds());
-        if (latest != null && upserts.stream().anyMatch(r -> r.code().matches("[1-5]") && r.code().compareTo(latest) > 0)
-                && RoundEntry.pending(current, scope, calculator)) throw pendingAssignment();
-        // 시트의 미배정 선택, 일괄 저장, 자동저장에도 배분 취소와 같은 완료 기준을 적용한다.
-        var cancelled = removals.stream().filter(code -> code.matches("[1-5]")).toList();
-        if (!cancelled.isEmpty()) {
-            var migrated = MigratedRoundResults.read(current.sourceEnc());
-            if (cancelled.stream().anyMatch(code -> migrated.containsKey(code) || current.rounds().stream()
-                    .anyMatch(r -> r.code().matches("[1-5]") && r.code().compareTo(code) > 0))
-                    || calculator != null && calculator.hasRoundResults(current, scope, cancelled))
-                throw ApiException.conflict("ROUND_CLOSED", "완료한 차수는 배분을 취소할 수 없습니다.");
+        // 수기 편집·자동저장도 담당과 실제 이력·이관 결과를 함께 확인한다.
+        if (!upserts.isEmpty() || !removals.isEmpty()) {
+            var latest = RoundEntry.latestAssigned(current.rounds());
+            var completed = current.latestCompletedRound();
+            if (java.util.stream.Stream.concat(upserts.stream().map(RoundEntry::code), removals.stream())
+                    .anyMatch(code -> code.matches("[1-5]") && RoundEntry.closed(code, latest, completed)))
+                throw closedAssignment();
+            if (RoundEntry.pending(latest, completed) && upserts.stream()
+                    .anyMatch(r -> r.code().matches("[1-5]") && r.code().compareTo(latest) > 0))
+                throw pendingAssignment();
         }
         checkReferences(changes, upserts, p.fields.keySet(), scope);
         if (notion || SheetLocalEdits.has(current.sourceEnc(), "assignedUserId")) fillOwnerName(changes, p.fields.keySet());
@@ -688,7 +732,7 @@ public class CallingSheetService {
     }
 
     private static SheetRow project(AccessGrant grant, SheetRow row) {
-        return CallingSheetAccess.notion(grant) ? row.withNotionStatus() : row;
+        return row.withProgressStatus(CallingSheetAccess.notion(grant));
     }
 
     private void requireFullWrite(AccessGrant grant) {

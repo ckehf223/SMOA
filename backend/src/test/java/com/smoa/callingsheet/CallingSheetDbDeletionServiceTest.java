@@ -26,6 +26,7 @@ class CallingSheetDbDeletionServiceTest {
     @Test void productionAssignmentModeSupportsVersionedDeleteRestoreAndAuthorizedTrashDetail() {
         when(repository.assignmentOnly()).thenReturn(true);
         var deleted=mock(SheetRow.class);
+        when(deleted.withProgressStatus(false)).thenReturn(deleted);
         when(repository.setDeleted(eq(77L),eq(true),eq(1L),any(),any())).thenReturn(CallingSheetRepository.Result.ok(deleted));
         when(repository.setDeleted(eq(77L),eq(false),eq(2L),any(),any())).thenReturn(CallingSheetRepository.Result.ok(deleted));
         when(repository.find(eq(77L),any(),eq(true))).thenReturn(Optional.of(deleted));

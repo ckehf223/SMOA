@@ -38,6 +38,10 @@ class CallingSheetNotionDbEditServiceTest {
     private final CallingSheetService service = new CallingSheetService(repository, new MemoryReferenceRepository(),
             accounts, vault, unit);
 
+    @org.junit.jupiter.api.BeforeEach void runBatch() {
+        when(repository.executeBatch(any())).thenCallRealMethod();
+    }
+
     @Test void manualCreationKeepsAgeAndResidenceInTheWorksheetProjection() {
         when(repository.assignmentOnly()).thenReturn(true);
         when(repository.insert(any(), any(), any())).thenAnswer(invocation -> {

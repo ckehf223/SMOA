@@ -1,11 +1,54 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  previousResult, isManpikResult, pendingRound,
+  previousResult, isManpikResult, pendingRound, canPickForAssignment, highestCallingRound,
   assignmentBatches, assignmentChange, assignmentEntries, assignmentProgress, assignPreviewToCaller, teamStatus, previousNotes, candidatePriority, chunk, classifyCandidate, countByPerson, distribute, isFinalResult, koreaDay, myTask, myTasks, roundDone,
 } from '../frontend/assets/modules/calling-distribute-model.js';
 
 const round = (code, name, id) => ({ code, callerName: name, callerEmployeeId: id });
+
+test('통화 이력 또는 이관 결과가 더 높으면 빈 담당 칸을 건너뛰고 다음 차수를 배분한다', () => {
+  for (const evidence of [
+    { roundResults: { 1: { result: '부재' }, 3: { result: '부재' } } },
+    { roundRevisions: { 3: 'revision' } },
+    { roundMigrated: { 3: '부재' } },
+    { latestAttempt: { roundCode: '3' } },
+  ]) {
+    for (const rounds of [[], [round('1', '이전 담당', '11')]]) {
+      const row = { ...evidence, rounds, callResult: '부재' };
+      assert.equal(highestCallingRound(row), '3');
+      assert.equal(pendingRound(row), null);
+      assert.equal(roundDone(row, '2'), true);
+      assert.equal(classifyCandidate(row).roundCode, '4');
+      assert.equal(classifyCandidate(row).previousCallerId, '');
+      assert.throws(() => assignmentChange(row, '2', '13'), /완료한 차수/);
+      assert.throws(() => assignmentChange(row, '3', '13'), /완료한 차수/);
+    }
+  }
+  assert.equal(classifyCandidate({ roundMigrated: { 5: '부재' } }).reason, 'excluded');
+  assert.equal(classifyCandidate({ roundRevisions: { 5: 'r5' } }).reason, 'excluded');
+});
+
+test('최신 미진행 배분은 유지하고 특수 차수는 정규 차수 계산에서 제외한다', () => {
+  const current = round('4', '', '13');
+  const row = { rounds: [current], roundResults: { 3: {}, '001': {}, 0: {}, 6: {}, EXTRA: {} }, roundMigrated: { 5: ' ' } };
+  assert.equal(highestCallingRound(row), '4');
+  assert.equal(pendingRound(row), current);
+  assert.equal(canPickForAssignment(row), false);
+  assert.equal(classifyCandidate(row).reason, 'pending');
+  assert.equal(classifyCandidate({ roundResults: { '001': {}, 0: {}, 6: {}, EXTRA: {} } }).roundCode, '1');
+});
+
+test('중복 의심 행의 선택·배분·담당자 변경을 막고 기존 미진행 배분의 취소는 허용한다', () => {
+  const row = { assignmentDuplicate: true, rounds: [], callResult: '' };
+  assert.equal(canPickForAssignment(row), false);
+  assert.equal(classifyCandidate(row).reason, 'excluded');
+  assert.match(classifyCandidate(row).why, /중복/);
+  assert.throws(() => assignmentChange(row, '1', '13'), /중복/);
+  row.rounds.push(round('1', '가상', '12'));
+  assert.throws(() => assignmentChange(row, '1', '13', true), /중복/);
+  assert.equal(assignmentChange(row, '1', null).remove, true);
+});
 
 test('미진행은 날짜와 무관하게 담당이 있는 마지막 정규 차수 자체의 결과로 판정한다', () => {
   const current = { ...round('2', '가상 나', '12'), assignedAt: '2024-01-01T00:00:00Z' };

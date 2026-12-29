@@ -65,13 +65,20 @@ async function run(browser, program, width, readOnly = false) {
     if (p === '/api/auth/me') return route.fulfill({ json: me });
     if (p === '/api/auth/csrf') return route.fulfill({ json: { headerName: 'X-CSRF-TOKEN', token: 'fixture' } });
     if (p.endsWith('/assignments/defaults')) return route.fulfill({ json: { configured: true, members: [] } });
+    if (p === base + '/items/3/attempts') return route.fulfill({ json: [] });
     if (p === base + '/items/2/attempts') return route.fulfill({ json: readOnly
       ? attempts.map(item => item.roundCode === '001' ? { ...item, notes: '긴 메모 확인\n'.repeat(40) } : item)
       : attempts });
     if (p.startsWith('/api/')) {
       const json = respond(p, args, {}) ?? {};
       if (p === base + '/options' && readOnly) Object.assign(json, { canWrite: false, canRecordAttempts: false });
-      if (p === base + '/worksheet') json.items[1].attemptCount = attempts.length;
+      if (p === base + '/worksheet') {
+        Object.assign(json.items[1], { attemptCount: attempts.length, roundMigrated: { 1: '이관 중복', 3: '부재' },
+          roundRevisions: { 1: 'r1', 2: 'r2', 5: 'r5' } });
+        json.items.push({ ...json.items[0], id: '3', targetName: '가상이관', roundMigrated: { 2: '거절' },
+          attemptCount: 0, roundResults: {}, roundRevisions: {}, roundAttemptCounts: {} });
+        json.total = json.items.length;
+      }
       return route.fulfill({ json });
     }
     const file = path.join(dist, p.startsWith('/assets/') ? p : 'index.html');
@@ -91,9 +98,12 @@ async function run(browser, program, width, readOnly = false) {
   await history.waitFor();
   const box = mobile ? history : page.getByRole('dialog', { name: '가상대상2 · 콜링 이력' });
   assert.equal(await box.locator('select, [role=combobox]').count(), 0);
-  assert.deepEqual(await history.getByRole('heading').allInnerTexts(), ['당일콜링', '1차', '2차', '5차', '기타']);
+  assert.deepEqual(await history.getByRole('heading').allInnerTexts(), ['당일콜링', '1차', '2차', '3차', '5차', '기타']);
   const rounds = history.locator('section');
-  assert.equal(await history.getByRole('article').count(), attempts.length);
+  assert.equal(await history.getByRole('article').count(), attempts.length + 1);
+  assert.equal(await history.getByText('노션 이관', { exact: true }).count(), 1);
+  assert.equal(await history.getByText('이관 중복').count(), 0);
+  assert.equal((await rounds.nth(3).getByRole('article').innerText()).replace(/\s+/g, ''), '부재노션이관');
   assert.deepEqual(await rounds.nth(1).locator('p').allInnerTexts(), [attempts[1].notes, attempts[3].notes]);
   assert.equal(await history.getByText('최신', { exact: true }).count(), 1);
   const latest = await rounds.nth(2).innerText();
@@ -113,6 +123,14 @@ async function run(browser, program, width, readOnly = false) {
     await checkDesktopPopup(page, box, opener, readOnly);
     await click(box.getByRole('button', { name: '닫기' }));
     await box.waitFor({ state: 'hidden' });
+    assert.match(await trigger(2).innerText(), /7/);
+    assert.match(await trigger(3).innerText(), /1/);
+    await click(trigger(3));
+    const migrated = page.getByRole('region', { name: '가상이관 콜링 이력' });
+    await migrated.getByText('노션 이관').waitFor();
+    assert.equal((await migrated.innerText()).replace(/\s+/g, ''), '2차거절노션이관');
+    await click(page.getByRole('dialog', { name: '가상이관 · 콜링 이력' }).getByRole('button', { name: '닫기' }));
+    await migrated.waitFor({ state: 'hidden' });
     await click(trigger(1));
     await page.getByText('저장된 콜링 기록이 없습니다.', { exact: true }).waitFor();
     assert.equal(await page.locator('.calling-history-dialog select').count(), 0);

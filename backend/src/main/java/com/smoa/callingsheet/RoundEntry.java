@@ -47,10 +47,17 @@ public record RoundEntry(String code, String label, String callerUserId, String 
 
     private static boolean present(String value) { return value != null && !value.isBlank(); }
 
-    public static boolean pending(SheetRow row, ScopeSpec scope, CallingSheetResultProjection projection) {
-        String code = latestAssigned(row.rounds());
-        return code != null && !MigratedRoundResults.read(row.sourceEnc()).containsKey(code)
-                && (projection == null || !projection.hasRoundResults(row, scope, List.of(code)));
+    public static boolean pending(SheetRow row) {
+        return pending(latestAssigned(row.rounds()), row.latestCompletedRound());
+    }
+
+    static boolean pending(String assigned, String completed) {
+        return assigned != null && (completed == null || assigned.compareTo(completed) > 0);
+    }
+
+    /** 완료한 차수와 그 이전, 더 높은 배분 아래의 차수는 담당 지정·변경·취소 대상에서 제외한다. */
+    static boolean closed(String code, String assigned, String completed) {
+        return (assigned != null && code.compareTo(assigned) < 0) || (completed != null && code.compareTo(completed) <= 0);
     }
 
     public static boolean sameDay(String value) {

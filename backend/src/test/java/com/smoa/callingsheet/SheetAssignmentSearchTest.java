@@ -76,7 +76,7 @@ class SheetAssignmentSearchTest {
         assertThatThrownBy(()->service.parseQuery(grant,Map.of("assignedFrom","2026-12-09","assignedTo","2026-12-08"),true)).isInstanceOf(com.smoa.common.ApiException.class);
     }
 
-    @Test void notionUsesOnlyPopulatedRoundsOneThroughFiveWithoutChangingTheOrdinarySheet() {
+    @Test void regularProgressUsesOnlyPopulatedRoundsOneThroughFiveWithoutChangingTheStoredSheet() {
         var base = row("대상", "인도", "", List.of(
                 new RoundEntry("2", "2차", null, "담당"),
                 new RoundEntry("5", "5차", null, " "),
@@ -92,6 +92,29 @@ class SheetAssignmentSearchTest {
         assertThat(filter.notion()).isTrue();
         assertThat(SheetMatcher.matches(projected, filter, scope)).isTrue();
         assertThat(SheetMatcher.matches(base, filter, scope)).isFalse();
+    }
+
+    @Test void projectedStatusCombinesHistoricalAndAssignedRoundsWhileKeepingTheMostRecentResult() {
+        var base = row("가상", "", "", List.of(new RoundEntry("1", "1차", null, "가상 담당")));
+        String migrated = """
+                {"f":{"_notionRounds":{"v":1,"r":{"1":"부재","4":"재콜","5":"  ","001":"당일","EXTRA":"기타"}}}}
+                """;
+        var imported = base.with(Map.of(SheetField.CALL_RESULT, "최신 결과"), null,
+                false, null, true, migrated, 1, null, "3");
+        assertThat(imported.latestCompletedRound()).isEqualTo("4");
+        assertThat(imported.withProgressStatus(false).callStatus()).isEqualTo("4차");
+        assertThat(imported.withNotionStatus().callStatus()).isEqualTo("4차");
+        assertThat(imported.withNotionStatus().callResult()).isEqualTo("최신 결과");
+        assertThat(RoundEntry.pending(imported)).isFalse();
+        var fifth = imported.with(Map.of(), List.of(new RoundEntry("5","5차", null, "", "12")),
+                false, null, false, null, 2, null);
+        assertThat(fifth.withNotionStatus().callStatus()).isEqualTo("5차");
+        assertThat(fifth.linkedRound()).isEqualTo("3");
+        assertThat(RoundEntry.pending(fifth)).isTrue();
+        var callOnly = imported.with(Map.of(), List.of(), false, null, true, null, 2, null);
+        assertThat(callOnly.withNotionStatus().callStatus()).isEqualTo("3차");
+        assertThat(callOnly.withProgressStatus(false).callStatus()).isEqualTo("3차");
+        assertThat(callOnly.rounds()).isEmpty();
     }
 
     @Test void notionSearchIncludesDatesAndTopicButHonorsScope() {

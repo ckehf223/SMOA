@@ -33,7 +33,7 @@ import { FilterButton, FilterMenu, FilterSummary, type FilterTarget } from './Fi
 import { WorkList, Workspace } from './Mobile';
 import { useResultCodes } from './ResultSelect';
 import { canFilter, readFilters, toParams, useSheetQuery, type SheetValues, type SheetView } from './query';
-import { pendingRound } from '@legacy/calling-distribute-model.js';
+import { canPickForAssignment, DUPLICATE_ASSIGNMENT_MESSAGE, pendingRound } from '@legacy/calling-distribute-model.js';
 import { markAssignmentsChanged } from '../assignmentChanges';
 import { PendingAssignments } from './PendingAssignments';
 import { SaveStatus } from './SaveStatus';
@@ -109,6 +109,8 @@ function SheetView({ pendingView, onPendingChange, notion = false, opts: source,
       const keys = new Set([...Object.keys(body.fields), 'updatedAt']), now = live.current.applied, conditions = [now.sortBy, now.rules, now.columns].join(' ');
       for (const [field, key] of [['districtCode', 'district'], ['phone', 'phoneLast4'], ['manpikConfirmedAt', 'manpik']]) if (keys.has(field)) keys.add(key);
       if (body.rounds.length || body.attempts.length) return true;
+      // 중복 여부가 바뀌면 같은 페이지의 다른 행도 함께 다시 확인한다.
+      if (['targetName', 'introducerName', 'district', 'phone', 'foundDate'].some(key => keys.has(key))) return true;
       return !!now.q || keys.has(now.sort) || [...keys].some(key => now[key] || conditions.includes('"' + key + '"'));
     } }));
   useStore(store);
@@ -210,8 +212,10 @@ function SheetView({ pendingView, onPendingChange, notion = false, opts: source,
     return sheetTrash ? withSheetManagement(view as never, sized as never[], [baseColumns.find(column => column.key === 'rowMenu')] as never[], narrow && !pickable) as unknown as Column<Row>[] : sized;
   }, [notion, baseColumns, view, density, narrow, sheetTrash, pickable]);
   const labels = useMemo(() => new Map([['pick', '선택'], ...baseColumns.map(column => [column.key, column.label] as const)]), [baseColumns]), activeColumns = query.applied.columns;
-  const eligible = pickable ? rows.filter(row => !pendingRound(row)) : [];
-  const box = (row: Row) => pendingRound(row) ? <span className="pending-badge">미진행</span> : <input type="checkbox" className="calling-sheet-pick" aria-label={(row.targetName || '대상') + ' 선택'} checked={selection!.has(row.id)} onChange={event => selection!.set([row], event.target.checked)} />;
+  const eligible = pickable ? rows.filter(canPickForAssignment) : [];
+  const box = (row: Row) => row.assignmentDuplicate
+    ? <span className="pending-badge duplicate-badge" title={DUPLICATE_ASSIGNMENT_MESSAGE}>중복 의심</span>
+    : pendingRound(row) ? <span className="pending-badge">미진행</span> : <input type="checkbox" className="calling-sheet-pick" aria-label={(row.targetName || '대상') + ' 선택'} checked={selection!.has(row.id)} onChange={event => selection!.set([row], event.target.checked)} />;
   const all = <input type="checkbox" className="calling-sheet-pick" aria-label="이 페이지 모두 선택" disabled={!eligible.length} checked={eligible.length > 0 && !!selection && eligible.every(row => selection.has(row.id))} onChange={event => selection!.set(eligible, event.target.checked)} />;
   const columns: Column<Row>[] = [...(pickable ? [{ key: 'pick', label: '선택', head: all, sort: false as const, className: 'calling-sheet-pick-cell', headClass: 'calling-sheet-pick-cell', render: box }] : []), ...shownColumns.map(column => ({ ...column, sort: column.sort === false ? false as const : opts.sortKeys.includes(column.key) ? undefined : canFilter(column.key, notion) ? false as const : 'page' as const, headAction: column.key === 'history' || column.key === 'rowMenu' ? undefined : <FilterButton field={column.key} label={column.label} notion={notion} active={!!activeColumns[column.key]} onOpen={setFilter} /> }))];
   const hasMenu = shownColumns[0]?.key === 'rowMenu';
@@ -229,7 +233,7 @@ function SheetView({ pendingView, onPendingChange, notion = false, opts: source,
 
   const toolbar = <NotionTools when={notion} make={{ query, view, views, library: library!, columns: notionKeys.map(key => ({ key, label: labels.get(key) ?? key })), shownColumns: shownColumns.filter(column => column.key !== 'rowMenu').map(column => column.key), sortKeys: opts.sortKeys, calendar: { weekStart, today: opts.today }, total: sheet?.total ?? null, canDelete, sheetTrash, openFilter: setFilter, chooseMember: setPicker,
     saveView: async (name, asNew) => { if (params.length > 6000) throw new Error('필터 조건이 너무 깁니다. 조건이나 선택한 값을 줄여 주세요.'); const saved = await library!.save(name, { ...query.applied, columnLayout: shownColumns.filter(column => column.key !== 'rowMenu').map(column => column.key) }, !asNew && view.custom ? view.key : undefined); changedViews(); setTimeout(() => query.activate(saved.key, true)); toast('공용 보기를 저장했습니다. 같은 자료실에서 함께 사용할 수 있습니다.', 'success'); },
-    changedViews, order: order!, setColumns: keys => setLayouts({ ...layouts, [view.key]: keys }), settings: <>{layoutControl}{sizeControl}{densityControl}{pinControl}<ColorSettings />{narrow && exportControl}</>, extra: <>{refreshButton}{register && <SaveStatus />}{register}</> }}>
+    changedViews, order: order!, setColumns: keys => setLayouts({ ...layouts, [view.key]: keys }), settings: <>{layoutControl}{sizeControl}{densityControl}{pinControl}<ColorSettings />{narrow && exportControl}</>, extra: <>{refreshButton}{(register || store.blocked().length > 0) && <SaveStatus />}{register}</> }}>
     {(tools, bar) => <><nav className="panel calling-sheet-views" aria-label="콜링시트 보기"><div className="notion-view-host"><ViewTabs {...{ views, view }} order={order!} writable={library!.writable} panel={program + '-sheet-panel'} onPick={query.activate} /></div>{tools}</nav>{bar}</>}</NotionTools>;
   const narrowed = Object.entries(applied).some(([key, value]) => !['sort', 'dir', 'notion'].includes(key) && !!value), empty = applied.trash ? '휴지통에서 조회 조건에 맞는 항목이 없습니다.' : narrowed ? '조회 조건에 맞는 콜링시트가 없습니다.' : '콜링시트에 등록된 항목이 없습니다.';
   const pages = sheet ? Math.max(1, Math.ceil(sheet.total / sheet.size)) : 1, tableId = [program, notion ? view.key + (view.columnLayout ? '-' + view.columnLayout.join() : '') : 'sheet', density, selection && (pickable ? 'pick' : 'pick-trash'), sheetTrash && 'manage'].filter(Boolean).join('.'), workRow = work && rows.find(row => row.id === work.id);
@@ -238,6 +242,7 @@ function SheetView({ pendingView, onPendingChange, notion = false, opts: source,
 
   const results_ = <section className="panel calling-sheet-results" aria-label="콜링시트 결과">{!notion && <div className="list-summary calling-sheet-list-summary table-view-heading-row"><div className="table-section-title"><h3>{title}</h3><span className="table-title-count" role="status">{sheet ? sheet.total.toLocaleString('ko-KR') + '건' : ''}{store.loading ? ' · 조회 중…' : ''}</span></div><div className="row calling-sheet-list-actions">{narrow ? <details className="calling-sheet-tools"><summary aria-label="표 보기와 목록 도구"><Icon name="settings" />보기</summary><div className="calling-sheet-tools-body">{layoutControl}{sizeControl}{densityControl}{pinControl}<div className="row">{register}{exportControl}{discard}</div></div></details> : sizeControl}</div></div>}
     {!notion && <FilterSummary columns={activeColumns} labels={labels} onChange={query.setColumns} />}{!notion && !narrow && <div className="calling-sheet-toolbar"><div className="calling-sheet-view-settings">{layoutControl}{densityControl}</div>{pinControl}{opts.canWrite && !applied.trash && <div className="row calling-sheet-grid-actions">{register}{saveButton('저장')}{discard}</div>}</div>}
+    {pickable && rows.some(row => row.assignmentDuplicate) && <Notice kind="warn">중복 의심 표시가 있는 대상자는 배분에서 제외됩니다. 기존 시트와 통화 이력을 확인해 주세요.</Notice>}
     {!notion && !summary && rows.length > 0 && <p className="calling-sheet-scroll-hint muted">표를 좌우로 밀면 더 많은 열을 볼 수 있습니다.</p>}
     <div inert={store.saving || !store.fresh}>{summary ? <WorkList rows={rows} empty={empty} onOpen={(row, anchor) => setWork({ id: row.id, anchor })} action={sheetTrash ? rowMenu : undefined} pick={pickable && { all, box }} />
       : <DataTable key={tableId} id={tableId} label="콜링시트 조회 결과" paging={false} className="calling-sheet-scroll" tableClass={'calling-sheet-grid' + (choosing ? ' calling-sheet-select-pin' : '')} columns={columns} rows={rows} rowKey={row => row.id} empty={empty} fill mover={mover} pin={hasMenu ? 1 : 0} pinThrough={pin} onPinLayout={setPinned} onChoosePin={choosing ? applyPin : undefined}

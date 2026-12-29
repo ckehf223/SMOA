@@ -1,4 +1,4 @@
-import { assignmentBatches, assignmentChange, isManpikResult, koreaDay } from '@legacy/calling-distribute-model.js';
+import { assignmentBatches, assignmentChange, DUPLICATE_ASSIGNMENT_MESSAGE, isManpikResult, koreaDay } from '@legacy/calling-distribute-model.js';
 import { useQuery } from '@tanstack/react-query';
 import { useViewState } from '../../../lib/viewState';
 import { useEffect, useMemo, useRef, useState, type FormEvent, type RefObject } from 'react';
@@ -8,7 +8,7 @@ import { DateInput } from '../../../components/ui/DateInput';
 import { Dialog } from '../../../components/ui/Dialog';
 import { MemberPicker } from '../../../components/ui/MemberPicker';
 import type { Row } from '../../../types/common';
-import { BASE, entriesKey, isConflict, loadEntries, PartialSaveError, type AssignContext } from './Assign';
+import { BASE, assignmentError, entriesKey, isConflict, loadEntries, PartialSaveError, type AssignContext } from './Assign';
 import { AssignmentTextDialog, canExtract, ManpikDialog, type ManpikTarget } from './Manpik';
 import { HistoryPopup } from '../HistoryPopup';
 import { TargetDialog } from './TargetDialog';
@@ -62,6 +62,7 @@ export function AssignmentHistory({ opts, today, canAssign, districtName, member
   }
   async function apply(member: { id: string; name: string } | null, one?: Row) {
     if (saving || !canAssign || !one && completed) return;
+    if (member && (one ? one.row.assignmentDuplicate : visible.some(item => picked.has(keyOf(item)) && item.row.assignmentDuplicate))) return fail(new Error(DUPLICATE_ASSIGNMENT_MESSAGE));
     const chosen = visible.filter(item => changeable(item) && (one ? item === one : picked.has(keyOf(item))) && (!member || item.round.callerEmployeeId !== member.id));
     if (!chosen.length) { setFeedback({ kind: 'info', text: '이미 같은 콜링자에게 배분되어 있습니다.' }); root.current?.scrollIntoView({ block: 'start' }); return; }
     const what = one ? `${one.row.targetName} · ${one.round.code}차 · ${one.round.callerName}` : `선택한 ${chosen.length}건`;
@@ -69,7 +70,7 @@ export function AssignmentHistory({ opts, today, canAssign, districtName, member
     setSaving(true); setFeedback({ kind: 'info', text: '변경 사항을 저장하고 있습니다.' }); root.current?.scrollIntoView({ block: 'start' });
     let result: Feedback;
     try { const count = await saveRounds(chosen.map(({ row, round }) => assignmentChange(row, round.code, member?.id as never, !!member))); result = { kind: 'info', text: `${count}건의 ${member ? '콜링자를 변경' : '배분을 취소'}했습니다.${member ? ' 새 콜링자 · ' + member.name : ''}` }; }
-    catch (error) { const saved = error instanceof PartialSaveError ? error.saved : 0; result = { kind: 'error', text: (saved ? saved + '건 저장 후 중단했습니다. ' : '') + (isConflict(error) ? '그 사이 결과나 배분이 바뀌었습니다. 새 내역을 확인하세요.' : errorMessage(error)) }; }
+    catch (error) { const saved = error instanceof PartialSaveError ? error.saved : 0; result = { kind: 'error', text: (saved ? saved + '건 저장 후 중단했습니다. ' : '') + assignmentError(error, '그 사이 결과나 배분이 바뀌었습니다. 새 내역을 확인하세요.') }; }
     setSaving(false); onChanged(); load(applied, result);
   }
   return <div ref={root}><header className="ca-row"><span className="ca-title"><strong>배분 내역</strong><small>{canAssign ? '여러 건을 선택해 배분일을 한 번에 수정할 수 있습니다. 콜링자 변경과 배분 취소는 미완료 건만 가능합니다.' : '배분일 기준으로 표시합니다.'}</small></span>{canExport && exports.length > 0 && <Button look="small primary" onClick={() => void exportVisible()}>만픽 일괄 추출 {exports.length}건</Button>}</header><div aria-live="polite">{feedback && <Notice kind={feedback.kind}>{feedback.text}</Notice>}</div>
@@ -79,11 +80,11 @@ export function AssignmentHistory({ opts, today, canAssign, districtName, member
       <div aria-busy={query.isFetching}>{invalid ? <Notice kind="warn">시작일과 종료일을 확인하세요.</Notice> : waiting ? <Notice>조회 버튼을 눌러 선택한 기간의 내역을 확인하세요.</Notice> : query.error ? <Notice kind="error">{errorMessage(query.error)}</Notice> : !query.data ? <Notice>배분 내역을 불러오는 중입니다.</Notice> : !visible.length ? <Notice>조건에 맞는 배분 내역이 없습니다.</Notice> : <>
         <div className="ca-history-summary">{canAssign && <label className="cd-check"><input ref={all} type="checkbox" checked={selected === visible.length} onChange={event => setPicked(new Set(event.target.checked ? visible.map(keyOf) : []))} />전체 선택</label>}{canAssign && open.length > 0 && open.length < visible.length && <Button look="small" onClick={() => setPicked(new Set(open.map(keyOf)))}>미완료 {open.length}건만 선택</Button>}<small>전체 {visible.length}건 · 완료 {visible.filter(({ state: now }) => now === 'done').length}건</small></div>
         <ul className="cd-rows">{visible.map(item => { const { row, round, state: now, result } = item, pending = now === 'pending', reassign = canAssign && pending, editable = canRecord && (pending || row.roundResults?.[round.code]), when = dateTime(round.assignedAt).slice(5, 16);
-          return <li key={keyOf(item)} className="ca-record"><div className="cd-row-main">{canAssign && <input type="checkbox" aria-label={`${row.targetName} ${round.code}차 선택`} checked={picked.has(keyOf(item))} onChange={event => toggle([item], event.target.checked)} />}<span className="cd-row-text"><Button look="ca-target-link" onClick={() => setTarget(item)}>{row.targetName} · {round.code}차</Button><small>{[districtName(row), row.introducerName && '인도 ' + row.introducerName, result].filter(Boolean).join(' · ')}</small></span></div>
+          return <li key={keyOf(item)} className="ca-record"><div className="cd-row-main">{canAssign && <input type="checkbox" aria-label={`${row.targetName} ${round.code}차 선택`} checked={picked.has(keyOf(item))} onChange={event => toggle([item], event.target.checked)} />}<span className="cd-row-text"><Button look="ca-target-link" onClick={() => setTarget(item)}>{row.targetName} · {round.code}차</Button><small>{[districtName(row), row.introducerName && '인도 ' + row.introducerName, result, pending && row.assignmentDuplicate && '중복 의심 · 콜링자 변경 불가'].filter(Boolean).join(' · ')}</small></span></div>
             <span className="cd-row-text"><strong>{round.callerName}</strong>{!round.assignedAt ? null : canAssign ? <button type="button" className="ca-date-edit" aria-haspopup="dialog" aria-label={`${row.targetName} ${round.code}차 배분일 수정`} onClick={() => setDating([item])}>배분 {when}<span>수정</span></button> : <small>배분 {when}</small>}</span><span className={'cd-tag cd-tag-' + now}>{labels[now]}</span>
-            <div className="ca-record-actions">{editable && <Button look="small primary" aria-haspopup="dialog" onClick={event => void editResult(row, round.code, event.currentTarget).catch(fail)}>{pending ? '결과 입력' : '결과 수정'}</Button>}{(canRecord || canExport) && <Button look="small" className="cd-manpik" disabled={!isManpikResult(result)} onClick={() => void preview(item)}>만픽 추출</Button>}{reassign && <Button look="small" onClick={() => setCaller({ one: item })}>콜링자 변경</Button>}{reassign && <Button look="small danger" onClick={() => void apply(null, item)}>배분 취소</Button>}</div>
+            <div className="ca-record-actions">{editable && <Button look="small primary" aria-haspopup="dialog" onClick={event => void editResult(row, round.code, event.currentTarget).catch(fail)}>{pending ? '결과 입력' : '결과 수정'}</Button>}{(canRecord || canExport) && <Button look="small" className="cd-manpik" disabled={!isManpikResult(result)} onClick={() => void preview(item)}>만픽 추출</Button>}{reassign && <Button look="small" disabled={row.assignmentDuplicate} onClick={() => setCaller({ one: item })}>콜링자 변경</Button>}{reassign && <Button look="small danger" onClick={() => void apply(null, item)}>배분 취소</Button>}</div>
             <Button look="small" className="ca-log-button" aria-haspopup="dialog" aria-label={`${row.targetName} ${round.code}차 배분 이력`} onClick={event => setLog({ item, anchor: event.currentTarget })}>이력</Button></li>; })}</ul></>}</div>
-      {canAssign && ready && selected > 0 && <div className="cd-sticky ca-history-actions"><strong>선택 {selected}건{completed > 0 && ` · 완료 ${completed}건 포함`}</strong><Button look="primary small" onClick={() => setDating(chosen)}>배분일 수정</Button>{!completed && <><Button look="small" onClick={() => setCaller({})}>콜링자 변경</Button><Button look="small danger" onClick={() => void apply(null)}>배분 취소</Button></>}</div>}</div>
+      {canAssign && ready && selected > 0 && <div className="cd-sticky ca-history-actions"><strong>선택 {selected}건{completed > 0 && ` · 완료 ${completed}건 포함`}</strong><Button look="primary small" onClick={() => setDating(chosen)}>배분일 수정</Button>{!completed && <><Button look="small" disabled={chosen.some(({ row }) => row.assignmentDuplicate)} onClick={() => setCaller({})}>콜링자 변경</Button><Button look="small danger" onClick={() => void apply(null)}>배분 취소</Button></>}</div>}</div>
     {dating && <DateDialog chosen={dating} period={applied} onClose={() => setDating(null)} onDone={message => { setDating(null); onChanged(); load(applied, message); }} />}{log && <LogDialog {...log} onClose={() => setLog(null)} />}
     {caller && <MemberPicker compact title="새 콜링자 선택" emptyLabel="" queryKey={['calling-members', BASE]} load={members} onClose={() => setCaller(null)} onSelect={({ id, name }) => { if (id) void apply({ id, name }, caller.one); }} />}
     {target && <TargetDialog base={BASE} item={target} districtName={districtName} onClose={() => setTarget(null)} />}{text && <AssignmentTextDialog programId="callingAssign" target={text} useExport={!canRecord && canExport} onClose={() => setText(null)} />}{bulk && <ManpikDialog programId="callingAssign" rows={bulk} onClose={() => setBulk(null)} />}</div>;
@@ -116,6 +117,13 @@ function DateDialog({ chosen, period, onClose, onDone }: { chosen: Row[]; period
 /** 고른 차수의 현재 배분과 지난 변경·취소를 새것부터 보여준다. */
 function LogDialog({ item: { row, round }, anchor, onClose }: { item: Row; anchor: HTMLElement; onClose: () => void }) {
   const title = `${row.targetName} · ${round.code}차 배분 이력`, query = useQuery({ queryKey: ['assign-history', row.id, round.code, row.rowVersion], gcTime: 0, queryFn: ({ signal }) => api.get<Row[]>(`${BASE}/assignments/history?${new URLSearchParams({ id: String(row.id), code: String(round.code), rowVersion: String(row.rowVersion) })}`, { signal }) });
-  const entry = (event: Row, key: string | number, current = false) => { const action = event.nextCaller ? '변경' : '취소'; return <li key={key}><span className="cd-tag">{current ? '현재 배분' : action}</span><div className="cd-row-text"><strong>{!current && event.nextCaller ? `${event.callerName} → ${event.nextCaller}` : event.callerName}</strong><small>배분 {dateTime(event.assignedAt) || '일시 미기록'}</small>{!current && <small>{action} {dateTime(event.endedAt) || '일시 미기록'}</small>}</div></li>; };
+  const entry = (event: Row, key: string | number, current = false) => {
+    const action = current ? '현재 배분' : event.merged === true ? '이전 시트' : event.nextCaller ? '변경' : '취소';
+    return <li key={key}><span className="cd-tag">{action}</span><div className="cd-row-text">
+      <strong>{action === '변경' ? `${event.callerName} → ${event.nextCaller}` : event.callerName}</strong>
+      <small>배분 {dateTime(event.assignedAt) || '일시 미기록'}</small>
+      {!current && !event.merged && <small>{action} {dateTime(event.endedAt) || '일시 미기록'}</small>}
+    </div></li>;
+  };
   return <HistoryPopup anchor={anchor} title={title} onClose={onClose}><div role="status">{query.error ? <Notice kind="error">{isConflict(query.error) ? '배분 정보가 바뀌었습니다. 창을 닫고 다시 조회하세요.' : errorMessage(query.error)}</Notice> : !query.data ? '배분 이력을 불러오는 중입니다.' : <ol className="ca-log-list">{entry(round, 'now', true)}{[...query.data].reverse().map((event, index) => entry(event, index))}</ol>}</div></HistoryPopup>;
 }

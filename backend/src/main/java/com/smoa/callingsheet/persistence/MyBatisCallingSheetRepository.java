@@ -8,6 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.LongFunction;
 
 import org.springframework.context.annotation.Profile;
@@ -42,6 +43,18 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
     }
 
     @Override
+    public Set<Long> assignmentDuplicates(List<Long> ids) {
+        return ids.isEmpty() ? Set.of() : Set.copyOf(mapper.selectAssignmentDuplicates(ids));
+    }
+
+    @Override
+    public List<RoundEntry> mergedAssignments(long id, String code) {
+        return mapper.selectMergedAssignments(id, code).stream().map(r -> new RoundEntry(code,
+                RoundEntry.defaultLabel(code), null, PhoneMasker.maskForDisplay(str(r, "callerName")),
+                null, str(r, "assignedAt"))).toList();
+    }
+
+    @Override
     public Map<Long, WorksheetSecret> worksheetSecrets(List<Long> ids, ScopeSpec scope) {
         Map<Long, WorksheetSecret> result = new HashMap<>();
         if (ids.isEmpty()) return result;
@@ -72,7 +85,7 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
         if (rows.isEmpty()) return new Page(List.of(),
                 query.offset() == 0 ? 0 : mapper.countSheets(filters, scope.unassigned(), districts));
         long count = num(rows.getFirst().get("pageTotal"));
-        return new Page(withRounds(rows, scope).stream().map(row -> query.notion() ? row.withNotionStatus() : row).toList(), count);
+        return new Page(withRounds(rows, scope).stream().map(row -> row.withProgressStatus(query.notion())).toList(), count);
     }
 
     @Override
@@ -94,7 +107,7 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
     public List<SheetRow> findAll(SheetQuery query, ScopeSpec scope, int max) {
         if (max <= 0) return List.of();
         var rows = mapper.selectSheets(filters(query), scope.unassigned(), scope.districtPairs(), 0, max);
-        return withRounds(rows, scope).stream().map(row -> query.notion() ? row.withNotionStatus() : row).toList();
+        return withRounds(rows, scope).stream().map(row -> row.withProgressStatus(query.notion())).toList();
     }
 
     @Override
@@ -310,7 +323,7 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
                 str(r, "manpikInfo"), str(r, "assignedUserId"), PhoneMasker.mask(str(r, "assignedUserName")).text(),
                 str(r, "phoneLast4"),
                 rounds, num(r.get("rowVersion")), flag(r.get("deleted")), str(r, "createdAt"), str(r, "updatedAt"), str(r, "sourceEnc"),
-                PhoneMasker.maskForDisplay(str(r, "applicationRemarks")));
+                PhoneMasker.maskForDisplay(str(r, "applicationRemarks")), str(r, "linkedRound"));
         if (r.containsKey("securityRegionCode")) row = com.smoa.callingsheet.SheetLocalEdits.securitySnapshot(row,
                 str(r, "securityRegionCode"), str(r, "securityDistrictCode"));
         return com.smoa.callingsheet.SheetLocalEdits.apply(row);

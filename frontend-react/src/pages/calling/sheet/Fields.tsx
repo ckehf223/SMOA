@@ -1,4 +1,4 @@
-import { ROUND_CODES, roundDone } from '@legacy/calling-distribute-model.js';
+import { DUPLICATE_ASSIGNMENT_MESSAGE, ROUND_CODES, roundDone } from '@legacy/calling-distribute-model.js';
 import { notionColor } from '@legacy/calling-notion-views.js';
 import { flattenNoteInput, inlineSheetNotes, notionCallingStatus } from '@legacy/calling-sheet-state.js';
 import { useLayoutEffect, useRef, useState, type ChangeEvent, type CompositionEvent, type FormEvent, type KeyboardEvent } from 'react';
@@ -71,7 +71,7 @@ export function NotionField({ row, field, gridCell }: { row: Row; field: string;
   const ctx = useSheet(), { store, opts, districts } = ctx, [anchor, setAnchor] = useState<HTMLElement | null>(null); useRow(store, row);
   if (field === 'foundDate') return row.foundDate ? <time dateTime={row.foundDate} title={row.foundDate}>{gridCell && row.foundDate.startsWith(String(opts.today).slice(0, 4)) ? `${Number(row.foundDate.slice(5, 7))}월 ${Number(row.foundDate.slice(8, 10))}` : row.foundDate}</time> : null;
   const value = fieldValue(ctx, row, field), shown = fieldText(ctx, row, field), label = labels.get(field) ?? '콜링 상태';
-  if (field === 'callStatus') return <span className={'notion-cell-readonly calling-notion-tag ' + notionColor(value)} title="담당자가 배정된 가장 높은 차수로 자동 표시됩니다.">{value}</span>;
+  if (field === 'callStatus') return <span className={'notion-cell-readonly calling-notion-tag ' + notionColor(value)} title="담당자가 배정됐거나 통화 결과가 있는 가장 높은 차수입니다.">{value}</span>;
   if (field === 'notes') return <Notes row={row} />;
   if (!canEdit(ctx, row, field)) return picked.has(field) && shown ? <Tag text={shown} color={optionColor(opts, field, shown)} /> : <span className="notion-cell-readonly" title={field === 'phone' && opts.contactKeyAvailable === false ? '연락처 암호화 설정을 확인한 뒤 수정할 수 있습니다.' : shown}>{shown}</span>;
   if (picked.has(field)) return <ResultSelect {...{ field, value, gridCell }} label={`${fieldValue(ctx, row, 'targetName')} ${label}`} onChange={next => store.setField(row, field, next)} />;
@@ -108,18 +108,27 @@ export function PhoneCell({ row }: { row: Row }) {
   return row.phone ? <span className="calling-sheet-phone-list">{String(row.phone).split(' / ').map(phone => <span key={phone} className="calling-sheet-phone">{phone}</span>)}</span> : displayPhone(row) ? <span className="calling-sheet-phone-unavailable">{displayPhone(row)}</span> : null;
 }
 
+export function callerLock(row: Row, code: string) {
+  if (!ROUND_CODES.includes(code)) return '';
+  if (row.assignmentDuplicate) return DUPLICATE_ASSIGNMENT_MESSAGE;
+  return roundDone(row, code) ? '완료한 차수의 담당자는 변경할 수 없습니다.' : '';
+}
+
 export function AssignButton({ row, round, className = '' }: { row: Row; round: Row; className?: string }) {
   const { store, opts, members, recent, base, notion, districtName } = useSheet(), [anchor, setAnchor] = useState<HTMLElement | null>(null); useRow(store, row);
   const { code, label } = round, name = store.callerName(row, code), current = store.round(row, code), selected = current?.callerEmployeeId || (name ? 'existing' : '');
   if (!opts.canWrite || row.deleted) return <span className={name ? className : 'muted ' + className}>{name || '미배정'}</span>;
+  const reason = callerLock(row, code);
+  if (reason) return <span className={className} title={reason}>{name || (row.assignmentDuplicate ? '중복 의심' : '미배정')}</span>;
   return <><Button look="small" className={className} data-calling-round={code} title={name || '담당자 선택'} aria-label={`${row.targetName} ${label} 콜링자${!notion && name ? ' · ' + name : ''}`} disabled={store.saving} onClick={event => setAnchor(event.currentTarget)}>{name || '담당'}</Button>
-    {anchor && <MemberPicker compact anchor={notion ? anchor : null} title={`${row.targetName} · ${label} 콜링자 선택`} selected={selected} recentIds={recent} emptyLabel={ROUND_CODES.includes(code) && roundDone(row, code) ? '' : '미배정'} queryKey={['calling-members', base]} load={members}
+    {anchor && <MemberPicker compact anchor={notion ? anchor : null} title={`${row.targetName} · ${label} 콜링자 선택`} selected={selected} recentIds={recent} emptyLabel="미배정" queryKey={['calling-members', base]} load={members}
       current={selected ? { id: selected, name, group: districtName(row), detail: '현재 담당자' } : undefined} onSelect={member => store.assign(row, code, member)} onClose={() => setAnchor(null)} />}</>;
 }
 export function RoundCell({ row, round }: { row: Row; round: Row }) {
   const { store, opts, openAttempt, openHistory } = useSheet(), { code, label } = round; useRow(store, row);
-  const pending = store.draft(row)?.attempts.get(code), saved = row.roundResults?.[code], moved = !saved && row.roundMigrated?.[code] ? row.roundMigrated[code] + ' (노션)' : '', canRecord = opts.canRecordAttempts && !row.deleted;
-  const title = pending ? store.autosave ? '미저장 · 결과 입력 창에서 다시 저장해 주세요.' : '미저장 · 저장을 누르면 반영됩니다.' : saved ? `${saved.result} · ${stamp(saved)} · ${saved.caller}` : moved ? '노션에서 옮긴 결과(통화 기록 없음) · 눌러서 새 결과 입력' : '이 차수 결과 입력';
+  const pending = store.draft(row)?.attempts.get(code), saved = row.roundResults?.[code], moved = !saved && row.roundMigrated?.[code] ? row.roundMigrated[code] + ' (노션)' : '', canRecord = opts.canRecordAttempts && !row.deleted
+    && (!!store.callerName(row, code).trim() || !callerLock(row, code));
+  const title = pending ? store.autosave ? '미저장 · 결과 입력 창에서 다시 저장해 주세요.' : '미저장 · 저장을 누르면 반영됩니다.' : saved ? `${saved.result} · ${stamp(saved)} · ${saved.caller}` : moved ? '노션에서 옮긴 결과(통화 기록 없음)' : '이 차수 결과 입력';
   return <div className="calling-sheet-round-result"><AssignButton row={row} round={round} className="calling-sheet-round-owner" />{canRecord || saved ? <Button look="small" className={'calling-sheet-round-outcome' + (pending ? ' calling-sheet-outcome-pending' : '')} title={title} aria-label={`${row.targetName} ${label} ${canRecord ? '결과 입력' : '결과 이력'}${pending ? ' · 미저장' : saved ? ': ' + saved.result : ''}`}
     onClick={event => canRecord ? openAttempt(row, code, event.currentTarget) : openHistory(row, event.currentTarget)}>{pending ? pending.action === 'reset' ? '초기화 예정' : pending.result + ' · 미저장' : saved?.result || moved || '결과 입력'}</Button> : <span className="muted">{moved || '결과 미입력'}</span>}</div>;
 }

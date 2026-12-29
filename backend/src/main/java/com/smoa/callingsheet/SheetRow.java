@@ -41,7 +41,21 @@ public record SheetRow(
         String createdAt,
         String updatedAt,
         String sourceEnc,
-        String applicationRemarks) {
+        String applicationRemarks,
+        String linkedRound) {
+
+    /** 저장 원본에는 연결 실적을 쓰지 않는다. 조회 범위에 맞춘 실적의 최고 정규 차수만 읽을 때 채운다. */
+    public SheetRow(long id, Long targetId, String callStatus, String foundDate, String callResult, String targetName,
+            String introducerId, String introducerName, String regionCode, String districtCode, String sexCode,
+            String ageText, String residence, String preferredPlace, String notes, String consultTopic,
+            String manpikConfirmedAt, String manpikInfo, String assignedUserId, String assignedUserName,
+            String phoneLast4, List<RoundEntry> rounds, long rowVersion, boolean deleted, String createdAt,
+            String updatedAt, String sourceEnc, String applicationRemarks) {
+        this(id, targetId, callStatus, foundDate, callResult, targetName, introducerId, introducerName, regionCode,
+                districtCode, sexCode, ageText, residence, preferredPlace, notes, consultTopic, manpikConfirmedAt,
+                manpikInfo, assignedUserId, assignedUserName, phoneLast4, rounds, rowVersion, deleted, createdAt,
+                updatedAt, sourceEnc, applicationRemarks, null);
+    }
 
     public SheetRow {
         rounds = rounds == null ? List.of()
@@ -62,12 +76,28 @@ public record SheetRow(
         return memo.isEmpty() ? source : source + "  " + memo;
     }
 
-    /** 노션 수식은 1~5차 중 마지막으로 담당자가 지정된 회차를 표시한다. */
+    public String latestCompletedRound() {
+        return latestCompletedRound(MigratedRoundResults.read(sourceEnc));
+    }
+
+    public String latestCompletedRound(Map<String, String> migrated) {
+        String latest = linkedRound;
+        for (String code : migrated.keySet()) {
+            if (latest == null || code.compareTo(latest) > 0) latest = code;
+        }
+        return latest;
+    }
+
     public SheetRow withNotionStatus() {
-        String status = rounds.stream()
-                .filter(r -> r.callerName() != null && !r.callerName().isBlank())
-                .map(RoundEntry::code).filter(c -> c.length() == 1 && c.charAt(0) >= '1' && c.charAt(0) <= '5')
-                .max(String::compareTo).map(code -> code + "차").orElse("0차");
+        return withProgressStatus(true);
+    }
+
+    /** 정규 차수가 없으면 일반 시트의 당일콜링·추가회차 등 기존 상태를 유지한다. */
+    public SheetRow withProgressStatus(boolean notion) {
+        String latest = latestCompletedRound(), assigned = RoundEntry.latestAssigned(rounds);
+        if (latest == null || assigned != null && assigned.compareTo(latest) > 0) latest = assigned;
+        if (latest == null && !notion) return this;
+        String status = latest == null ? "0차" : latest + "차";
         return status.equals(callStatus) ? this
                 : with(Map.of(SheetField.CALL_STATUS, status), null, false, null, false, null, rowVersion, updatedAt);
     }
@@ -110,6 +140,11 @@ public record SheetRow(
     /** 일부 필드·회차·연락처 끝자리·봉인본만 바꾼 새 행. changes 에 없는 필드는 보존, 값이 null 이면 지움. */
     public SheetRow with(Map<SheetField, Object> changes, List<RoundEntry> newRounds, boolean phoneChange,
             String newLast4, boolean sourceChange, String newSourceEnc, long newVersion, String updated) {
+        return with(changes, newRounds, phoneChange, newLast4, sourceChange, newSourceEnc, newVersion, updated, linkedRound);
+    }
+
+    public SheetRow with(Map<SheetField, Object> changes, List<RoundEntry> newRounds, boolean phoneChange,
+            String newLast4, boolean sourceChange, String newSourceEnc, long newVersion, String updated, String historyRound) {
         Function<SheetField, Object> v = f -> changes.containsKey(f) ? changes.get(f) : value(f);
         return new SheetRow(id, (Long) v.apply(SheetField.TARGET_ID), (String) v.apply(SheetField.CALL_STATUS),
                 (String) v.apply(SheetField.FOUND_DATE), (String) v.apply(SheetField.CALL_RESULT),
@@ -122,14 +157,14 @@ public record SheetRow(
                 (String) v.apply(SheetField.MANPIK_INFO), (String) v.apply(SheetField.ASSIGNED_USER_ID),
                 (String) v.apply(SheetField.ASSIGNED_USER_NAME), phoneChange ? newLast4 : phoneLast4,
                 newRounds == null ? rounds : new ArrayList<>(newRounds), newVersion, deleted, createdAt, updated,
-                sourceChange ? newSourceEnc : sourceEnc, applicationRemarks);
+                sourceChange ? newSourceEnc : sourceEnc, applicationRemarks, historyRound);
     }
 
     public SheetRow withDeleted(boolean value, long newVersion, String updated) {
         return new SheetRow(id, targetId, callStatus, foundDate, callResult, targetName, introducerId, introducerName,
                 regionCode, districtCode, sexCode, ageText, residence, preferredPlace, notes, consultTopic,
                 manpikConfirmedAt, manpikInfo, assignedUserId, assignedUserName, phoneLast4, rounds, newVersion, value,
-                createdAt, updated, sourceEnc, applicationRemarks);
+                createdAt, updated, sourceEnc, applicationRemarks, linkedRound);
     }
 
     @Override

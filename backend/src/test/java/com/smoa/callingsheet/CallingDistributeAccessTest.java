@@ -337,6 +337,107 @@ class CallingDistributeAccessTest extends ApiTestBase {
         assertThat(lead.json(lead.get(item)).at("/item/roundResults/1/notes").asText()).isEqualTo("첫 통화 메모");
     }
 
+    @Test void thirdRoundHistoryWithoutAnAssignmentBlocksEarlierRoundsButAllowsTheFourth() throws Exception {
+        var admin = loggedInAdmin();
+        var row = create(admin, "가상 통화 연결", "R1");
+        String id = row.path("id").asText(), path = ASSIGN+"/assignments", item = ASSIGN+"/items/"+id+"/worksheet";
+        var call = attempt("create");
+        call.remove("action");
+        call.put("rowVersion", row.get("rowVersion"));
+        call.put("roundCode", "3");
+        admin.post(NOTION+"/items/"+id+"/attempts", call).andExpect(status().isCreated());
+        row = admin.json(admin.get(item)).get("item");
+        assertThat(row.path("callStatus").asText()).isEqualTo("3차");
+        assertThat(row.path("rounds")).isEmpty();
+        for (String code : List.of("1", "2", "3")) {
+            admin.post(path, Map.of("items", List.of(change(row, code, "E-VIRT-1"))))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ROUND_CLOSED"));
+        }
+        admin.post(NOTION+"/items/"+id+"/autosave", Map.of("operationId", UUID.randomUUID().toString(),
+                "rowVersion", row.get("rowVersion"), "roundRevisions", row.get("roundRevisions"),
+                "rounds", List.of(Map.of("code", "1", "callerEmployeeId", "E-VIRT-1"))))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ROUND_CLOSED"));
+        admin.post(path, Map.of("items", List.of(change(row, "4", "E-VIRT-1")))).andExpect(status().isOk());
+        admin.get(ASSIGN+"/worksheet?pending=only&q="+tag).andExpect(jsonPath("$.total").value(1))
+                .andExpect(jsonPath("$.items[0].callStatus").value("4차"));
+        row = admin.json(admin.get(item)).get("item");
+        admin.post(path, Map.of("items", List.of(change(row, "4", null)))).andExpect(status().isOk());
+        admin.get(item).andExpect(jsonPath("$.item.callStatus").value("3차")).andExpect(jsonPath("$.item.attemptCount").value(1));
+    }
+
+    @Test void laterLinkedOrMigratedResultClosesAnEarlierAssignmentAndAllGaps() throws Exception {
+        var admin = loggedInAdmin();
+        String path = ASSIGN + "/assignments", pending = ASSIGN + "/worksheet?pending=only&q=" + tag;
+        var scope = new ScopeSpec(false, Set.of(new DistrictKey("R1","D1")));
+        for (boolean imported : List.of(true, false)) {
+            var target = create(admin, imported ? "가상 이관 결과" : "가상 연결 결과", "R1");
+            long id = target.path("id").asLong();
+            String item = ASSIGN + "/items/" + id + "/worksheet";
+            admin.post(path, Map.of("items", List.of(change(target, "1", "E-VIRT-1")))).andExpect(status().isOk());
+            admin.get(pending).andExpect(jsonPath("$.total").value(1));
+            var row = admin.json(admin.get(item)).get("item");
+            if (imported) {
+                var update = new CallingSheetRepository.Update(Map.of(), List.of(), List.of(), false, null, true,
+                        "{\"f\":{\"_notionRounds\":{\"v\":1,\"r\":{\"3\":\"부재\"}}}}");
+                assertThat(repository.update(id, update, row.get("rowVersion").asLong(), scope, AuditStamp.system()).outcome())
+                        .isEqualTo(CallingSheetRepository.Outcome.OK);
+            } else {
+                var call = attempt("create");
+                call.remove("action");
+                call.put("rowVersion", row.get("rowVersion"));
+                call.put("roundCode", "3");
+                admin.post(NOTION+"/items/"+id+"/attempts", call).andExpect(status().isCreated());
+            }
+            admin.get(pending).andExpect(jsonPath("$.total").value(0));
+            row = admin.json(admin.get(item)).get("item");
+            assertThat(row.path("callStatus").asText()).isEqualTo("3차");
+            admin.post(path, Map.of("items", List.of(change(row,"1",null))))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ROUND_CLOSED"));
+            admin.patch(NOTION+"/items/"+id, Map.of("rowVersion",row.get("rowVersion"),
+                    "rounds",List.of(Map.of("code","2","callerEmployeeId","E-VIRT-2"))))
+                    .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ROUND_CLOSED"));
+            admin.post(path, Map.of("items", List.of(change(row,"4","E-VIRT-2")))).andExpect(status().isOk());
+            row = admin.json(admin.get(item)).get("item");
+            admin.post(path, Map.of("items", List.of(change(row,"4",null)))).andExpect(status().isOk());
+        }
+    }
+
+    @Test void duplicateBlocksAssignmentAndReassignmentAtomicallyWhileCancellationAndReviewStillWork() throws Exception {
+        var admin = loggedInAdmin();
+        String path = ASSIGN + "/assignments", items = NOTION + "/items";
+        Map<String,Object> fields = new LinkedHashMap<>(Map.of("targetName",tag + " 가상 중복", "introducerName","가상 인도",
+                "regionCode","R1", "districtCode","D1", "foundDate","2026-12-01", "phone","010-0000-1212"));
+        var first = admin.json(admin.post(items,fields).andExpect(status().isCreated()));
+        var assignment = List.of(Map.of("code","1","callerEmployeeId","E-VIRT-1"));
+        fields.put("rounds", assignment);
+        admin.post(items,fields).andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DUPLICATE_ASSIGNMENT"));
+        admin.get(ASSIGN+"/worksheet?q="+tag).andExpect(jsonPath("$.total").value(1));
+        admin.post(path,Map.of("items",List.of(change(first,"1","E-VIRT-1")))).andExpect(status().isOk());
+        fields.remove("rounds");
+        fields.put("targetName",tag+"가상중복");
+        var second = admin.json(admin.post(items,fields).andExpect(status().isCreated()));
+        String one = ASSIGN+"/items/"+first.get("id").asText()+"/worksheet";
+        String two = NOTION+"/items/"+second.get("id").asText();
+        first = admin.json(admin.get(one).andExpect(jsonPath("$.item.assignmentDuplicate").value(true))).get("item");
+        admin.get(two+"/worksheet").andExpect(jsonPath("$.item.assignmentDuplicate").value(true));
+        var clean = create(admin,"가상 별도","R1");
+        admin.post(path,Map.of("items",List.of(change(clean,"1","E-VIRT-1"), change(second,"1","E-VIRT-2"))))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DUPLICATE_ASSIGNMENT"));
+        admin.get(ASSIGN+"/items/"+clean.get("id").asText()+"/worksheet").andExpect(jsonPath("$.item.rounds").isEmpty());
+        var replacement = change(first,"1","E-VIRT-2");
+        replacement.put("reassign", true);
+        admin.post(path,Map.of("items",List.of(replacement))).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DUPLICATE_ASSIGNMENT"));
+        admin.patch(two,Map.of("rowVersion",second.get("rowVersion"),"rounds",assignment)).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DUPLICATE_ASSIGNMENT"));
+        admin.post(path,Map.of("items",List.of(change(first,"1",null)))).andExpect(status().isOk());
+        admin.patch(two, Map.of("rowVersion",second.get("rowVersion"),"phone","010-0000-3434")).andExpect(status().isOk());
+        var revised = admin.json(admin.get(two+"/worksheet")).get("item");
+        admin.patch(two,Map.of("rowVersion",revised.get("rowVersion"),"rounds",assignment,"phone","010-0000-1212"))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("DUPLICATE_ASSIGNMENT"));
+        admin.post(path,Map.of("items",List.of(change(revised,"1","E-VIRT-1")))).andExpect(status().isOk());
+    }
+
     @Test void pendingIgnoresDatesProtectsBatchesAndReopensOnlyAfterResultOrCancellation() throws Exception {
         var admin = loggedInAdmin();
         var lead = loggedIn(createAccount(createPackage("가상 미진행", perms("callingAssign",rw()), org("R1","D1"))));

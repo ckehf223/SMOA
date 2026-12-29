@@ -3,6 +3,7 @@ package com.smoa.callingsheet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.LongFunction;
 import java.util.function.Supplier;
 
@@ -25,6 +26,16 @@ public interface CallingSheetRepository {
     }
 
     Map<Long, WorksheetSecret> worksheetSecrets(List<Long> ids, ScopeSpec scope);
+
+    /** 이미 접근 권한을 확인한 행만 검사한다. 화면 필터와 페이지 밖에 있는 같은 구역의 행도 대조한다. */
+    Set<Long> assignmentDuplicates(List<Long> ids);
+
+    /** 운영 DB에서 동일인으로 대조하여 보관한 원행의 담당자. 현재 배분이나 재배분 통계에 포함하지 않는다. */
+    default List<RoundEntry> mergedAssignments(long id, String code) { return List.of(); }
+
+    default boolean assignmentDuplicate(long id) {
+        return assignmentDuplicates(List.of(id)).contains(id);
+    }
 
     enum Outcome { OK, NOT_FOUND, CONFLICT }
 

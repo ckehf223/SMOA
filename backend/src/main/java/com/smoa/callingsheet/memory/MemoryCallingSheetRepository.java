@@ -8,6 +8,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.Objects;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Function;
@@ -65,6 +67,30 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
     }
 
     public static final String LIBRARY_ID = "LOCAL-MEMORY";
+
+    @Override
+    public synchronized Set<Long> assignmentDuplicates(List<Long> ids) {
+        var active = rows.values().stream().filter(r -> !r.deleted())
+                .map(com.smoa.callingsheet.SheetLocalEdits::apply).toList();
+        var requested = Set.copyOf(ids);
+        return active.stream().filter(r -> requested.contains(r.id()))
+                .filter(r -> active.stream().anyMatch(other -> sameRecipient(r, other)))
+                .map(SheetRow::id).collect(Collectors.toSet());
+    }
+
+    private static boolean sameRecipient(SheetRow a, SheetRow b) {
+        if (a.id() == b.id() || !Objects.equals(a.regionCode(), b.regionCode())
+                || !Objects.equals(a.districtCode(), b.districtCode())) return false;
+        if (a.targetId() != null && a.targetId().equals(b.targetId())) return true;
+        return a.foundDate() != null && !a.foundDate().isBlank() && a.foundDate().equals(b.foundDate())
+                && a.phoneLast4() != null && a.phoneLast4().matches("[0-9]{4}") && a.phoneLast4().equals(b.phoneLast4())
+                && sameName(a.targetName(), b.targetName()) && sameName(a.introducerName(), b.introducerName());
+    }
+
+    private static boolean sameName(String a, String b) {
+        return a != null && !a.isBlank() && b != null
+                && a.replaceAll("(?U)\\s+", "").equalsIgnoreCase(b.replaceAll("(?U)\\s+", ""));
+    }
     private static final DateTimeFormatter UTC = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss'Z'");
 
     private final RecordRepository records;
@@ -140,10 +166,9 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
             return java.util.stream.Stream.empty();
         }
         return rows.values().stream().map(r -> projected(r, scope))
-                .map(r -> q.notion() ? r.withNotionStatus() : r)
+                .map(r -> r.withProgressStatus(q.notion()))
                 .filter(r -> SheetMatcher.matches(r, q, scope))
-                .filter(r -> q.assignment().pending() == null || q.assignment().pending() ==
-                        RoundEntry.pending(r, scope, projection == null ? null : projection.getIfAvailable()))
+                .filter(r -> q.assignment().pending() == null || q.assignment().pending() == RoundEntry.pending(r))
                 .filter(r -> q.assignment().pendingCaller() == null ||
                         q.assignment().pendingCaller().equals(RoundEntry.latestRound(r.rounds()).callerKey()));
     }
@@ -273,7 +298,7 @@ public class MemoryCallingSheetRepository implements CallingSheetRepository {
         }
         TreeSet<String> values = new TreeSet<>(String.CASE_INSENSITIVE_ORDER);
         rows.values().stream().filter(r -> !r.deleted() && scope.covers(r.regionCode(), r.districtCode()))
-                .map(r -> projected(r, scope)).map(get).filter(s -> !s.isEmpty()).forEach(values::add);
+                .map(r -> projected(r, scope).withProgressStatus(false)).map(get).filter(s -> !s.isEmpty()).forEach(values::add);
         return values.stream().limit(limit).toList();
     }
 

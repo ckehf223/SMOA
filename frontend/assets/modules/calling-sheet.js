@@ -1479,7 +1479,7 @@ export async function mount(ctx, { notion = false, initialSettings = null, onWor
   function showNewSheet(copy = null) {
     const name = input('text', { maxlength: 100, required: true });
     const status = notion ? h('span',{class:'notion-cell-readonly calling-notion-tag '+notionColor('0차'),text:'0차',
-      title:'담당자를 배정하면 자동으로 변경됩니다.'}) : statusSelect();
+      title:'담당자 배정과 통화 결과에 따라 자동으로 변경됩니다.'}) : statusSelect();
     const result = notion ? createResultSelect({root,store:resultOptions}) : null;
     const phone = input('tel', { maxlength: 40, autocomplete: 'off', disabled: !opts.contactKeyAvailable });
     const district = choice(districts, opts.unassignedAllowed ? '미지정' : '구역 선택');

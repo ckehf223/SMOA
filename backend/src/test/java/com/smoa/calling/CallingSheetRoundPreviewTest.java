@@ -127,7 +127,7 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
     }
 
     @Test
-    void notionCellBundlePreservesExistingCallingHistoryAndStatusAlwaysFollowsAssignedRound() throws Exception {
+    void notionCellBundleProtectsCompletedCallerAndPreservesExistingHistoryDuringOtherEdits() throws Exception {
         var admin = loggedInAdmin(); var sheet = create(admin, "가상 노션 셀 편집 이력 보존", "R1");
         String id = sheet.path("id").asText(), path = NOTION + "/items/" + id;
         admin.patch(BASE + "/items/" + id, Map.of("rowVersion", sheet.path("rowVersion").asLong(), "rounds",
@@ -145,13 +145,16 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
                         "manpikInfo", "첫 약속\n둘째 약속", "notesAppend", "가상 추가 메모"),
                 "rounds", java.util.List.of(Map.of("code", "1", "callerEmployeeId", "E-VIRT-2")));
         writer.post(NOTION + "/items/with-results", Map.of("items", java.util.List.of(edits)))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("ROUND_CLOSED"));
+        var onlyFields = Map.of("id", id, "rowVersion", page.path("rowVersion").asLong(), "fields", edits.get("fields"));
+        writer.post(NOTION + "/items/with-results", Map.of("items", java.util.List.of(onlyFields)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.resultsSaved").value(0));
         assertThat(admin.json(admin.get(path + "/attempts").andExpect(status().isOk()))).isEqualTo(history);
         var edited = admin.json(admin.get(NOTION + "/worksheet?q=가상 노션 셀 편집 후&notion=true")
                 .andExpect(status().isOk())).path("items").get(0);
         assertThat(edited.path("roundResults").path("1")).isEqualTo(roundResult);
         assertThat(edited.path("callStatus").asText()).isEqualTo("1차");
-        assertThat(edited.path("rounds").get(0).path("callerEmployeeId").asText()).isEqualTo("E-VIRT-2");
+        assertThat(edited.path("rounds").get(0).path("callerEmployeeId").asText()).isEqualTo("E-VIRT-1");
         writer.patch(path, Map.of("rowVersion", edited.path("rowVersion").asLong(), "rounds",
                 java.util.List.of(Map.of("code", "5", "callerEmployeeId", "E-VIRT-2"))))
                 .andExpect(status().isOk());
@@ -396,7 +399,7 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
         var page=admin.json(admin.get(BASE+"/worksheet?q=가상 초기화 원본").andExpect(status().isOk())).path("items").get(0);
         admin.post(BASE+"/items/"+id+"/attempts/reset",Map.of("rowVersion",page.path("rowVersion").asLong(),"roundCode","1",
                 "revision",page.path("roundRevisions").path("1").asText())).andExpect(status().isOk());
-        admin.get(BASE+"/items/"+id).andExpect(jsonPath("$.callStatus").value("NEW"))
+        admin.get(BASE+"/items/"+id).andExpect(jsonPath("$.callStatus").value("1차"))
                 .andExpect(jsonPath("$.callResult").value(""))
                 .andExpect(jsonPath("$.rounds[0].callerName").value("가상 담당자"));
         admin.get(MANAGE+"/page?search=가상 초기화 원본").andExpect(jsonPath("$.total").value(0));
@@ -478,7 +481,7 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
     }
 
     @Test
-    void roundsAppendRealCallingRecordsAndLatestUsesDateTimeThenRecordId() throws Exception {
+    void highestRegularRoundIsIndependentOfTheNewestCallAndWorksWithoutAssignments() throws Exception {
         var admin = loggedInAdmin();
         JsonNode sheet = create(admin, "가상 차수 흐름", "R1");
         String id = sheet.path("id").asText();
@@ -489,11 +492,19 @@ class CallingSheetRoundPreviewTest extends ApiTestBase {
         post(admin, sheet, "5", "2026-12-02", "18:00", "차후 재콜링");
         sheet = item(admin, id);
         assertThat(sheet.path("callResult").asText()).isEqualTo("만픽");
-        assertThat(sheet.path("callStatus").asText()).isEqualTo("2차");
+        assertThat(sheet.path("callStatus").asText()).isEqualTo("5차");
         post(admin, sheet, "0", "2026-12-03", "11:00", "재콜링 요청");
         sheet = item(admin, id);
         assertThat(sheet.path("callResult").asText()).isEqualTo("재콜링 요청");
-        assertThat(sheet.path("callStatus").asText()).isEqualTo("NEW");
+        assertThat(sheet.path("callStatus").asText()).isEqualTo("5차");
+        assertThat(sheet.path("rounds")).isEmpty();
+        for (String base : List.of(BASE, NOTION)) {
+            admin.get(base + "/items/" + id).andExpect(jsonPath("$.callStatus").value("5차"));
+            admin.get(base + "/worksheet?q=가상 차수 흐름&callStatus=5차").andExpect(jsonPath("$.total").value(1));
+            admin.get(base + "/stats?q=가상 차수 흐름&callStatus=NEW").andExpect(jsonPath("$.total").value(0));
+            admin.get(base + "/column-values?q=가상 차수 흐름&column=callStatus")
+                    .andExpect(jsonPath("$.items[0].value").value("5차"));
+        }
         admin.get(BASE + "/worksheet?q=가상 차수 흐름").andExpect(status().isOk())
                 .andExpect(jsonPath("$.items[0].attemptCount").value(4))
                 .andExpect(jsonPath("$.items[0].latestAttempt.roundCode").value("0"))

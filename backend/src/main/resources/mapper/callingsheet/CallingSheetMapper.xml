@@ -86,22 +86,44 @@
         AND JSON_VALUE(S.SOURCE_ENC, CONCAT('$.f._manualCallResult.calls."', A.CALL_ID, '"')) = CAST(A.ROW_VERSION AS CHAR)
         ) THEN COALESCE(S.CALL_RESULT, '')
         ELSE COALESCE(NULLIF(A.CALL_RESULT_RAW, ''), A.CALL_RESULT, '') END)</sql>
-    <sql id="currentStatus">
-        <choose>
-            <when test="_parameter.containsKey(&quot;f&quot;) and f != null and f.notion">COALESCE(NR.statusLabel, '0차')</when>
-            <otherwise>COALESCE(JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.callStatus'),
+    <!-- 날짜 없는 이관 결과는 통화 실적을 만들지 않고 차수에만 반영한다. MigratedRoundResults.read와 같은 범위. -->
+    <sql id="migratedRound">
+        (CASE WHEN JSON_VALUE(S.SOURCE_ENC,'$.f._notionRounds.v')='1' THEN
+            CASE
+              WHEN CHAR_LENGTH(TRIM(JSON_VALUE(S.SOURCE_ENC,'$.f._notionRounds.r."5"'))) BETWEEN 1 AND 100 THEN 5
+              WHEN CHAR_LENGTH(TRIM(JSON_VALUE(S.SOURCE_ENC,'$.f._notionRounds.r."4"'))) BETWEEN 1 AND 100 THEN 4
+              WHEN CHAR_LENGTH(TRIM(JSON_VALUE(S.SOURCE_ENC,'$.f._notionRounds.r."3"'))) BETWEEN 1 AND 100 THEN 3
+              WHEN CHAR_LENGTH(TRIM(JSON_VALUE(S.SOURCE_ENC,'$.f._notionRounds.r."2"'))) BETWEEN 1 AND 100 THEN 2
+              WHEN CHAR_LENGTH(TRIM(JSON_VALUE(S.SOURCE_ENC,'$.f._notionRounds.r."1"'))) BETWEEN 1 AND 100 THEN 1
+              ELSE 0 END
+            ELSE 0 END)
+    </sql>
+    <sql id="legacyStatus">
+        COALESCE(JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.callStatus'),
         (CASE WHEN A.CALL_ID IS NULL THEN S.CALL_STATUS
         WHEN A.CALL_SEQ IN ('001','6') THEN '당일콜링'
         WHEN A.CALL_SEQ = '0' THEN 'NEW'
         WHEN A.CALL_SEQ IN ('1','2','3','4','5') THEN CONCAT(A.CALL_SEQ, '차')
         WHEN A.CALL_SEQ = 'EXTRA' THEN '추가회차'
-        ELSE COALESCE(NULLIF(A.CALL_SEQ_NAME,''), A.CALL_SEQ) END))</otherwise>
-        </choose>
+        ELSE COALESCE(NULLIF(A.CALL_SEQ_NAME,''), A.CALL_SEQ) END))
+    </sql>
+    <!-- 마지막 통화일로 대표 결과를 고르되, 차수는 담당·실적·이관 근거가 있는 가장 높은 정규 차수로 고정한다. -->
+    <sql id="currentStatus">
+        COALESCE(CONCAT(NULLIF(CAST(GREATEST(COALESCE(NR.assignedRound,0), COALESCE(HR.linkedRound,0),
+                     <include refid="migratedRound"/>) AS UNSIGNED),0), '차'),
+            <choose>
+                <when test="_parameter.containsKey(&quot;f&quot;) and f != null and f.notion">'0차'</when>
+                <otherwise><include refid="legacyStatus"/></otherwise>
+            </choose>)
     </sql>
 
     <sql id="columns">
         COALESCE(S.ORG_MSTR_CODE, '') AS securityRegionCode, COALESCE(S.ORG_CODE, '') AS securityDistrictCode,
-        S.SHEET_ID AS id, S.PERSON_ID AS targetId, <include refid="currentStatus"/> AS callStatus,
+        S.SHEET_ID AS id, S.PERSON_ID AS targetId, HR.linkedRound AS linkedRound,
+        <choose>
+            <when test="_parameter.containsKey(&quot;f&quot;) and f != null"><include refid="currentStatus"/></when>
+            <otherwise><include refid="legacyStatus"/></otherwise>
+        </choose> AS callStatus,
         <include refid="currentResult"/> AS callResult,
         DATE_FORMAT(STR_TO_DATE(S.FIND_DATE, '%Y%m%d'), '%Y-%m-%d') AS foundDate,
         <include refid="displayTargetName"/> AS targetName, S.EMPL_ID AS introducerId,
@@ -126,14 +148,23 @@
         LEFT JOIN USERMSTR U ON U.USER_ID = <include refid="displayAssignedUserId"/>
     </sql>
     <sql id="roundJoin">
-        <if test="_parameter.containsKey(&quot;f&quot;) and f != null and f.notion">
+        <if test="!_parameter.containsKey(&quot;id&quot;) or _parameter.containsKey(&quot;f&quot;)">
             LEFT JOIN (
-                SELECT SHEET_ID, CONCAT(MAX(CALL_SEQ), '차') AS statusLabel
+                SELECT SHEET_ID, MAX(CALL_SEQ) AS assignedRound
                   FROM CALLING_ASSIGN
-                 WHERE CALL_SEQ IN ('1','2','3','4','5') AND NULLIF(TRIM(CALL_USER_NAME), '') IS NOT NULL
+                 WHERE CALL_SEQ IN ('1','2','3','4','5')
+                   AND (NULLIF(TRIM(CALL_USER_NAME),'') IS NOT NULL OR NULLIF(TRIM(CALL_USER_ID),'') IS NOT NULL
+                      OR NULLIF(TRIM(CALL_EMPL_ID),'') IS NOT NULL)
                  GROUP BY SHEET_ID
             ) NR ON NR.SHEET_ID = S.SHEET_ID
         </if>
+        LEFT JOIN (
+            SELECT L.SHEET_ID, C.ORG_MSTR_CODE, C.ORG_CODE, MAX(C.CALL_SEQ) AS linkedRound
+              FROM CALLING_SHEET_CALL L JOIN CALLING C ON C.CALL_ID=L.CALL_ID
+             WHERE C.CALL_SEQ IN ('1','2','3','4','5')
+             <if test="_parameter.containsKey(&quot;id&quot;) and !_parameter.containsKey(&quot;f&quot;)">AND L.SHEET_ID=#{id}</if>
+             GROUP BY L.SHEET_ID, C.ORG_MSTR_CODE, C.ORG_CODE
+        ) HR ON HR.SHEET_ID=S.SHEET_ID AND HR.ORG_MSTR_CODE &lt;=&gt; S.ORG_MSTR_CODE AND HR.ORG_CODE &lt;=&gt; S.ORG_CODE
     </sql>
     <sql id="lastResultJoin">
         LEFT JOIN CALLING A ON A.CALL_ID = (
@@ -175,7 +206,8 @@
     </sql>
 
     <!-- APPLICATION_ID is a global UUID. Calling sheets have no LIB_ID; do not assume the encryption compatibility key SYSTEM is the qualification storage key. -->
-    <sql id="scope">
+    <sql id="visibleRecord">
+        AND JSON_VALUE(S.SOURCE_ENC,'$.f._callingMergedInto') IS NULL
         <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="S.PERSON_ID"/></include>
         <!-- Extract verified legacy sheet IDs once, instead of scanning hold JSON for each sheet. -->
         AND CAST(S.SHEET_ID AS CHAR) NOT IN (
@@ -203,6 +235,9 @@
                 AND COALESCE(JSON_VALUE(S.SOURCE_ENC,'$.f._dailyDeletion.status'),'') NOT IN ('APPROVED','TRASHED')
             </otherwise>
         </choose>
+    </sql>
+    <sql id="scope">
+        <include refid="visibleRecord"/>
         AND (1 = 0
         <if test="scopeUnassigned"> OR (S.ORG_MSTR_CODE IS NULL AND S.ORG_CODE IS NULL) </if>
         <foreach collection="districts" item="district">
@@ -210,6 +245,46 @@
         </foreach>
         )
     </sql>
+
+    <!-- Only the requested IDs can be returned. No duplicate identity, contact or peer ID leaves SQL.
+         Existing person IDs survive display edits. Otherwise require all five matching fields. -->
+    <select id="selectAssignmentDuplicates" resultType="long">
+        SELECT X.id FROM (
+            SELECT S.SHEET_ID AS id, S.PERSON_ID, S.ORG_MSTR_CODE, S.ORG_CODE, S.FIND_DATE,
+                   REGEXP_REPLACE(<include refid="displayTargetName"/>, '[[:space:]]+', '') AS targetName,
+                   REGEXP_REPLACE(<include refid="displayIntroducerName"/>, '[[:space:]]+', '') AS introducerName,
+                   <include refid="displayPhoneLast4"/> AS last4,
+                   COALESCE(JSON_VALUE(S.SOURCE_ENC,'$.f._notionImport.duplicateOf'),
+                            JSON_VALUE(S.SOURCE_ENC,'$.f._callingMergedInto')) AS archived
+            FROM CALLING_SHEET S WHERE S.SHEET_ID IN
+            <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        ) X
+        WHERE X.archived IS NOT NULL OR EXISTS (
+            SELECT 1 FROM CALLING_SHEET S
+            WHERE S.SHEET_ID != X.id
+              AND S.ORG_MSTR_CODE &lt;=&gt; X.ORG_MSTR_CODE AND S.ORG_CODE &lt;=&gt; X.ORG_CODE
+              AND (S.PERSON_ID = X.PERSON_ID OR (
+                  S.FIND_DATE = X.FIND_DATE AND X.FIND_DATE != ''
+                  AND X.last4 REGEXP '^[0-9]{4}$' AND <include refid="displayPhoneLast4"/> = X.last4
+                  AND X.targetName != '' AND X.introducerName != ''
+                  AND REGEXP_REPLACE(<include refid="displayTargetName"/>, '[[:space:]]+', '') = X.targetName
+                  AND REGEXP_REPLACE(<include refid="displayIntroducerName"/>, '[[:space:]]+', '') = X.introducerName
+              ))
+              AND JSON_VALUE(S.SOURCE_ENC,'$.f._notionImport.duplicateOf') IS NULL
+              <include refid="visibleRecord"/>
+        )
+    </select>
+
+    <!-- 이미 권한을 확인한 대표 행과 같은 구역에 보관된 원행만 양방향으로 대조한다. -->
+    <select id="selectMergedAssignments" resultType="map">
+        SELECT R.CALL_USER_NAME AS callerName, DATE_FORMAT(R.SYS_MUSR_DTTM,'%Y-%m-%dT%H:%i:%sZ') AS assignedAt
+          FROM CALLING_SHEET S JOIN CALLING_SHEET H
+            ON H.SHEET_ID=CAST(JSON_VALUE(S.SOURCE_ENC,'$.f._callingMergedFrom') AS UNSIGNED)
+           AND JSON_VALUE(H.SOURCE_ENC,'$.f._callingMergedInto')=CAST(S.SHEET_ID AS CHAR)
+           AND H.ORG_MSTR_CODE=S.ORG_MSTR_CODE AND H.ORG_CODE=S.ORG_CODE
+          JOIN CALLING_ASSIGN R ON R.SHEET_ID=H.SHEET_ID AND R.CALL_SEQ=#{code}
+         WHERE S.SHEET_ID=#{id}
+    </select>
 
     <!-- Match SheetRow.visibleNotes without rewriting the stored source or application remarks. -->
     <sql id="inlineRemarks">
@@ -252,7 +327,7 @@
         COALESCE(CONCAT('E:',NULLIF(TRIM(P.CALL_EMPL_ID),'')),
                  CONCAT('U:',NULLIF(TRIM(P.CALL_USER_ID),'')), CONCAT('N:',TRIM(P.CALL_USER_NAME)))
     </sql>
-    <!-- The last assigned regular round is the only open one. A result on another round is irrelevant. -->
+    <!-- A later regular result also closes an earlier assignment whose own history is missing. -->
     <sql id="pendingRound">
                P.CALL_SEQ IN ('1','2','3','4','5')
                AND (NULLIF(TRIM(P.CALL_USER_NAME),'') IS NOT NULL OR NULLIF(TRIM(P.CALL_USER_ID),'') IS NOT NULL
@@ -265,12 +340,10 @@
                )
                AND NOT EXISTS (
                    SELECT 1 FROM CALLING_SHEET_CALL L JOIN CALLING C ON C.CALL_ID=L.CALL_ID
-                    WHERE L.SHEET_ID=P.SHEET_ID AND C.CALL_SEQ=P.CALL_SEQ
+                    WHERE L.SHEET_ID=P.SHEET_ID AND C.CALL_SEQ IN ('1','2','3','4','5') AND C.CALL_SEQ &gt;= P.CALL_SEQ
                       AND C.ORG_MSTR_CODE &lt;=&gt; S.ORG_MSTR_CODE AND C.ORG_CODE &lt;=&gt; S.ORG_CODE
                )
-               AND NOT (COALESCE(JSON_VALUE(S.SOURCE_ENC,'$.f._notionRounds.v'),'')='1'
-                   AND COALESCE(CHAR_LENGTH(TRIM(JSON_VALUE(S.SOURCE_ENC,
-                        CONCAT('$.f._notionRounds.r."',P.CALL_SEQ,'"')))),0) BETWEEN 1 AND 100)
+               AND <include refid="migratedRound"/> &lt; P.CALL_SEQ
     </sql>
     <sql id="pendingAssignment">
         EXISTS (

@@ -47,7 +47,8 @@ class CallingSheetSqlContractTest {
             for (String query : List.of("countSheets","selectSheets","selectStatsSummary")) {
                 String sql = normalized(sql(query,p));
                 assertThat(sql).contains((pending ? "AND EXISTS" : "AND NOT EXISTS")+" ( SELECT 1 FROM CALLING_ASSIGN P",
-                        "N.CALL_SEQ > P.CALL_SEQ","P.CALL_EMPL_ID","N.CALL_USER_ID","C.CALL_SEQ=P.CALL_SEQ",
+                        "N.CALL_SEQ > P.CALL_SEQ","P.CALL_EMPL_ID","N.CALL_USER_ID",
+                        "C.CALL_SEQ IN ('1','2','3','4','5') AND C.CALL_SEQ >= P.CALL_SEQ", "< P.CALL_SEQ",
                         "L.SHEET_ID=P.SHEET_ID","C.ORG_MSTR_CODE <=> S.ORG_MSTR_CODE","C.ORG_CODE <=> S.ORG_CODE",
                         "_notionRounds.r.", "_dailyDeletion", "duplicateOf").doesNotContain("P.SYS_MUSR_DTTM >=");
                 if (query.equals("selectSheets")) assertThat(sql.indexOf("CALLING_ASSIGN P")).isLessThan(sql.indexOf("LIMIT ?"));
@@ -62,7 +63,7 @@ class CallingSheetSqlContractTest {
         p.put("f",Map.of("notion",true));
         String summary = normalized(sql("selectPendingCallers",p));
         assertThat(summary).contains("GROUP BY callerKey", "COUNT(*) AS cnt", "P.CALL_EMPL_ID", "P.CALL_USER_ID",
-                "N.CALL_SEQ > P.CALL_SEQ", "C.CALL_SEQ=P.CALL_SEQ", "_notionRounds.r.", "_dailyDeletion",
+                "N.CALL_SEQ > P.CALL_SEQ", "C.CALL_SEQ >= P.CALL_SEQ", "< P.CALL_SEQ", "_notionRounds.r.", "_dailyDeletion",
                 "duplicateOf","S.ORG_CODE").doesNotContain("LIMIT ?", "OFFSET ?");
         p.put("f", Map.of("notion",true,"pending",true,"pendingCaller","E:42"));
         assertThat(normalized(sql("selectSheets",p))).contains("BINARY COALESCE(CONCAT('E:'",
@@ -228,7 +229,7 @@ class CallingSheetSqlContractTest {
         for (String name : List.of("selectSheets", "countSheets", "selectColumnValues", "selectStatsSummary", "selectStatsByStatus")) {
             String query = normalized(sql(name, params));
             assertThat(query).as(name).contains("_notionEdits.values.targetName", "_notionEdits.values.notes",
-                    "_notionEdits.phone.present", "_notionEdits.phone.last4", "COALESCE(NR.statusLabel, '0차')",
+                    "_notionEdits.phone.present", "_notionEdits.phone.last4", "NR.assignedRound", "HR.linkedRound", "'0차'",
                     "OR (S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?)").doesNotContain("_notionEdits.values.callStatus", "가상 표시", "9876");
         }
         String select = normalized(sql("selectSheets", params));
@@ -393,6 +394,18 @@ class CallingSheetSqlContractTest {
         }
     }
 
+    @Test void duplicateCheckIsNotLimitedByCurrentPageAndHidesMergedOriginals() {
+        var bound = sql("selectAssignmentDuplicates", Map.of("ids",List.of(21L,22L)));
+        assertThat(parameters(bound)).hasSize(2);
+        assertThat(normalized(bound)).contains("SELECT X.id","S.SHEET_ID != X.id","S.ORG_MSTR_CODE <=> X.ORG_MSTR_CODE",
+                "S.ORG_CODE <=> X.ORG_CODE","S.PERSON_ID = X.PERSON_ID","S.FIND_DATE = X.FIND_DATE",
+                "X.targetName","X.introducerName","X.last4","_callingMergedInto","duplicateOf",
+                "PDEL1_", "_dailyDeletion","_notionEdits.phone.last4").doesNotContain(" LIMIT ","PHONE_ENC");
+        var merged = normalized(sql("selectMergedAssignments", Map.of("id",21L,"code","1")));
+        assertThat(merged).contains("_callingMergedFrom", "_callingMergedInto", "H.ORG_MSTR_CODE=S.ORG_MSTR_CODE",
+                "H.ORG_CODE=S.ORG_CODE", "R.CALL_SEQ=?", "S.SHEET_ID=?").doesNotContain("PHONE_ENC");
+    }
+
     private static BoundSql sql(String name, Map<String, Object> args) {
         return CONFIG.getMappedStatement(NAMESPACE + name).getBoundSql(args);
     }
@@ -406,7 +419,7 @@ class CallingSheetSqlContractTest {
     }
 
     @Test
-    void notionStatusIsSharedBySearchColumnFiltersSortAndStats() {
+    void highestAssignedLinkedOrImportedRoundIsSharedBySearchColumnFiltersSortAndStats() {
         var params = new HashMap<String,Object>();
         params.put("scopeUnassigned",true);
         params.put("districts",List.of());
@@ -416,11 +429,19 @@ class CallingSheetSqlContractTest {
         params.put("f",Map.of("notion",true, "qLike","%검사%", "sort","callStatus",
                 "columns",List.of(new SheetColumnFilter("callStatus", null, List.of("NEW"), false).sql())));
         for (String id : List.of("selectSheets","countSheets","selectColumnValues","selectStatsByStatus","selectStatsByResult")) {
-            assertThat(normalized(sql(id, params))).contains("CONCAT(MAX(CALL_SEQ), '차')", "NR.SHEET_ID = S.SHEET_ID", "_notionImport.duplicateOf",
-                    "COALESCE(NR.statusLabel, '0차')", "_notionEdits.values.consultTopic", "S.CONSULT_TOPIC", "A.CALL_RESULT_RAW", "S.SHEET_MEMO")
+            assertThat(normalized(sql(id, params))).contains("MAX(CALL_SEQ) AS assignedRound", "NR.SHEET_ID = S.SHEET_ID", "_notionImport.duplicateOf",
+                    "GREATEST(COALESCE(NR.assignedRound,0), COALESCE(HR.linkedRound,0)", "MAX(C.CALL_SEQ) AS linkedRound",
+                    "C.CALL_SEQ IN ('1','2','3','4','5')", "HR.ORG_MSTR_CODE <=> S.ORG_MSTR_CODE", "HR.ORG_CODE <=> S.ORG_CODE",
+                    "_notionRounds.v", "_notionRounds.r.\"5\"", "BETWEEN 1 AND 100 THEN 1", "'0차'",
+                    "_notionEdits.values.consultTopic", "S.CONSULT_TOPIC", "A.CALL_RESULT_RAW", "S.SHEET_MEMO")
                     .doesNotContain("검사");
         }
         params.put("f",Map.of("sort","callStatus"));
-        assertThat(normalized(sql("selectSheets", params))).doesNotContain("NR.statusLabel", "MAX(CALL_SEQ)");
+        String page = normalized(sql("selectSheets", params));
+        assertThat(page.substring(0, page.indexOf("LIMIT ?"))).contains("NR.assignedRound", "HR.linkedRound", "_notionRounds.r.", "당일콜링");
+        params.remove("f");
+        assertThat(normalized(sql("selectDistinctStatuses", params))).contains("NR ON", "HR ON", "_notionRounds.r.", "추가회차");
+        params.put("id", 42L);
+        assertThat(normalized(sql("selectSheetById", params))).contains("HR.linkedRound AS linkedRound", "AND L.SHEET_ID=?");
     }
 }

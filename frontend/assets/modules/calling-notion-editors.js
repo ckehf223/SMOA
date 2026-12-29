@@ -229,7 +229,7 @@ export function createNotionEditors({root,opts,districts,resultOptions,getDraft,
   function render(row,key,{gridCell=false}={}){
     if(key==='foundDate')return h('time',{datetime:row.foundDate||'',text:row.foundDate||'',title:row.foundDate||''});
     if(key==='callStatus'){
-      const statusNode=h('span',{title:'담당자가 배정된 가장 높은 차수로 자동 표시됩니다.'});
+      const statusNode=h('span',{title:'담당자가 배정됐거나 통화 결과가 있는 가장 높은 차수입니다.'});
       return watch(row,statusNode,()=>{
         const current=value(row,key);
         statusNode.textContent=current;

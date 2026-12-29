@@ -1,3 +1,4 @@
+import { ROUND_CODES } from '@legacy/calling-distribute-model.js';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { api, errorMessage } from '../../../api/client';
@@ -85,14 +86,21 @@ function SheetAttemptDialog({ target: { row, code }, onClose }: { target: Attemp
     <div ref={status} role="status" tabIndex={-1}>{message}</div>
     <AttemptInputs {...{ value, label, disabled }} onChange={change} result={notion ? <Field label="콜링 결과"><ResultSelect {...picker} /></Field> : <Field label="콜링 결과"><PlainResultSelect {...picker} /></Field>} />
     <div className="calling-sheet-attempt-prior">{previous ? <p><strong>이 차수 최근 결과: {previous.result}</strong><small>{stamp(previous)} · {previous.caller}</small></p> : <p className="muted">이 차수에 저장된 결과가 없습니다.</p>}
-      {previous && <Button look="small" disabled={disabled} aria-expanded={narrow ? showPrior : undefined} onClick={event => narrow ? setShowPrior(!showPrior) : openHistory(row, event.currentTarget)}>전체 이력 보기</Button>}{notion && resetButton}{showPrior && <div className="calling-sheet-history-inline"><History row={row} /></div>}</div>
+      {(previous || historyCount(row) > 0) && <Button look="small" disabled={disabled} aria-expanded={narrow ? showPrior : undefined} onClick={event => narrow ? setShowPrior(!showPrior) : openHistory(row, event.currentTarget)}>전체 이력 보기</Button>}{notion && resetButton}{showPrior && <div className="calling-sheet-history-inline"><History row={row} /></div>}</div>
     <div className="row calling-sheet-attempt-actions">{!notion && resetButton}{pending && <Button disabled={disabled} onClick={() => { if (store.setAttempt(row, code, null)) onClose(); }}>미저장 입력 되돌리기</Button>}
       {(!problem || problem === 'uncertain') && <button type="submit" className="btn primary" disabled={!!busy}>{busy === 'save' ? '저장 중…' : problem ? '다시 시도' : '결과 저장'}</button>}<Button disabled={!!busy} onClick={onClose}>닫기</Button></div>
   </form></Dialog>;
 }
 
+const migratedCodes = (row: Row) => ROUND_CODES.filter(code => row.roundMigrated?.[code]?.trim());
+// 이력 버튼의 표시 건수만 합산한다. 실제 통화 횟수와 버전은 그대로 둔다.
+function historyCount(row: Row) {
+  return Number(row.attemptCount || 0) + migratedCodes(row).filter(code =>
+    !row.roundResults?.[code] && !row.roundRevisions?.[code] && !row.roundAttemptCounts?.[code]).length;
+}
+
 /** 시트에 숨긴 차수도 포함한다. 차수 안에서는 서버가 보낸 최신순을 유지한다. */
-function byRound(attempts: Row[]) {
+function byRound(attempts: Row[], row: Row) {
   const groups = new Map<string, Row[]>();
   for (const item of attempts) {
     const code = String(item.roundCode ?? item.roundLabel ?? '');
@@ -100,6 +108,7 @@ function byRound(attempts: Row[]) {
     if (group) group.push(item);
     else groups.set(code, [item]);
   }
+  for (const code of migratedCodes(row)) if (!groups.has(code)) groups.set(code, []);
   const order = (code: string) => code === '001' ? -1 : /^\d+$/.test(code) ? Number(code) : Number.MAX_SAFE_INTEGER;
   return [...groups].sort(([a], [b]) => order(a) - order(b));
 }
@@ -124,11 +133,12 @@ export function History({ row }: { row: Row }) {
   const query = useQuery({ queryKey: ['calling-attempts', base, row.id, JSON.stringify([row.attemptCount, row.roundRevisions])], queryFn: ({ signal }) => api.get<Row[]>(`${base}/items/${row.id}/attempts`, { signal }) });
   if (query.error) return <div className="calling-sheet-attempt-history"><Notice kind="error">{errorMessage(query.error)}</Notice><Button look="small" onClick={() => void query.refetch()}>다시 불러오기</Button></div>;
   if (!query.data) return <div className="calling-sheet-attempt-history" aria-busy="true"><Notice>콜링 이력을 불러오는 중입니다.</Notice></div>;
-  const attempts = query.data;
+  const attempts = query.data, groups = byRound(attempts, row);
   return <div className="calling-sheet-attempt-history calling-history-list" role="region" aria-label={row.targetName + ' 콜링 이력'}>
-    {attempts.length ? byRound(attempts).map(([code, calls]) => <section className="calling-history-round" key={code}>
-      <h4>{calls[0].roundLabel || code || '기타'}</h4>
-      <div>{calls.map(item => <AttemptRecord key={item.id} item={item} latest={item === attempts[0]} />)}</div>
+    {groups.length ? groups.map(([code, calls]) => <section className="calling-history-round" key={code}>
+      <h4>{calls[0]?.roundLabel || (ROUND_CODES.includes(code) ? code + '차' : code || '기타')}</h4>
+      <div>{calls.length ? calls.map(item => <AttemptRecord key={item.id} item={item} latest={item === attempts[0]} />) :
+        <article className="calling-history-record"><header><ResultTag value={row.roundMigrated[code]} /><small>노션 이관</small></header></article>}</div>
     </section>) : <p className="muted">저장된 콜링 기록이 없습니다.</p>}
   </div>;
 }
@@ -139,16 +149,16 @@ export function HistoryDialog({ row, anchor, onClose }: { row: Row; anchor: HTML
 }
 export function HistoryToggle({ row }: { row: Row }) {
   const { store } = useSheet(), [open, setOpen] = useState(false); useRow(store, row);
-  return <details className="calling-sheet-history-inline" onToggle={event => setOpen(event.currentTarget.open)}><summary>전체 콜링 이력 {row.attemptCount || 0}건</summary>{open && <History row={row} />}</details>;
+  return <details className="calling-sheet-history-inline" onToggle={event => setOpen(event.currentTarget.open)}><summary>전체 콜링 이력 {historyCount(row)}건</summary>{open && <History row={row} />}</details>;
 }
 export function HistoryButton({ row }: { row: Row }) {
-  const { store, openHistory } = useSheet(), count = row.attemptCount || 0; useRow(store, row);
+  const { store, openHistory } = useSheet(), count = historyCount(row); useRow(store, row);
   return <button type="button" className="notion-result-history" title={`전체 콜링 이력 ${count}건`} aria-label={`${row.targetName} 콜링 이력 ${count}건`} onClick={event => openHistory(row, event.currentTarget)}><Icon name="clock" /><span>이력</span><span className="notion-history-count">{count}</span></button>;
 }
 export function ResultCell({ row }: { row: Row }) {
   const { store, narrow, notion, opts, openHistory } = useSheet(), [choice, setChoice] = useState<string | null>(null); useRow(store, row);
   // 고른 값은 저장이 끝날 때까지만 겹쳐 보이고, 실패하면 저장된 값으로 돌아간다.
   const pick = async (next: string) => { if (next === (row.callResult || '')) return; setChoice(next); await store.saveResult(row, next); setChoice(null); };
-  const latest = row.latestAttempt, manual = latest && (row.callResult || '') !== (latest.result || ''), detail = manual ? '직접 입력 결과' : latest ? `${latest.roundLabel} · ${stamp(latest)}` : row.callResult ? '기존 결과 · 차수 이력 없음' : '';
-  return <div className="calling-sheet-latest-result" title={[row.callResult || '결과 미입력', detail].filter(Boolean).join(' · ')}>{notion || !opts.canWrite || row.deleted ? <strong>{row.callResult || '결과 미입력'}</strong> : <PlainResultSelect className="calling-sheet-inline-input" label={row.targetName + ' 콜링 결과'} value={choice ?? (row.callResult || '')} disabled={store.saving} onChange={next => void pick(next)} />}{detail && <small className="muted">{detail}</small>}<Button look="small" className="calling-sheet-history-button" onClick={event => openHistory(row, event.currentTarget)}>{narrow ? '전체 이력' : '이력'} {row.attemptCount || 0}건</Button></div>;
+  const latest = row.latestAttempt, manual = latest && (row.callResult || '') !== (latest.result || ''), detail = manual ? '직접 입력 결과' : latest ? `${latest.roundLabel} · ${stamp(latest)}` : migratedCodes(row).length ? '노션 이관' : row.callResult ? '기존 결과 · 차수 이력 없음' : '';
+  return <div className="calling-sheet-latest-result" title={[row.callResult || '결과 미입력', detail].filter(Boolean).join(' · ')}>{notion || !opts.canWrite || row.deleted ? <strong>{row.callResult || '결과 미입력'}</strong> : <PlainResultSelect className="calling-sheet-inline-input" label={row.targetName + ' 콜링 결과'} value={choice ?? (row.callResult || '')} disabled={store.saving} onChange={next => void pick(next)} />}{detail && <small className="muted">{detail}</small>}<Button look="small" className="calling-sheet-history-button" onClick={event => openHistory(row, event.currentTarget)}>{narrow ? '전체 이력' : '이력'} {historyCount(row)}건</Button></div>;
 }

@@ -89,7 +89,7 @@ public class CallingSheetController {
     public Map<String, Object> list(@RequestParam Map<String, String> params) {
         CallingSheetService.SheetPage page = service.list(grant(), params);
         Map<String, Object> body = new LinkedHashMap<>();
-        body.put("items", page.items().stream().map(CallingSheetService::view).toList());
+        body.put("items", service.assignmentViews(page.items()));
         body.put("total", page.total());
         body.put("page", page.page());
         body.put("size", page.size());
@@ -142,30 +142,29 @@ public class CallingSheetController {
     @GetMapping("/items/{id:\\d{1,18}}")
     public Map<String, Object> get(@PathVariable long id,
             @RequestParam(defaultValue = "false") boolean includeDeleted) {
-        return CallingSheetService.view(service.get(grant(), id, includeDeleted));
+        return service.assignmentView(service.get(grant(), id, includeDeleted));
     }
 
     @PostMapping("/items")
     @ResponseStatus(HttpStatus.CREATED)
     public Map<String, Object> create(@RequestBody Map<String, Object> body) {
-        return CallingSheetService.view(service.create(grant(), body));
+        return service.assignmentView(service.create(grant(), body));
     }
 
     @PatchMapping("/items/{id:\\d{1,18}}")
     public Map<String, Object> patch(@PathVariable long id, @RequestBody Map<String, Object> body) {
-        return CallingSheetService.view(service.update(grant(), id, body));
+        return service.assignmentView(service.update(grant(), id, body));
     }
 
     @PutMapping("/items/{id:\\d{1,18}}")
     public Map<String, Object> put(@PathVariable long id, @RequestBody Map<String, Object> body) {
-        return CallingSheetService.view(service.update(grant(), id, body));
+        return service.assignmentView(service.update(grant(), id, body));
     }
 
     /** 여러 행 원자적 수정. 하나라도 검증·버전 확인에 실패하면 전부 반영하지 않는다. */
     @PostMapping("/items/batch")
     public Map<String, Object> batch(@RequestBody BatchBody body) {
-        List<Map<String, Object>> rows = service.batch(grant(), body.items()).stream().map(CallingSheetService::view)
-                .toList();
+        List<Map<String, Object>> rows = service.assignmentViews(service.batch(grant(), body.items()));
         return Map.of("items", rows);
     }
 
@@ -176,7 +175,7 @@ public class CallingSheetController {
 
     @PostMapping("/items/{id:\\d{1,18}}/undelete")
     public Map<String, Object> undelete(@PathVariable long id, @RequestParam(required = false) Long rowVersion) {
-        return CallingSheetService.view(service.undelete(grant(), id, rowVersion));
+        return service.assignmentView(service.undelete(grant(), id, rowVersion));
     }
 
     /** 연결할 대상자 선택지(범위 안, 최소 정보). 쓰기 권한 필요. */

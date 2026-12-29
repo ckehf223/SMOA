@@ -89,20 +89,25 @@ public class CallingAssignmentService {
                 item.put("archived", AssignmentHistory.entries(row.sourceEnc()));
                 return item;
             }).toList();
+            sheets.markDuplicateAssignments(rows.rows(), items);
             calls.assignmentResults(grant, items);
             return Map.of("items", items, "total", rows.total());
         });
     }
 
-    public record HistoryEvent(String callerName, String assignedAt, String endedAt, String nextCaller) {}
+    public record HistoryEvent(String callerName, String assignedAt, String endedAt, String nextCaller, boolean merged) {}
 
     List<HistoryEvent> roundHistory(AccessGrant grant, long id, String code, long rowVersion) {
         if (!code.matches("[1-5]")) throw ApiException.badRequest("INVALID_ASSIGNMENT", "배분 차수를 확인하세요.");
         var row = sheets.get(grant, id, false);
         if (row.rowVersion() != rowVersion || row.rounds().stream().noneMatch(round -> code.equals(round.code())))
             throw CallingSheetService.versionConflict();
-        return AssignmentHistory.entries(row.sourceEnc(), code).stream()
-                .map(e -> new HistoryEvent(e.callerName(), e.assignedAt(), e.endedAt(), e.nextCaller())).toList();
+        var entries = new ArrayList<HistoryEvent>();
+        for (var old : sheets.mergedAssignments(row, code))
+            entries.add(new HistoryEvent(old.callerName(), old.assignedAt(), null, null, true));
+        for (var e : AssignmentHistory.entries(row.sourceEnc(), code))
+            entries.add(new HistoryEvent(e.callerName(), e.assignedAt(), e.endedAt(), e.nextCaller(), false));
+        return entries;
     }
 
     public record DateTarget(Long id, Long rowVersion, String code) {}
@@ -168,15 +173,13 @@ public class CallingAssignmentService {
                 if (changes.stream().anyMatch(c -> row.rowVersion() != c.rowVersion()
                         || !first.roundRevisions().equals(c.roundRevisions()))) throw CallingSheetService.versionConflict();
                 calls.checkRevisions(grant, first.id(), first.roundRevisions());
-                var migrated = MigratedRoundResults.read(row.sourceEnc());
+                var completed = row.latestCompletedRound();
                 var latest = RoundEntry.latestAssigned(row.rounds());
-                boolean pending = latest != null && !first.roundRevisions().containsKey(latest) && !migrated.containsKey(latest);
+                boolean pending = RoundEntry.pending(latest, completed);
                 var rounds = new ArrayList<Map<String,Object>>();
                 for (var item : changes) {
                     String code = item.code();
-                    boolean hasResult = item.roundRevisions().containsKey(code) || migrated.containsKey(code);
-                    if (hasResult || row.rounds().stream().anyMatch(r -> r.code().matches("[1-5]") && r.code().compareTo(code) > 0))
-                        throw ApiException.conflict("ROUND_CLOSED", "완료한 차수는 배분을 취소하거나 콜링자를 변경할 수 없습니다.");
+                    if (RoundEntry.closed(code, latest, completed)) throw CallingSheetService.closedAssignment();
                     if (item.remove()) {
                         if (row.rounds().stream().noneMatch(r -> r.code().equals(code)))
                             throw ApiException.conflict("ROUND_CLOSED", "이미 취소한 배분입니다. 배분 내역을 다시 확인하세요.");

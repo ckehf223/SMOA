@@ -1,4 +1,4 @@
-import { assignmentChange, koreaDay, pendingRound } from '@legacy/calling-distribute-model.js';
+import { assignmentChange, DUPLICATE_ASSIGNMENT_MESSAGE, koreaDay, pendingRound } from '@legacy/calling-distribute-model.js';
 import { useEffect, useRef, useState } from 'react';
 import { Button, Notice } from '../../../components/ui/basic';
 import { MemberPicker, type MemberOption } from '../../../components/ui/MemberPicker';
@@ -31,6 +31,7 @@ export function PendingAssignments({ rows, total, page, pages, setPage, search, 
     const round: Row | null = pendingRound(row);
     return round ? [{ row, round }] : [];
   });
+  const hasDuplicate = [...picked.values()].some(({ row }) => row.assignmentDuplicate);
   const selected = entries.filter(({ row }) => picked.has(row.id)).length;
   const busy = store.loading || store.saving, writable = !!onChange && store.fresh && !store.error;
   const result = useAssignmentResult({
@@ -63,6 +64,7 @@ export function PendingAssignments({ rows, total, page, pages, setPage, search, 
     if (!onChange || !writable || busy || !store.current) return;
     const selection = one ? [one] : [...picked.values()];
     if (!selection.length) return;
+    if (member && selection.some(({ row }) => row.assignmentDuplicate)) return toast(DUPLICATE_ASSIGNMENT_MESSAGE, 'warn');
     const chosen = selection.filter(({ round }) => !member || round.callerEmployeeId !== member.id);
     if (!chosen.length) return toast('이미 같은 콜링자에게 배분된 건입니다.', 'info');
     const skip = selection.length - chosen.length;
@@ -108,6 +110,7 @@ export function PendingAssignments({ rows, total, page, pages, setPage, search, 
             {writable && <label><input type="checkbox" aria-label={`${row.targetName} ${code}차 선택`} checked={checked}
               onChange={event => toggle([{ row, round }], event.target.checked)} /></label>}
             <div className="pending-target"><button type="button" aria-haspopup="dialog" onClick={() => setTarget({ row, round })}>{row.targetName || '이름 없음'}</button>
+              {row.assignmentDuplicate && <small>중복 의심 · 콜링자 변경 불가</small>}
               {phone && <small className="pending-phone">{phone}</small>}
               <small className="muted">{[districtName(row), row.introducerName && '인도자 ' + row.introducerName].filter(Boolean).join(' · ')}</small></div>
           </div>
@@ -116,7 +119,7 @@ export function PendingAssignments({ rows, total, page, pages, setPage, search, 
           {(canRecord || writable) && <div className="pending-actions">
             {canRecord && <Button look="small primary" aria-haspopup="dialog" onClick={e => void result.open(row, code, e.currentTarget)}>결과 입력</Button>}
             {writable && <>
-              <Button look="small" aria-haspopup="dialog" onClick={() => setChoosing({ one: { row, round } })}>콜링자 변경</Button>
+              <Button look="small" disabled={row.assignmentDuplicate} aria-haspopup="dialog" onClick={() => setChoosing({ one: { row, round } })}>콜링자 변경</Button>
               <Button look="small danger" onClick={() => void apply(undefined, { row, round })}>배분 취소</Button>
             </>}
           </div>}
@@ -127,7 +130,7 @@ export function PendingAssignments({ rows, total, page, pages, setPage, search, 
     {writable && !busy && picked.size > 0 && <div className="cd-sticky pending-bulk" role="region" aria-label="미진행 일괄 변경">
       <button type="button" className="pending-clear" aria-label={`선택 ${picked.size}건 해제`} onClick={() => setPicked(new Map())}>{picked.size}건 선택 ×</button>
       <Button look="small danger" onClick={() => void apply()}>배분 취소</Button>
-      <Button look="small primary" aria-haspopup="dialog" onClick={() => setChoosing({})}>콜링자 변경</Button>
+      <Button look="small primary" disabled={hasDuplicate} title={hasDuplicate ? DUPLICATE_ASSIGNMENT_MESSAGE : undefined} aria-haspopup="dialog" onClick={() => setChoosing({})}>콜링자 변경</Button>
     </div>}
     {choosing && <MemberPicker compact title="새 콜링자 선택" selected={choosing.one?.round.callerEmployeeId} emptyLabel="" queryKey={['calling-members', base]}
       load={members} onClose={() => setChoosing(null)} onSelect={member => { if (member.id) void apply(member, choosing.one); }} />}

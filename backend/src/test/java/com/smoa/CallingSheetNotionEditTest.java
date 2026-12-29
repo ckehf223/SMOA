@@ -77,7 +77,7 @@ class CallingSheetNotionEditTest extends ApiTestBase {
                 .andExpect(jsonPath("$.consultTopic").value("아이덴티티"));
     }
 
-    @Test void notionRoundAlwaysFollowsAssignmentsDespiteExistingManualMarkerAndCannotBeWritten() throws Exception {
+    @Test void regularProgressWinsOverLegacyManualStatusAndNotionStatusCannotBeWritten() throws Exception {
         var admin = loggedInAdmin();
         String id = create(admin, "가상 자동 차수");
         long numericId = Long.parseLong(id);
@@ -88,7 +88,7 @@ class CallingSheetNotionEditTest extends ApiTestBase {
                 new ScopeSpec(true, java.util.Set.of(new com.smoa.permission.DistrictKey("R1", "D1"))), AuditStamp.system());
         var writer = notionWriter();
         String path = NOTION + "/items/" + id;
-        admin.get(SOURCE + "/items/" + id).andExpect(jsonPath("$.callStatus").value("이전 직접 차수"));
+        admin.get(SOURCE + "/items/" + id).andExpect(jsonPath("$.callStatus").value("1차"));
         writer.get(path).andExpect(status().isOk()).andExpect(jsonPath("$.callStatus").value("1차"));
         writer.get(path + "/worksheet").andExpect(jsonPath("$.item.callStatus").value("1차"));
         var options = writer.json(writer.get(NOTION + "/options").andExpect(status().isOk()));

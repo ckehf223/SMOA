@@ -8,7 +8,8 @@ const CALLBACK_WORDS = ['재콜', '재통화', '회신'];
 
 const squash = value => String(value ?? '').replace(/\s+/g, '');
 const caller = round => String(round?.callerName ?? '').trim();
-const hasCaller = round => Boolean(caller(round) || round?.callerEmployeeId || round?.callerUserId);
+const hasCaller = round => Boolean(caller(round) || squash(round?.callerEmployeeId) || squash(round?.callerUserId));
+export const DUPLICATE_ASSIGNMENT_MESSAGE = '같은 대상자로 보이는 행이 여러 건입니다. 중복 여부를 확인한 뒤 배분하세요.';
 
 export function isFinalResult(result) {
   const key = squash(result);
@@ -25,16 +26,27 @@ function assignedRounds(row) {
     .sort((a, b) => Number(a.code) - Number(b.code));
 }
 
-/**
- * 이 차수에 결과가 있는지. 통화 기록이 연결된 차수만 완료로 본다.
- * 콜링 상태는 담당한 가장 높은 차수에서 자동으로 정해지고 콜링 결과는 이전 차수의 값일 수 있어 완료 근거로 쓰지 않는다.
- * 다만 더 높은 차수가 이미 배분된 이전 차수는 끝난 것으로 본다(예전 노션 기록).
- */
+// 대표 결과만으로는 완료 차수를 알 수 없다. 통화 초기화 후에도 별도 노션 이관 결과는 남는다.
+function hasRoundResult(row, code, draft) {
+  if (squash(row.roundMigrated?.[code])) return true;
+  const edit = draft?.attempts?.get(code);
+  if (edit) return edit.action !== 'reset';
+  return Boolean(row.roundResults?.[code] || row.roundRevisions?.[code] || String(row.latestAttempt?.roundCode) === code);
+}
+
+/** 표시·배분 모두 담당자와 실제 결과 중 가장 높은 정규 차수를 사용한다. */
+export function highestCallingRound(row, draft) {
+  return ROUND_CODES.findLast(code => {
+    const change = draft?.rounds?.get(code);
+    return hasRoundResult(row, code, draft) || (change
+      ? !change.remove && hasCaller(change)
+      : row.rounds?.some(round => String(round.code) === code && hasCaller(round)));
+  }) || '0';
+}
+
 export function roundDone(row, code) {
-  // roundMigrated: 노션에서 옮긴 차수 결과(통화 기록 없음). 실제 기록과 같이 끝난 차수로 본다.
-  if (row.roundResults?.[code] || row.roundRevisions?.[code] || row.roundMigrated?.[code]) return true;
-  const highest = Math.max(0, ...assignedRounds(row).map(round => Number(round.code)));
-  return Number(code) < highest;
+  const key = String(code);
+  return hasRoundResult(row, key) || (ROUND_CODES.includes(key) && key < highestCallingRound(row));
 }
 
 // 배분일과 시트의 대표 결과는 무관하다. 마지막 정규 차수에 연결된 결과만 확인한다.
@@ -43,24 +55,29 @@ export function pendingRound(row) {
   return last && !roundDone(row, last.code) ? last : null;
 }
 
+export function canPickForAssignment(row) {
+  return !row.assignmentDuplicate && !pendingRound(row);
+}
+
 /**
  * 배분 후보 판정. 다음 회차·미완료·신규·제외를 구분하고 배분할 차수를 정한다.
  * reason: new | next | pending | excluded
  */
 export function classifyCandidate(row) {
-  const rounds = assignedRounds(row);
-  const last = rounds.at(-1);
   const result = String(row.callResult ?? '').trim();
   const callback = isCallbackResult(result);
+  if (row.assignmentDuplicate) return { reason: 'excluded', why: DUPLICATE_ASSIGNMENT_MESSAGE, roundCode: null, callback };
   if (isFinalResult(result)) return { reason: 'excluded', why: `종결 결과(${result})`, roundCode: null, callback };
-  if (!last) return { reason: result ? 'next' : 'new', roundCode: '1', callback };
-  if (!roundDone(row, last.code)) {
+  const highest = highestCallingRound(row);
+  if (highest === '0') return { reason: result ? 'next' : 'new', roundCode: '1', callback };
+  const last = assignedRounds(row).find(round => String(round.code) === highest);
+  if (last && !hasRoundResult(row, highest)) {
     return { reason: 'pending', roundCode: String(last.code), currentCaller: caller(last), currentCallerId: last.callerEmployeeId || '',
       why: `${last.code}차 ${caller(last) || '담당'} 결과 미입력`, callback };
   }
-  const next = Number(last.code) + 1;
+  const next = Number(highest) + 1;
   if (next > 5) return { reason: 'excluded', why: '5차까지 완료', roundCode: null, callback };
-  return { reason: 'next', roundCode: String(next), previousCaller: caller(last), previousCallerId: last.callerEmployeeId || '', callback };
+  return { reason: 'next', roundCode: String(next), previousCaller: caller(last), previousCallerId: last?.callerEmployeeId || '', callback };
 }
 
 const PRIORITY = { pending: 1, next: 2, new: 3, excluded: 9 };
@@ -212,7 +229,8 @@ export function previousNotes(row) {
 }
 
 export function assignmentChange(row, code, employeeId, reassign = false) {
-  if (employeeId == null && roundDone(row, code)) throw Error('완료한 차수는 배분을 취소할 수 없습니다.');
+  if (employeeId != null && row.assignmentDuplicate) throw Error(DUPLICATE_ASSIGNMENT_MESSAGE);
+  if (roundDone(row, code)) throw Error('완료한 차수는 배분하거나 취소할 수 없습니다.');
   const pending = pendingRound(row);
   if (employeeId != null && pending && (!reassign || String(code) !== String(pending.code)))
     throw Error('이미 배분된 미진행 건입니다.');
