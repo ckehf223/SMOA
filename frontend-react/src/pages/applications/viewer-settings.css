@@ -1,0 +1,76 @@
+.yeobeak-applications .ya-dialog.ya-viewer-settings {
+  width: min(34rem, calc(100% - 20px));
+}
+
+.ya-viewer-settings .ya-dialog-head { align-items: center; }
+.ya-viewer-settings .ya-dialog-head h3 { font-size: 17px; }
+.ya-viewer-settings .ya-dialog-content {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  padding-block: 18px;
+}
+.ya-viewer-settings p,
+.ya-viewer-settings .notice {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.6;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.ya-viewer-settings .ya-viewer-status,
+.ya-viewer-settings .ya-viewer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.ya-viewer-settings .ya-viewer-status { margin-bottom: 6px; }
+.ya-viewer-settings .ya-viewer-address {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+  padding: 7px 8px 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--design-table-head, var(--panel));
+}
+.ya-viewer-settings .ya-viewer-address a {
+  color: var(--primary);
+  line-height: 1.5;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  text-underline-offset: 3px;
+}
+.ya-viewer-settings form {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.ya-viewer-settings .ya-viewer-inputs {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.ya-viewer-settings .field { margin: 0; min-width: 0; }
+.ya-viewer-settings .field input { width: 100%; min-width: 0; }
+.ya-viewer-settings .ya-viewer-actions { margin-top: 6px; }
+.ya-viewer-settings .ya-viewer-actions button[type="submit"] { margin-inline-start: auto; }
+
+.yeobeak-applications .ya-dialog-head:has(> .ya-copy-action) { gap: 6px; }
+.yeobeak-applications .ya-dialog-head:has(> .ya-copy-action) > div { min-width: 0; }
+.yeobeak-applications .ya-dialog-head .ya-copy-action { margin-inline-start: auto; white-space: nowrap; }
+.yeobeak-applications .ya-manual-copy p { margin: 0 0 6px; font-size: 13px; }
+.yeobeak-applications .ya-manual-copy textarea { width: 100%; resize: vertical; line-height: 1.5; }
+
+@media (max-width: 540px) {
+  .ya-viewer-settings .ya-viewer-inputs { grid-template-columns: minmax(0, 1fr); }
+  .ya-viewer-settings .field input { font-size: 16px; }
+  .ya-viewer-settings :is(.btn, .field input) { min-height: 44px; }
+  .yeobeak-applications .ya-list-actions:has(.ya-viewer-trigger) { gap: 6px; }
+  .yeobeak-applications .ya-list-actions:has(.ya-viewer-trigger) .btn { padding-inline: 8px; }
+  .yeobeak-applications .ya-dialog-head .ya-copy-action .ico { display: none; }
+  .yeobeak-applications .ya-manual-copy textarea { font-size: 16px; }
+}

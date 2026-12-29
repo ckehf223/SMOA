@@ -1,0 +1,124 @@
+// 전용 화면은 외부 접속 대신 테스트 요청만 사용한다. 시스템 클립보드도 사용하지 않는다.
+const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
+const path = require('node:path');
+const root = path.resolve(__dirname, '../../../frontend');
+const origin = 'https://viewer.test';
+
+async function check(browser, width) {
+  const page = await browser.newPage({ viewport: { width, height: width < 600 ? 740 : 850 },
+    locale: 'ko-KR', isMobile: width < 600, serviceWorkers: 'block' });
+  page.setDefaultTimeout(5500);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.name));
+  const password = randomUUID(), token = randomUUID(), phone = '00000001111';
+  const item = { applicationId: randomUUID(), name: '가상 신청인', districtName: '가상 구역', phoneLast4: phone.slice(-4),
+    gender: '남', location: '가상 역', referral: '가상 인도자', submittedAt: '2026-10-25T01:10:00Z' };
+  let enabled = false, active = false, copies = 0, query, block = false;
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'clipboard', { value: {
+      async write(items) {
+        if (window.manual) throw new Error('manual');
+        window.copied = await (await items[0].getType('text/plain')).text();
+      },
+      async writeText(text) { if (window.manual) throw new Error('manual'); window.copied = text; },
+    } });
+  });
+  await page.route('**/*', async route => {
+    const req = route.request(), url = new URL(req.url()), p = url.pathname;
+    const deny = () => { errors.push('Unexpected request'); return route.abort(); };
+    if (url.origin !== origin || url.search) return deny();
+    if (p.startsWith('/assets/') || p === '/applications.html') {
+      return route.fulfill({ path: path.join(root, p), headers: { 'Content-Security-Policy':
+        "default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" } });
+    }
+    const reply = (json, status = 200) => route.fulfill({ json, status });
+    if (p === '/api/auth/csrf') return reply({ token, headerName: 'X-CSRF-TOKEN' });
+    if (!p.startsWith('/api/application-viewer/')) return deny();
+    const key = p.split('/').pop();
+    if (key === 'session') return reply({ active, enabled });
+    if (req.method() !== 'POST' || req.headers()['x-csrf-token'] !== token) return deny();
+    const body = req.postDataJSON();
+    if (key === 'login') {
+      active = enabled && body.password === password;
+      return reply({ active, enabled }, active ? 200 : 401);
+    }
+    if (key === 'logout') {
+      active = false;
+      return route.fulfill({ status: 204 });
+    }
+    if (!active) return reply({}, 401);
+    if (key === 'page') {
+      query = body.q;
+      return reply({ items: [item], page: Number(body.page), size: Number(body.size), total: 26 });
+    }
+    if (body.applicationId !== item.applicationId || Object.keys(body).length !== 1) return deny();
+    if (key === 'detail') return reply({ ...item, plans: { selected: ['가상 계획'] }, notes: '<img src=x>가상 비고' });
+    if (key === 'copy') {
+      copies++;
+      return block ? reply({}, 429) : reply({ phone });
+    }
+    return deny();
+  });
+  await page.goto(origin + '/applications.html');
+  await page.locator('#retry').waitFor();
+  assert.equal(await page.locator('#login').isVisible(), false);
+  enabled = true;
+  await page.locator('#retry').click();
+  const signIn = async value => {
+    await page.locator('#password').fill(value);
+    await page.locator('#login [type=submit]').click();
+  };
+  await signIn(randomUUID());
+  await page.locator('#login-error').waitFor();
+  await signIn(password);
+  await page.locator('#rows .entry').waitFor();
+  await page.locator('#next').click();
+  await page.waitForFunction(() => document.querySelector('#previous').disabled === false);
+  await page.locator('#keyword').fill(item.name);
+  await page.locator('#filters [type=submit]').click();
+  await page.locator('#rows .entry').click();
+  await page.locator('#copy').waitFor();
+  assert.equal(query, item.name);
+  assert.equal(copies, 0);
+  assert.ok(!((await page.locator('body').innerText()).includes(phone)));
+  assert.equal(await page.locator('#answers img').count(), 0);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+    document.querySelector('#detail').getBoundingClientRect().right <= innerWidth));
+  if (process.env.VIEWER_SHOTS) await page.screenshot({ path: path.join(process.env.VIEWER_SHOTS, 'viewer-' + width + '.png') });
+  await page.locator('#copy').click();
+  await page.waitForFunction(() => window.copied);
+  const copied = await page.evaluate(() => window.copied);
+  assert.ok([phone, item.name, item.location, '가상 계획', '가상 비고'].every(s => copied.includes(s)));
+  assert.ok(!copied.includes(item.applicationId));
+  assert.equal(copies, 1);
+  await page.evaluate(() => { window.manual = true; });
+  await page.locator('#copy').click();
+  await page.locator('#copy-text').waitFor();
+  assert.ok((await page.locator('#copy-text').inputValue()) === copied);
+  block = true;
+  await page.locator('#copy').click();
+  await page.waitForFunction(() => document.querySelector('#copy-message').textContent.includes('많습니다'));
+  assert.equal((await page.locator('#copy-text').inputValue()).length, 0);
+  active = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.locator('#login').waitFor();
+  assert.equal(await page.locator('#rows .entry').count(), 0);
+  assert.equal(await page.locator('#answers').textContent(), '');
+  await signIn(password);
+  await page.locator('#logout').click();
+  await page.locator('#login').waitFor();
+  assert.equal(active, false);
+  assert.ok(await page.evaluate(() => localStorage.length === 0 && sessionStorage.length === 0));
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
+(async () => {
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
+  try {
+    for (const width of [320, 390, 768, 1366]) await check(browser, width);
+    console.log('Application viewer passed at 320, 390, 768 and 1366px');
+  } finally { await browser.close(); }
+})().catch(error => { console.error(error); process.exitCode = 1; });

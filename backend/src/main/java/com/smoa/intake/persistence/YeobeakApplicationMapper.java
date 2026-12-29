@@ -18,4 +18,16 @@ public interface YeobeakApplicationMapper {
 
     Map<String, Object> detail(@Param("id") String applicationId, @Param("unassigned") boolean unassigned,
             @Param("districts") List<Map<String, String>> districts, @Param("libraryId") String libraryId);
+
+    List<Map<String, Object>> viewerPage(@Param("f") Filter filter,
+            @Param("districts") List<Map<String, String>> districts, @Param("libraryId") String libraryId);
+
+    long viewerCount(@Param("f") Filter filter,
+            @Param("districts") List<Map<String, String>> districts, @Param("libraryId") String libraryId);
+
+    Map<String, Object> viewerDetail(@Param("id") String applicationId,
+            @Param("districts") List<Map<String, String>> districts, @Param("libraryId") String libraryId);
+
+    String viewerPhone(@Param("id") String applicationId,
+            @Param("districts") List<Map<String, String>> districts, @Param("libraryId") String libraryId);
 }

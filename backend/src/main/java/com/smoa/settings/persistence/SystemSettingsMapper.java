@@ -9,6 +9,11 @@ import com.smoa.audit.AuditStamp;
 
 @Mapper
 public interface SystemSettingsMapper {
+    String selectViewerSetting(@Param("libId") String storageKey);
+
+    int saveViewerSetting(@Param("libId") String storageKey, @Param("setting") String setting,
+            @Param("stamp") AuditStamp stamp);
+
     Map<String, Object> selectWeekStart(@Param("libId") String storageKey);
 
     int saveWeekStart(@Param("libId") String storageKey, @Param("weekStart") String weekStart,

@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow, noarchive">
+  <meta name="referrer" content="no-referrer">
+  <title>여백 신청서 열람 · SMOA</title>
+  <link rel="icon" href="/assets/smoa.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/css/password-visibility.css">
+  <link rel="stylesheet" href="/assets/css/application-viewer.css">
+  <script type="module" src="/assets/js/application-viewer.js"></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="wrap">
+      <div class="brand"><img src="/assets/smoa.svg" width="28" height="28" alt="">SMOA</div>
+      <span class="access" data-icon="lock">읽기 전용</span>
+      <button id="logout" class="quiet" data-icon="logout" type="button" hidden>로그아웃</button>
+    </div>
+  </header>
+  <main>
+    <section id="gate" class="auth" aria-labelledby="gate-title">
+      <div class="paper">
+        <h1 id="gate-title">여백 신청서 열람</h1>
+        <p class="intro">인도자에게 안내된 열람 비밀번호를 입력해 주세요.</p>
+        <noscript>신청서를 보려면 자바스크립트를 켜 주세요.</noscript>
+        <p id="gate-message" role="status">접속 상태를 확인하고 있습니다.</p>
+        <form id="login" method="post" autocomplete="off" hidden>
+          <label for="password">열람 비밀번호</label>
+          <div class="password-input">
+            <input id="password" autocomplete="off" type="password" maxlength="128" required>
+            <button type="button" class="password-visibility" aria-controls="password" aria-label="열람 비밀번호 표시" aria-pressed="false"></button>
+          </div>
+          <p id="login-error" class="error" role="alert" hidden></p>
+          <button class="primary" type="submit">신청서 보기</button>
+        </form>
+        <button id="retry" class="secondary" type="button" hidden>다시 시도</button>
+      </div>
+    </section>
+
+    <section id="viewer" class="wrap" aria-labelledby="title" hidden>
+      <h1 id="title" tabindex="-1">여백 신청서 <span>전 구역</span></h1>
+      <form id="filters" method="post" role="search" aria-label="신청서 검색" autocomplete="off">
+        <label class="keyword">신청자 검색
+          <input type="search" id="keyword" placeholder="이름 또는 연락처 끝 4자리" maxlength="100" autocomplete="off">
+        </label>
+        <label>접수 시작일<input type="date" id="from" min="1900-01-01" max="9998-12-31"></label>
+        <label>접수 종료일<input type="date" id="to" min="1900-01-01" max="9998-12-31"></label>
+        <div class="actions">
+          <button class="primary" type="submit" data-icon="search">조회</button>
+          <button class="secondary" type="reset">초기화</button>
+        </div>
+      </form>
+      <div class="list-heading">
+        <h2>접수 목록 <span id="count" aria-live="polite"></span></h2>
+        <button id="refresh" type="button" class="quiet" data-icon="refresh">새로고침</button>
+      </div>
+      <div class="paper" id="results">
+        <div class="columns" aria-hidden="true">
+          <span>신청자</span><span>연락처 끝 4자리</span><span>배정 구역</span>
+          <span>추천인</span><span>선호 장소</span><span>접수 일시</span>
+        </div>
+        <p id="list-message" role="status" hidden></p>
+        <ul id="rows" aria-label="신청서 열람"></ul>
+      </div>
+      <nav id="pager" aria-label="목록 페이지" hidden>
+        <button id="previous" type="button" class="secondary" data-icon="chevron">이전</button>
+        <span id="page" aria-live="polite"></span>
+        <button id="next" type="button" class="secondary" data-icon="chevron">다음</button>
+      </nav>
+    </section>
+  </main>
+
+  <dialog id="detail" class="paper" aria-labelledby="detail-title">
+    <header>
+      <div><h2 id="detail-title">신청서 상세</h2><p id="submitted"></p></div>
+      <button id="close" class="quiet" data-icon="close" type="button" aria-label="닫기" autofocus>닫기</button>
+    </header>
+    <div id="answers" tabindex="0"></div>
+    <footer id="copy-area" hidden>
+      <p id="copy-message" role="status" hidden></p>
+      <textarea readonly id="copy-text" rows="4" aria-label="복사할 신청서 내용" hidden></textarea>
+      <button class="primary" type="button" id="copy" data-icon="copy">텍스트 복사</button>
+    </footer>
+  </dialog>
+</body>
+</html>

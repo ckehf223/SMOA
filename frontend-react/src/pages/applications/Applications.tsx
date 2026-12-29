@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { applicationText } from '../../../../frontend/assets/js/application-text.js';
 import { useTabSearch } from '../../hooks/useWorkspace';
 import { Page } from '../../components/layout/Page';
 import { PeriodPresets, column } from '../../components/report/Report';
@@ -18,6 +19,7 @@ import type { Row } from '../../types/common';
 import { ApplicationActions, ApplicationEntry } from './Management';
 import { QualificationReview } from './QualificationReview';
 import { Resubmission } from './Resubmission';
+import { ViewerSettings } from './ViewerSettings';
 import { ApplicationDialog, assignmentLabel, display, isUnapplied, submitted, type Changed } from './shared';
 
 const places = ['잠실', '건대', '군자', '천호'], assignments = [['all', '전체'], ['assigned', '배정됨'], ['unassigned', '검토·배정 대기'], ['cancelled', '신규 취소·원본 보관']] as const, uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
@@ -47,7 +49,7 @@ export default function Applications() {
       <PeriodPresets className="ya-period-buttons" daysFirst all from={draft.from} to={draft.to} options={calendar} onPick={(from, to) => submit({ from, to })} /></form>
     <div className="ya-status">{query.error && !query.fetching ? <LoadError error={query.error} retry={query.reload} previous={!!query.data} /> : query.fetching && <Notice>신청서를 조회하는 중입니다.</Notice>}</div>
     <section className="panel ya-list" aria-labelledby="yeobeak-list-title"><header className="ya-list-head table-view-heading-row"><div className="ya-list-heading"><h3 id="yeobeak-list-title" tabIndex={-1}>접수 목록</h3><span className="ya-result-count" role="status">{query.data && list.total.toLocaleString('ko-KR') + '건'}</span></div>
-      <div className="ya-list-actions">{canAdd && <Button onClick={() => setAdding(true)}>신청서 신규 등록</Button>}<PageSize value={list.size} onChange={list.setSize} /></div></header>
+      <div className="ya-list-actions">{me.admin && programId === 'yeobeakApplications' && <ViewerSettings />}{canAdd && <Button onClick={() => setAdding(true)}>신청서 신규 등록</Button>}<PageSize value={list.size} onChange={list.setSize} /></div></header>
       {filtered && <p className="ya-applied-filter">{[applied.from || applied.to ? `${applied.from || '처음'} ~ ${applied.to || '최근'}` : '', applied.search && '검색 결과', applied.assigned !== 'all' && assignments.find(([key]) => key === applied.assigned)?.[1], applied.place].filter(Boolean).join(' · ')}</p>}
       <div className="ya-results" aria-busy={query.fetching}>{query.data && (list.items.length ? <><DataTable<Row> id={programId + '.applications'} label="접수 목록" className="ya-table" mobileCards paging={false} rows={list.items} rowKey={row => row.applicationId} columns={[
         column('name', '신청자', row => <button type="button" className="ya-name" aria-label={`${display(row.name)} 신청서 보기 (${submitted(row.submittedAt)})`} onClick={() => setOpen({ row, mode: 'detail' })}>{display(row.name)}<span aria-hidden="true">›</span></button>, { className: 'mobile-record-primary', value: row => display(row.name) }),
@@ -63,7 +65,34 @@ export default function Applications() {
 function Detail({ row, mode, base, onClose, reloadList }: { row: Row; mode: Mode; base: string; onClose: () => void; reloadList: () => void }) {
   const query = useReport<Row>(base + '/items/' + encodeURIComponent(row.applicationId)), data = query.data, name = data?.name ?? row.name, at = data?.submittedAt ?? row.submittedAt;
   const changed: Changed = outcome => { reloadList(); if (!outcome?.resubmitted && outcome?.refreshDetail !== false) query.reload(); };
-  return <ApplicationDialog title={name ? display(name) + modeText[mode] : '신청서 상세'} subtitle={at ? submitted(at) : ''} onClose={onClose}>
+  const [copyStatus, setCopyStatus] = useState<'done' | 'manual' | null>(null);
+  const area = useRef<HTMLTextAreaElement>(null);
+  const canCopy = mode === 'detail' && !!data && !query.fetching && !query.error;
+  useEffect(() => {
+    if (copyStatus === 'manual') { area.current?.focus(); area.current?.select(); }
+    if (copyStatus !== 'done') return;
+    const timer = window.setTimeout(() => setCopyStatus(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [copyStatus]);
+  async function copy() {
+    if (!canCopy) return;
+    const text = applicationText(data, data.phone);
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopyStatus('done');
+    } catch {
+      if (area.current) { area.current.focus(); area.current.select(); }
+      else setCopyStatus('manual');
+    }
+  }
+  const headerAction = mode === 'detail' && <Button look="small" className="ya-copy-action" icon="copy" disabled={!canCopy} onClick={copy} title={data?.phone ? '전체 연락처를 포함해 복사합니다.' : undefined}>
+    <span aria-live="polite">{copyStatus === 'done' ? '복사 완료' : '텍스트 복사'}</span>
+  </Button>;
+  return <ApplicationDialog title={name ? display(name) + modeText[mode] : '신청서 상세'} subtitle={at ? submitted(at) : ''} onClose={onClose} headerAction={headerAction}>
+    {canCopy && copyStatus === 'manual' && <div className="ya-manual-copy">
+      <p role="status">자동 복사를 사용할 수 없습니다. 아래 내용을 직접 복사해 주세요.</p>
+      <textarea ref={area} readOnly spellCheck={false} rows={6} aria-label="신청서 텍스트" value={applicationText(data, data.phone)} />
+    </div>}
     {query.error && !query.fetching ? <LoadError error={query.error} retry={query.reload} previous={!!data} /> : !data && <Notice>신청서 상세를 불러오는 중입니다.</Notice>}
     {data && (mode === 'qualification' ? <QualificationReview base={base} application={data} onChanged={changed} /> : mode === 'resubmission' ? <Resubmission application={data} onChanged={changed} /> : <><ApplicationDetails row={data} /><ApplicationActions base={base} application={data} onChanged={changed} onDeleted={() => { onClose(); reloadList(); }} /></>)}</ApplicationDialog>;
 }

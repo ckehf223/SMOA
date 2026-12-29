@@ -10,6 +10,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationEventPublisher;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.authentication.ProviderManager;
+import org.springframework.security.authorization.AuthorizationDecision;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -23,6 +24,7 @@ import org.springframework.security.web.header.writers.ReferrerPolicyHeaderWrite
 import org.springframework.security.web.header.writers.StaticHeadersWriter;
 
 import com.smoa.access.AccessService;
+import com.smoa.intake.ApplicationViewerAccess;
 import com.smoa.account.AccountRepository;
 import com.smoa.config.SmoaProperties;
 import com.smoa.otp.OtpService;
@@ -110,6 +112,13 @@ public class SecurityConfig {
                 })
                 .authorizeHttpRequests(auth -> {
                     auth.requestMatchers(HttpMethod.GET, "/").permitAll();
+                    auth.requestMatchers(HttpMethod.GET, "/applications.html", "/api/application-viewer/session").permitAll();
+                    auth.requestMatchers(HttpMethod.POST, "/api/application-viewer/login", "/api/application-viewer/logout").permitAll();
+                    // 열람 세션은 SMOA Authentication을 발급하지 않는다. 실제 조회 직전에 공유 상태와 만료도 재검사한다.
+                    auth.requestMatchers(HttpMethod.POST, "/api/application-viewer/page", "/api/application-viewer/detail",
+                            "/api/application-viewer/copy")
+                            .access((ignored, context) -> new AuthorizationDecision(
+                                    ApplicationViewerAccess.hasSession(context.getRequest())));
                     auth.requestMatchers(HttpMethod.GET, "/api/auth/csrf", "/api/auth/otp-policy").permitAll();
                     auth.requestMatchers(HttpMethod.POST, LoginThrottleFilter.LOGIN_PATH, "/api/auth/logout").permitAll();
                     auth.requestMatchers(HttpMethod.GET, "/api/auth/me", "/api/auth/calendar").authenticated();

@@ -69,6 +69,23 @@ public class YeobeakApplicationService {
 
     public record Plans(List<String> selected, String other) { }
 
+    // 열람 전용 응답은 관리자용 Summary가 확장돼도 새 항목이 자동으로 노출되지 않게 분리한다.
+    public record ViewerItem(String applicationId, String submittedAt, String name, String gender,
+            String phoneLast4, String districtName, String location, String referral) {
+        @Override public String toString() { return "ViewerItem[redacted]"; }
+    }
+
+    public record ViewerPage(List<ViewerItem> items, long total, int page, int size) { }
+
+    public record ViewerDetail(@JsonUnwrapped ViewerItem item, String age, String directing, Plans plans,
+            String occupation, String field, String availability, String notes) {
+        @Override public String toString() { return "ViewerDetail[redacted]"; }
+    }
+
+    public record ViewerPhone(String phone) {
+        @Override public String toString() { return "ViewerPhone[redacted]"; }
+    }
+
     public record Detail(@JsonUnwrapped Summary summary, String originalBirthDate, String age, String residence, String directing, Plans plans,
             String occupation, String field, String availability, String referral, String notes,
             boolean consented, String consentVersion, String consentedAt, ApplicationSource source) { }
@@ -116,14 +133,64 @@ public class YeobeakApplicationService {
 
         OriginalAnswers answers = readAnswers(id, value(row, "applicationDetail"));
         var summary = summary(row, answers.name() == null ? value(row, "name") : answers.name(), true);
-        var plans = answers.plans();
-        var selected = plans == null || plans.selected() == null ? List.<String>of()
-                : plans.selected().stream().filter(Objects::nonNull).map(YeobeakApplicationService::masked).toList();
         return new Detail(summary, masked(answers.birthDate()), submittedAge(answers.birthDate(), summary.submittedAt()),
                 masked(answers.residence()), masked(answers.directing()),
-                new Plans(selected, plans == null ? null : masked(plans.other())), masked(answers.occupation()),
+                maskedPlans(answers.plans()), masked(answers.occupation()),
                 masked(answers.field()), masked(answers.availability()), masked(answers.referral()), masked(answers.notes()),
                 "Y".equals(value(row, "consentInd")), masked(value(row, "consentVersion")), value(row, "consentedAt"), answers.source() == null ? ApplicationSource.YEOBAEK : answers.source());
+    }
+
+    // 전용 세션을 확인한 열람 컨트롤러에서만 사용한다. 요청으로 구역이나 업무 상태를 지정하지 않는다.
+    @Transactional(readOnly = true)
+    ViewerPage viewerPage(Map<String, String> filters) {
+        if (filters == null || !Set.of("q", "from", "to", "page", "size").containsAll(filters.keySet())) {
+            throw invalidFilters();
+        }
+        Filter filter = parse(filters);
+        var districts = viewerDistricts();
+        long total = mapper.viewerCount(filter, districts, libraryId);
+        var items = filter.offset() < total ? mapper.viewerPage(filter, districts, libraryId).stream()
+                .map(row -> viewerItem(row, value(row, "name"), referral(row))).toList() : List.<ViewerItem>of();
+        return new ViewerPage(items, total, filter.page(), filter.size());
+    }
+
+    @Transactional(readOnly = true)
+    ViewerDetail viewerDetail(String applicationId) {
+        String id = canonicalId(applicationId);
+        var row = mapper.viewerDetail(id, viewerDistricts(), libraryId);
+        if (row == null || row.isEmpty()) throw notFound();
+
+        OriginalAnswers answers = readAnswers(id, value(row, "applicationDetail"));
+        var item = viewerItem(row, answers.name() == null ? value(row, "name") : answers.name(),
+                masked(answers.referral()));
+        return new ViewerDetail(item, submittedAge(answers.birthDate(), item.submittedAt()),
+                masked(answers.directing()), maskedPlans(answers.plans()), masked(answers.occupation()),
+                masked(answers.field()), masked(answers.availability()), masked(answers.notes()));
+    }
+
+    // 단건 복사 시점에 현재 열람 범위를 재확인한다. 목록과 상세에서는 연락처 봉투를 조회하지 않는다.
+    @Transactional(readOnly = true)
+    ViewerPhone viewerPhone(String applicationId) {
+        String id = canonicalId(applicationId);
+        String envelope = mapper.viewerPhone(id, viewerDistricts(), libraryId);
+        if (envelope == null || envelope.isBlank()) throw notFound();
+        return new ViewerPhone(phone(id, envelope));
+    }
+
+    private List<Map<String, String>> viewerDistricts() {
+        return new ScopeSpec(true, reference.activeDistricts()).districtPairs();
+    }
+
+    private static ViewerItem viewerItem(Map<String, Object> row, String name, String maskedReferral) {
+        return new ViewerItem(value(row, "applicationId"), value(row, "submittedAt"), masked(name),
+                masked(value(row, "gender")), phoneLast4(row), masked(value(row, "districtName")),
+                masked(value(row, "location")), maskedReferral);
+    }
+
+    private static Plans maskedPlans(Plans plans) {
+        var selected = plans == null || plans.selected() == null ? List.<String>of()
+                : plans.selected().stream().filter(Objects::nonNull).map(YeobeakApplicationService::masked).toList();
+        return new Plans(selected, plans == null ? null : masked(plans.other()));
     }
 
     private static String submittedAge(String answer, String submittedAt) {
@@ -161,19 +228,22 @@ public class YeobeakApplicationService {
     private Summary summary(Map<String, Object> row, String name, boolean includePhone) {
         String region = value(row, "regionCode");
         String district = value(row, "districtCode");
-        String last4 = value(row, "phoneLast4");
         return new Summary(value(row, "applicationId"), value(row, "submittedAt"), masked(name),
-                last4 != null && last4.matches("[0-9]{4}") ? last4 : null, value(row, "gender"), value(row, "birthDate"),
+                phoneLast4(row), value(row, "gender"), value(row, "birthDate"),
                 masked(value(row, "location")), masked(region), masked(district), masked(value(row, "districtName")),
                 region != null && district != null && value(row,"personId") != null && !Set.of("PENDING","CANCELLED").contains(Objects.toString(row.get("qualificationStatus"),"")),  value(row, "personId"),
-                List.of("1","true").contains(Objects.toString(row.get("findingCancelled"),"")), includePhone ? phone(row) : null, value(row,"qualificationStatus"), value(row,"qualificationDecision"),
+                List.of("1","true").contains(Objects.toString(row.get("findingCancelled"),"")), includePhone ? phone(value(row,"applicationId"), value(row,"phoneEnvelope")) : null, value(row,"qualificationStatus"), value(row,"qualificationDecision"),
                 List.of("1","true").contains(Objects.toString(row.get("manual"),"")),List.of("1","true").contains(Objects.toString(row.get("businessApplied"),"")));
     }
 
-    private String phone(Map<String,Object> row) {
-        String envelope=value(row,"phoneEnvelope");
+    private static String phoneLast4(Map<String, Object> row) {
+        String last4 = value(row, "phoneLast4");
+        return last4 != null && last4.matches("[0-9]{4}") ? last4 : null;
+    }
+
+    private String phone(String id, String envelope) {
         if (envelope==null || envelope.isBlank()) return null;
-        try { return vault.openText(envelope,YeobeakIntakeService.aad(value(row,"applicationId"),"PHONE_ENC")); }
+        try { return vault.openText(envelope,YeobeakIntakeService.aad(id,"PHONE_ENC")); }
         catch (ContactCryptoException ex) {
             throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,"APPLICATION_PHONE_UNAVAILABLE","신청서 연락처를 확인할 수 없습니다.");
         }

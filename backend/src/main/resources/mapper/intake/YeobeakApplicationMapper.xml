@@ -1,16 +1,21 @@
 <?xml version="1.0" encoding="UTF-8" ?>
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="com.smoa.intake.persistence.YeobeakApplicationMapper">
-    <sql id="summaryColumns">
-        A.APPLICATION_ID AS applicationId, CAST(COALESCE(RS.PERSON_ID,S.PERSON_ID,CASE WHEN JSON_VALUE(M.CONFIG_VALUE,'$.destination')='DAILY' AND R.CONFIG_CODE IS NULL THEN A.PERSON_ID END) AS CHAR) AS personId,
+    <sql id="receiptColumns">
+        A.APPLICATION_ID AS applicationId,
         DATE_FORMAT(A.APPLIED_DTTM, '%Y-%m-%dT%H:%i:%s.%fZ') AS submittedAt,
         COALESCE(S.PERSON_NAME,C.TARGET_NAME,JSON_VALUE(M.CONFIG_VALUE,'$.name')) AS name,
         COALESCE(S.PHONE_LAST4,JSON_VALUE(R.CONFIG_VALUE,'$.phoneLast4'),JSON_VALUE(M.CONFIG_VALUE,'$.phoneLast4')) AS phoneLast4,
-        (M.CONFIG_CODE IS NOT NULL) AS manual, (A.PERSON_ID IS NOT NULL OR COALESCE(JSON_VALUE(M.CONFIG_VALUE,'$.state'),'')='APPLIED') AS businessApplied,
         CASE A.SEX_CODE WHEN 'MM' THEN '남' WHEN 'FM' THEN '여' END AS gender,
+        A.PREFERRED_PLACE AS location, O.ORG_NAME_HAN AS districtName
+    </sql>
+    <sql id="summaryColumns">
+        <include refid="receiptColumns"/>,
+        CAST(COALESCE(RS.PERSON_ID,S.PERSON_ID,CASE WHEN JSON_VALUE(M.CONFIG_VALUE,'$.destination')='DAILY' AND R.CONFIG_CODE IS NULL THEN A.PERSON_ID END) AS CHAR) AS personId,
+        (M.CONFIG_CODE IS NOT NULL) AS manual, (A.PERSON_ID IS NOT NULL OR COALESCE(JSON_VALUE(M.CONFIG_VALUE,'$.state'),'')='APPLIED') AS businessApplied,
         DATE_FORMAT(STR_TO_DATE(NULLIF(A.BIRTH_DATE, ''), '%Y%m%d'), '%Y-%m-%d') AS birthDate,
-        A.PREFERRED_PLACE AS location, <include refid="region"/> AS regionCode, <include refid="district"/> AS districtCode,
-        O.ORG_NAME_HAN AS districtName, ((R.CONFIG_CODE IS NOT NULL AND S.SHEET_ID IS NULL AND WF.CONFIG_CODE IS NULL)
+        <include refid="region"/> AS regionCode, <include refid="district"/> AS districtCode,
+        ((R.CONFIG_CODE IS NOT NULL AND S.SHEET_ID IS NULL AND WF.CONFIG_CODE IS NULL)
           OR (JSON_VALUE(Q.CONFIG_VALUE,'$.status')='CANCELLED' AND WF.CONFIG_CODE IS NULL)) AS findingCancelled,
         CASE WHEN JSON_VALUE(HLD.CONFIG_VALUE,'$.state')='DELETED' THEN 'HOLD_DELETED'
              WHEN JSON_VALUE(M.CONFIG_VALUE,'$.destination')='CALLING' THEN 'CALLING_ONLY'
@@ -90,9 +95,13 @@
         <if test="f.assignment == 'cancelled'"> AND WF.CONFIG_CODE IS NULL AND ((R.CONFIG_CODE IS NOT NULL AND S.SHEET_ID IS NULL) OR JSON_VALUE(Q.CONFIG_VALUE,'$.status')='CANCELLED') </if>
     </sql>
 
+    <sql id="referralColumns">
+        NULLIF(S.REFERRAL_CODE,'') AS referral,
+        CASE WHEN NULLIF(S.REFERRAL_CODE,'') IS NULL THEN COALESCE(PAYLOAD.APPLICATION_DETAIL_ENC,JSON_VALUE(M.CONFIG_VALUE,'$.applicationDetail')) ELSE NULL END AS applicationDetail
+    </sql>
+
     <select id="page" resultType="map">
-        SELECT <include refid="summaryColumns"/>, NULLIF(S.REFERRAL_CODE,'') AS referral,
-               CASE WHEN NULLIF(S.REFERRAL_CODE,'') IS NULL THEN COALESCE(PAYLOAD.APPLICATION_DETAIL_ENC,JSON_VALUE(M.CONFIG_VALUE,'$.applicationDetail')) ELSE NULL END AS applicationDetail
+        SELECT <include refid="summaryColumns"/>, <include refid="referralColumns"/>
         <include refid="fromApplications"/>
         <include refid="payloadTables"/>
         <include refid="districtNames"/>
@@ -117,5 +126,62 @@
         <include refid="districtNames"/>
         WHERE A.APPLICATION_ID = #{id}
         <include refid="scope"/>
+    </select>
+
+    <!-- 전용 열람은 동의가 확인된 접수 건만 허용한다. 재상신한 원본은 현재 회차가 있어야 한다. -->
+    <sql id="viewerScope">
+        <bind name="unassigned" value="true"/>
+        <include refid="scope"/>
+        AND A.CONSENT_IND='Y' AND (A.CONSENT_ID IS NULL OR C.CONSENT_IND='Y')
+        AND ((M.CONFIG_CODE IS NULL AND A.PERSON_ID IS NOT NULL) OR JSON_VALUE(M.CONFIG_VALUE,'$.state')='APPLIED')
+        AND COALESCE(JSON_VALUE(HLD.CONFIG_VALUE,'$.state'),'') != 'DELETED'
+        AND ((WF.CONFIG_CODE IS NOT NULL AND RS.SHEET_ID IS NOT NULL)
+          OR (WF.CONFIG_CODE IS NULL AND (R.CONFIG_CODE IS NULL OR S.SHEET_ID IS NOT NULL)
+            AND COALESCE(JSON_VALUE(Q.CONFIG_VALUE,'$.status'),'') != 'CANCELLED'))
+    </sql>
+
+    <sql id="viewerFilters">
+        WHERE 1 = 1
+        <include refid="viewerScope"/>
+        <if test="f.qLike != null">
+            AND (COALESCE(S.PERSON_NAME,C.TARGET_NAME,JSON_VALUE(M.CONFIG_VALUE,'$.name')) LIKE #{f.qLike} ESCAPE '!'
+            <if test="f.phoneLast4 != null"> OR COALESCE(S.PHONE_LAST4,JSON_VALUE(R.CONFIG_VALUE,'$.phoneLast4'),JSON_VALUE(M.CONFIG_VALUE,'$.phoneLast4')) = #{f.phoneLast4} </if>)
+        </if>
+        <if test="f.from != null"> AND A.APPLIED_DTTM &gt;= #{f.from} </if>
+        <if test="f.until != null"> AND A.APPLIED_DTTM &lt; #{f.until} </if>
+    </sql>
+
+    <select id="viewerCount" resultType="long">
+        SELECT COUNT(*)
+        <include refid="fromApplications"/>
+        <include refid="viewerFilters"/>
+    </select>
+
+    <select id="viewerPage" resultType="map">
+        SELECT <include refid="receiptColumns"/>, <include refid="referralColumns"/>
+        <include refid="fromApplications"/>
+        <include refid="payloadTables"/>
+        <include refid="districtNames"/>
+        <include refid="viewerFilters"/>
+        ORDER BY A.APPLIED_DTTM DESC, A.APPLICATION_ID DESC
+        LIMIT #{f.size} OFFSET #{f.offset}
+    </select>
+
+    <select id="viewerDetail" resultType="map">
+        SELECT <include refid="receiptColumns"/>,
+               COALESCE(PAYLOAD.APPLICATION_DETAIL_ENC,JSON_VALUE(M.CONFIG_VALUE,'$.applicationDetail')) AS applicationDetail
+        <include refid="fromApplications"/>
+        <include refid="payloadTables"/>
+        <include refid="districtNames"/>
+        WHERE A.APPLICATION_ID = #{id}
+        <include refid="viewerScope"/>
+    </select>
+
+    <select id="viewerPhone" resultType="string">
+        SELECT COALESCE(PAYLOAD.PHONE_ENC,JSON_VALUE(M.CONFIG_VALUE,'$.phoneEnvelope'))
+        <include refid="fromApplications"/>
+        <include refid="payloadTables"/>
+        WHERE A.APPLICATION_ID = #{id}
+        <include refid="viewerScope"/>
     </select>
 </mapper>

@@ -21,7 +21,7 @@ export function assignmentLabel(row: Row): ReactNode {
   if (row.findingCancelled) return warn(`원본 보관 · ${district}`);
   return row.assigned ? district : warn('검토·배정 대기');
 }
-export function ApplicationDialog({ title, subtitle, className = '', onClose, locked, children }: { title: string; subtitle?: string; className?: string; onClose: () => void; locked?: boolean; children: ReactNode }) {
+export function ApplicationDialog({ title, subtitle, className = '', onClose, locked, headerAction, children }: { title: string; subtitle?: string; className?: string; onClose: () => void; locked?: boolean; headerAction?: ReactNode; children: ReactNode }) {
   const id = useId();
-  return <Dialog className={`panel ya-dialog ${className}`.trim()} labelledBy={id} onClose={onClose} locked={locked}><header className="ya-dialog-head"><div><h3 id={id}>{title}</h3>{subtitle !== undefined && <p>{subtitle}</p>}</div><Button onClick={onClose} disabled={locked}>닫기</Button></header><div className="ya-dialog-content">{children}</div></Dialog>;
+  return <Dialog className={`panel ya-dialog ${className}`.trim()} labelledBy={id} onClose={onClose} locked={locked}><header className="ya-dialog-head"><div><h3 id={id}>{title}</h3>{subtitle !== undefined && <p>{subtitle}</p>}</div>{headerAction}<Button onClick={onClose} disabled={locked}>닫기</Button></header><div className="ya-dialog-content">{children}</div></Dialog>;
 }

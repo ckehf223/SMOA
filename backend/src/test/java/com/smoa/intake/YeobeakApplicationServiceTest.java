@@ -123,6 +123,118 @@ class YeobeakApplicationServiceTest {
     }
 
     @Test
+    void viewerUsesAllActiveDistrictPairsAndReturnsOnlyMaskedApplicationFields() throws Exception {
+        when(reference.activeDistricts()).thenReturn(Set.of(ALLOWED, OTHER));
+        var districts = List.of(DISTRICTS.getFirst(), Map.of("regionCode", "R2", "districtCode", "D1"));
+        var data = row();
+        data.put("phoneEnvelope", "must-not-be-decrypted");
+        data.put("qualificationDecision", "private-qualification");
+        data.put("name", "가상 신청자 010-0000-1234");
+        data.put("applicationDetail", vault.sealText(json.writeValueAsString(Map.of(
+                "birthDate", "90. 1. 2", "residence", "private-residence", "directing", "일정 조율 010-0000-1234",
+                "plans", Map.of("selected", List.of("학업", "010-0000-1234"), "other", "01000001234"),
+                "occupation", "학생", "field", "가상 학업", "availability", "화요일 오후",
+                "referral", "가상 추천인 010-0000-1234", "notes", "010-0000-1234", "phone", "01000001234")),
+                YeobeakIntakeService.aad(ID, "APPLICATION_DETAIL_ENC")));
+        when(mapper.viewerCount(any(), eq(districts), eq("SYSTEM"))).thenReturn(1L);
+        when(mapper.viewerPage(any(), eq(districts), eq("SYSTEM"))).thenReturn(List.of(data));
+        when(mapper.viewerDetail(ID, districts, "SYSTEM")).thenReturn(data);
+
+        var page = service.viewerPage(Map.of("q", "1234", "size", "25"));
+        var detail = service.viewerDetail(ID);
+        var item = json.valueToTree(page).path("items").get(0);
+        var body = json.valueToTree(detail);
+        var keys = Set.of("applicationId", "submittedAt", "name", "gender", "phoneLast4", "districtName", "location", "referral");
+        assertThat(item.size()).isEqualTo(keys.size());
+        assertThat(body.size()).isEqualTo(keys.size() + 7);
+        for (String key : keys) {
+            assertThat(item.has(key)).as(key).isTrue();
+            assertThat(body.path(key)).as(key).isEqualTo(item.path(key));
+        }
+        for (String key : List.of("age", "directing", "plans", "occupation", "field", "availability", "notes")) {
+            assertThat(body.has(key)).as(key).isTrue();
+        }
+        assertThat(body.path("age").asText()).isEqualTo("37세");
+        assertThat(body.path("phoneLast4").asText()).isEqualTo("1234");
+        assertThat(body.path("referral").asText()).isEqualTo("가상 추천인 ***-****-1234");
+        assertThat(body.path("plans").path("other").asText()).isEqualTo("*******1234");
+        assertThat(body.toString()).doesNotContain("90. 1. 2", "private-", "010-", "01000001234", "Envelope", "applicationDetail");
+        assertThat(page + " " + detail).doesNotContain("가상", "일정 조율", "1234");
+    }
+
+    @Test
+    void viewerRejectsStaffFiltersAndInvalidIdsAndDoesNotRecoverMissingRecordsFromAdminQueries() {
+        for (var filters : List.of(Map.of("assignment", "cancelled"), Map.of("districtCode", "D1"),
+                Map.of("size", "101"), Map.of("from", "2026-11-30", "to", "2026-11-29"))) {
+            assertThatThrownBy(() -> service.viewerPage(filters)).isInstanceOfSatisfying(ApiException.class,
+                    error -> assertThat(error.status().value()).isEqualTo(400));
+        }
+        assertThatThrownBy(() -> service.viewerDetail("bad-id")).isInstanceOfSatisfying(ApiException.class,
+                error -> assertThat(error.status().value()).isEqualTo(404));
+        verifyNoInteractions(reference, mapper);
+        when(reference.activeDistricts()).thenReturn(Set.of());
+        assertThatThrownBy(() -> service.viewerDetail(ID)).isInstanceOfSatisfying(ApiException.class,
+                error -> assertThat(error.status().value()).isEqualTo(404));
+        verify(mapper).viewerDetail(ID, List.of(), "SYSTEM");
+        org.mockito.Mockito.verifyNoMoreInteractions(mapper);
+    }
+
+    @Test
+    void viewerOnlyOpensPhoneForTheRequestedReceiptAndDoesNotLogOrLeakDecryptionErrors() {
+        when(reference.activeDistricts()).thenReturn(Set.of(ALLOWED));
+        String phone = "01000001234";
+        String envelope = vault.sealText(phone, YeobeakIntakeService.aad(ID, "PHONE_ENC"));
+        when(mapper.viewerPhone(ID, DISTRICTS, "SYSTEM")).thenReturn(envelope).thenReturn(null);
+        var result = service.viewerPhone(ID);
+        assertThat(result.phone()).isEqualTo(phone);
+        assertThat(result.toString()).doesNotContain(phone);
+        assertThatThrownBy(() -> service.viewerPhone(ID)).isInstanceOfSatisfying(ApiException.class,
+                error -> assertThat(error.status().value()).isEqualTo(404));
+        String otherId = "b2034e08-888d-40f4-b645-ab2df08add27";
+        when(mapper.viewerPhone(otherId, DISTRICTS, "SYSTEM")).thenReturn(envelope);
+        assertThatThrownBy(() -> service.viewerPhone(otherId)).isInstanceOfSatisfying(ApiException.class, error -> {
+            assertThat(error.code()).isEqualTo("APPLICATION_PHONE_UNAVAILABLE");
+            assertThat(error.getMessage()).doesNotContain(phone, envelope);
+            assertThat(error.getCause()).isNull();
+        });
+    }
+
+    @Test
+    void viewerReadsHaveTheSameCurrentReceiptScopeAndOnlySingleCopySelectsThePhoneEnvelope() throws Exception {
+        var config = new Configuration();
+        String resource = "mapper/intake/YeobeakApplicationMapper.xml";
+        try (var input = getClass().getClassLoader().getResourceAsStream(resource)) {
+            new XMLMapperBuilder(input, config, resource, config.getSqlFragments()).parse();
+        }
+        var filter = new YeobeakApplicationService.Filter("%1234%", "1234", null, null, "all", null, 1, 25, 0);
+        Map<String, Object> params = Map.of("f", filter, "id", ID, "districts", DISTRICTS, "libraryId", "fixture");
+        for (String statement : List.of("viewerPage", "viewerCount", "viewerDetail", "viewerPhone")) {
+            String sql = bound(config, statement, params);
+            assertThat(sql).contains("DELETED.CONFIG_CODE=CONCAT('YAD1_',A.APPLICATION_ID)",
+                    "A.CONSENT_IND='Y'", "C.CONSENT_IND='Y'", "JSON_VALUE(M.CONFIG_VALUE,'$.state')='APPLIED'",
+                    "COALESCE(JSON_VALUE(HLD.CONFIG_VALUE,'$.state'),'') != 'DELETED'",
+                    "WF.CONFIG_CODE IS NOT NULL AND RS.SHEET_ID IS NOT NULL",
+                    "R.CONFIG_CODE IS NULL OR S.SHEET_ID IS NOT NULL", "!= 'CANCELLED'",
+                    "JSON_VALUE(M.CONFIG_VALUE,'$.regionCode')) IS NULL", "JSON_VALUE(M.CONFIG_VALUE,'$.districtCode')) IS NULL",
+                    "JSON_VALUE(M.CONFIG_VALUE,'$.regionCode')) = ?", "JSON_VALUE(M.CONFIG_VALUE,'$.districtCode')) = ?")
+                    .doesNotContain(" AS birthDate", " AS personId", "qualificationDecision");
+            if (statement.equals("viewerPhone")) {
+                assertThat(sql).contains("WHERE A.APPLICATION_ID = ?", "PAYLOAD.PHONE_ENC", "$.phoneEnvelope")
+                        .doesNotContain("APPLICATION_DETAIL_ENC", " AS name", " AS phoneLast4");
+                continue;
+            }
+            assertThat(sql).doesNotContain("PHONE_ENC", "phoneEnvelope");
+            if (statement.equals("viewerDetail")) {
+                assertThat(sql).contains("WHERE A.APPLICATION_ID = ?", "PAYLOAD.APPLICATION_DETAIL_ENC");
+            } else {
+                assertThat(sql).contains("JSON_VALUE(M.CONFIG_VALUE,'$.phoneLast4')) = ?", "LIKE ? ESCAPE '!'")
+                        .doesNotContain("CONVERT(A.APPLICATION_ID USING utf8mb4)");
+            }
+            if (statement.equals("viewerCount")) assertThat(sql).doesNotContain("APPLICATION_DETAIL_ENC");
+        }
+    }
+
+    @Test
     void listReferralUsesStoredCodeAndArchivedAnswersWithoutLeakingContactOrPrivateToString() throws Exception {
         when(reference.activeDistricts()).thenReturn(Set.of());
         var stored = row();
