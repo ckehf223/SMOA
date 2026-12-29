@@ -57,7 +57,7 @@ function closeDetail() {
   $('copy-area').hidden = $('copy-text').hidden = true;
   $('copy-text').value = '';
   $('copy').disabled = false;
-  message($('copy-message'), '복사할 때는 전체 연락처가 포함됩니다.');
+  message($('copy-message'));
 }
 
 function clearViewer() {

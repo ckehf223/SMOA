@@ -160,6 +160,7 @@ async function check(browser, width) {
   await page.locator('#rows .entry').click();
   await page.locator('#copy').waitFor();
   assert.equal(copies, 0);
+  assert.ok(await page.locator('#copy-message').isHidden());
   assert.ok((await page.locator('#answers').innerText()).includes(phone));
   assert.ok(!(await page.locator('#answers').innerText()).includes('끝 4자리'));
   assert.ok(!(await page.locator('#rows').innerText()).includes(phone));
@@ -171,8 +172,10 @@ async function check(browser, width) {
   assert.ok(!(await page.locator('body').textContent()).includes(phone));
   await page.locator('#rows .entry').click();
   await page.locator('#copy').waitFor();
+  assert.ok(await page.locator('#copy-message').isHidden());
   await page.locator('#copy').click();
   await page.waitForFunction(() => window.copied);
+  await page.locator('#copy-message').filter({ hasText: '신청서 내용을 복사했습니다.' }).waitFor();
   const copied = await page.evaluate(() => window.copied);
   assert.ok([phone, item.name, item.location, '가상 계획', '가상 비고'].every(s => copied.includes(s)));
   assert.ok(!copied.includes(item.applicationId));
