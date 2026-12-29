@@ -1,4 +1,5 @@
 import { icon } from './icons.js';
+import { installDatePickers } from './date-picker.js';
 import { applicationText } from './application-text.js';
 import { mountPasswordVisibility } from './password-visibility.js';
 
@@ -6,6 +7,7 @@ const $ = id => document.getElementById(id);
 const login = $('login'), submit = login.querySelector('[type=submit]');
 const hidePassword = mountPasswordVisibility(login);
 const modal = $('detail'), filters = $('filters');
+installDatePickers();
 for (const el of document.querySelectorAll('[data-icon]')) el.prepend(icon(el.dataset.icon));
 
 // 일반 계정의 인증 정보나 전역 로그인 이동을 사용하지 않는다.
@@ -61,8 +63,8 @@ function clearViewer() {
   $('viewer').hidden = $('logout').hidden = $('pager').hidden = true;
   $('rows').replaceChildren();
   $('page').textContent = $('count').textContent = '';
-  $('keyword').value = $('from').value = $('to').value = '';
-  $('to').setCustomValidity('');
+  $('from').disabled = $('to').disabled = true;
+  filters.reset();
   login.reset();
   submit.disabled = false;
   $('gate').hidden = false;
@@ -102,6 +104,7 @@ async function start() {
 }
 
 function openViewer() {
+  $('from').disabled = $('to').disabled = false;
   $('gate').hidden = true;
   $('viewer').hidden = $('logout').hidden = false;
   $('title').focus();
@@ -249,21 +252,24 @@ function search() {
     $('keyword').value = q;
   }
   current = 1;
-  applied = { q, from: $('from').value, to: $('to').value };
+  applied = { q, referral: $('referral').value.trim(), from: $('from').value, to: $('to').value };
   page(1);
 }
+function updateRange() {
+  $('from').max = $('to').value || '9998-12-31';
+  $('to').min = $('from').value || '1900-01-01';
+}
+$('from').addEventListener('input', updateRange);
+$('to').addEventListener('input', updateRange);
 filters.addEventListener('submit', event => {
   event.preventDefault();
-  if ($('to').value && $('from').value > $('to').value) {
-    $('to').setCustomValidity('접수 종료일은 시작일과 같거나 더 늦어야 합니다.');
-    return $('to').reportValidity();
-  }
   search();
 });
-filters.addEventListener('input', () => $('to').setCustomValidity(''));
-filters.addEventListener('reset', () => {
-  $('to').setCustomValidity('');
-  queueMicrotask(search);
+filters.addEventListener('reset', event => {
+  event.preventDefault();
+  $('keyword').value = $('referral').value = $('from').value = $('to').value = '';
+  updateRange();
+  if (!$('viewer').hidden) search();
 });
 $('previous').addEventListener('click', () => page(current - 1, true));
 $('next').addEventListener('click', () => page(current + 1, true));
@@ -292,7 +298,7 @@ async function showDetail(applicationId) {
     $('submitted').textContent = timestamp(row.submittedAt) + ' 접수';
     $('answers').replaceChildren();
     group('신청자 정보', [
-      ['성별 · 한국나이', [row.gender, row.age].filter(Boolean).join(' · ')], ['연락처 끝 4자리', digits(row)],
+      ['성별 · 한국나이', [row.gender, row.age].filter(Boolean).join(' · ')], ['연락처', row.phone],
       ['배정 구역', row.districtName], ['추천인', row.referral], ['공부·종사 분야', row.field], ['직종', row.occupation],
     ]);
     group('신청 내용', [

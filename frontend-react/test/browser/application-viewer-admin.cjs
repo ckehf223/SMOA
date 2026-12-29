@@ -103,7 +103,7 @@ async function run(browser, width, admin, telegramVisible = true) {
     await general.waitFor();
     await click(sharing);
     await panel.getByText('공유 꺼짐').waitFor();
-    await panel.getByText(/텍스트 복사 시 전체 연락처/).waitFor();
+    await panel.getByText(/상세 조회와 텍스트 복사 시 전체 연락처/).waitFor();
     assert.equal(await page.locator('dialog[open]').count(), 0);
     await checkWidth();
     assert.equal(await panel.getByRole('link', { name: address }).getAttribute('href'), address);

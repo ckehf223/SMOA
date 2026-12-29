@@ -69,6 +69,9 @@ class ApplicationViewerApiTest extends ApiTestBase {
             stored.set(inv.getArgument(1)); return 1;
         });
         when(data.viewerPage(anyMap())).thenReturn(new YeobeakApplicationService.ViewerPage(List.of(), 0, 1, 25));
+        var item = new YeobeakApplicationService.ViewerItem(ID, START.toString(), "가상 신청인", null, "9999", null, null, "추천인");
+        when(data.viewerDetail(ID)).thenReturn(new YeobeakApplicationService.ViewerDetail(item, null, null, null,
+                null, null, null, null, "01000009999"));
         when(data.viewerPhone(ID)).thenReturn(new YeobeakApplicationService.ViewerPhone("01000009999"));
     }
 
@@ -97,6 +100,9 @@ class ApplicationViewerApiTest extends ApiTestBase {
                 .andExpect(content().contentTypeCompatibleWith("text/html"))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("/assets/js/application-viewer.js")))
                 .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")));
+        for (String asset : List.of("js/date-picker.js", "js/ui.js", "css/date-picker.css")) {
+            viewer.get("/assets/" + asset).andExpect(status().isOk());
+        }
         viewer.perform(MockMvcRequestBuilders.head("/applications")).andExpect(status().isOk());
         for (String url : List.of("/applications.html", "/applications.html?old=1", "/applications/")) {
             viewer.get(url).andExpect(status().isPermanentRedirect()).andExpect(redirectedUrl("/applications"));
@@ -145,9 +151,12 @@ class ApplicationViewerApiTest extends ApiTestBase {
         viewer.get(ADMIN).andExpect(status().isUnauthorized());
         viewer.post(BASE + "export", ITEM).andExpect(status().isUnauthorized());
         viewer.get(BASE + "copy").andExpect(status().isUnauthorized());
+        viewer.postWithoutCsrf(BASE + "detail", ITEM).andExpect(status().isForbidden());
         viewer.postWithoutCsrf(BASE + "copy", ITEM).andExpect(status().isForbidden());
         viewer.post(BASE + "page", Map.of()).andExpect(status().isOk()).andExpect(jsonPath("$.total").value(0));
-        viewer.post(BASE + "detail", ITEM).andExpect(status().isOk());
+        viewer.post(BASE + "detail", ITEM).andExpect(status().isOk())
+                .andExpect(jsonPath("$.phone").value("01000009999"))
+                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")));
         verify(data, never()).viewerPhone(any());
         viewer.post(BASE + "copy", ITEM).andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
@@ -164,6 +173,7 @@ class ApplicationViewerApiTest extends ApiTestBase {
         var one = enter(client());
         var two = enter(client());
         admin.put(ADMIN, Map.of("enabled", true, "password", UUID.randomUUID().toString())).andExpect(status().isOk());
+        one.post(BASE + "detail", ITEM).andExpect(status().isUnauthorized());
         one.post(BASE + "copy", ITEM).andExpect(status().isUnauthorized());
         two.get(BASE + "session").andExpect(jsonPath("$.active").value(false));
         two.post(BASE + "login", Map.of("password", SECRET)).andExpect(status().isUnauthorized());
@@ -201,6 +211,9 @@ class ApplicationViewerApiTest extends ApiTestBase {
         }
         viewer.post(BASE + "login", Map.of("password", SECRET)).andExpect(status().isTooManyRequests());
         var other = enter(client());
+        for (int i = 0; i < 30; ++i) other.post(BASE + "detail", ITEM).andExpect(status().isOk());
+        other.post(BASE + "detail", ITEM).andExpect(status().isTooManyRequests());
+        verify(data, times(30)).viewerDetail(ID);
         for (int i = 0; i < 30; ++i) other.post(BASE + "copy", ITEM).andExpect(status().isOk());
         other.post(BASE + "copy", ITEM).andExpect(status().isTooManyRequests());
         other.post(BASE + "page", Map.of()).andExpect(status().isOk());

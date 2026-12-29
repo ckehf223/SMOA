@@ -74,7 +74,7 @@ export function ViewerSettings() {
           <div className="ya-viewer-status"><h3>여백 신청서 공유</h3><Badge kind={enabled ? 'ok' : ''}>{enabled ? '공유 중' : '공유 꺼짐'}</Badge></div>
           <p>비밀번호를 아는 사람은 배정 대기 건을 포함해 모든 구역의 신청서를 볼 수 있습니다. 수정과 일괄 내보내기는 할 수 없습니다.</p>
         </div>
-        <Notice kind="warn">목록과 상세에는 연락처 끝 4자리만 표시합니다. <strong>텍스트 복사 시 전체 연락처가 포함됩니다.</strong> 주소와 비밀번호가 외부로 전달되면 다른 사람도 복사할 수 있습니다.</Notice>
+        <Notice kind="warn">목록에는 연락처 끝 4자리만 표시합니다. <strong>신청서 상세 조회와 텍스트 복사 시 전체 연락처가 포함됩니다.</strong> 주소와 비밀번호를 아는 사람은 누구나 연락처를 확인하고 복사할 수 있습니다.</Notice>
         <div className="ya-viewer-address">
           <a href={address} target="_blank" rel="noopener noreferrer" title="새 창에서 열람 화면 열기">{address}</a>
           <Button icon="copy" onClick={copyAddress}>주소 복사</Button>

@@ -8,10 +8,11 @@
   <title>여백 신청서 열람 · SMOA</title>
   <link rel="icon" href="/assets/smoa.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/css/password-visibility.css">
+  <link rel="stylesheet" href="/assets/css/date-picker.css">
   <link rel="stylesheet" href="/assets/css/application-viewer.css">
   <script type="module" src="/assets/js/application-viewer.js"></script>
 </head>
-<body>
+<body class="shell-body">
   <header class="masthead">
     <div class="wrap">
       <div class="brand"><img src="/assets/smoa.svg" width="28" height="28" alt="">SMOA</div>
@@ -40,13 +41,20 @@
     </section>
 
     <section id="viewer" class="wrap" aria-labelledby="title" hidden>
-      <h1 id="title" tabindex="-1">여백 신청서 <span>전 구역</span></h1>
+      <h1 id="title" tabindex="-1">여백 신청서</h1>
       <form id="filters" method="post" role="search" aria-label="신청서 검색" autocomplete="off">
-        <label class="keyword">신청자 검색
-          <input type="search" id="keyword" placeholder="이름 또는 연락처 끝 4자리" maxlength="100" autocomplete="off">
+        <label>신청자 검색
+          <input type="search" id="keyword" placeholder="이름 / 끝 4자리" maxlength="100" autocomplete="off">
         </label>
-        <label>접수 시작일<input type="date" id="from" min="1900-01-01" max="9998-12-31"></label>
-        <label>접수 종료일<input type="date" id="to" min="1900-01-01" max="9998-12-31"></label>
+        <label>추천인 검색
+          <input type="search" id="referral" placeholder="추천인 이름" maxlength="100" autocomplete="off">
+        </label>
+        <div class="date-field"><span id="from-label">접수 시작일</span>
+          <input type="date" id="from" aria-labelledby="from-label" min="1900-01-01" max="9998-12-31">
+        </div>
+        <div class="date-field"><span id="to-label">접수 종료일</span>
+          <input type="date" id="to" aria-labelledby="to-label" min="1900-01-01" max="9998-12-31">
+        </div>
         <div class="actions">
           <button class="primary" type="submit" data-icon="search">조회</button>
           <button class="secondary" type="reset">초기화</button>

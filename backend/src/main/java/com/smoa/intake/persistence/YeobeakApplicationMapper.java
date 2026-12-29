@@ -5,6 +5,7 @@ import java.util.Map;
 
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
+import org.apache.ibatis.cursor.Cursor;
 
 import com.smoa.intake.YeobeakApplicationService.Filter;
 
@@ -20,6 +21,9 @@ public interface YeobeakApplicationMapper {
             @Param("districts") List<Map<String, String>> districts, @Param("libraryId") String libraryId);
 
     List<Map<String, Object>> viewerPage(@Param("f") Filter filter,
+            @Param("districts") List<Map<String, String>> districts, @Param("libraryId") String libraryId);
+
+    Cursor<Map<String, Object>> viewerReferralCandidates(@Param("f") Filter filter, @Param("referralLike") String referralLike,
             @Param("districts") List<Map<String, String>> districts, @Param("libraryId") String libraryId);
 
     long viewerCount(@Param("f") Filter filter,

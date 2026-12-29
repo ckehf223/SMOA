@@ -48,7 +48,7 @@ public class ApplicationViewerAccess {
     private final ContactVault vault;
     private final Clock clock;
     private final LoginAttemptLimiter attempts;
-    private final LoginAttemptLimiter copies;
+    private final LoginAttemptLimiter contactReads;
     private final Semaphore verifying = new Semaphore(4);
 
     @Autowired
@@ -67,7 +67,7 @@ public class ApplicationViewerAccess {
         var policy = props.security();
         this.attempts = new LoginAttemptLimiter(policy.loginMaxFailures(), policy.loginWindow(),
                 policy.loginLockout(), policy.loginTrackerMaxEntries(), clock);
-        this.copies = new LoginAttemptLimiter(30, Duration.ofMinutes(10), Duration.ofMinutes(10),
+        this.contactReads = new LoginAttemptLimiter(30, Duration.ofMinutes(10), Duration.ofMinutes(10),
                 policy.loginTrackerMaxEntries(), clock);
     }
 
@@ -166,21 +166,24 @@ public class ApplicationViewerAccess {
         }
     }
 
-    void requireRead(HttpServletRequest request, boolean copying) {
+    enum Read { LIST, DETAIL, COPY }
+
+    void requireRead(HttpServletRequest request, Read operation) {
         Ticket ticket = check(request, current(), true);
         if (ticket == null) {
             throw new ApiException(HttpStatus.UNAUTHORIZED, "VIEWER_EXPIRED", "열람 시간이 만료되었거나 공유 설정이 변경되었습니다.");
         }
-        if (copying) {
-            // 단건 전체 연락처 요청은 성공·실패에 관계없이 세션과 IP별 횟수를 함께 제한한다.
-            synchronized (copies) {
-                String ip = request.getRemoteAddr();
+        if (operation != Read.LIST) {
+            // 상세를 보고 다시 복사해도 복사 한도가 두 번 차감되지 않도록 동작별로 제한한다.
+            synchronized (contactReads) {
+                String ip = operation.name() + "|" + request.getRemoteAddr();
                 String viewer = ticket.viewer().toString();
-                if (copies.isLocked(ip, viewer)) {
-                    throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "VIEWER_COPY_LIMIT",
-                            "복사 요청이 많습니다. 잠시 후 다시 시도해 주세요.");
+                if (contactReads.isLocked(ip, viewer)) {
+                    throw new ApiException(HttpStatus.TOO_MANY_REQUESTS,
+                            operation == Read.COPY ? "VIEWER_COPY_LIMIT" : "VIEWER_DETAIL_LIMIT",
+                            "연락처 요청이 많습니다. 잠시 후 다시 시도해 주세요.");
                 }
-                copies.recordFailure(ip, viewer);
+                contactReads.recordFailure(ip, viewer);
             }
         }
     }

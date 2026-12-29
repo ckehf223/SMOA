@@ -1,12 +1,15 @@
 package com.smoa.intake;
 
+import java.io.IOException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -78,7 +81,7 @@ public class YeobeakApplicationService {
     public record ViewerPage(List<ViewerItem> items, long total, int page, int size) { }
 
     public record ViewerDetail(@JsonUnwrapped ViewerItem item, String age, String directing, Plans plans,
-            String occupation, String field, String availability, String notes) {
+            String occupation, String field, String availability, String notes, String phone) {
         @Override public String toString() { return "ViewerDetail[redacted]"; }
     }
 
@@ -142,16 +145,39 @@ public class YeobeakApplicationService {
 
     // 전용 세션을 확인한 열람 컨트롤러에서만 사용한다. 요청으로 구역이나 업무 상태를 지정하지 않는다.
     @Transactional(readOnly = true)
-    ViewerPage viewerPage(Map<String, String> filters) {
-        if (filters == null || !Set.of("q", "from", "to", "page", "size").containsAll(filters.keySet())) {
+    public ViewerPage viewerPage(Map<String, String> filters) {
+        if (filters == null || !Set.of("q", "referral", "from", "to", "page", "size").containsAll(filters.keySet())) {
             throw invalidFilters();
         }
         Filter filter = parse(filters);
+        String referral = text(filters.get("referral"), 100);
         var districts = viewerDistricts();
+        if (referral != null) return viewerByReferral(filter, districts, referral);
         long total = mapper.viewerCount(filter, districts, libraryId);
         var items = filter.offset() < total ? mapper.viewerPage(filter, districts, libraryId).stream()
                 .map(row -> viewerItem(row, value(row, "name"), referral(row))).toList() : List.<ViewerItem>of();
         return new ViewerPage(items, total, filter.page(), filter.size());
+    }
+
+    // 추천인이 암호화된 원본에만 남은 건도 포함해 일치 여부를 먼저 판정한 뒤 요청한 페이지만 보관한다.
+    private ViewerPage viewerByReferral(Filter filter, List<Map<String, String>> districts, String query) {
+        String needle = query.toLowerCase(Locale.ROOT);
+        var items = new ArrayList<ViewerItem>(filter.size());
+        long total = 0;
+        try (var rows = mapper.viewerReferralCandidates(filter, likePattern(needle), districts, libraryId)) {
+            for (var row : rows) {
+                String name = referral(row);
+                if (name == null || !name.toLowerCase(Locale.ROOT).contains(needle)) continue;
+                if (total >= filter.offset() && items.size() < filter.size()) {
+                    items.add(viewerItem(row, value(row, "name"), name));
+                }
+                total++;
+            }
+        } catch (IOException unavailable) {
+            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "APPLICATION_SEARCH_UNAVAILABLE",
+                    "신청서를 검색할 수 없습니다. 잠시 후 다시 시도해 주세요.");
+        }
+        return new ViewerPage(List.copyOf(items), total, filter.page(), filter.size());
     }
 
     @Transactional(readOnly = true)
@@ -165,10 +191,11 @@ public class YeobeakApplicationService {
                 masked(answers.referral()));
         return new ViewerDetail(item, submittedAge(answers.birthDate(), item.submittedAt()),
                 masked(answers.directing()), maskedPlans(answers.plans()), masked(answers.occupation()),
-                masked(answers.field()), masked(answers.availability()), masked(answers.notes()));
+                masked(answers.field()), masked(answers.availability()), masked(answers.notes()),
+                phone(id, value(row, "phoneEnvelope")));
     }
 
-    // 단건 복사 시점에 현재 열람 범위를 재확인한다. 목록과 상세에서는 연락처 봉투를 조회하지 않는다.
+    // 상세를 열어 둔 동안 공유가 중지될 수 있으므로 복사 시점에도 해당 건의 열람 범위를 확인한다.
     @Transactional(readOnly = true)
     ViewerPhone viewerPhone(String applicationId) {
         String id = canonicalId(applicationId);
@@ -261,7 +288,7 @@ public class YeobeakApplicationService {
     private static Filter parse(Map<String, String> filters) {
         String query = text(filters.get("q"), 100);
         String last4 = query != null && query.matches("[0-9]{4}") ? query : null;
-        String qLike = query == null ? null : '%' + query.replace("!", "!!").replace("%", "!%").replace("_", "!_") + '%';
+        String qLike = query == null ? null : likePattern(query);
         LocalDate from = date(filters.get("from"));
         LocalDate until = date(filters.get("to"));
         if (from != null && until != null && from.isAfter(until)) throw invalidFilters();
@@ -272,6 +299,10 @@ public class YeobeakApplicationService {
         int size = number(filters.get("size"), 25, 100);
         return new Filter(qLike, last4, utc(from), utc(until == null ? null : until.plusDays(1)), assignment,
                 text(filters.get("place"), 100), page, size, (long) (page - 1) * size);
+    }
+
+    private static String likePattern(String query) {
+        return '%' + query.replace("!", "!!").replace("%", "!%").replace("_", "!_") + '%';
     }
 
     private static String text(String value, int max) {

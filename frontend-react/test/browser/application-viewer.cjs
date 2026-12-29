@@ -50,11 +50,11 @@ async function check(browser, width) {
     }
     if (!active) return reply({}, 401);
     if (key === 'page') {
-      query = body.q;
+      query = body;
       return reply({ items: [item], page: Number(body.page), size: Number(body.size), total: 26 });
     }
     if (body.applicationId !== item.applicationId || Object.keys(body).length !== 1) return deny();
-    if (key === 'detail') return reply({ ...item, plans: { selected: ['가상 계획'] }, notes: '<img src=x>가상 비고' });
+    if (key === 'detail') return reply({ ...item, phone, plans: { selected: ['가상 계획'] }, notes: '<img src=x>가상 비고' });
     if (key === 'copy') {
       copies++;
       return block ? reply({}, 429) : reply({ phone });
@@ -75,19 +75,64 @@ async function check(browser, width) {
   await page.locator('#login-error').waitFor();
   await signIn(password);
   await page.locator('#rows .entry').waitFor();
+  assert.equal(await page.locator('#title').innerText(), '여백 신청서');
+  assert.deepEqual((await page.locator('#filters > label, .date-field > span[id], .actions button').allTextContents())
+    .map(label => label.trim()), ['신청자 검색', '추천인 검색', '접수 시작일', '접수 종료일', '조회', '초기화']);
+  assert.ok(!(await page.locator('body').innerText()).includes(phone));
+  const from = page.getByRole('textbox', { name: '접수 시작일' });
+  const to = page.getByRole('textbox', { name: '접수 종료일' });
+  const calendar = page.locator('.smoa-calendar');
+  await page.getByRole('button', { name: '접수 시작일 달력 열기' }).click();
+  await calendar.getByText('오늘').click();
+  assert.match(await from.inputValue(), /^\d{4}-\d{2}-\d{2}$/);
+  await from.press('Alt+ArrowDown');
+  await calendar.getByText('비우기').click();
+  assert.equal(await from.inputValue(), '');
+  await from.fill('20261025');
+  await from.press('Tab');
+  assert.equal(await from.inputValue(), '2026-10-25');
+  await to.fill('2026-10-24');
+  assert.equal(await page.locator('#filters').evaluate(el => el.checkValidity()), false);
+  await to.fill('2026-10-26');
+  await page.getByRole('button', { name: '접수 종료일 달력 열기' }).click();
+  assert.ok(await calendar.locator('[data-day="2026-10-24"]').isDisabled());
+  assert.ok(await calendar.evaluate(el => {
+    const b = el.getBoundingClientRect();
+    return b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight;
+  }));
+  if (process.env.VIEWER_SHOTS) await page.screenshot({ path: path.join(process.env.VIEWER_SHOTS, 'dates-' + width + '.png') });
+  await calendar.locator('[data-day="2026-10-25"]').click();
+  assert.equal(await to.inputValue(), '2026-10-25');
+  await page.locator('#keyword').fill(item.name);
+  await page.locator('#referral').fill('  인도  ');
+  await page.locator('#filters [type=submit]').click();
+  await page.locator('#rows .entry').waitFor();
+  assert.deepEqual(query, { q: item.name, referral: '인도', from: '2026-10-25', to: '2026-10-25', page: '1', size: '25' });
+  if (process.env.VIEWER_SHOTS) await page.screenshot({ path: path.join(process.env.VIEWER_SHOTS, 'list-' + width + '.png') });
   await page.locator('#next').click();
   await page.waitForFunction(() => document.querySelector('#previous').disabled === false);
-  await page.locator('#keyword').fill(item.name);
-  await page.locator('#filters [type=submit]').click();
+  assert.equal(query.referral, '인도');
+  assert.equal(query.page, '2');
+  await page.locator('#filters [type=reset]').click();
+  await page.locator('#rows .entry').waitFor();
+  assert.deepEqual(query, { q: '', referral: '', from: '', to: '', page: '1', size: '25' });
+  assert.equal(await from.inputValue(), '');
+  assert.equal(await to.inputValue(), '');
+  assert.equal(await page.locator('#to').getAttribute('min'), '1900-01-01');
   await page.locator('#rows .entry').click();
   await page.locator('#copy').waitFor();
-  assert.equal(query, item.name);
   assert.equal(copies, 0);
-  assert.ok(!((await page.locator('body').innerText()).includes(phone)));
+  assert.ok((await page.locator('#answers').innerText()).includes(phone));
+  assert.ok(!(await page.locator('#answers').innerText()).includes('끝 4자리'));
+  assert.ok(!(await page.locator('#rows').innerText()).includes(phone));
   assert.equal(await page.locator('#answers img').count(), 0);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
     document.querySelector('#detail').getBoundingClientRect().right <= innerWidth));
   if (process.env.VIEWER_SHOTS) await page.screenshot({ path: path.join(process.env.VIEWER_SHOTS, 'viewer-' + width + '.png') });
+  await page.locator('#close').click();
+  assert.ok(!(await page.locator('body').textContent()).includes(phone));
+  await page.locator('#rows .entry').click();
+  await page.locator('#copy').waitFor();
   await page.locator('#copy').click();
   await page.waitForFunction(() => window.copied);
   const copied = await page.evaluate(() => window.copied);
@@ -107,6 +152,16 @@ async function check(browser, width) {
   await page.locator('#login').waitFor();
   assert.equal(await page.locator('#rows .entry').count(), 0);
   assert.equal(await page.locator('#answers').textContent(), '');
+  await signIn(password);
+  await page.locator('#rows .entry').waitFor();
+  await page.locator('#referral').fill('임시 검색');
+  await from.press('Alt+ArrowDown');
+  await calendar.waitFor();
+  active = false;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.locator('#login').waitFor();
+  await calendar.waitFor({ state: 'detached' });
+  assert.equal(await page.locator('#referral').inputValue(), '');
   await signIn(password);
   await page.locator('#logout').click();
   await page.locator('#login').waitFor();

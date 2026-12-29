@@ -50,19 +50,19 @@ public class ApplicationViewerController {
 
     @PostMapping(value = "/page", consumes = MediaType.APPLICATION_JSON_VALUE)
     YeobeakApplicationService.ViewerPage page(HttpServletRequest request, @RequestBody Map<String,String> filters) {
-        access.requireRead(request, false);
+        access.requireRead(request, ApplicationViewerAccess.Read.LIST);
         return applications.viewerPage(filters);
     }
 
     @PostMapping(value = "/detail", consumes = MediaType.APPLICATION_JSON_VALUE)
     YeobeakApplicationService.ViewerDetail detail(HttpServletRequest request, @RequestBody Selection selection) {
-        access.requireRead(request, false);
+        access.requireRead(request, ApplicationViewerAccess.Read.DETAIL);
         return applications.viewerDetail(selection.applicationId());
     }
 
     @PostMapping(value = "/copy", consumes = MediaType.APPLICATION_JSON_VALUE)
     YeobeakApplicationService.ViewerPhone copy(HttpServletRequest request, @RequestBody Selection selection) {
-        access.requireRead(request, true);
+        access.requireRead(request, ApplicationViewerAccess.Read.COPY);
         return applications.viewerPhone(selection.applicationId());
     }
 }

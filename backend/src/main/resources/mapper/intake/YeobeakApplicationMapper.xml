@@ -157,18 +157,29 @@
         <include refid="viewerFilters"/>
     </select>
 
-    <select id="viewerPage" resultType="map">
+    <sql id="viewerRows">
         SELECT <include refid="receiptColumns"/>, <include refid="referralColumns"/>
         <include refid="fromApplications"/>
         <include refid="payloadTables"/>
         <include refid="districtNames"/>
         <include refid="viewerFilters"/>
+    </sql>
+
+    <select id="viewerPage" resultType="map">
+        <include refid="viewerRows"/>
         ORDER BY A.APPLIED_DTTM DESC, A.APPLICATION_ID DESC
         LIMIT #{f.size} OFFSET #{f.offset}
     </select>
 
+    <select id="viewerReferralCandidates" resultType="map" fetchSize="200" resultSetType="FORWARD_ONLY" useCache="false">
+        <include refid="viewerRows"/>
+        AND (NULLIF(S.REFERRAL_CODE,'') IS NULL OR LOWER(S.REFERRAL_CODE) LIKE #{referralLike} ESCAPE '!')
+        ORDER BY A.APPLIED_DTTM DESC, A.APPLICATION_ID DESC
+    </select>
+
     <select id="viewerDetail" resultType="map">
         SELECT <include refid="receiptColumns"/>,
+               COALESCE(PAYLOAD.PHONE_ENC,JSON_VALUE(M.CONFIG_VALUE,'$.phoneEnvelope')) AS phoneEnvelope,
                COALESCE(PAYLOAD.APPLICATION_DETAIL_ENC,JSON_VALUE(M.CONFIG_VALUE,'$.applicationDetail')) AS applicationDetail
         <include refid="fromApplications"/>
         <include refid="payloadTables"/>
