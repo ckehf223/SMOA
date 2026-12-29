@@ -14,6 +14,7 @@ import com.smoa.common.ApiException;
 import com.smoa.config.LibraryContext;
 import com.smoa.imports.DailyImportMapper;
 import com.smoa.imports.DailySheets;
+import com.smoa.imports.DailyWorkbookController;
 import com.smoa.module.mapper.RecordsMapper;
 import com.smoa.organization.RegionalActivityStore;
 import com.smoa.permission.ActionPermission;
@@ -22,8 +23,11 @@ import com.smoa.permission.DistrictKey;
 import com.smoa.program.ProgramAction;
 import com.smoa.records.ActivityTimeService;
 import com.smoa.reference.ReferenceRepository;
+import com.smoa.security.CurrentAccount;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.mock.web.MockHttpSession;
+import org.springframework.mock.web.MockMultipartFile;
 
 class DailyWorkbookImportTest {
     final LocalDate day=LocalDate.of(2026,11,29);
@@ -150,6 +154,72 @@ class DailyWorkbookImportTest {
         verify(daily).refreshConfirmed(admin,district,day);
         verify(mapper).saveStatus(anyMap());
     }
+    private DailySheets.Entry timeRow(LocalDate date) {
+        return row(DailySheets.TIMES,2,Map.of("활동자","가상활동자","날짜",date.toString(),"활동장소","가상장소",
+                "시작시간","09:00","종료시간","10:30","회차ID","test-session"));
+    }
+
+    @Test void convertedActivityCanBeAppliedBeforeLatestConfirmationWithoutTouchingTheReport() {
+        var latest=day.plusDays(1);
+        doAnswer(inv -> {
+            DailyEvangelismService.requireCurrentReport(inv.getArgument(2,LocalDate.class),latest);
+            return null;
+        }).when(daily).requireEditable(any(),any(),any());
+        var controller=new DailyWorkbookController(importer);
+        var session=new MockHttpSession();
+        var data=new DailySheets.Data(day,List.of(timeRow(day)));
+        try(var account=mockStatic(CurrentAccount.class)) {
+            account.when(CurrentAccount::require).thenReturn(grant);
+            var preview=controller.previewText(session,new DailyWorkbookController.Export("R",data,true));
+            assertThat(preview.token()).isNotEmpty();
+            var confirmation=new DailyWorkbookController.Confirmation(preview.token());
+            assertThat(controller.apply(session,confirmation).changes()).isOne();
+            assertThat(controller.apply(session,confirmation).changes()).isOne();
+        }
+        verify(times).create(eq(grant),argThat(fields->day.toString().equals(fields.get("date"))
+                && "7".equals(fields.get("workerId")) && "test-session".equals(fields.get("sessionKey"))));
+        verify(daily,never()).requireEditable(any(),any(),any());
+        verify(daily,never()).refreshConfirmed(any(),any(),any());
+        verify(mapper,never()).saveStatus(anyMap());
+        verifyNoInteractions(editor);
+    }
+
+    @Test void confirmedExcelActivityUsesTheActualDayAndSkipsAlreadySavedSegments() throws Exception {
+        var earlier=day.minusDays(2);
+        when(repo.readConfirmation(district,day)).thenReturn(true);
+        when(repo.isFinalized("R",earlier)).thenReturn(true);
+        var data=new DailySheets.Data(day,List.of(timeRow(earlier)));
+        var file=new MockMultipartFile("file","활동기록.xlsx","application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                DailySheets.write(data,true));
+        var controller=new DailyWorkbookController(importer);
+        var session=new MockHttpSession();
+        try(var account=mockStatic(CurrentAccount.class)) {
+            account.when(CurrentAccount::require).thenReturn(grant);
+            var preview=controller.preview(session,file,day,"R","1구역",Set.of(DailySheets.TIMES));
+            assertThat(preview.result().errors()).isZero();
+            assertThat(controller.apply(session,new DailyWorkbookController.Confirmation(preview.token())).changes()).isOne();
+            when(mapper.times(anyMap())).thenReturn(List.of(Map.of("worker","7","startTime","0900","endTime","1030",
+                    "place","가상장소","sessionKey","test-session")));
+            var replay=controller.preview(session,file,day,"R","1구역",Set.of(DailySheets.TIMES));
+            assertThat(replay.result().skipped()).isOne();
+            assertThat(replay.token()).isEmpty();
+        }
+        verify(times).create(eq(grant),argThat(fields->earlier.toString().equals(fields.get("date"))));
+        verify(daily,never()).refreshConfirmed(any(),any(),any());
+        verify(mapper,never()).saveStatus(anyMap());
+    }
+
+    @Test void timeRowsCannotUnlockAttendanceInAMixedImport() {
+        var data=new DailySheets.Data(day,List.of(timeRow(day),row(DailySheets.ACTIVITY,3,Map.of("이름","가상활동자","활동여부","1"))));
+        when(repo.readConfirmation(district,day)).thenReturn(true);
+        var preview=importer.preview(grant,data,"R");
+        assertThat(preview.errors()).isOne();
+        assertThat(preview.rows()).extracting(DailyWorkbookImport.Result::action).containsExactly("활동시간","입력 오류");
+        assertThatThrownBy(()->importer.apply(grant,data,"R",preview.version())).isInstanceOf(ApiException.class);
+        verifyNoInteractions(times);
+        verify(mapper,never()).saveStatus(anyMap());
+    }
+
     @Test void qualifiedActivitySelectsTheCorrectDistrictAndRejectsAnotherDefault() {
         Map<String,String> fields=Map.of("활동자","가상활동자 · 3지역 / 2구역 / 1반","날짜",day.toString(),"활동장소","가상장소","활동메모","주관자");
         var valid=new DailySheets.Data(day,List.of(new DailySheets.Entry("활동기록",2,"","",fields)));

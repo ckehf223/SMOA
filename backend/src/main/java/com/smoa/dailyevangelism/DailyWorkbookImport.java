@@ -39,7 +39,10 @@ public class DailyWorkbookImport {
     private static final class NeedsReview extends IllegalArgumentException {
         NeedsReview(String message) { super(message); }
     }
-    private record Cmd(Entry entry,DistrictKey district,String member,String id,String revision,String stage,String action,LocalDate effective) {}
+    private record Cmd(Entry entry,DistrictKey district,String member,String id,String revision,String stage,String action,LocalDate effective) {
+        // 활동기록은 별도 시간 구간으로 저장하며 구역 일보의 출결이나 확정본을 바꾸지 않는다.
+        boolean affectsDistrictReport() { return district!=null && !DailySheets.TIMES.equals(entry.sheet()); }
+    }
     private record JournalDay(DistrictKey district,LocalDate date) {}
     private record Arrival(String personId,String stage) {}
     private record Plan(List<Cmd> commands,View view) {}
@@ -228,18 +231,14 @@ public class DailyWorkbookImport {
         if(plan.view.errors()>0 || !plan.view.version().equals(version))
             throw ApiException.conflict("IMPORT_CHANGED","파일 또는 저장된 자료가 달라졌습니다. 미리보기를 다시 확인하세요.");
         Map<String,String> resolvedIds=new HashMap<>(), revisions=new HashMap<>();
-        for(var cmd:plan.commands) {
-            if(cmd.district!=null) {
-                daily.requireEditable(g,cmd.district,data.date());
-                if(!data.date().equals(cmd.effective)) daily.requireEditable(g,cmd.district,cmd.effective);
-            }
-            save(g,cmd,data.date(),resolvedIds,revisions);
-        }
         var refreshed=new HashMap<DistrictKey,java.util.Set<LocalDate>>();
-        for (var cmd:plan.commands) if (cmd.district!=null) {
+        for (var cmd:plan.commands) if (cmd.affectsDistrictReport()) {
+            daily.requireEditable(g,cmd.district,data.date());
+            if(!data.date().equals(cmd.effective)) daily.requireEditable(g,cmd.district,cmd.effective);
             var days=refreshed.computeIfAbsent(cmd.district,ignored->new java.util.TreeSet<>());
             days.add(data.date());days.add(cmd.effective);
         }
+        for(var cmd:plan.commands) save(g,cmd,data.date(),resolvedIds,revisions);
         refreshed.forEach((district,days)->days.forEach(day->daily.refreshConfirmed(g,district,day)));
         return plan.view;
     }
@@ -338,7 +337,7 @@ public class DailyWorkbookImport {
                 else {
                     var scope=command.district;
                     var effective=command.effective;
-                    if(!g.superAdmin() && scope!=null && (closed.computeIfAbsent(List.of(scope,data.date()),ignored->repo.readConfirmation(scope,data.date())) ||
+                    if(!g.superAdmin() && command.affectsDistrictReport() && (closed.computeIfAbsent(List.of(scope,data.date()),ignored->repo.readConfirmation(scope,data.date())) ||
                             closed.computeIfAbsent(List.of(scope,effective),ignored->repo.readConfirmation(scope,effective)) ||
                             repo.isFinalized(scope.regionCode(),data.date()) || repo.isFinalized(scope.regionCode(),effective)))
                         throw new IllegalArgumentException("확정된 보고일 또는 적용일입니다.");
