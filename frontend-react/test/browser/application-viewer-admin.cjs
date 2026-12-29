@@ -5,7 +5,7 @@ const fs = require('node:fs'), path = require('node:path');
 const { chromium } = require(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const { me, respond } = require('./fixtures.cjs');
 const origin = 'https://react.test', dist = path.join(__dirname, '../../dist-spring');
-const settings = '/api/admin/application-viewer', address = origin + '/applications.html';
+const settings = '/api/admin/application-viewer', address = origin + '/applications';
 const base = '/api/programs/yeobeakApplications';
 
 async function run(browser, width, admin, telegramVisible = true) {

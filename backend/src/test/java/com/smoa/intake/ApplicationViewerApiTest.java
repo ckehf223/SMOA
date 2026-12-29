@@ -91,9 +91,25 @@ class ApplicationViewerApiTest extends ApiTestBase {
         return viewer;
     }
 
+    @Test void publicViewerUsesOneCleanAddressAndRedirectsOldLinksWithoutQueryParameters() throws Exception {
+        var viewer = client();
+        viewer.get("/applications").andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("text/html"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("/assets/js/application-viewer.js")))
+                .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")));
+        viewer.perform(MockMvcRequestBuilders.head("/applications")).andExpect(status().isOk());
+        for (String url : List.of("/applications.html", "/applications.html?old=1", "/applications/")) {
+            viewer.get(url).andExpect(status().isPermanentRedirect()).andExpect(redirectedUrl("/applications"));
+        }
+        viewer.perform(MockMvcRequestBuilders.head("/applications.html"))
+                .andExpect(status().isPermanentRedirect()).andExpect(redirectedUrl("/applications"));
+        viewer.get("/applications/extra").andExpect(status().isUnauthorized());
+        verifyNoInteractions(settings, data);
+    }
+
     @Test void closedByDefaultAndOnlySuperAdminMayConfigure() throws Exception {
         var viewer = client();
-        viewer.get("/applications.html").andExpect(status().isOk());
+        viewer.get("/applications").andExpect(status().isOk());
         viewer.get(BASE + "session").andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(false))
                 .andExpect(jsonPath("$.active").value(false));
         viewer.refreshCsrf();

@@ -9,6 +9,7 @@ import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -23,6 +24,7 @@ import jakarta.servlet.http.HttpServletRequest;
 public class HomeController {
     private final Resource loginPage;
     private final Resource shell = new ClassPathResource("static/index.html");
+    private final Resource applications = new ClassPathResource("static/applications.html");
 
     public HomeController(OtpService otp) throws IOException {
         // 공개 정책의 required 값만 넣는다. 계정별 정보와 CSRF 토큰은 이 문서에 포함하지 않는다.
@@ -50,6 +52,18 @@ public class HomeController {
     @GetMapping(value = "/login.html", produces = MediaType.TEXT_HTML_VALUE)
     ResponseEntity<Resource> login() {
         return page(loginPage);
+    }
+
+    @GetMapping(value = "/applications", produces = MediaType.TEXT_HTML_VALUE)
+    ResponseEntity<Resource> applications() {
+        return page(applications);
+    }
+
+    @GetMapping({"/applications.html", "/applications/"})
+    ResponseEntity<Void> legacyApplications() {
+        return ResponseEntity.status(HttpStatus.PERMANENT_REDIRECT)
+                .header(HttpHeaders.LOCATION, "/applications")
+                .cacheControl(CacheControl.noStore()).build();
     }
 
     private static ResponseEntity<Resource> page(Resource content) {

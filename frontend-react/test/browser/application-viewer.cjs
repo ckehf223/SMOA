@@ -29,8 +29,8 @@ async function check(browser, width) {
     const req = route.request(), url = new URL(req.url()), p = url.pathname;
     const deny = () => { errors.push('Unexpected request'); return route.abort(); };
     if (url.origin !== origin || url.search) return deny();
-    if (p.startsWith('/assets/') || p === '/applications.html') {
-      return route.fulfill({ path: path.join(root, p), headers: { 'Content-Security-Policy':
+    if (p.startsWith('/assets/') || p === '/applications') {
+      return route.fulfill({ path: path.join(root, p === '/applications' ? 'applications.html' : p), headers: { 'Content-Security-Policy':
         "default-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" } });
     }
     const reply = (json, status = 200) => route.fulfill({ json, status });
@@ -61,8 +61,9 @@ async function check(browser, width) {
     }
     return deny();
   });
-  await page.goto(origin + '/applications.html');
+  await page.goto(origin + '/applications');
   await page.locator('#retry').waitFor();
+  assert.equal(page.url(), origin + '/applications');
   assert.equal(await page.locator('#login').isVisible(), false);
   enabled = true;
   await page.locator('#retry').click();

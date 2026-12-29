@@ -15,7 +15,7 @@ export function ViewerSettings() {
     queryFn: ({ signal }) => api.get<Settings>(endpoint, { signal }),
   });
   const enabled = query.data?.enabled;
-  const address = new URL('/applications.html', window.location.origin).href;
+  const address = new URL('/applications', window.location.origin).href;
   const password = useRef<HTMLInputElement>(null), confirmation = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false), [error, setError] = useState(''), [message, setMessage] = useState('');
   const [copyStatus, setCopyStatus] = useState('');
