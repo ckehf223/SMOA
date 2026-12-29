@@ -110,7 +110,6 @@ export function PendingAssignments({ rows, total, page, pages, setPage, search, 
             {writable && <label><input type="checkbox" aria-label={`${row.targetName} ${code}차 선택`} checked={checked}
               onChange={event => toggle([{ row, round }], event.target.checked)} /></label>}
             <div className="pending-target"><button type="button" aria-haspopup="dialog" onClick={() => setTarget({ row, round })}>{row.targetName || '이름 없음'}</button>
-              {row.assignmentDuplicate && <small>중복 의심 · 콜링자 변경 불가</small>}
               {phone && <small className="pending-phone">{phone}</small>}
               <small className="muted">{[districtName(row), row.introducerName && '인도자 ' + row.introducerName].filter(Boolean).join(' · ')}</small></div>
           </div>
@@ -119,7 +118,7 @@ export function PendingAssignments({ rows, total, page, pages, setPage, search, 
           {(canRecord || writable) && <div className="pending-actions">
             {canRecord && <Button look="small primary" aria-haspopup="dialog" onClick={e => void result.open(row, code, e.currentTarget)}>결과 입력</Button>}
             {writable && <>
-              <Button look="small" disabled={row.assignmentDuplicate} aria-haspopup="dialog" onClick={() => setChoosing({ one: { row, round } })}>콜링자 변경</Button>
+              <Button look="small" disabled={row.assignmentDuplicate} title={row.assignmentDuplicate ? DUPLICATE_ASSIGNMENT_MESSAGE : undefined} aria-haspopup="dialog" onClick={() => setChoosing({ one: { row, round } })}>콜링자 변경</Button>
               <Button look="small danger" onClick={() => void apply(undefined, { row, round })}>배분 취소</Button>
             </>}
           </div>}

@@ -138,7 +138,9 @@ export function History({ row }: { row: Row }) {
     {groups.length ? groups.map(([code, calls]) => <section className="calling-history-round" key={code}>
       <h4>{calls[0]?.roundLabel || (ROUND_CODES.includes(code) ? code + '차' : code || '기타')}</h4>
       <div>{calls.length ? calls.map(item => <AttemptRecord key={item.id} item={item} latest={item === attempts[0]} />) :
-        <article className="calling-history-record"><header><ResultTag value={row.roundMigrated[code]} /><small>노션 이관</small></header></article>}</div>
+        <article className="calling-history-record"><header><ResultTag value={row.roundMigrated[code]} />
+          <small>{row.roundBeforeMerge?.[code] ? '통합 전 ' + row.roundBeforeMerge[code] : '노션 이관'}</small>
+        </header></article>}</div>
     </section>) : <p className="muted">저장된 콜링 기록이 없습니다.</p>}
   </div>;
 }

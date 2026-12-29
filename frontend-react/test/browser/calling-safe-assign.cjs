@@ -18,7 +18,9 @@ async function run(browser, width) {
   const rows = [
     { ...sample, id: '1', targetName: '가상이력', attemptCount: 1, roundResults: { 3: { result: '부재' } }, roundRevisions: { 3: 'r3' } },
     { ...sample, id: '2', targetName: '가상이관', roundMigrated: { 5: '부재' } },
-    { ...sample, id: '3', targetName: '가상중복', assignmentDuplicate: true, callResult: '' },
+    { ...sample, id: '3', targetName: '가상중복', assignmentDuplicate: true, callResult: '비합',
+      rounds: [{ ...template.rounds[1], code: '1', label: '1차', callerName: '기존담당' }],
+      roundMigrated: { 1: '비합' }, roundBeforeMerge: { 1: '부재' } },
   ];
   const pending = { ...sample, id: '4', targetName: '가상미진행', assignmentDuplicate: true,
     rounds: [{ ...template.rounds[1], code: '4', label: '4차' }], roundRevisions: { 3: 'prev' } };
@@ -47,8 +49,12 @@ async function run(browser, width) {
   const click = el => mobile ? el.tap() : el.click();
   const row = id => page.locator('[data-sheet-row-id="' + id + '"]');
   await page.goto(origin + '/#/callingAssign');
-  await row(3).locator('.duplicate-badge').waitFor();
-  assert.equal(await row(3).getByRole('checkbox').count(), 0);
+  await row(3).waitFor();
+  assert.equal(await page.getByText(/중복 의심/).count(), 0);
+  assert.equal(await row(3).locator('.calling-sheet-round-owner').first().innerText(), '기존담당');
+  assert.ok(await row(3).locator('.calling-sheet-round-owner').filter({ hasText: '—' }).count());
+  assert.equal(await row(3).getByText('비합 (확정)', { exact: true }).getAttribute('title'), '통합 전 부재');
+  assert.ok(await row(3).getByRole('checkbox').isDisabled());
   assert.equal(await row(3).locator('button[data-calling-round]').count(), 0);
   assert.ok(await row(1).getByText('3차', { exact: true }).count());
   assert.ok(await row(2).getByText('5차', { exact: true }).count());
@@ -68,12 +74,14 @@ async function run(browser, width) {
   await click(dialog.getByRole('button', { name: '미리보기', exact: true }));
   await click(dialog.getByRole('button', { name: '1건 확정' }));
   await page.locator('.toast').filter({ hasText: conflict }).waitFor();
-  await row(1).locator('.duplicate-badge').waitFor();
+  await row(1).locator('.calling-sheet-pick:disabled').waitFor();
+  assert.equal(await page.getByText(/중복 의심/).count(), 0);
   assert.deepEqual(posted, [[{ id: '1', code: '4', callerEmployeeId: '1', roundRevisions: { 3: 'r3' }, rowVersion: sample.rowVersion }]]);
 
   await click(page.getByRole('button', { name: /미진행\s*1건/ }));
   const item = page.locator('.pending-call-list li');
   await item.getByText('가상미진행').waitFor();
+  assert.equal(await item.getByText(/중복 의심/).count(), 0);
   assert.ok(await item.getByRole('button', { name: '콜링자 변경' }).isDisabled());
   assert.ok(await item.getByRole('button', { name: '결과 입력' }).isEnabled());
   assert.ok(await item.getByRole('button', { name: '배분 취소' }).isEnabled());

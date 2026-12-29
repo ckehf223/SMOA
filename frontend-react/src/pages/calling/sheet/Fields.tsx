@@ -119,16 +119,19 @@ export function AssignButton({ row, round, className = '' }: { row: Row; round: 
   const { code, label } = round, name = store.callerName(row, code), current = store.round(row, code), selected = current?.callerEmployeeId || (name ? 'existing' : '');
   if (!opts.canWrite || row.deleted) return <span className={name ? className : 'muted ' + className}>{name || '미배정'}</span>;
   const reason = callerLock(row, code);
-  if (reason) return <span className={className} title={reason}>{name || (row.assignmentDuplicate ? '중복 의심' : '미배정')}</span>;
+  if (reason) return <span className={name ? className : 'muted ' + className} title={reason}>{name || (row.assignmentDuplicate ? '—' : '미배정')}</span>;
   return <><Button look="small" className={className} data-calling-round={code} title={name || '담당자 선택'} aria-label={`${row.targetName} ${label} 콜링자${!notion && name ? ' · ' + name : ''}`} disabled={store.saving} onClick={event => setAnchor(event.currentTarget)}>{name || '담당'}</Button>
     {anchor && <MemberPicker compact anchor={notion ? anchor : null} title={`${row.targetName} · ${label} 콜링자 선택`} selected={selected} recentIds={recent} emptyLabel="미배정" queryKey={['calling-members', base]} load={members}
       current={selected ? { id: selected, name, group: districtName(row), detail: '현재 담당자' } : undefined} onSelect={member => store.assign(row, code, member)} onClose={() => setAnchor(null)} />}</>;
 }
 export function RoundCell({ row, round }: { row: Row; round: Row }) {
   const { store, opts, openAttempt, openHistory } = useSheet(), { code, label } = round; useRow(store, row);
-  const pending = store.draft(row)?.attempts.get(code), saved = row.roundResults?.[code], moved = !saved && row.roundMigrated?.[code] ? row.roundMigrated[code] + ' (노션)' : '', canRecord = opts.canRecordAttempts && !row.deleted
+  const pending = store.draft(row)?.attempts.get(code), saved = row.roundResults?.[code], previous = row.roundBeforeMerge?.[code];
+  const moved = !saved && row.roundMigrated?.[code] ? row.roundMigrated[code] + (previous ? ' (확정)' : ' (노션)') : '';
+  const movedTitle = previous ? '통합 전 ' + previous : '노션에서 옮긴 결과(통화 기록 없음)';
+  const canRecord = opts.canRecordAttempts && !row.deleted
     && (!!store.callerName(row, code).trim() || !callerLock(row, code));
-  const title = pending ? store.autosave ? '미저장 · 결과 입력 창에서 다시 저장해 주세요.' : '미저장 · 저장을 누르면 반영됩니다.' : saved ? `${saved.result} · ${stamp(saved)} · ${saved.caller}` : moved ? '노션에서 옮긴 결과(통화 기록 없음)' : '이 차수 결과 입력';
+  const title = pending ? store.autosave ? '미저장 · 결과 입력 창에서 다시 저장해 주세요.' : '미저장 · 저장을 누르면 반영됩니다.' : saved ? `${saved.result} · ${stamp(saved)} · ${saved.caller}` : moved ? movedTitle : '이 차수 결과 입력';
   return <div className="calling-sheet-round-result"><AssignButton row={row} round={round} className="calling-sheet-round-owner" />{canRecord || saved ? <Button look="small" className={'calling-sheet-round-outcome' + (pending ? ' calling-sheet-outcome-pending' : '')} title={title} aria-label={`${row.targetName} ${label} ${canRecord ? '결과 입력' : '결과 이력'}${pending ? ' · 미저장' : saved ? ': ' + saved.result : ''}`}
-    onClick={event => canRecord ? openAttempt(row, code, event.currentTarget) : openHistory(row, event.currentTarget)}>{pending ? pending.action === 'reset' ? '초기화 예정' : pending.result + ' · 미저장' : saved?.result || moved || '결과 입력'}</Button> : <span className="muted">{moved || '결과 미입력'}</span>}</div>;
+    onClick={event => canRecord ? openAttempt(row, code, event.currentTarget) : openHistory(row, event.currentTarget)}>{pending ? pending.action === 'reset' ? '초기화 예정' : pending.result + ' · 미저장' : saved?.result || moved || '결과 입력'}</Button> : <span className="muted" title={moved ? movedTitle : undefined}>{moved || '결과 미입력'}</span>}</div>;
 }

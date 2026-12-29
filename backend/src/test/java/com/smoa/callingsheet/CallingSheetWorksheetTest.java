@@ -24,6 +24,21 @@ import com.smoa.reference.ReferenceRepository;
 
 class CallingSheetWorksheetTest {
     @Test
+    void confirmedResultPreservesOriginalWithoutCreatingExtraRounds() {
+        var row = fixture(50L);
+        when(row.sourceEnc()).thenReturn("""
+                {"f":{"_callingMergedFrom":"51","_notionRounds":{"v":1,
+                    "r":{"1":"부재","2":"부재"},"confirmed":{"1":"부재","2":"거절","5":"거절"}}}}
+                """);
+        var item = CallingSheetService.view(row);
+        assertThat(item.get("roundMigrated")).isEqualTo(Map.of("1","부재","2","거절"));
+        assertThat(item.get("roundBeforeMerge")).isEqualTo(Map.of("2","부재"));
+        assertThat(item).doesNotContainKeys("sourceEnc","_callingMergedFrom","roundResults");
+        assertThat(MigratedRoundResults.read(row.sourceEnc())).isEqualTo(item.get("roundMigrated"));
+        assertThat(CallingSheetService.view(fixture(52L))).doesNotContainKey("roundBeforeMerge");
+    }
+
+    @Test
     void 시트는_일반_연락처와_이관_원문의_완전한_번호만_행과_구역을_확인해_보여준다() {
         var repository = mock(CallingSheetRepository.class);
         var reference = mock(ReferenceRepository.class);

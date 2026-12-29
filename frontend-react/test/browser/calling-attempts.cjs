@@ -75,7 +75,7 @@ async function run(browser, program, width, readOnly = false) {
       if (p === base + '/worksheet') {
         Object.assign(json.items[1], { attemptCount: attempts.length, roundMigrated: { 1: '이관 중복', 3: '부재' },
           roundRevisions: { 1: 'r1', 2: 'r2', 5: 'r5' } });
-        json.items.push({ ...json.items[0], id: '3', targetName: '가상이관', roundMigrated: { 2: '거절' },
+        json.items.push({ ...json.items[0], id: '3', targetName: '가상이관', roundMigrated: { 2: '거절' }, roundBeforeMerge: { 2: '부재' },
           attemptCount: 0, roundResults: {}, roundRevisions: {}, roundAttemptCounts: {} });
         json.total = json.items.length;
       }
@@ -127,8 +127,8 @@ async function run(browser, program, width, readOnly = false) {
     assert.match(await trigger(3).innerText(), /1/);
     await click(trigger(3));
     const migrated = page.getByRole('region', { name: '가상이관 콜링 이력' });
-    await migrated.getByText('노션 이관').waitFor();
-    assert.equal((await migrated.innerText()).replace(/\s+/g, ''), '2차거절노션이관');
+    await migrated.getByText('통합 전 부재').waitFor();
+    assert.equal((await migrated.innerText()).replace(/\s+/g, ''), '2차거절통합전부재');
     await click(page.getByRole('dialog', { name: '가상이관 · 콜링 이력' }).getByRole('button', { name: '닫기' }));
     await migrated.waitFor({ state: 'hidden' });
     await click(trigger(1));

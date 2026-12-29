@@ -1359,8 +1359,10 @@ public class CallingSheetService {
             rm.put("assignedAt", x.assignedAt());
             return rm;
         }).toList());
-        var migrated = MigratedRoundResults.read(r.sourceEnc());
+        var beforeMerge = new LinkedHashMap<String, String>();
+        var migrated = MigratedRoundResults.read(r.sourceEnc(), beforeMerge);
         if (!migrated.isEmpty()) m.put("roundMigrated", migrated);
+        if (!beforeMerge.isEmpty()) m.put("roundBeforeMerge", beforeMerge);
         m.put("rowVersion", r.rowVersion());
         m.put("deleted", r.deleted());
         m.put("createdAt", r.createdAt());
