@@ -10,6 +10,7 @@ import { toast } from '../../components/ui/toast';
 import { useRetrySave } from '../../hooks/useRetrySave';
 import { anyText } from '../../lib/text';
 import { shiftDay, todayInSeoul } from '../../lib/dates';
+import { markTargetsChanged } from '../../lib/targetChanges';
 import { useViewState } from '../../lib/viewState';
 import type { Row } from '../../types/common';
 import { count, data as url, submissionOnly, teacherStage, type Scope } from './shared';
@@ -57,7 +58,7 @@ function CorrectionDialog({ scope, target, correction, move, latest, onClose, on
   const min = [latest, target.findDate].filter(Boolean).sort().pop() || '', yesterday = shiftDay(scope.date, -1);
   const [day, setDay] = useState(yesterday >= min ? yesterday : '');
   const success = move ? draft ? day + ' 일보로 옮겼습니다. 해당 일보에서 반영해 주세요.' : day + '로 상신일을 변경했습니다.' : draft ? '임시 변경을 취소했습니다.' : '상신 이력을 삭제하고 직전 단계로 되돌렸습니다.';
-  return <Editor framed title={title} className="daily-correction" submitText={move ? '날짜 변경' : '되돌리기'} successText={success} onClose={onClose} onSaved={onSaved}
+  return <Editor framed title={title} className="daily-correction" submitText={move ? '날짜 변경' : '되돌리기'} successText={success} onClose={onClose} onSaved={() => { if (!draft) markTargetsChanged(); onSaved(); }}
     onSave={() => api.write('POST', targetUrl(target) + '/stage-correction', { ...scope, revision: target.revision, source: correction.source, action: move ? 'MOVE' : 'UNDO', newDate: move ? day : null })}>
     <div className="target-editor-full"><strong>{target.name} · {scope.date} 일보</strong>
       <p>{correction.previousStage && correction.previousStage !== target.stageName ? correction.previousStage + ' → ' : ''}{target.stageName}{target.status === 'DROPPED' && ' · 탈락'} · {draft ? '임시 저장' : '반영 완료'}</p></div>

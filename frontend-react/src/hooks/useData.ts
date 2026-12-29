@@ -14,10 +14,12 @@ export const calendarQuery = bootQuery<Calendar>('/api/auth/calendar');
 export const useCalendar = () => useSuspenseQuery(calendarQuery).data;
 
 /** 조회 결과. 조건을 바꾸거나 실패해도 마지막 결과를 남겨 화면이 비지 않게 한다. */
-export function useReport<T>(url: string | null) {
+export function useReport<T>(url: string | null, changedAt?: () => number) {
   const last = useRef<T | undefined>(undefined);
-  const query = useQuery({
+  const query = useQuery<T>({
     queryKey: ['report', url], enabled: url !== null, placeholderData: keepPreviousData,
+    // 조건이나 페이지를 바꾸면 서버에서 읽고, 같은 업무 탭으로 복귀할 때는 관련 저장이 있었을 때만 갱신한다.
+    ...(changedAt && { staleTime: 0, refetchOnMount: (query: { state: { dataUpdatedAt: number } }) => query.state.dataUpdatedAt <= changedAt() }),
     queryFn: ({ signal }) => api.get<T>(url!, { signal }),
   });
   if (query.data !== undefined) last.current = query.data;
@@ -28,3 +30,15 @@ export function useReport<T>(url: string | null) {
   };
 }
 export type ReportQuery<T> = ReturnType<typeof useReport<T>>;
+
+/** 수정·삭제 창은 열 때마다 원본과 버전을 함께 읽는다. 이전 값으로 입력란을 초기화하지 않는다. */
+export function useCurrentItem<T>(url: string | null) {
+  const query = useQuery({
+    queryKey: ['current-item', url], enabled: url !== null, gcTime: 0, refetchOnMount: 'always',
+    queryFn: ({ signal }) => api.get<T>(url!, { signal }),
+  });
+  return {
+    data: query.isSuccess && query.isFetchedAfterMount && !query.isFetching ? query.data : undefined,
+    error: query.error, reload: () => void query.refetch(),
+  };
+}

@@ -8,7 +8,8 @@ import { Badge, Button, Field, LoadError, Notice, Select } from '../../component
 import { DateInput } from '../../components/ui/DateInput';
 import { Icon } from '../../components/ui/Icon';
 import { ProgramLink } from '../../components/ui/ProgramLink';
-import { useBoot, useCalendar, useReport } from '../../hooks/useData';
+import { useBoot, useCalendar, useCurrentItem } from '../../hooks/useData';
+import { markTargetsChanged, targetsChangedAt } from '../../lib/targetChanges';
 import { useFilters } from '../../hooks/useFilters';
 import { useServerList } from '../../hooks/useServerList';
 import { useProgram } from '../../hooks/useSession';
@@ -26,7 +27,8 @@ export default function People() {
   const { permission, me } = useProgram(), options = useBoot<Row>(base + '/options'), calendar = useCalendar(), today = calendar.today || todayInSeoul(), choices = districtOptions(options.districts), labelOf = districtLabeler(choices);
   const defaults = { q: '', stage: '', status: '', district: '', last4: '', from: today, to: today, deleted: '' }, filters = useFilters('people', 'people-query', defaults), { draft, applied } = filters;
   const params = queryString({ q: applied.q.trim(), stageId: applied.stage, status: applied.status, phoneLast4: applied.last4.trim(), foundFrom: applied.from, foundTo: applied.to, ...splitDistrict(applied.district), includeDeleted: applied.deleted });
-  const list = useServerList<Row>('people:대상자 목록', base + '/page' + params, { offset: true, fallback: 50 }), [panel, setPanel] = useState<Panel | null>(null), writable = permission.write && options.canonicalPeopleReadOnly === true;
+  const list = useServerList<Row>('people:대상자 목록', base + '/page' + params, { offset: true, fallback: 50, changedAt: targetsChangedAt }), [panel, setPanel] = useState<Panel | null>(null), writable = permission.write && options.canonicalPeopleReadOnly === true;
+  const saved = () => { markTargetsChanged(); list.query.reload(); };
   const names = new Map<string, string>((options.stageItems ?? []).map((item: Row) => [item.value, item.label])), order = (options.stages as string[]).filter(id => id !== 'NEW'), stageTag = (id: string) => <Badge kind={'workflow-stage' + (order.includes(id) ? ' stage-tone-' + order.indexOf(id) % 5 : '')}>{names.get(id) || id}</Badge>;
   const submit = (patch?: Partial<typeof draft>) => { if (!filters.submit(patch)) list.query.reload(); }, reset = () => { if (!filters.reset()) list.query.reload(); }, close = () => setPanel(null), text = (key: 'q' | 'last4') => ({ value: draft[key], onChange: (event: React.ChangeEvent<HTMLInputElement>) => filters.set({ [key]: event.target.value }) });
   // 대상자 조회만 허용된 계정도 전도일보에 쓰기 권한이 있으면 이동할 수 있다. 메뉴·읽기 권한은 ProgramLink가 확인한다.
@@ -42,7 +44,7 @@ export default function People() {
       column('status', '탈락 여부', row => statusLabels[row.status] ? <Badge kind={row.status === 'dropped' ? 'error' : 'ok'}>{statusLabels[row.status]}</Badge> : '—'), column('classification1', '분류1'), column('classification2', '분류2'), column('name', '대상자명', row => <Button look="record-person-link" onClick={() => setPanel({ kind: 'detail', row })}>{row.name || '이름 미입력'}</Button>, { className: 'mobile-record-primary', value: row => row.name }), column('foundDate', '찾B 날짜', row => row.dateUnknown ? '미기록' : row.foundDate), column('foundTime', '찾은 시간'), column('residence', '거주지'), column('gender', '성별'),
       ...(writable ? [column<Row>('actions', '관리', row => <div className="actions">{!row.deleted && <Button look="small" onClick={() => setPanel({ kind: 'edit', row })}>수정</Button>}<Button look={row.deleted ? 'small' : 'small danger'} onClick={() => setPanel({ kind: 'delete', row })}>{row.deleted ? '삭제 취소' : '삭제'}</Button></div>, { sort: false })] : [])]} />
     {panel?.kind === 'detail' && <Detail row={panel.row!} {...{ labelOf, stageTag, writable }} daily={canOpenDaily && choices.some(([key]) => key === districtKey(panel.row as Row))} onClose={close} onEdit={() => setPanel({ kind: 'edit', row: panel.row })} onDelete={() => setPanel({ kind: 'delete', row: panel.row })} />}
-    {panel?.kind === 'edit' && <TargetEditor id={panel.row?.id} initial={panel.row ?? splitDistrict(draft.district)} onClose={close} onSaved={list.query.reload} />}{panel?.kind === 'delete' && <Deletion row={panel.row!} onClose={close} onSaved={list.query.reload} />}</Page>;
+    {panel?.kind === 'edit' && <TargetEditor id={panel.row?.id} initial={panel.row ?? splitDistrict(draft.district)} onClose={close} onSaved={saved} />}{panel?.kind === 'delete' && <Deletion row={panel.row!} onClose={close} onSaved={saved} />}</Page>;
 }
 
 function Detail({ row, labelOf, stageTag, writable, daily, onClose, onEdit, onDelete }: { row: Row; labelOf: (row: Row) => string; stageTag: (id: string) => React.ReactNode; writable: boolean; daily: boolean; onClose: () => void; onEdit: () => void; onDelete: () => void }) {
@@ -57,7 +59,7 @@ function Detail({ row, labelOf, stageTag, writable, daily, onClose, onEdit, onDe
       {daily && !row.deleted && <ProgramLink to="dailyEvangelism" className="btn primary" query={{ tab: 'targets', regionCode: row.regionCode, districtCode: row.districtCode, targetId: String(row.id) }}>전도일보에서 이 대상자 관리</ProgramLink>}<Button aria-label="대상자 상세 닫기" onClick={onClose}>닫기</Button></div></RecordDialog>;
 }
 function Deletion({ row, onClose, onSaved }: { row: Row; onClose: () => void; onSaved: () => void }) {
-  const url = `${base}/items/${encodeURIComponent(row.id)}/deletion`, query = useReport<Row>(url), info = query.data, [reason, setReason] = useState(''), restoring = !!(info?.deleted ?? row.deleted), blocked = info?.pendingDrafts > 0, word = restoring ? '삭제 취소' : '삭제', linked: Row = info?.linked ?? {};
+  const url = `${base}/items/${encodeURIComponent(row.id)}/deletion`, query = useCurrentItem<Row>(url), info = query.data, [reason, setReason] = useState(''), restoring = !!(info?.deleted ?? row.deleted), blocked = info?.pendingDrafts > 0, word = restoring ? '삭제 취소' : '삭제', linked: Row = info?.linked ?? {};
   return <RecordDialog title={`대상자 ${word} · ${row.name}`} onClose={onClose}>{query.error ? <LoadError error={query.error} retry={query.reload} /> : !info ? <Notice>연결 자료를 확인하는 중입니다.</Notice> : <>
     <p>{restoring ? '대상자를 현재 관리 목록으로 복구합니다.' : '현재 대상자·콜링 목록과 미확정 일보 조회에서 제외합니다. 원본 대상자, 신청서·동의, 단계·콜링 이력과 확정된 과거 일보는 보존하며 삭제 취소로 복구할 수 있습니다.'}</p>
     <p className={blocked ? 'notice warn' : 'muted'}>{blocked ? '작성 중인 일보 변경이 있습니다. 먼저 확정하거나 변경을 취소해 주세요.' : `연결 자료: 대상자 ${linked.people || 0}건 · 콜링시트 ${linked.callingSheets || 0}건 · 콜링 ${linked.calls || 0}건 (원본 보존)`}</p>

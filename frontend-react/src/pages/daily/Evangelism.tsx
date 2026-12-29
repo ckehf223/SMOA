@@ -13,6 +13,7 @@ import { normalizeDay, shiftDay, todayInSeoul } from '../../lib/dates';
 import { districtKey, splitDistrict } from '../../lib/districts';
 import { queryString } from '../../lib/query';
 import { useViewState } from '../../lib/viewState';
+import { markTargetsChanged, targetsChangedAt } from '../../lib/targetChanges';
 import type { District, Row } from '../../types/common';
 import { AttendanceExclusions } from './AttendanceExclusions';
 import { Deletions } from './Deletions';
@@ -32,7 +33,7 @@ export default function Evangelism() {
     return { scope: { date: normalizeDay(address.get('date') ?? '') || normalizeDay(remembered.date) || today, ...splitDistrict(district) } as Scope, recover: !address.size && !!(remembered.date || district), target: districtKey(routed) && address.get('tab') === 'targets' && /^[1-9]\d{0,18}$/.test(address.get('targetId') ?? '') ? address.get('targetId')! : '' };
   });
   const [wanted, setWanted] = useState(start.scope), [recover, setRecover] = useState(start.recover), [form, setForm] = useState({ date: wanted.date, district: districtKey(wanted) }), [tab, setTab] = useState(address.get('tab') ?? savedView), [focused, setFocused] = useState(start.target);
-  const query = useReport<Row>(url + '/context' + queryString({ ...wanted })), fresh = !!query.data && !query.stale, [loaded, setLoaded] = useState<{ scope: Scope; context: Row } | null>(null), [typed, setTyped] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false), [message, setMessage] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
+  const query = useReport<Row>(url + '/context' + queryString({ ...wanted }), targetsChangedAt), fresh = !!query.data && !query.stale && !query.fetching, [loaded, setLoaded] = useState<{ scope: Scope; context: Row } | null>(null), [typed, setTyped] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false), [message, setMessage] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
   const progress = useReport<Row>(loaded ? url + '/confirmations' + queryString({ date: loaded.scope.date }) : null);
   useEffect(() => {
     if (!fresh) return;
@@ -71,7 +72,12 @@ export default function Evangelism() {
     if (unsaved && !final) return toast('구성원 활동을 먼저 저장해 주세요.', 'error');
     if (!confirm(text + (unsaved ? ' 화면에서 저장하지 않은 구성원 활동은 반영되지 않습니다.' : ''))) return;
     setBusy(true); setMessage(null);
-    try { const result = await api.write<Row>('POST', `${url}/${endpoint}`, body); reload(); if (endpoint === 'confirm' && admin && result.pendingChanges?.length) setMessage({ kind: 'info', text: '삭제 검토 중인 대상자의 임시 변경은 검토가 끝난 뒤 반영할 수 있습니다. 다른 수정 내용은 반영되었습니다.' }); } catch (failure) { setMessage({ kind: 'error', text: errorMessage(failure) }); }
+    try {
+      const result = await api.write<Row>('POST', `${url}/${endpoint}`, body);
+      markTargetsChanged();
+      reload();
+      if (endpoint === 'confirm' && admin && result.pendingChanges?.length) setMessage({ kind: 'info', text: '삭제 검토 중인 대상자의 임시 변경은 검토가 끝난 뒤 반영할 수 있습니다. 다른 수정 내용은 반영되었습니다.' });
+    } catch (failure) { setMessage({ kind: 'error', text: errorMessage(failure) }); }
     setBusy(false);
   }
   const districts: District[] = context?.districts ?? [], options = districts.map(row => [districtKey(row), [row.regionName, row.name].filter(Boolean).join(' / ')] as const), draftHelp = admin && context?.confirmed ? '임시 저장한 대상자 변경은 ‘수정 반영’을 누르면 대상자 정보와 확정 일보에 반영됩니다.' : '임시 저장한 대상자 변경은 구역 일보 확정 시 대상자 관리에 반영됩니다.';
