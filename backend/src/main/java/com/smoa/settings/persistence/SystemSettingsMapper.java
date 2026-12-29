@@ -14,6 +14,13 @@ public interface SystemSettingsMapper {
 
     String lockViewerSetting(@Param("libId") String storageKey);
 
+    String selectViewerGrant(@Param("libId") String storageKey, @Param("employeeId") long employeeId);
+
+    List<Map<String, Object>> viewerGrants(@Param("libId") String storageKey);
+
+    int saveViewerGrant(@Param("libId") String storageKey, @Param("employeeId") long employeeId,
+            @Param("grant") String grant, @Param("stamp") AuditStamp stamp);
+
     String selectViewerPassword(@Param("libId") String storageKey, @Param("employeeId") long employeeId);
 
     List<Long> changedViewerIds(@Param("libId") String storageKey);

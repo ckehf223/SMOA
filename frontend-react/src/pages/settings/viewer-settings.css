@@ -44,26 +44,53 @@
 .ya-viewer-settings .field { margin: 0; min-width: 0; }
 .ya-viewer-settings .field input { width: 100%; min-width: 0; }
 .ya-viewer-members {
-  display: grid; gap: 10px; min-width: 0;
+  display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0;
   padding-top: 16px; border-top: 1px solid var(--line);
 }
 .ya-viewer-members h4 { margin: 0; font-size: 15px; }
-.ya-viewer-members ul {
-  list-style: none; margin: 0; padding: 0; max-height: min(44vh, 380px); overflow-y: auto;
-  border: 1px solid var(--line); border-radius: var(--radius);
+.ya-member-heading, .ya-member-filter, .ya-member-info {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
 }
+.ya-member-heading span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ya-member-filter { align-items: end; gap: 12px; }
+.ya-member-filter .field { flex: 1 1 120px; }
+.ya-member-filter label:not(.field) {
+  display: inline-flex; gap: 6px; min-height: 38px; align-items: center; cursor: pointer; font-size: 13px;
+}
+.ya-member-filter input[type="checkbox"] { margin: 0; width: 16px; height: 16px; }
+.ya-member-list {
+  max-height: min(48vh, 420px); overflow-y: auto; scroll-padding-top: 36px;
+  border: 1px solid var(--line); border-radius: var(--radius);
+  container-type: inline-size;
+}
+.ya-viewer-members ul { list-style: none; margin: 0; padding: 0; }
+.ya-member-labels,
 .ya-viewer-members li {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center; gap: 8px; padding: 10px; font-size: 14px; overflow-wrap: anywhere;
+  display: grid; grid-template-columns: minmax(0, 1fr) 54px 72px;
+  align-items: center; gap: 10px; padding: 10px 12px; font-size: 14px; overflow-wrap: anywhere;
+}
+.ya-member-labels {
+  position: sticky; top: 0; z-index: 1; background: var(--design-table-head, var(--panel));
+  border-bottom: 1px solid var(--line); padding-block: 8px; color: var(--muted); font-size: 12px; font-weight: 600;
+}
+.ya-member-labels span:not(:first-child) { text-align: center; }
+.ya-member-info { gap: 4px; }
+.ya-member-info .badge { white-space: nowrap; }
+.ya-viewer-members li .btn { min-height: 44px; padding-inline: 4px; white-space: nowrap; }
+.ya-viewer-members li .ya-member-access { color: var(--muted); font-size: 15px; font-weight: 700; }
+.ya-viewer-members li .ya-member-access[aria-pressed="true"] {
+  color: var(--ok); background: var(--ok-bg); border-color: color-mix(in srgb, var(--ok) 42%, var(--line));
 }
 .ya-viewer-members li + li { border-top: 1px solid var(--line); }
 .ya-viewer-members li p { font-size: 12px; }
-@media (max-width: 400px) {
-  .ya-viewer-members li { grid-template-columns: minmax(0, 1fr) auto; gap: 4px; justify-items: start; }
-  .ya-viewer-members li button { grid-column: 2; grid-row: 1/3; }
+@container (max-width: 390px) {
+  .ya-member-labels, .ya-viewer-members li { grid-template-columns: minmax(0, 1fr) 44px 56px; gap: 6px; padding-inline: 8px; }
+  .ya-member-info { flex-direction: column; align-items: flex-start; }
+  .ya-member-info .badge { font-size: 11px; padding-inline: 6px; }
 }
 
 @media (max-width: 540px) {
+  .ya-member-filter label:not(.field) { min-height: 44px; }
   .ya-viewer-settings .field input { font-size: 16px; }
   .ya-viewer-settings :is(.btn, .field input) { min-height: 44px; }
   .ya-viewer-settings .ya-viewer-address { grid-template-columns: minmax(0, 1fr); padding: 10px; }

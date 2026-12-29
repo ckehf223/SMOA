@@ -46,13 +46,13 @@ public class ApplicationViewerAccess {
     private static final String VIEWER_REGION = "L3";
 
     public record Setting(boolean enabled) {}
-    public record Member(String employeeId, String name, String username, String district, String group, boolean changed) {
+    public record Member(String employeeId, String name, String username, String district, String group, boolean changed, boolean enabled) {
         @Override public String toString() { return "ViewerMember[redacted]"; }
     }
     public record SessionStatus(boolean enabled, boolean active, boolean changeRequired, String name, UUID sessionKey) {
         @Override public String toString() { return "ViewerStatus[redacted]"; }
     }
-    private record Ticket(UUID global, long employeeId, UUID revision, boolean pending, Instant issuedAt, Instant lastRead, UUID key) {
+    private record Ticket(UUID global, long employeeId, UUID grant, UUID revision, boolean pending, Instant issuedAt, Instant lastRead, UUID key) {
         @Override public String toString() { return "ViewerTicket[redacted]"; }
     }
     private record Policy(boolean enabled, UUID revision) {
@@ -116,6 +116,24 @@ public class ApplicationViewerAccess {
 
     private Policy current() { return policy(settings.selectViewerSetting(library)); }
 
+    // 개인별 허용 기록이 없거나 다른 인도자의 기록이면 차단한다. 허용을 다시 할 때마다 새 버전을 발급한다.
+    private UUID grantVersion(long id, String raw) {
+        if (raw == null || "off".equals(raw)) return null;
+        try {
+            return UUID.fromString(vault.openText(raw, aad() + ":GRANT:" + id));
+        } catch (ContactCryptoException | IllegalArgumentException ignored) {
+            return null;
+        }
+    }
+
+    private UUID grantVersion(long id) {
+        return grantVersion(id, settings.selectViewerGrant(library, id));
+    }
+
+    private boolean stillGranted(Ticket ticket) {
+        return ticket.grant() != null && ticket.grant().equals(grantVersion(ticket.employeeId()));
+    }
+
     private Credential credential(long id) {
         String raw = settings.selectViewerPassword(library, id);
         if (raw == null) return new Credential(NEW_ACCOUNT, "");
@@ -166,7 +184,7 @@ public class ApplicationViewerAccess {
         return rows.stream().filter(row -> ids.get(text(row, "memberId")) == 1).map(row -> {
             String name = text(row, "name"), id = text(row, "memberId");
             String username = names.get(MemberNames.key(name)) == 1 ? name : name + "#" + id;
-            return new Member(id, name, username, text(row, "districtName"), text(row, "className"), false);
+            return new Member(id, name, username, text(row, "districtName"), text(row, "className"), false, false);
         }).toList();
     }
 
@@ -174,18 +192,36 @@ public class ApplicationViewerAccess {
 
     public List<Member> members() {
         var changed = new HashSet<>(settings.changedViewerIds(library));
-        return roster().stream().map(m -> new Member(m.employeeId(), m.name(), m.username(), m.district(),
-                m.group(), changed.contains(Long.parseLong(m.employeeId())))).toList();
+        var grants = new HashMap<String, String>();
+        for (var row : settings.viewerGrants(library)) grants.put(text(row, "employeeId"), text(row, "grantValue"));
+        return roster().stream().map(m -> {
+            long id = Long.parseLong(m.employeeId());
+            return new Member(m.employeeId(), m.name(), m.username(), m.district(), m.group(),
+                    changed.contains(id), grantVersion(id, grants.get(m.employeeId())) != null);
+        }).toList();
     }
 
     private Member member(long id) {
         return roster().stream().filter(m -> m.employeeId().equals(Long.toString(id))).findFirst().orElse(null);
     }
 
+    private void lockMemberSettings(long id) {
+        settings.lockViewerSetting(library);
+        if (member(id) == null) throw ApiException.notFound("현재 명부에서 인도자를 확인할 수 없습니다.");
+    }
+
+    public void setMemberEnabled(long id, boolean enabled) {
+        tx.run(() -> {
+            lockMemberSettings(id);
+            if ((grantVersion(id) != null) == enabled) return;
+            String grant = enabled ? vault.sealText(UUID.randomUUID().toString(), aad() + ":GRANT:" + id) : "off";
+            if (settings.saveViewerGrant(library, id, grant, AuditStamp.current()) < 1) throw unavailable();
+        });
+    }
+
     public void reset(long id) {
         tx.run(() -> {
-            settings.lockViewerSetting(library);
-            if (member(id) == null) throw ApiException.notFound("현재 명부에서 인도자를 확인할 수 없습니다.");
+            lockMemberSettings(id);
             save(id, "");
         });
     }
@@ -214,11 +250,13 @@ public class ApplicationViewerAccess {
             if (policy.enabled() && valid(password) && !key.isEmpty()) {
                 var matches = roster().stream().filter(m -> MemberNames.key(m.username()).equals(key)).toList();
                 Member member = matches.size() == 1 ? matches.getFirst() : null;
-                var personal = member == null ? null : credential(Long.parseLong(member.employeeId()));
+                long id = member == null ? 0 : Long.parseLong(member.employeeId());
+                UUID grant = member == null ? null : grantVersion(id);
+                var personal = grant == null ? null : credential(id);
                 String hash = personal == null || personal.initial() ? initialHash : personal.hash();
-                if (encoder.matches(password, hash) && member != null) {
+                if (encoder.matches(password, hash) && grant != null) {
                     attempts.recordSuccess(ip, key);
-                    return install(request, policy, member, personal);
+                    return install(request, policy, member, grant, personal);
                 }
             }
             attempts.recordFailure(ip, key);
@@ -228,11 +266,11 @@ public class ApplicationViewerAccess {
         }
     }
 
-    private SessionStatus install(HttpServletRequest request, Policy policy, Member member, Credential personal) {
+    private SessionStatus install(HttpServletRequest request, Policy policy, Member member, UUID grant, Credential personal) {
         var session = request.getSession();
         request.changeSessionId();
         Instant now = clock.instant();
-        var ticket = new Ticket(policy.revision(), Long.parseLong(member.employeeId()), personal.revision(),
+        var ticket = new Ticket(policy.revision(), Long.parseLong(member.employeeId()), grant, personal.revision(),
                 personal.initial(), now, now, UUID.randomUUID());
         session.setAttribute(KEY, ticket);
         return new SessionStatus(true, !ticket.pending(), ticket.pending(), member.name(), ticket.key());
@@ -259,12 +297,13 @@ public class ApplicationViewerAccess {
             var next = tx.execute(() -> {
                 var locked = policy(settings.lockViewerSetting(library));
                 if (!locked.enabled() || !locked.revision().equals(before.global())
+                        || !stillGranted(before)
                         || !credential(before.employeeId()).revision().equals(before.revision())
                         || !before.equals(ticket(request))) throw expired();
                 return save(before.employeeId(), hash);
             });
             attempts.recordSuccess(ip, key);
-            return install(request, policy, verified.member(), next);
+            return install(request, policy, verified.member(), before.grant(), next);
         } finally {
             verifying.release();
         }
@@ -294,12 +333,13 @@ public class ApplicationViewerAccess {
             if (expected != null && !t.key().toString().equals(expected)) return null;
             Instant now = clock.instant();
             if (policy.enabled() && policy.revision().equals(t.global())
-                    && now.isBefore(t.lastRead().plus(IDLE)) && now.isBefore(t.issuedAt().plus(MAX_AGE))) {
+                    && now.isBefore(t.lastRead().plus(IDLE)) && now.isBefore(t.issuedAt().plus(MAX_AGE))
+                    && stillGranted(t)) {
                 var credential = credential(t.employeeId());
                 if (credential.revision().equals(t.revision()) && credential.initial() == t.pending()) {
                     var member = member(t.employeeId());
                     if (member != null) {
-                        if (touch) session.setAttribute(KEY, new Ticket(t.global(), t.employeeId(), t.revision(),
+                        if (touch) session.setAttribute(KEY, new Ticket(t.global(), t.employeeId(), t.grant(), t.revision(),
                                 t.pending(), t.issuedAt(), now, t.key()));
                         return new Verified(t, member, credential);
                     }

@@ -102,6 +102,7 @@ function retry(text, action = start) {
 const throttled = '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.';
 const expired = '열람 시간이 만료되었거나 계정이 변경되었습니다. 다시 로그인해 주세요.';
 const disabled = '현재 신청서 열람이 중지되어 있습니다. 관리자에게 문의해 주세요.';
+const loginFailed = '이름과 비밀번호를 확인해 주세요. 열람 권한은 관리자에게 문의해 주세요.';
 
 async function start() {
   clearViewer();
@@ -149,12 +150,12 @@ login.addEventListener('submit', async event => {
     const session = await request('login', { username, password });
     csrf = null;
     if (!session.enabled) { clearViewer(); return retry(disabled); }
-    if (!session.active && !session.changeRequired) return promptLogin('이름과 비밀번호를 확인해 주세요.');
+    if (!session.active && !session.changeRequired) return promptLogin(loginFailed);
     showSession(session);
   } catch (error) {
     if (signal.aborted) return;
     csrf = null;
-    const text = error.status === 429 ? throttled : error.status === 401 ? '이름 또는 비밀번호가 올바르지 않습니다.'
+    const text = error.status === 429 ? throttled : error.status === 401 ? loginFailed
       : error.status === 403 ? '접속 상태가 변경되었습니다. 다시 시도해 주세요.' : '접속하지 못했습니다. 잠시 후 다시 시도해 주세요.';
     message($('login-error'), text, true);
     submit.disabled = false;

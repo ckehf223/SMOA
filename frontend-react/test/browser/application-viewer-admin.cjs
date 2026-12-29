@@ -33,9 +33,9 @@ async function run(browser, width, admin, telegramVisible = true) {
   const canManageBot = admin && telegramVisible;
   const botPath = '/api/admin/after-telegram', botReads = [];
   let enabled = false, reads = 0, accountReads = 0;
-  const resetIds = [], members = [
-    { employeeId: '88', name: '가상인도자', username: '가상인도자#88', district: '가상1구역', group: '1반', changed: true },
-    { employeeId: '89', name: '가상인도자', username: '가상인도자#89', district: '가상2구역', group: '2반', changed: true },
+  const grants = [], resetIds = [], members = [
+    { employeeId: '88', name: '가상인도자', username: '가상인도자#88', district: '가상1구역', group: '1반', changed: true, enabled: false },
+    { employeeId: '89', name: '가상인도자', username: '가상인도자#89', district: '가상2구역', group: '2반', changed: true, enabled: false },
   ];
   page.on('pageerror', error => errors.push(error.name));
   await page.route('**/*', route => {
@@ -43,6 +43,16 @@ async function run(browser, width, admin, telegramVisible = true) {
     const deny = () => { errors.push('허용하지 않은 요청 또는 형식'); return route.abort(); };
     if (url.origin !== origin || req.url().includes(phone)) return deny();
     if (p === settings + '/members' && admin && req.method() === 'GET') return route.fulfill({ json: members });
+    if (p.startsWith(settings + '/members/')) {
+      if (!admin || req.method() !== 'PUT' || req.headers()['x-csrf-token'] !== csrf || url.search) return deny();
+      const member = members.find(m => p === settings + '/members/' + m.employeeId);
+      const body = req.postDataJSON();
+      if (!member || Object.keys(body).length !== 1 || body.enabled !== !member.enabled) return deny();
+      if (member.employeeId === '88') return route.fulfill({ status: 503, json: { message: '가상 저장 실패' } });
+      member.enabled = body.enabled;
+      grants.push([member.employeeId, member.enabled]);
+      return route.fulfill({ status: 200, body: '' });
+    }
     if (p === settings + '/reset') {
       if (!admin || req.method() !== 'PUT' || req.headers()['x-csrf-token'] !== csrf || req.postDataJSON().employeeId !== '89') return deny();
       resetIds.push(req.postDataJSON().employeeId);
@@ -122,12 +132,33 @@ async function run(browser, width, admin, telegramVisible = true) {
     assert.equal(await panel.locator('input[type=password]').count(), 0);
     await panel.getByText(/오늘 기준 3지역/).waitFor();
     await panel.getByLabel('인도자 검색').waitFor();
+    const access = id => button(panel, '가상인도자#' + id + ' 신청서 공유');
+    const only = panel.getByLabel('허용만 보기');
+    await panel.getByText('허용 0명 / 전체 2명').waitFor();
+    assert.equal(await access(89).textContent(), 'X');
+    await click(access(88));
+    await panel.getByText('가상 저장 실패').waitFor();
+    assert.equal(await access(88).getAttribute('aria-pressed'), 'false');
+    await click(access(89));
+    await panel.getByText('허용 1명 / 전체 2명').waitFor();
+    assert.equal(await access(89).getAttribute('aria-pressed'), 'true');
+    assert.equal(await access(89).textContent(), 'O');
+    await click(only);
+    assert.equal(await access(88).count(), 0);
+    await click(only);
     assert.equal(writes.length, 0);
     await click(button(panel, '공유 시작'));
     await panel.getByText('공유를 시작했습니다.').waitFor();
     await panel.getByText('공유 중', { exact: true }).waitFor();
     assert.equal(await panel.locator('input[type=password]').count(), 0);
     await checkWidth();
+    await access(89).scrollIntoViewIfNeeded();
+    assert.equal(await access(89).textContent(), 'O');
+    assert.equal(await access(88).textContent(), 'X');
+    assert.ok(await panel.locator('.ya-member-list').evaluate(el => el.scrollWidth <= el.clientWidth + 1), '명부 가로 넘침');
+    const grantBox = await access(89).boundingBox(), resetBox = await button(panel, '가상인도자#89 비밀번호 초기화').boundingBox();
+    assert.ok(grantBox.x + grantBox.width < resetBox.x && Math.abs(grantBox.y - resetBox.y) < 2);
+    if (mobile) assert.ok(grantBox.width >= 44 && grantBox.height >= 44);
     if (process.env.VIEWER_SHOTS) await page.screenshot({ path: path.join(process.env.VIEWER_SHOTS, 'settings-' + width + '.png') });
     await panel.getByLabel('인도자 검색').fill('가상2구역');
     assert.equal(await panel.getByText('가상인도자#88').count(), 0);
@@ -135,6 +166,7 @@ async function run(browser, width, admin, telegramVisible = true) {
     await click(button(panel, '가상인도자#89 비밀번호 초기화'));
     await panel.getByText('초기 상태', { exact: true }).waitFor();
     assert.deepEqual(resetIds, ['89']);
+    assert.equal(await access(89).textContent(), 'O');
     await panel.getByLabel('인도자 검색').fill('');
     await panel.getByText('변경 완료', { exact: true }).waitFor();
     await checkWidth();
@@ -142,6 +174,11 @@ async function run(browser, width, admin, telegramVisible = true) {
     await click(button(panel, '공유 중지'));
     await panel.getByText('공유를 중지했습니다.').waitFor();
     assert.deepEqual(writes, [true, false]);
+    assert.equal(await access(89).textContent(), 'O');
+    await click(access(89));
+    await panel.getByText('허용 0명 / 전체 2명').waitFor();
+    assert.equal(await access(89).textContent(), 'X');
+    assert.deepEqual(grants, [['89', true], ['89', false]]);
     await panel.getByLabel('인도자 검색').waitFor();
     assert.equal(await panel.locator('input[type=password]').count(), 0);
     assert.equal(await button(panel, '공유 중지').count(), 0);
@@ -204,7 +241,7 @@ async function run(browser, width, admin, telegramVisible = true) {
   assert.deepEqual(errors, []);
   await page.close();
   console.log('설정·신청서', width, !admin ? '일반 계정' : canManageBot ? '관리자' : '봇 메뉴 없는 관리자',
-    '공유·텔레그램 권한, 개인 연동, 상세 복사·수동 선택 확인');
+    '전체·개인별 공유와 초기화, 텔레그램 권한, 개인 연동, 상세 복사·수동 선택 확인');
 }
 
 (async () => {

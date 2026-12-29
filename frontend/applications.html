@@ -24,7 +24,7 @@
     <section id="gate" class="auth" aria-labelledby="gate-title">
       <div class="paper">
         <h1 id="gate-title">여백 신청서 열람</h1>
-        <p class="intro" id="intro">명부에 등록된 이름으로 로그인하면 본인에게 배정된 신청서를 볼 수 있습니다.</p>
+        <p class="intro" id="intro">관리자가 열람을 허용한 인도자만 본인에게 배정된 신청서를 볼 수 있습니다.</p>
         <noscript>신청서를 보려면 자바스크립트를 켜 주세요.</noscript>
         <p id="gate-message" role="status">접속 상태를 확인하고 있습니다.</p>
         <form id="login" method="post" hidden>
@@ -37,7 +37,7 @@
           </div>
           <p id="login-error" class="error" role="alert" hidden></p>
           <button class="primary" type="submit">로그인</button>
-          <p class="help">비밀번호를 잊었거나 동명이인인 경우 관리자에게 문의해 주세요.</p>
+          <p class="help">열람 신청이나 비밀번호 초기화, 동명이인 확인은 관리자에게 문의해 주세요.</p>
         </form>
         <form id="password-form" method="post" hidden>
           <div id="current-field">

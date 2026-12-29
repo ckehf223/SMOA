@@ -15,7 +15,7 @@ async function check(browser, width) {
   const password = randomUUID(), token = randomUUID(), phone = '00000001111';
   const item = { applicationId: randomUUID(), name: '가상 신청인', districtName: '가상 구역', phoneLast4: phone.slice(-4),
     gender: '남', location: '가상 역', referral: '가상 인도자', submittedAt: '2026-10-25T01:10:00Z' };
-  let enabled = false, active = false, copies = 0, query, block = false;
+  let enabled = false, granted = false, active = false, copies = 0, query, block = false;
   const username = '가상 인도자', personal = randomUUID().slice(0, 8);
   let changeRequired = false, sessionKey, credential = password;
   const status = () => ({ active, enabled, changeRequired, sessionKey, name: active || changeRequired ? username : null });
@@ -45,7 +45,7 @@ async function check(browser, width) {
     const body = req.postDataJSON();
     if (['page', 'detail', 'copy', 'password'].includes(key) && req.headers()['x-viewer-session'] !== sessionKey) return deny();
     if (key === 'login') {
-      const ok = enabled && body.username === username && body.password === credential;
+      const ok = enabled && granted && body.username === username && body.password === credential;
       changeRequired = ok && credential === password;
       active = ok && !changeRequired;
       sessionKey = ok ? randomUUID() : undefined;
@@ -90,6 +90,12 @@ async function check(browser, width) {
     await page.locator('#login [type=submit]').click();
   };
   if (process.env.VIEWER_SHOTS) await page.screenshot({ path: path.join(process.env.VIEWER_SHOTS, 'login-' + width + '.png') });
+  await signIn(password);
+  await page.locator('#login-error').filter({ hasText: '열람 권한' }).waitFor();
+  assert.equal(await page.locator('#viewer').isVisible(), false);
+  assert.equal(await page.locator('#password-form').isVisible(), false);
+  assert.equal(query, undefined);
+  granted = true;
   await signIn(randomUUID());
   await page.locator('#login-error').waitFor();
   await signIn(password);
@@ -206,12 +212,16 @@ async function check(browser, width) {
   await page.locator('#keyword').fill('임시 검색');
   await from.press('Alt+ArrowDown');
   await calendar.waitFor();
-  active = false;
+  granted = active = false;
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await page.locator('#login').waitFor();
   await calendar.waitFor({ state: 'detached' });
   assert.equal(await page.locator('#keyword').inputValue(), '');
   assert.equal(await page.locator('#viewer-name').textContent(), '');
+  assert.equal(await page.locator('#rows .entry').count(), 0);
+  await signIn(another);
+  await page.locator('#login-error').filter({ hasText: '열람 권한' }).waitFor();
+  granted = true;
   await signIn(another);
   await page.locator('#rows .entry').waitFor();
   await page.locator('#logout').click();

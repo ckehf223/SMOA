@@ -68,6 +68,7 @@ class ApplicationViewerApiTest extends ApiTestBase {
     @Autowired SystemSettingsMapper settings;
     @Autowired ContactVault vault;
     final Map<Long,String> passwords = new HashMap<>();
+    final Map<Long,String> grants = new HashMap<>();
     @Autowired YeobeakApplicationService data;
     @Autowired Clock viewerClock;
     private final AtomicReference<String> stored = new AtomicReference<>();
@@ -77,6 +78,13 @@ class ApplicationViewerApiTest extends ApiTestBase {
         when(roster.viewerMembers(anyString(), eq("L3"))).thenReturn(List.of(member(41L, USER), member(42L, OTHER),
                 member(43L, "동명이인"), member(44L, "동명이인"), Map.of("regionCode", "L2", "name", "다른지역", "memberId", 45L)));
         when(settings.lockViewerSetting("SYSTEM")).thenAnswer(inv -> stored.get());
+        when(settings.selectViewerGrant(eq("SYSTEM"), anyLong())).thenAnswer(inv -> grants.get((long)inv.getArgument(1)));
+        when(settings.viewerGrants("SYSTEM")).thenAnswer(inv -> grants.entrySet().stream()
+                .filter(e -> !"off".equals(e.getValue()))
+                .map(e -> Map.<String, Object>of("employeeId", e.getKey().toString(), "grantValue", e.getValue())).toList());
+        when(settings.saveViewerGrant(eq("SYSTEM"), anyLong(), anyString(), any())).thenAnswer(inv -> {
+            grants.put(inv.getArgument(1), inv.getArgument(2)); return 1;
+        });
         when(settings.selectViewerPassword(eq("SYSTEM"), anyLong())).thenAnswer(inv -> passwords.get((long)inv.getArgument(1)));
         when(settings.saveViewerPassword(eq("SYSTEM"), anyLong(), anyString(), any())).thenAnswer(inv -> {
             passwords.put(inv.getArgument(1), inv.getArgument(2)); return 1;
@@ -95,6 +103,10 @@ class ApplicationViewerApiTest extends ApiTestBase {
         when(data.viewerPhone(41L, ID)).thenReturn(new YeobeakApplicationService.ViewerPhone("01000009999"));
     }
 
+    private static void share(TestClient admin, long id, boolean enabled) throws Exception {
+        admin.put(ADMIN + "/members/" + id, Map.of("enabled", enabled)).andExpect(status().isOk());
+    }
+
     private TestClient enabled() throws Exception {
         var admin = loggedInAdmin();
         var result = admin.put(ADMIN, Map.of("enabled", true))
@@ -102,6 +114,7 @@ class ApplicationViewerApiTest extends ApiTestBase {
         assertThat(admin.json(result).size()).isOne();
         assertThat(vault.openText(stored.get(), "SMOA:v1:SYSTEM:APPLICATION_VIEWER_V2")).matches("on:[0-9a-f-]{36}");
         assertThat(stored.get()).isNotEmpty().doesNotContain(SECRET, "$2");
+        for (long id : List.of(41L, 42L, 44L)) share(admin, id, true);
         return admin;
     }
 
@@ -131,6 +144,60 @@ class ApplicationViewerApiTest extends ApiTestBase {
         }
         viewer.refreshCsrf();
         return viewer;
+    }
+
+    @Test void globalAndPersonalAccessAreBothRequiredAndResetDoesNotGrantAccess() throws Exception {
+        var admin = loggedInAdmin();
+        var viewer = client();
+        viewer.refreshCsrf();
+        admin.get(ADMIN + "/members").andExpect(jsonPath("$[?(@.enabled == true)]").isEmpty());
+        share(admin, 42, true);
+        viewer.post(BASE + "login", credentials(OTHER, SECRET)).andExpect(status().isUnauthorized());
+        admin.put(ADMIN, Map.of("enabled", true)).andExpect(status().isOk());
+        var global = stored.get();
+        viewer.post(BASE + "login", credentials(USER, SECRET)).andExpect(status().isUnauthorized());
+        admin.put(ADMIN + "/reset", Map.of("employeeId", 41)).andExpect(status().isOk());
+        viewer.post(BASE + "login", credentials(USER, SECRET)).andExpect(status().isUnauthorized());
+        grants.put(41L, grants.get(42L));
+        viewer.post(BASE + "login", credentials(USER, SECRET)).andExpect(status().isUnauthorized());
+        admin.get(ADMIN + "/members").andExpect(jsonPath("$[0].enabled").value(false))
+                .andExpect(jsonPath("$[1].enabled").value(true)).andExpect(jsonPath("$[1].grantValue").doesNotExist());
+        share(admin, 41, true);
+        initial(viewer, USER);
+        share(admin, 41, false);
+        viewer.post(BASE + "password", Map.of("newPassword", PERSONAL)).andExpect(status().isUnauthorized());
+        assertThat(passwords.get(41L)).startsWith("I:");
+        assertThat(stored.get()).isEqualTo(global);
+        verifyNoInteractions(data);
+    }
+
+    @Test void disablingInvalidatesOnlyThatMemberIncludingAcrossReenableAndKeepsTheirPassword() throws Exception {
+        var admin = enabled();
+        var page = enter(client());
+        var detail = enter(client());
+        var copy = enter(client());
+        var statusCheck = enter(client());
+        var dormant = enter(client());
+        var other = initial(client(), OTHER);
+        var original = passwords.get(41L);
+        share(admin, 41, true);
+        page.get(BASE + "session").andExpect(jsonPath("$.active").value(true));
+        share(admin, 41, false);
+        page.post(BASE + "page", Map.of()).andExpect(status().isUnauthorized());
+        detail.post(BASE + "detail", ITEM).andExpect(status().isUnauthorized());
+        copy.post(BASE + "copy", ITEM).andExpect(status().isUnauthorized());
+        statusCheck.get(BASE + "session").andExpect(jsonPath("$.active").value(false))
+                .andExpect(jsonPath("$.name").doesNotExist());
+        page.post(BASE + "login", credentials(USER, PERSONAL)).andExpect(status().isUnauthorized());
+        other.post(BASE + "password", Map.of("newPassword", PERSONAL)).andExpect(status().isOk());
+        admin.get(ADMIN + "/members").andExpect(jsonPath("$[0].enabled").value(false))
+                .andExpect(jsonPath("$[0].changed").value(true)).andExpect(jsonPath("$[1].enabled").value(true));
+        share(admin, 41, true);
+        dormant.post(BASE + "detail", ITEM).andExpect(status().isUnauthorized());
+        assertThat(passwords.get(41L)).isEqualTo(original);
+        enter(page);
+        other.get(BASE + "session").andExpect(jsonPath("$.active").value(true));
+        verifyNoInteractions(data);
     }
 
     @Test void previousSharedPasswordAndFirstLoginCannotReadBeforePersonalChange() throws Exception {
@@ -164,6 +231,7 @@ class ApplicationViewerApiTest extends ApiTestBase {
         admin.get(ADMIN + "/members").andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(4))
                 .andExpect(jsonPath("$[0].changed").value(true)).andExpect(jsonPath("$[2].username").value("동명이인#43"))
                 .andExpect(jsonPath("$[0].hash").doesNotExist());
+        first.post(BASE + "login", credentials("동명이인#43", SECRET)).andExpect(status().isUnauthorized());
         initial(client(), "동명이인#44");
     }
 
@@ -213,7 +281,10 @@ class ApplicationViewerApiTest extends ApiTestBase {
         pending.post(BASE + "password", Map.of("newPassword", PERSONAL)).andExpect(status().isUnauthorized());
         admin.put(ADMIN + "/reset", Map.of("employeeId", 42)).andExpect(status().isNotFound());
         admin.get(ADMIN + "/members").andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].username").value("신규소속"));
+                .andExpect(jsonPath("$[0].username").value("신규소속")).andExpect(jsonPath("$[0].enabled").value(false));
+        newcomer.post(BASE + "login", credentials("신규소속", SECRET)).andExpect(status().isUnauthorized());
+        admin.put(ADMIN + "/members/41", Map.of("enabled", true)).andExpect(status().isNotFound());
+        share(admin, 55, true);
         initial(newcomer, "신규소속");
         verifyNoInteractions(data);
     }
@@ -246,13 +317,22 @@ class ApplicationViewerApiTest extends ApiTestBase {
         viewer.post(BASE + "login", Map.of("password", SECRET)).andExpect(status().isUnauthorized());
         viewer.get(ADMIN).andExpect(status().isUnauthorized());
         viewer.put(ADMIN, Map.of("enabled", true)).andExpect(status().isUnauthorized());
+        viewer.put(ADMIN + "/members/41", Map.of("enabled", true)).andExpect(status().isUnauthorized());
         var staff = loggedIn(createAccount(createPackage("가상", Map.of(), org())));
         staff.get(ADMIN).andExpect(status().isForbidden());
         staff.get(ADMIN + "/members").andExpect(status().isForbidden());
+        staff.put(ADMIN + "/members/41", Map.of("enabled", true)).andExpect(status().isForbidden());
         staff.put(ADMIN + "/reset", Map.of("employeeId", 41)).andExpect(status().isForbidden());
         staff.put(ADMIN, Map.of("enabled", true)).andExpect(status().isForbidden());
         var admin = loggedInAdmin();
         admin.perform(MockMvcRequestBuilders.put(ADMIN)).andExpect(status().isForbidden());
+        admin.perform(MockMvcRequestBuilders.put(ADMIN + "/members/41").contentType("application/json")
+                .content("{\"enabled\":true}")).andExpect(status().isForbidden());
+        admin.put(ADMIN + "/members/41", Map.of("enabled", "true")).andExpect(status().isBadRequest());
+        admin.put(ADMIN + "/members/41", Map.of()).andExpect(status().isBadRequest());
+        admin.put(ADMIN + "/members/41", Map.of("enabled", true, "employeeId", 42)).andExpect(status().isBadRequest());
+        admin.put(ADMIN + "/members/45", Map.of("enabled", true)).andExpect(status().isNotFound());
+        assertThat(grants).isEmpty();
         admin.put(ADMIN, Map.of("enabled", true, "password", SECRET)).andExpect(status().isBadRequest());
         admin.put(ADMIN, Map.of("enabled", "true")).andExpect(status().isBadRequest());
         admin.put(ADMIN, Map.of()).andExpect(status().isBadRequest());
@@ -305,6 +385,8 @@ class ApplicationViewerApiTest extends ApiTestBase {
         var viewer = client();
         viewer.refreshCsrf();
         viewer.post(BASE + "login", credentials(USER, old)).andExpect(status().isUnauthorized());
+        viewer.post(BASE + "login", credentials(USER, SECRET)).andExpect(status().isUnauthorized());
+        share(admin, 41, true);
         initial(viewer, USER);
         stored.set(vault.sealText("off:" + UUID.randomUUID() + ":" + hash, aad));
         viewer.get(BASE + "session").andExpect(jsonPath("$.enabled").value(false));

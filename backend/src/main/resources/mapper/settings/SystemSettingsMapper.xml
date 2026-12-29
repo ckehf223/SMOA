@@ -12,6 +12,29 @@
          WHERE LIB_ID = #{libId} AND CONFIG_CODE = 'APPLICATION_VIEWER_V2' FOR UPDATE
     </select>
 
+    <select id="selectViewerGrant" resultType="string">
+        SELECT CONFIG_VALUE FROM SYSCFG
+         WHERE LIB_ID = #{libId} AND CONFIG_CODE = CONCAT('APVG2_', #{employeeId})
+    </select>
+
+    <select id="viewerGrants" resultType="map">
+        SELECT SUBSTRING(CONFIG_CODE, 7) AS employeeId, CONFIG_VALUE AS grantValue
+          FROM SYSCFG
+         WHERE LIB_ID = #{libId} AND CONFIG_CODE LIKE 'APVG2!_%' ESCAPE '!' AND CONFIG_VALUE != 'off'
+    </select>
+
+    <insert id="saveViewerGrant">
+        INSERT INTO SYSCFG (
+            LIB_ID, CONFIG_CODE, CONFIG_NAME, CONFIG_VALUE,
+            SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM
+        ) VALUES (
+            #{libId}, CONCAT('APVG2_', #{employeeId}), '신청서 개인별 공유 여부', #{grant},
+            #{stamp.userId}, #{stamp.ip}, #{stamp.utcNow}, #{stamp.userId}, #{stamp.ip}, #{stamp.utcNow}
+        )
+        ON DUPLICATE KEY UPDATE CONFIG_VALUE = VALUES(CONFIG_VALUE), SYS_MUSR_ID = VALUES(SYS_MUSR_ID),
+            SYS_MUSR_IP = VALUES(SYS_MUSR_IP), SYS_MUSR_DTTM = VALUES(SYS_MUSR_DTTM)
+    </insert>
+
     <select id="selectViewerPassword" resultType="string">
         SELECT CONFIG_VALUE FROM SYSCFG
          WHERE LIB_ID = #{libId} AND CONFIG_CODE = CONCAT('APV2_', #{employeeId})

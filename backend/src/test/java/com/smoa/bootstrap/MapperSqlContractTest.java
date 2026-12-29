@@ -422,6 +422,12 @@ class MapperSqlContractTest {
             assertThat(sql(settings + id, parameters)).contains("APPLICATION_VIEWER_V2").doesNotContain("APPLICATION_VIEWER_V1");
         }
         assertThat(sql(settings + "lockViewerSetting", parameters)).contains("FOR UPDATE");
+        assertThat(params(settings + "selectViewerGrant", parameters)).containsExactly("libId", "employeeId");
+        assertThat(sql(settings + "selectViewerGrant", parameters)).contains("LIB_ID = ?", "CONCAT('APVG2_', ?)");
+        assertThat(params(settings + "saveViewerGrant", parameters)).startsWith("libId", "employeeId", "grant");
+        assertThat(sql(settings + "saveViewerGrant", parameters)).contains("CONCAT('APVG2_', ?)", "ON DUPLICATE KEY UPDATE");
+        assertThat(sql(settings + "viewerGrants", parameters)).contains("LIB_ID = ?", "APVG2!_%",
+                "SUBSTRING(CONFIG_CODE, 7) AS employeeId", "CONFIG_VALUE AS grantValue");
         assertThat(params(settings + "selectViewerPassword", parameters)).containsExactly("libId", "employeeId");
         assertThat(params(settings + "saveViewerPassword", parameters)).startsWith("libId", "employeeId", "sealed");
         assertThat(sql(settings + "changedViewerIds", parameters)).contains("LIB_ID = ?", "APV2!_%");
