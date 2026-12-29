@@ -3,7 +3,9 @@ import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError, errorMessage } from '../../../api/client';
 import { Button, Field, Notice } from '../../../components/ui/basic';
 import { Dialog } from '../../../components/ui/Dialog';
+import { Icon } from '../../../components/ui/Icon';
 import { toast } from '../../../components/ui/toast';
+import { useMediaQuery } from '../../../hooks/useMediaQuery';
 import { useProgram } from '../../../hooks/useSession';
 import type { Row } from '../../../types/common';
 import { markAssignmentsChanged } from '../assignmentChanges';
@@ -63,7 +65,7 @@ export function TaskDialog({ item, more, personal = false, canRecord, canPreview
   const [initial] = useState(() => firstAttempt(existing, roundOf(item).callerName || ''));
   const [value, setValue] = useState(initial), [busy, setBusy] = useState(''), [message, setMessage] = useState(''), [stale, setStale] = useState(false);
   const [manpik, setManpik] = useState<ManpikTarget | null>(null);
-  const [showInfo, setShowInfo] = useState(true);
+  const mobile = useMediaQuery('(max-width: 760px), (pointer: coarse) and (max-height: 480px)');
   const disabled = readOnly || !!busy, change = (patch: Partial<AttemptValue>) => setValue(old => changeAttempt(old, patch));
   const draft = readAttempt(value, existing), unsaved = useRef(false);
   unsaved.current = !!busy || JSON.stringify(draft) !== JSON.stringify(readAttempt(initial, existing));
@@ -99,36 +101,48 @@ export function TaskDialog({ item, more, personal = false, canRecord, canPreview
   }
 
   const target: ManpikTarget = { row, round: roundOf(item), draft }, extract = isManpikResult(existing?.result) && canExtract(target);
+  const tools = <>
+    {canPreview && <Button look="small" className="cd-manpik" disabled={!extract || !!busy} title={manpikTitle(extract)} onClick={() => setManpik(target)}>만픽 추출</Button>}
+    {editing && <Button look="small danger" disabled={!!busy} onClick={() => void submit(false, true)}>결과 초기화</Button>}
+  </>;
+  const info = <div className="calling-sheet-attempt-prior">
+    {!mobile && <h4 className="cd-section-title"><Icon name="people" />대상자 정보</h4>}
+    <TargetInfo item={item} district={districtName(row)} />
+    {readOnly && canRecord && <Notice>{existing?.migrated ? '이관한 결과에는 연결된 통화 기록이 없습니다.' : '이 차수에 수정할 통화 기록이 없습니다.'}</Notice>}
+    {mobile && tools}
+  </div>;
+  const inputs = <AttemptInputs {...{ personal, value, disabled, label }} onChange={change} result={
+    <Field className="cd-result-field" label={<>{!mobile && <Icon name="edit" />}콜링 결과</>}>
+      <ResultSelect options={resultOptions} label="콜링 결과" value={value.result} required={!readOnly} disabled={disabled}
+        placeholder={mobile ? undefined : '결과를 선택하세요'} autoFocus={!mobile && !disabled} onChange={result => change({ result })} />
+    </Field>
+  } />;
+  const status = <div role="status" tabIndex={-1}>{busy || message}{stale && <Button look="small" onClick={() => onSaved(false)}>목록 새로고침</Button>}</div>;
+  const submitButton = !readOnly && <button type="submit" className="btn primary" disabled={!!busy}>결과 저장</button>;
+  const nextButton = !editing && !readOnly && <Button disabled={!!busy} onClick={() => void submit(true)}>{more ? '저장 후 다음' : '저장 후 마치기'}</Button>;
+  const closeButton = <Button className="cd-close" disabled={!!busy} onClick={onClose}>닫기</Button>;
   return <>
-    <Dialog className="panel calling-sheet-dialog calling-sheet-attempt-dialog cd-personal-attempt" label={`${row.targetName} · ${label} 결과`} locked={!!busy} onClose={onClose}>
+    <Dialog className={`panel calling-sheet-dialog calling-sheet-attempt-dialog cd-personal-attempt${mobile ? '' : ' cd-attempt-wide'}`} label={`${row.targetName} · ${label} 결과`} locked={!!busy} onClose={onClose}>
       <form ref={form} aria-busy={!!busy} onSubmit={event => { event.preventDefault(); event.stopPropagation(); void submit(false); }}>
-        <div className="cd-attempt-head">
+        {mobile ? <>
           <AttemptHeading {...{ title, readOnly }} />
-          <Button look="small" className="cd-attempt-toggle" aria-expanded={showInfo} onClick={() => setShowInfo(!showInfo)}>
-            {showInfo ? '정보 접기' : '정보 펼치기'}
-          </Button>
-        </div>
-        <div className="cd-attempt-body">
-          <div className="calling-sheet-attempt-prior" data-collapsed={!showInfo}>
-            <TargetInfo item={item} district={districtName(row)} />
-            {readOnly && canRecord && <Notice>{existing?.migrated ? '이관한 결과에는 연결된 통화 기록이 없습니다.' : '이 차수에 수정할 통화 기록이 없습니다.'}</Notice>}
+          {info}{status}{inputs}
+          <div className="row calling-sheet-attempt-actions">{submitButton}{nextButton}{closeButton}</div>
+        </> : <>
+          <header className="cd-attempt-head">
+            <h3>{title}</h3>
+            {(canPreview || editing) && <div className="cd-attempt-tools">{tools}</div>}
+          </header>
+          <div className="cd-attempt-body">
+            {info}
+            <div className="cd-attempt-entry">{inputs}</div>
           </div>
-          <div className="cd-attempt-entry">
-            {(canPreview || editing) && <div className="cd-attempt-tools">
-              {canPreview && <Button look="small" className="cd-manpik" disabled={!extract || !!busy} title={manpikTitle(extract)} onClick={() => setManpik(target)}>만픽 추출</Button>}
-              {editing && <Button look="small danger" disabled={!!busy} onClick={() => void submit(false, true)}>결과 초기화</Button>}
-            </div>}
-            <AttemptInputs {...{ personal, value, disabled, label }} onChange={change} result={<Field label="콜링 결과">
-              <ResultSelect options={resultOptions} label="콜링 결과" value={value.result} required={!readOnly} disabled={disabled} onChange={result => change({ result })} />
-            </Field>} />
+          <div className="row calling-sheet-attempt-actions">
+            {status}
+            {!readOnly && !busy && !message && <small className="muted">저장하지 않고 닫으면 입력한 내용이 사라집니다.</small>}
+            {closeButton}{nextButton}{submitButton}
           </div>
-        </div>
-        <div className="row calling-sheet-attempt-actions">
-          <div role="status" tabIndex={-1}>{busy || message}{stale && <Button look="small" onClick={() => onSaved(false)}>목록 새로고침</Button>}</div>
-          {!readOnly && <button type="submit" className="btn primary" disabled={!!busy}>결과 저장</button>}
-          {!editing && !readOnly && <Button disabled={!!busy} onClick={() => void submit(true)}>{more ? '저장 후 다음' : '저장 후 마치기'}</Button>}
-          <Button className="cd-close" disabled={!!busy} onClick={onClose}>닫기</Button>
-        </div>
+        </>}
       </form>
     </Dialog>
     {manpik && <AssignmentTextDialog programId={programId} target={manpik} onClose={() => setManpik(null)} />}

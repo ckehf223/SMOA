@@ -6,8 +6,8 @@ const { me, respond } = require('./fixtures.cjs');
 const dist = path.join(__dirname, '../../dist-spring');
 const origin = 'https://react.test', base = '/api/programs/callingAssign';
 
-async function run(browser, width, height) {
-  const mobile = width < 800, errors = [], writes = [];
+async function run(browser, width, height, mobile) {
+  const errors = [], writes = [];
   const page = await browser.newPage({ viewport: { width, height }, isMobile: mobile, hasTouch: mobile,
     locale: 'ko-KR', timezoneId: 'Asia/Seoul', reducedMotion: 'reduce', serviceWorkers: 'block' });
   page.setDefaultTimeout(20000);
@@ -84,18 +84,29 @@ async function run(browser, width, height) {
       const box = selector => {
         const node = el.querySelector(selector);
         const { left, top, right, bottom } = node.getBoundingClientRect();
-        return { left, top, right, bottom, overflow: node.scrollWidth - node.clientWidth };
+        return { left, top, right, bottom, scroll: node.scrollTop, overflow: node.scrollWidth - node.clientWidth };
       };
-      return [box('.calling-sheet-attempt-prior'), box('.cd-attempt-entry'), box('.calling-sheet-attempt-actions')];
+      return [box('.calling-sheet-attempt-prior'), box('.cd-result-field'), box('.calling-sheet-attempt-actions'),
+        box('.cd-info'), box('h3'), box('.cd-remarks'), box('.cd-history'),
+        ...['.cd-attempt-entry', '.cd-section-title'].filter(selector => el.querySelector(selector)).map(box)];
     });
-    const [info, entry, actions] = panes;
+    const [info, result, actions, values, title, remarks, calls, entry, heading] = panes;
     assert.ok(panes.every(p => p.overflow <= 1 && p.left >= -1 && p.right <= width + 1), JSON.stringify(panes));
     assert.ok(actions.top > 0 && actions.bottom <= height + 1, '저장·닫기 버튼은 스크롤 밖에 유지');
+    const aligned = (a, b) => Math.abs(a - b) < 1;
+    assert.ok([values, remarks, calls].every(box => aligned(box.left, title.left)), '제목·정보·비고·통화 이력 시작선 일치');
+    if (mobile) {
+      assert.ok(info.bottom <= result.top + 1 && aligned(info.left, result.left), '모바일은 대상자 다음에 입력하는 한 열 양식');
+      assert.ok(await dialog.locator('.calling-sheet-attempt-prior > .cd-manpik').count(), '이전 양식의 정보 아래 도구 모음');
+      assert.equal(await dialog.locator('.cd-attempt-head, .cd-attempt-entry').count(), 0);
+      return;
+    }
     assert.ok(actions.bottom - actions.top < 80, '저장·다음·닫기 한 줄 배치');
-    if (width >= 640) {
-      assert.ok(info.right <= entry.left + 1 && Math.abs(info.top - entry.top) < 1, '대상자와 입력 영역 가로 배치');
-      assert.ok(entry.bottom <= actions.top + 1 && info.bottom <= actions.top + 1, '긴 내용이 작업 버튼을 가리지 않음');
-    } else assert.ok(info.bottom <= entry.top + 1, '휴대폰 세로 화면은 한 열');
+    assert.ok(info.right <= entry.left + 1 && aligned(info.top, entry.top), '대상자와 입력 영역 가로 배치');
+    assert.ok(entry.bottom <= actions.top + 1 && info.bottom <= actions.top + 1, '긴 내용이 작업 버튼을 가리지 않음');
+    const pad = values.left - info.left;
+    assert.ok(pad >= 16 && aligned(pad, result.left - entry.left - 1), '양쪽 내부 여백 일치');
+    assert.ok(aligned(heading.top - info.top + info.scroll, result.top - entry.top + entry.scroll), '양쪽 제목 높이 일치');
   }
   async function checkExpanded(showRemarks, showPrior) {
     assert.equal(await remark.evaluate(el => el.open), showRemarks);
@@ -160,15 +171,7 @@ async function run(browser, width, height) {
   assert.deepEqual(writes, []);
 
   await open('결과 입력');
-  if (width < 640) {
-    await notes.fill('접기 검사');
-    await click(dialog.getByRole('button', { name: '정보 접기' }));
-    assert.equal(await dialog.locator('.cd-info').isVisible(), false);
-    assert.equal(await notes.inputValue(), '접기 검사');
-    await click(dialog.getByRole('button', { name: '정보 펼치기' }));
-    assert.ok(await dialog.locator('.cd-info').isVisible());
-    await notes.fill('');
-  }
+  assert.equal(await dialog.getByRole('combobox', { name: /콜링 결과/ }).innerText(), mobile ? '' : '결과를 선택하세요');
   await click(dialog.getByRole('combobox', { name: /콜링 결과/ }));
   await click(page.getByRole('option', { name: '만픽', exact: true }));
   await dialog.locator('.calling-detail-fields').waitFor();
@@ -199,9 +202,8 @@ async function run(browser, width, height) {
 (async () => {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   try {
-    for (const [width, height] of [[1366, 900], [390, 844], [844, 390], [320, 568], [640, 360], [768, 1024]]) {
-      await run(browser, width, height);
-    }
+    for (const [width, height] of [[1104, 574], [1366, 900], [768, 1024]]) await run(browser, width, height, false);
+    for (const [width, height] of [[390, 844], [844, 390], [320, 568], [640, 360]]) await run(browser, width, height, true);
   }
   finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

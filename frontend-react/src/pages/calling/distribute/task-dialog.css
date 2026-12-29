@@ -1,97 +1,174 @@
-/* 배분 관리·내 콜링의 결과 창. 비고가 길어져도 입력 위치와 하단 작업은 유지한다. */
-html .shell-body .calling-distribute .cd-personal-attempt:modal {
-  --attempt-pad: clamp(12px, 2vw, 20px);
-  width: min(940px, 100vw - 24px);
+/* 내 콜링·배분 관리 공용. 모바일은 기존 콜링시트의 한 열 양식을 쓴다. */
+html .shell-body .calling-distribute .cd-attempt-wide:modal {
+  --attempt-pad: clamp(18px, 2.2vw, 24px);
+  --attempt-soft: color-mix(in srgb, var(--primary) 3%, var(--panel));
+  --attempt-label: color-mix(in srgb, var(--text) 36%, var(--muted));
+  width: min(900px, 100vw - 32px);
   max-width: 100vw;
   max-height: calc(100dvh - 24px);
   padding: 0;
+  border-radius: 14px;
   overflow: hidden;
 }
-.calling-distribute .cd-personal-attempt > form {
+.calling-distribute .cd-attempt-wide > form {
   grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
-  max-height: calc(100dvh - 28px);
+  height: min(580px, 100dvh - 28px);
   gap: 0;
   overflow-wrap: anywhere;
 }
-.cd-personal-attempt .cd-attempt-head {
+.calling-distribute .cd-attempt-wide > form:has(.calling-detail-fields) {
+  height: min(764px, 100dvh - 28px);
+}
+.cd-attempt-head, .cd-attempt-tools {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 8px;
-  padding: 14px var(--attempt-pad) 12px;
+}
+.cd-attempt-head {
+  justify-content: space-between;
+  padding: 14px var(--attempt-pad);
   border-bottom: 1px solid var(--line);
 }
-.cd-personal-attempt .cd-attempt-head .cd-attempt-toggle { display: none; }
+.cd-attempt-head h3 { margin: 0; font-size: 18px; font-weight: 700; line-height: 32px; }
+.cd-attempt-tools { flex: none; }
+.cd-attempt-wide .cd-attempt-tools .btn { font-size: 12px; min-height: 32px; }
 .cd-attempt-body {
   display: grid;
-  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
+  grid-template-columns: minmax(0, 41fr) minmax(0, 59fr);
   grid-template-rows: minmax(0, 1fr);
   min-height: 0;
 }
-.calling-distribute .cd-personal-attempt .cd-attempt-body > * {
+.calling-distribute .cd-attempt-wide .cd-attempt-body > :is(.calling-sheet-attempt-prior, .cd-attempt-entry) {
   min-width: 0;
   margin: 0;
-  padding: 14px var(--attempt-pad);
+  padding: 18px var(--attempt-pad);
   overflow: auto;
   overscroll-behavior: contain;
-  scroll-padding-block: 12px;
+  scroll-padding-block: 16px;
 }
-.calling-distribute .cd-personal-attempt .cd-attempt-body .cd-info {
-  border-top: 0;
-  padding-top: 0;
+.calling-distribute .cd-attempt-wide .cd-attempt-body > .calling-sheet-attempt-prior {
+  background: var(--attempt-soft);
+  border: 0;
+  border-radius: 0;
 }
+.cd-attempt-wide .cd-section-title, .cd-attempt-wide .cd-result-field > .field-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 700;
+  color: var(--text);
+}
+.cd-attempt-wide :is(.cd-section-title, .cd-result-field .field-label) .ico {
+  width: 17px;
+  height: 17px;
+  color: var(--primary);
+}
+.calling-distribute .cd-attempt-wide .cd-attempt-body .cd-info {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  margin: 8px 0 12px;
+  line-height: 19px;
+  column-gap: 20px;
+  grid-template-columns: 74px minmax(0, 1fr);
+  font-variant-numeric: tabular-nums;
+}
+.calling-distribute .cd-attempt-wide .cd-attempt-body .cd-info dt { padding-right: 0; color: var(--attempt-label); }
+.calling-distribute .cd-attempt-wide .cd-attempt-body .cd-info dd { font-weight: 500; font-size: 14px; }
+.calling-distribute .cd-attempt-wide .cd-attempt-body .cd-info .calling-notion-tag {
+  font-size: 12px;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.calling-distribute .cd-attempt-wide .cd-attempt-body details:is(.cd-remarks, .cd-history) {
+  margin: 8px 0 0;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.calling-distribute .cd-attempt-wide .cd-attempt-body details:is(.cd-remarks, .cd-history) > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  list-style: none;
+  font-weight: 600;
+}
+.calling-distribute .cd-attempt-wide .cd-attempt-body summary::-webkit-details-marker { display: none; }
+.calling-distribute .cd-attempt-wide .cd-attempt-body summary:hover { background: var(--notion-hover); }
+.calling-distribute .cd-attempt-wide .cd-attempt-body details:is(.cd-remarks, .cd-history) > summary::after {
+  content: '';
+  width: 7px;
+  height: 7px;
+  color: var(--attempt-label);
+  border-right: 1.5px solid;
+  border-bottom: 1.5px solid;
+  transform: translateY(-2px) rotate(45deg);
+}
+.calling-distribute .cd-attempt-wide .cd-attempt-body details:is(.cd-remarks, .cd-history)[open] > summary::after {
+  content: '';
+  transform: translateY(2px) rotate(225deg);
+}
+.calling-distribute .cd-attempt-wide .cd-attempt-body .cd-history li + li { border-top: 1px solid var(--line); margin-top: 10px; }
 .cd-attempt-entry {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  gap: 12px;
+  grid-template-rows: auto auto 1fr;
+  gap: 16px;
   border-left: 1px solid var(--line);
 }
+.cd-attempt-entry:has(.calling-detail-fields) { grid-template-rows: auto auto auto 1fr; }
 .cd-attempt-entry > .field { margin: 0; min-width: 0; }
-.cd-attempt-tools { display: flex; flex-wrap: wrap; gap: 8px; }
-.calling-distribute .cd-personal-attempt .row.calling-sheet-attempt-actions {
+.cd-attempt-entry .field-label { font-size: 13px; color: var(--attempt-label); }
+.cd-attempt-entry .field { display: flex; flex-direction: column; gap: 6px; }
+.cd-attempt-entry .meeting-clock-open { height: 100%; }
+.cd-attempt-entry label.cd-result-field { gap: 10px; }
+.cd-attempt-wide .cd-attempt-entry .calling-result-select,
+.cd-attempt-wide .cd-attempt-entry .smoa-date-control,
+.cd-attempt-wide .cd-attempt-entry input:not(.smoa-date-text),
+.cd-attempt-wide .cd-attempt-entry textarea {
+  min-height: 40px;
+  font-size: 14px;
+  border-radius: 8px;
+}
+.cd-attempt-wide .cd-attempt-entry .calling-result-select { min-height: 44px; padding-inline: 12px; }
+.cd-attempt-wide .cd-attempt-entry .calling-result-select > span { font-size: 14px; }
+.cd-attempt-wide .cd-attempt-entry .smoa-date-text { font-size: 14px; }
+.cd-attempt-wide .cd-attempt-entry :is(input[readonly]:not(.smoa-date-text), .smoa-date-control:has(input[readonly])) {
+  background: var(--notion-hover);
+  color: var(--attempt-label);
+}
+.cd-attempt-wide .calling-sheet-clock { position: relative; }
+.cd-attempt-wide .calling-sheet-clock > input { padding-right: 32px; }
+.cd-attempt-wide .calling-sheet-clock > span { position: absolute; right: 12px; pointer-events: none; }
+.cd-attempt-wide .cd-attempt-entry .calling-sheet-attempt-notes { flex: 1 0 auto; min-height: 84px; line-height: 1.6; }
+.calling-distribute .cd-attempt-wide .row.calling-sheet-attempt-actions {
   position: static;
   display: flex;
   justify-content: flex-end;
+  align-items: center;
+  gap: 8px;
   margin: 0;
-  padding: 10px var(--attempt-pad) calc(10px + env(safe-area-inset-bottom));
+  padding: 12px var(--attempt-pad);
   border-top: 1px solid var(--line);
 }
-.cd-personal-attempt .calling-sheet-attempt-actions [role="status"] {
-  margin-right: auto;
+.cd-attempt-wide .calling-sheet-attempt-actions .btn { font-size: 13px; min-height: 40px; }
+.cd-attempt-wide .calling-sheet-attempt-actions .btn.primary { padding-inline: 22px; }
+.cd-attempt-wide .calling-sheet-attempt-actions :is([role="status"], small) {
+  flex: 1 1 180px;
+  font-size: 12px;
   max-height: 20dvh;
   overflow: auto;
 }
-.cd-personal-attempt .calling-sheet-attempt-actions [role="status"]:empty { display: none; }
-@media (max-width: 760px), (max-height: 480px) {
-  html .shell-body .calling-distribute .cd-personal-attempt:modal {
-    inset: 0;
-    margin: auto;
-    width: min(940px, 100vw);
-    height: 100dvh;
-    max-height: 100dvh;
-    border: 0;
-    border-radius: 0;
-  }
-  .calling-distribute .cd-personal-attempt > form { height: 100%; max-height: 100dvh; }
-  .cd-personal-attempt .cd-attempt-head { padding-block: calc(8px + env(safe-area-inset-top)) 8px; }
-  .calling-distribute .cd-personal-attempt .cd-attempt-body > * { padding-block: 8px; }
-  .cd-attempt-entry .calling-sheet-attempt-fields { gap: 8px; }
-  .calling-distribute .cd-personal-attempt .row.calling-sheet-attempt-actions { padding-block: 6px calc(6px + env(safe-area-inset-bottom)); }
-}
-@media (max-width: 639px) {
-  .cd-personal-attempt .cd-attempt-head .cd-attempt-toggle { display: inline-flex; flex: none; white-space: nowrap; }
-  .cd-attempt-body .calling-sheet-attempt-prior[data-collapsed="true"] { display: none; }
-  .cd-attempt-body { display: block; overflow: auto; overscroll-behavior: contain; }
-  .calling-distribute .cd-personal-attempt .cd-attempt-body > * { overflow: visible; }
-  .cd-attempt-entry { border-left: 0; }
-  .calling-distribute .cd-personal-attempt .cd-info :is(dt, dd) { padding-block: 2px; }
-  .cd-personal-attempt .calling-sheet-attempt-actions [role="status"] { flex-basis: 100%; }
-  html .shell-body .cd-personal-attempt .calling-sheet-attempt-actions .btn {
-    width: auto;
-    flex: 0 0 auto;
-    padding-inline: 8px;
-    min-height: 42px;
-  }
-  html .shell-body .cd-personal-attempt .calling-sheet-attempt-actions .btn.primary { flex: 1 0 auto; }
+.cd-attempt-wide .calling-sheet-attempt-actions [role="status"]:empty { display: none; }
+@media (max-height: 610px) {
+  .cd-attempt-head { padding-block: 10px; }
+  .calling-distribute .cd-attempt-wide .cd-attempt-body > :is(.calling-sheet-attempt-prior, .cd-attempt-entry) { padding-block: 12px; }
+  .calling-distribute .cd-attempt-wide .cd-attempt-body .cd-info :is(dt, dd) { padding-block: 3px; }
+  .cd-attempt-entry { gap: 12px; }
+  .calling-distribute .cd-attempt-wide .row.calling-sheet-attempt-actions { padding-block: 9px; }
 }
