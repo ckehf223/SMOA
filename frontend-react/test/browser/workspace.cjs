@@ -315,6 +315,9 @@ async function run(browser, width, all) {
   if (server) {
     await page.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
+    // 앞에서 바꾼 가상 계정 권한을 새 세션 조회에 반영한 뒤 주소 이동만 검사한다.
+    await page.reload();
+    await ready('dailyEvangelism');
     // 주소창에서 연속으로 해시 주소를 열어도 URL과 실제 업무 탭이 일치한다.
     for (const id of ['regionalActivity', 'diagnostics', 'findingStats']) {
       await page.goto(origin + '#/' + id);
