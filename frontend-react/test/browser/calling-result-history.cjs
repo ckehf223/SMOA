@@ -167,6 +167,35 @@ async function run(browser, width, height, mobile) {
   await log.getByText('현재 배분', { exact: true }).waitFor();
   await log.getByText('변경', { exact: true }).waitFor();
   await log.getByText('취소', { exact: true }).waitFor();
+  if (height > 480) await page.waitForFunction(() => document.querySelector('.ca-log-list')?.closest('dialog').clientHeight >= 200);
+  const bounds = async () => {
+    const box = await log.boundingBox();
+    assert.ok(box.width <= 420 && box.height <= 420 && box.x >= 0 && box.y >= 0
+      && box.x + box.width <= width && box.y + box.height <= height, JSON.stringify(box));
+    assert.ok(await log.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    return box;
+  };
+  const initial = await bounds();
+  if (process.env.CALLING_SHOTS) await page.screenshot({ path: path.join(process.env.CALLING_SHOTS, 'assignment-log-' + width + '.png') });
+  if (width === 1366 || width === 390) {
+    const bar = await log.locator('.calling-history-head').boundingBox();
+    const x = bar.x + 40, y = bar.y + bar.height / 2, dy = initial.y > height / 3 ? -70 : 70;
+    if (mobile) {
+      const session = await page.context().newCDPSession(page);
+      const touch = (type, y) => session.send('Input.dispatchTouchEvent', { type, touchPoints: y ? [{ x, y }] : [] });
+      await touch('touchStart', y);
+      await touch('touchMove', y + dy);
+      await touch('touchEnd');
+      await session.detach();
+    } else {
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x, y + dy, { steps: 4 });
+      await page.mouse.up();
+    }
+    assert.equal(await log.getAttribute('data-popover-placement'), 'manual');
+    assert.ok(Math.abs((await bounds()).y - initial.y) > 30, '배분 이력 제목을 끌어 창 이동');
+  }
   await click(log.getByRole('button', { name: '닫기' }));
   await log.waitFor({ state: 'hidden' });
   await click(record(first.targetName).getByRole('button', { name: '결과 입력', exact: true }));

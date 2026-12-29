@@ -1,0 +1,62 @@
+html .shell-body dialog.calling-anchored-popup.calling-history-dialog:modal {
+  display: flex;
+  flex-direction: column;
+  width: 404px;
+  height: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 5px 24px #0f172a24, 0 1px 5px #0f172a14;
+  background: var(--panel);
+  color: var(--text);
+  animation: none;
+  transform: none;
+}
+html .shell-body dialog.calling-history-dialog:modal::backdrop { background: transparent; backdrop-filter: none; }
+.calling-history-dialog .calling-history-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 10px 7px 13px;
+  border-bottom: 1px solid var(--line);
+  background: color-mix(in srgb, var(--primary) 4%, var(--panel));
+}
+.calling-history-head::before {
+  content: '';
+  flex: none;
+  width: 10px;
+  height: 15px;
+  background: radial-gradient(circle, var(--muted) 1.2px, transparent 1.4px) 0 0 / 5px 5px;
+}
+.calling-history-dialog .calling-history-head h3 {
+  flex: 1;
+  margin: 0;
+  font-size: 14px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.calling-history-head .btn { flex: none; min-height: 30px; }
+.calling-history-scroll {
+  max-height: min(360px, 62dvh);
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0 14px;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.calling-history-scroll > [role="status"] { padding-block: 8px; }
+.calling-assign .calling-history-scroll .ca-log-list { margin: 0; }
+.calling-assign .calling-history-scroll .ca-log-list li { padding: 8px 0; grid-template-columns: 62px minmax(0, 1fr); gap: 10px; }
+.calling-assign .calling-history-scroll .ca-log-list li:first-child { padding-top: 0; border-top: 0; }
+.calling-assign .calling-history-scroll .ca-log-list li:last-child { padding-bottom: 0; }
+.calling-assign .calling-history-scroll .ca-log-list .cd-row-text { gap: 2px; }
+.calling-history-scroll .ca-log-list .cd-row-text strong { font-size: 13px; }
+.calling-history-scroll .ca-log-list .cd-row-text small { font-size: 12px; }
+@media (pointer: coarse) {
+  .calling-history-dialog .calling-history-head .btn { min-height: 36px; }
+}

@@ -48,7 +48,7 @@ export function showCallingPopover(dialog,trigger,options={}) {
   const win=dialog.ownerDocument?.defaultView || window;
   const visual=win.visualViewport;
   let stopped=false,frame=0,measure=true,last,anchorKey='',viewportKey='',manual,drag;
-  const handle=options.draggable===false?null:dialog.querySelector?.('.member-picker-head, .notion-popup-head, .calling-sheet-attempt-heading');
+  const handle=options.draggable===false?null:dialog.querySelector?.('[data-popover-drag], .member-picker-head, .notion-popup-head, .calling-sheet-attempt-heading');
   const viewport=()=>({left:visual?.offsetLeft || 0,top:visual?.offsetTop || 0,
     width:visual?.width || win.innerWidth,height:visual?.height || win.innerHeight});
   const key=rect=>[rect.left,rect.top,rect.right,rect.bottom,rect.width,rect.height].join(':');
@@ -110,9 +110,11 @@ export function showCallingPopover(dialog,trigger,options={}) {
       last={...manual,width:box.width,height:box.height,placement:'manual'};anchorKey=nextAnchorKey;viewportKey=nextViewportKey;measure=false;return;
     }
     const size={width:box.width,height:Math.max(box.height,Math.min(finite(options.placementHeight),bounds.maxHeight))};
+    // 이력은 짧은 로딩 안내가 실제 목록으로 바뀌면 여유 공간이 더 큰 쪽을 다시 고른다.
+    const stable=unchanged&&!options.repositionOnResize;
     const next=positionCallingPopover(anchor,size,visible,{...options,
-      ...(unchanged&&{preferredPlacement:last.placement,minHeight:0})});
-    if(unchanged&&next.placement===last.placement&&!next.overlay){
+      ...(stable&&{preferredPlacement:last.placement,minHeight:0})});
+    if(stable&&next.placement===last.placement&&!next.overlay){
       // Keep the search box still as its list shrinks. Async details and history can grow
       // beyond the loading message, so reserve the newly measured height before clamping.
       if(Math.abs(next.width-last.width)<1)next.left=clamp(last.left,bounds.left,bounds.right-next.width);

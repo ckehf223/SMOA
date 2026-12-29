@@ -136,6 +136,22 @@ test('history and detail popovers can expand after a small loading message near 
   }
 });
 
+test('history remeasures after loading and keeps the full space above a low trigger',()=>{
+  const env=runtime({anchor:rect(310,670,54,36),width:374,height:68});
+  env.win.visualViewport.width=390;
+  showCallingPopover(env.dialog,env.trigger,{preferSide:true,repositionOnResize:true});
+  assert.equal(env.dialog.dataset.popoverPlacement,'bottom');
+  env.resize();env.step();
+  env.dialog.naturalHeight=270;env.resize();env.step();
+  assert.equal(env.dialog.dataset.popoverPlacement,'top');
+  assert.equal(env.dialog.getBoundingClientRect().bottom,664);
+  assert.equal(env.dialog.getBoundingClientRect().height,270);
+  env.resize();env.step();
+  env.dialog.naturalHeight=408;env.resize();env.step();
+  assert.equal(env.dialog.getBoundingClientRect().height,408);
+  assert.equal(env.dialog.getBoundingClientRect().bottom,664);
+});
+
 test('a loading member picker reserves usable list space instead of opening a tiny editor below a low row',()=>{
   const env=runtime({anchor:rect(30,600,90,36),height:110});
   showCallingPopover(env.dialog,env.trigger,{maxHeight:420,placementHeight:420});

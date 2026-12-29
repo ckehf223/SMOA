@@ -1,18 +1,3 @@
-.calling-history-dialog .calling-history-head {
-  position: sticky;
-  top: -16px;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: -16px;
-  padding: 12px 0;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel);
-}
-.calling-history-head h3 { margin: 0; overflow-wrap: anywhere; }
-.calling-history-head .btn { flex: none; }
 .calling-sheet-attempt-history.calling-history-list {
   display: block;
   margin: 0;
@@ -43,6 +28,15 @@
 .calling-history-record small { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 12px; font-variant-numeric: tabular-nums; }
 .calling-history-record > div { margin-top: 4px; color: var(--muted); }
 .calling-history-list .calling-history-record p { display: block; margin: 5px 0 0; white-space: pre-wrap; }
+.calling-history-scroll .calling-history-list { font-size: 12px; line-height: 1.4; }
+.calling-history-scroll .calling-history-list > .muted { margin: 14px 0; }
+.calling-history-scroll .calling-history-round { grid-template-columns: 54px minmax(0, 1fr); gap: 8px; padding-block: 6px; }
+.calling-history-scroll .calling-history-round h4 { font-size: 13px; line-height: 20px; }
+.calling-history-scroll .calling-history-record + .calling-history-record { margin-top: 6px; padding-top: 6px; }
+.calling-history-scroll .calling-history-record > header { gap: 2px 6px; }
+.calling-history-scroll .calling-history-record small { font-size: 11.5px; }
+.calling-history-scroll .calling-history-record :is(p, div) { margin-top: 2px; }
+.calling-sheet-notion .calling-history-scroll .calling-history-record .calling-notion-tag { font-size: 11.5px; }
 @media (max-width: 520px) {
   .calling-history-round { grid-template-columns: min(25%, 56px) minmax(0, 1fr); gap: 8px; }
   .calling-history-record small { flex-basis: 100%; }

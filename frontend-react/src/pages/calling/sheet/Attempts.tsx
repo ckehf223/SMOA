@@ -12,6 +12,7 @@ import { ResultTag } from './ResultColors';
 import { PlainResultSelect, ResultSelect } from './ResultSelect';
 import { useRow } from './store';
 import { TaskDialog, type SaveResult } from '../distribute/TaskDialog';
+import { HistoryPopup } from '../HistoryPopup';
 import './attempt-history.css';
 
 export interface AssignmentActions { more: boolean; refresh: (next: boolean) => void }
@@ -105,7 +106,7 @@ function byRound(attempts: Row[]) {
 
 function AttemptRecord({ item, latest }: { item: Row; latest: boolean }) {
   const more = item.details, meeting = [more?.meetingDate, more?.meetingTime].filter(Boolean).join(' ');
-  const extra = [more?.preferredPlace, more?.schoolWork, more?.mbti].filter(Boolean).join(' · ');
+  const extra = [meeting && '만남 ' + meeting, more?.preferredPlace, more?.schoolWork, more?.mbti].filter(Boolean).join(' · ');
   return <article className="calling-history-record">
     <header>
       <ResultTag value={item.result} />
@@ -113,7 +114,6 @@ function AttemptRecord({ item, latest }: { item: Row; latest: boolean }) {
       <span>{item.caller}</span>
       <small>{[item.date, item.time].filter(Boolean).join(' ')}</small>
     </header>
-    {meeting && <div>만남 {meeting}</div>}
     {extra && <div>{extra}</div>}
     {item.notes && <p>{item.notes}</p>}
   </article>;
@@ -133,11 +133,9 @@ export function History({ row }: { row: Row }) {
   </div>;
 }
 export function HistoryDialog({ row, anchor, onClose }: { row: Row; anchor: HTMLElement; onClose: () => void }) {
-  const { notion } = useSheet(), title = row.targetName + ' · 콜링 이력';
-  return <Dialog anchor={notion ? anchor : null} preferSide backdropClose={notion} className="panel calling-sheet-dialog calling-sheet-attempt-dialog calling-history-dialog" label={title} onClose={onClose}>
-    <header className="calling-history-head"><h3>{title}</h3><Button look="small" onClick={onClose}>닫기</Button></header>
+  return <HistoryPopup anchor={anchor} title={row.targetName + ' · 콜링 이력'} onClose={onClose}>
     <History row={row} />
-  </Dialog>;
+  </HistoryPopup>;
 }
 export function HistoryToggle({ row }: { row: Row }) {
   const { store } = useSheet(), [open, setOpen] = useState(false); useRow(store, row);

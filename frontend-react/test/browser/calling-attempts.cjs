@@ -19,6 +19,39 @@ const attempts = [
   call(1, '001', '당일콜링', '부재', '당일 연락'),
 ];
 
+async function checkDesktopPopup(page, dialog, opener, longNotes) {
+  const { width, height } = page.viewportSize();
+  const head = dialog.locator('.calling-history-head');
+  async function checkBounds() {
+    const rect = await dialog.boundingBox(), bar = await head.boundingBox();
+    assert.ok(rect.width <= 421 && rect.height <= 421 && rect.x >= 0 && rect.y >= 0
+      && rect.x + rect.width <= width + 1 && rect.y + rect.height <= height + 1, JSON.stringify(rect));
+    assert.ok(bar.y >= rect.y - 1 && bar.y + bar.height <= rect.y + rect.height + 1, '이력 창 제목 유지');
+    assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), '이력 창 가로 넘침');
+    return rect;
+  }
+  const rect = await checkBounds(), anchor = await opener.boundingBox();
+  const side = await dialog.getAttribute('data-popover-placement');
+  const gap = {
+    left: anchor.x - rect.x - rect.width, right: rect.x - anchor.x - anchor.width,
+    top: anchor.y - rect.y - rect.height, bottom: rect.y - anchor.y - anchor.height,
+  }[side];
+  assert.ok(gap >= -1 && gap <= 16, JSON.stringify({ side, gap, rect, anchor }));
+  await dialog.getByRole('article').last().scrollIntoViewIfNeeded();
+  if (longNotes) {
+    assert.ok(await dialog.locator('.calling-history-scroll').evaluate(el => el.scrollTop > 0), '긴 메모는 목록 안에서만 스크롤');
+  }
+  assert.deepEqual(await checkBounds(), rect, '마지막 통화로 이동해도 이력 창 위치와 크기 유지');
+  const handle = await head.boundingBox();
+  await page.mouse.move(handle.x + handle.width / 3, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(width - 2, height - 2, { steps: 8 });
+  await page.mouse.up();
+  assert.equal(await dialog.getAttribute('data-popover-placement'), 'manual');
+  const moved = await checkBounds();
+  assert.ok(moved.x + moved.width >= width - 16 && moved.y + moved.height >= height - 16, '오른쪽 아래 경계까지 이동');
+}
+
 async function run(browser, program, width, readOnly = false) {
   const mobile = width < 761, errors = [], base = '/api/programs/' + program;
   const page = await browser.newPage({ viewport: { width, height: mobile ? 844 : 900 }, isMobile: mobile, hasTouch: mobile,
@@ -32,7 +65,9 @@ async function run(browser, program, width, readOnly = false) {
     if (p === '/api/auth/me') return route.fulfill({ json: me });
     if (p === '/api/auth/csrf') return route.fulfill({ json: { headerName: 'X-CSRF-TOKEN', token: 'fixture' } });
     if (p.endsWith('/assignments/defaults')) return route.fulfill({ json: { configured: true, members: [] } });
-    if (p === base + '/items/2/attempts') return route.fulfill({ json: attempts });
+    if (p === base + '/items/2/attempts') return route.fulfill({ json: readOnly
+      ? attempts.map(item => item.roundCode === '001' ? { ...item, notes: '긴 메모 확인\n'.repeat(40) } : item)
+      : attempts });
     if (p.startsWith('/api/')) {
       const json = respond(p, args, {}) ?? {};
       if (p === base + '/options' && readOnly) Object.assign(json, { canWrite: false, canRecordAttempts: false });
@@ -47,12 +82,11 @@ async function run(browser, program, width, readOnly = false) {
   const click = el => mobile ? el.tap() : el.click();
   const listView = mobile && program === 'callingSheet';
   const trigger = id => page.locator('[data-sheet-row-id="' + id + '"] .notion-result-history, [data-sheet-row-id="' + id + '"] .calling-sheet-history-button');
+  const opener = readOnly ? page.locator('button[aria-label^="가상대상2 당일콜링 결과 이력"]') : trigger(2);
   if (listView) {
     await click(page.getByRole('button', { name: '가상대상2 콜링 열기' }));
     await click(page.locator('.calling-sheet-history-inline summary'));
-  } else if (readOnly) {
-    await click(page.getByRole('button', { name: /가상대상2 당일콜링 결과 이력/ }));
-  } else await click(trigger(2));
+  } else await click(opener);
   const history = page.getByRole('region', { name: '가상대상2 콜링 이력' });
   await history.waitFor();
   const box = mobile ? history : page.getByRole('dialog', { name: '가상대상2 · 콜링 이력' });
@@ -76,7 +110,9 @@ async function run(browser, program, width, readOnly = false) {
     await page.screenshot({ path: path.join(process.env.CALLING_SHOTS, 'attempts-' + program + '-' + width + '.png') });
   }
   if (!mobile) {
+    await checkDesktopPopup(page, box, opener, readOnly);
     await click(box.getByRole('button', { name: '닫기' }));
+    await box.waitFor({ state: 'hidden' });
     await click(trigger(1));
     await page.getByText('저장된 콜링 기록이 없습니다.', { exact: true }).waitFor();
     assert.equal(await page.locator('.calling-history-dialog select').count(), 0);
