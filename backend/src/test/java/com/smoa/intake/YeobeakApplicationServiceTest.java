@@ -213,6 +213,7 @@ class YeobeakApplicationServiceTest {
         Map<String, Object> params = Map.of("f", filter, "id", ID, "districts", DISTRICTS, "libraryId", "fixture", "viewerId", 41L);
         for (String statement : List.of("viewerPage", "viewerCount", "viewerDetail", "viewerPhone")) {
             String sql = bound(config, statement, params);
+            assertResubmissionJoin(sql);
             assertThat(sql).contains("DELETED.CONFIG_CODE=CONCAT('YAD1_',A.APPLICATION_ID)",
                     "A.CONSENT_IND='Y'", "C.CONSENT_IND='Y'", "JSON_VALUE(M.CONFIG_VALUE,'$.state')='APPLIED'",
                     "COALESCE(JSON_VALUE(HLD.CONFIG_VALUE,'$.state'),'') != 'DELETED'",
@@ -383,6 +384,7 @@ class YeobeakApplicationServiceTest {
             for(var parameter:bound.getParameterMappings())values.add(bound.hasAdditionalParameter(parameter.getProperty())?bound.getAdditionalParameter(parameter.getProperty()):metadata.getValue(parameter.getProperty()));
             smokeQueries.add(Map.of("statement",statement,"sql",bound.getSql(),"values",values));
             String sql = bound(config, statement, params);
+            assertResubmissionJoin(sql);
             assertThat(sql).contains("S.APPLICATION_ID = A.APPLICATION_ID AND S.PERSON_ID = A.PERSON_ID",
                     "COALESCE(RS.ORG_MSTR_CODE,S.ORG_MSTR_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.regionCode'),JSON_VALUE(Q.CONFIG_VALUE,'$.regionCode'),JSON_VALUE(M.CONFIG_VALUE,'$.regionCode')) = ?",
                     "COALESCE(RS.ORG_CODE,S.ORG_CODE,JSON_VALUE(R.CONFIG_VALUE,'$.districtCode'),JSON_VALUE(Q.CONFIG_VALUE,'$.districtCode'),JSON_VALUE(M.CONFIG_VALUE,'$.districtCode')) = ?", "R.LIB_ID=?",
@@ -407,6 +409,19 @@ class YeobeakApplicationServiceTest {
         params.put("unassigned", false);
         params.put("districts", List.of());
         assertThat(bound(config, "detail", params)).contains("AND (1 = 0 )");
+    }
+
+    private static void assertResubmissionJoin(String sql) {
+        // 재상신 시트는 현재 배정을 판정할 때만 연결하고, 원본 접수 목록의 행으로 추가하지 않는다.
+        assertThat(sql).contains("FROM YEOBEAK_APPLICATION UNION ALL SELECT CONVERT(JSON_VALUE(D.CONFIG_VALUE,'$.applicationId')",
+                "NOT EXISTS(SELECT 1 FROM YEOBEAK_APPLICATION EXISTING WHERE EXISTING.APPLICATION_ID=")
+                .containsOnlyOnce("UNION ALL").doesNotContain("RS.APPLICATION_ID AS applicationId", "RS.APPLIED_DTTM");
+        if (sql.contains(" AS applicationId")) {
+            assertThat(sql).contains("A.APPLICATION_ID AS applicationId", "DATE_FORMAT(A.APPLIED_DTTM");
+        }
+        assertThat(sql).contains("LEFT JOIN CALLING_SHEET RS ON WF.CONFIG_CODE IS NOT NULL "
+                + "AND RS.APPLICATION_ID=JSON_VALUE(WF.CONFIG_VALUE,'$.latestCycleId') "
+                + "AND RS.PERSON_ID=CAST(JSON_VALUE(WF.CONFIG_VALUE,'$.latestPersonId') AS UNSIGNED)");
     }
 
     private static String bound(Configuration config, String statement, Map<String, Object> params) {
