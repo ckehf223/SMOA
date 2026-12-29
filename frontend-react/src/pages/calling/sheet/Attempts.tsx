@@ -130,7 +130,7 @@ function AttemptRecord({ item, latest }: { item: Row; latest: boolean }) {
 
 export function History({ row }: { row: Row }) {
   const { store, base } = useSheet(); useRow(store, row);
-  const query = useQuery({ queryKey: ['calling-attempts', base, row.id, JSON.stringify([row.attemptCount, row.roundRevisions])], queryFn: ({ signal }) => api.get<Row[]>(`${base}/items/${row.id}/attempts`, { signal }) });
+  const query = useQuery({ queryKey: ['calling-attempts', base, row.id, JSON.stringify([row.attemptCount, row.roundRevisions])], gcTime: 0, refetchOnMount: 'always', queryFn: ({ signal }) => api.get<Row[]>(`${base}/items/${row.id}/attempts`, { signal }) });
   if (query.error) return <div className="calling-sheet-attempt-history"><Notice kind="error">{errorMessage(query.error)}</Notice><Button look="small" onClick={() => void query.refetch()}>다시 불러오기</Button></div>;
   if (!query.data) return <div className="calling-sheet-attempt-history" aria-busy="true"><Notice>콜링 이력을 불러오는 중입니다.</Notice></div>;
   const attempts = query.data, groups = byRound(attempts, row);

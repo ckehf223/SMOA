@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { QualificationBadge } from '../../components/ui/QualificationBadge';
 import { Dialog } from '../../components/ui/Dialog';
 import { Button, LoadError, Notice } from '../../components/ui/basic';
-import { useReport } from '../../hooks/useData';
+import { useCurrentItem } from '../../hooks/useData';
 import type { Row } from '../../types/common';
 import { data, type Scope } from './shared';
 
@@ -19,7 +19,7 @@ export function DailyQualification({ target, decision, scope }: { target: Row; d
 }
 
 function Opinion({ name, url, close }: { name: string; url: string; close: () => void }) {
-  const query = useReport<Row>(url);
+  const query = useCurrentItem<Row>(url);
   return <Dialog label={name+' 합자 판별 근거'} className="daily-opinion-dialog" onClose={close} backdropClose>
     <header><h3>합자 판별 근거</h3><Button look="ghost" aria-label="닫기" data-autofocus onClick={close}>닫기</Button></header>
     <div className="daily-opinion-content" aria-live="polite">

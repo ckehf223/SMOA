@@ -9,7 +9,6 @@ import { DateInput } from '../../components/ui/DateInput';
 import { Icon } from '../../components/ui/Icon';
 import { ProgramLink } from '../../components/ui/ProgramLink';
 import { useBoot, useCalendar, useCurrentItem } from '../../hooks/useData';
-import { markTargetsChanged, targetsChangedAt } from '../../lib/targetChanges';
 import { useFilters } from '../../hooks/useFilters';
 import { useServerList } from '../../hooks/useServerList';
 import { useProgram } from '../../hooks/useSession';
@@ -27,8 +26,8 @@ export default function People() {
   const { permission, me } = useProgram(), options = useBoot<Row>(base + '/options'), calendar = useCalendar(), today = calendar.today || todayInSeoul(), choices = districtOptions(options.districts), labelOf = districtLabeler(choices);
   const defaults = { q: '', stage: '', status: '', district: '', last4: '', from: today, to: today, deleted: '' }, filters = useFilters('people', 'people-query', defaults), { draft, applied } = filters;
   const params = queryString({ q: applied.q.trim(), stageId: applied.stage, status: applied.status, phoneLast4: applied.last4.trim(), foundFrom: applied.from, foundTo: applied.to, ...splitDistrict(applied.district), includeDeleted: applied.deleted });
-  const list = useServerList<Row>('people:대상자 목록', base + '/page' + params, { offset: true, fallback: 50, changedAt: targetsChangedAt }), [panel, setPanel] = useState<Panel | null>(null), writable = permission.write && options.canonicalPeopleReadOnly === true;
-  const saved = () => { markTargetsChanged(); list.query.reload(); };
+  const list = useServerList<Row>('people:대상자 목록', base + '/page' + params, { offset: true, fallback: 50 }), [panel, setPanel] = useState<Panel | null>(null), writable = permission.write && options.canonicalPeopleReadOnly === true;
+  const saved = list.query.reload;
   const names = new Map<string, string>((options.stageItems ?? []).map((item: Row) => [item.value, item.label])), order = (options.stages as string[]).filter(id => id !== 'NEW'), stageTag = (id: string) => <Badge kind={'workflow-stage' + (order.includes(id) ? ' stage-tone-' + order.indexOf(id) % 5 : '')}>{names.get(id) || id}</Badge>;
   const submit = (patch?: Partial<typeof draft>) => { if (!filters.submit(patch)) list.query.reload(); }, reset = () => { if (!filters.reset()) list.query.reload(); }, close = () => setPanel(null), text = (key: 'q' | 'last4') => ({ value: draft[key], onChange: (event: React.ChangeEvent<HTMLInputElement>) => filters.set({ [key]: event.target.value }) });
   // 대상자 조회만 허용된 계정도 전도일보에 쓰기 권한이 있으면 이동할 수 있다. 메뉴·읽기 권한은 ProgramLink가 확인한다.

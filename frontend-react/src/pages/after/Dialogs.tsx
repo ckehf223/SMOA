@@ -4,7 +4,7 @@ import { Button, Field, LoadError, Notice, Select } from '../../components/ui/ba
 import { Dialog } from '../../components/ui/Dialog';
 import { FormDate } from '../../components/form/FormDate';
 import { toast } from '../../components/ui/toast';
-import { useReport } from '../../hooks/useData';
+import { useCurrentItem } from '../../hooks/useData';
 import { splitDistrict } from '../../lib/districts';
 import type { Row } from '../../types/common';
 import { roleNames, rolePrograms } from './roles';
@@ -30,7 +30,7 @@ export function ReportDetail({ report, options, district, onClose, onRename }: {
 }
 
 export function NameCorrection({ report, labelOf, onClose, onSaved }: { report: Row; labelOf: (row: Row) => string; onClose: () => void; onSaved: () => void }) {
-  const item = `/api/programs/${rolePrograms[report.role]}/items/${encodeURIComponent(report.id)}`, query = useReport<Row>(item + '/name-options'), source: Row | undefined = query.data?.source, [text, setText] = useState(''), [member, setMember] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const item = `/api/programs/${rolePrograms[report.role]}/items/${encodeURIComponent(report.id)}`, query = useCurrentItem<Row>(item + '/name-options'), source: Row | undefined = query.data?.source, [text, setText] = useState(''), [member, setMember] = useState(''), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const normalize = (value: string) => value.normalize('NFKC').replace(/\s+/g, '').toLocaleLowerCase('ko-KR'), described = (query.data?.members as Row[] ?? []).map(row => ({ id: String(row.id), label: `${row.name} · ${labelOf(row)}${row.className ? ` · ${row.className}${String(row.className).endsWith('반') ? '' : '반'}` : ''}` }));
   const members = described.map(row => described.filter(other => other.label === row.label).length > 1 ? { ...row, label: `${row.label} · 구성원번호 ${row.id}` } : row), shown = members.filter(row => normalize(row.label).includes(normalize(text))), chosen = shown.some(row => row.id === member) ? member : '';
   async function submit(event: FormEvent) {

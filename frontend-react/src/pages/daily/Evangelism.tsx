@@ -13,7 +13,7 @@ import { normalizeDay, shiftDay, todayInSeoul } from '../../lib/dates';
 import { districtKey, splitDistrict } from '../../lib/districts';
 import { queryString } from '../../lib/query';
 import { useViewState } from '../../lib/viewState';
-import { markTargetsChanged, targetsChangedAt } from '../../lib/targetChanges';
+import { useQueryClient } from '@tanstack/react-query';
 import type { District, Row } from '../../types/common';
 import { AttendanceExclusions } from './AttendanceExclusions';
 import { Deletions } from './Deletions';
@@ -33,7 +33,8 @@ export default function Evangelism() {
     return { scope: { date: normalizeDay(address.get('date') ?? '') || normalizeDay(remembered.date) || today, ...splitDistrict(district) } as Scope, recover: !address.size && !!(remembered.date || district), target: districtKey(routed) && address.get('tab') === 'targets' && /^[1-9]\d{0,18}$/.test(address.get('targetId') ?? '') ? address.get('targetId')! : '' };
   });
   const [wanted, setWanted] = useState(start.scope), [recover, setRecover] = useState(start.recover), [form, setForm] = useState({ date: wanted.date, district: districtKey(wanted) }), [tab, setTab] = useState(address.get('tab') ?? savedView), [focused, setFocused] = useState(start.target);
-  const query = useReport<Row>(url + '/context' + queryString({ ...wanted }), targetsChangedAt), fresh = !!query.data && !query.stale && !query.fetching, [loaded, setLoaded] = useState<{ scope: Scope; context: Row } | null>(null), [typed, setTyped] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false), [message, setMessage] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
+  const client = useQueryClient();
+  const query = useReport<Row>(url + '/context' + queryString({ ...wanted })), fresh = !!query.data && !query.stale && !query.fetching, [loaded, setLoaded] = useState<{ scope: Scope; context: Row } | null>(null), [typed, setTyped] = useState<Record<string, string>>({}), [busy, setBusy] = useState(false), [message, setMessage] = useState<{ kind: 'error' | 'info'; text: string } | null>(null);
   const progress = useReport<Row>(loaded ? url + '/confirmations' + queryString({ date: loaded.scope.date }) : null);
   useEffect(() => {
     if (!fresh) return;
@@ -64,7 +65,12 @@ export default function Evangelism() {
     if (!same) { if (sameDistrict && unsaved && !confirm('저장하지 않은 구성원 활동이 있습니다. 저장하지 않고 다른 일자로 이동하시겠습니까?')) return setForm({ date: scope.date, district: districtKey(scope) }); setFocused(''); }
     if (next.date === wanted.date && sameDistrict && districtKey(next) === districtKey(wanted)) reload(); else move(next);
   }
-  function reload() { setMessage(null); query.reload(); if (loaded) progress.reload(); }
+  function reload() {
+    setMessage(null);
+    // 기본 명부뿐 아니라 현재 열린 보류함·보고서·삭제 내역까지 한 번씩 다시 읽는다.
+    void client.refetchQueries({ type: 'active', predicate: ({ queryKey: [kind, path] }) =>
+      kind === 'report' && typeof path === 'string' && path.startsWith(url + '/') });
+  }
   const setDay = (date: string) => { setForm({ ...form, date }); if (form.district) go({ date, ...splitDistrict(form.district) }); };
   async function confirmWork(endpoint: string, body: Row, text: string) {
     const final = endpoint.endsWith('finalize');
@@ -74,7 +80,6 @@ export default function Evangelism() {
     setBusy(true); setMessage(null);
     try {
       const result = await api.write<Row>('POST', `${url}/${endpoint}`, body);
-      markTargetsChanged();
       reload();
       if (endpoint === 'confirm' && admin && result.pendingChanges?.length) setMessage({ kind: 'info', text: '삭제 검토 중인 대상자의 임시 변경은 검토가 끝난 뒤 반영할 수 있습니다. 다른 수정 내용은 반영되었습니다.' });
     } catch (failure) { setMessage({ kind: 'error', text: errorMessage(failure) }); }
@@ -96,7 +101,7 @@ export default function Evangelism() {
     {context && !progress.stale && progress.data && <div className="daily-confirm-controls" inert={blocked || progress.fetching}><Confirmation {...{ scope, context, admin, editable, cutoff, draftHelp }} write={permission.write} regions={progress.data.regions ?? []} run={confirmWork} onDistrict={row => go({ date: scope.date, regionCode: row.regionCode, districtCode: row.districtCode })} /></div>}
     <div className={`daily-report-tabs status-tabs status-tabs-count-${shownViews.length}`} role="tablist" aria-label="전도 일보 보기" onKeyDown={event => { const at = shownViews.findIndex(([key]) => key === view), next = { ArrowLeft: at - 1, ArrowRight: at + 1, Home: 0, End: shownViews.length - 1 }[event.key]; if (next === undefined) return; event.preventDefault(); const key = shownViews[(next + shownViews.length) % shownViews.length][0]; choose(key); document.getElementById('daily-report-tab-' + key)?.focus(); }}>
       {shownViews.map(([key, label, glyph]) => <button key={key} id={'daily-report-tab-' + key} type="button" className="btn" role="tab" aria-controls="daily-report-content" aria-selected={key === view} tabIndex={key === view ? 0 : -1} disabled={blocked} onClick={() => choose(key)}><Icon name={glyph} /><span>{tabText(key, label)}</span></button>)}</div>
-    <div id="daily-report-content" className="daily-report-view" role="tabpanel" aria-labelledby={'daily-report-tab-' + view} aria-busy={blocked} inert={blocked}>{!context ? null : view === 'deletions' ? <Deletions query={deletions} onChanged={() => { deletions.reload(); reload(); }} />
+    <div id="daily-report-content" className="daily-report-view" role="tabpanel" aria-labelledby={'daily-report-tab-' + view} aria-busy={blocked} inert={blocked}>{!context ? null : view === 'deletions' ? <Deletions query={deletions} onChanged={reload} />
       : view === 'report' ? <DailyReports {...{ scope, context, admin, manage }} /> : !scope.districtCode ? <Notice>{districts.length ? '구역과 일자를 선택한 뒤 조회하세요.' : '조회할 수 있는 구역이 없습니다.'}</Notice>
       : view === 'targets' ? <>{!focused && <Holds scope={scope} canRestore={permission.write && context.writable !== false && !cutoff} cutoff={cutoff} onRestored={result => { if (result.date !== scope.date && unsaved) { toast('오늘 날짜로 복귀했습니다. 작성 중인 활동 상태는 유지했습니다. 오늘 일자로 조회하면 대상자를 볼 수 있습니다.', 'info'); reload(); } else if (result.date === scope.date) reload(); else move({ date: result.date, regionCode: result.regionCode, districtCode: result.districtCode }); }} />}
         <Targets key={districtKey(scope) + scope.date} {...{ scope, context, canWrite, focused, draftHelp }} onAll={() => setFocused('')} onSaved={reload} /></>

@@ -5,7 +5,7 @@ import { Button, Field, LoadError, Notice, Select } from '../../components/ui/ba
 import { DateInput } from '../../components/ui/DateInput';
 import { Dialog } from '../../components/ui/Dialog';
 import { toast } from '../../components/ui/toast';
-import { useReport } from '../../hooks/useData';
+import { useCurrentItem, useReport } from '../../hooks/useData';
 import { todayInSeoul } from '../../lib/dates';
 import { queryString, type Values } from '../../lib/query';
 import type { Row } from '../../types/common';
@@ -42,7 +42,7 @@ export function ReportDialog({ summary, filters, params, today, onClose }: { sum
 
 export function RecordEditor({ record, options, today, onClose, onSaved }: Props & { record?: Row; options: Row; today?: string }) {
   const id = useId(), rounds = [...new Set<string>(['신규', ...(options.rounds as Row[]).map(row => row.label), ...(record?.roundLabel ? [record.roundLabel] : [])])], [target, setTarget] = useState<Row | null>(null), [text, setText] = useState(''), [asked, setAsked] = useState<string | null>(null), [date, setDate] = useState<string>(record?.date || today || todayInSeoul()), [round, setRound] = useState<string>(record?.roundLabel || '신규'), [busy, setBusy] = useState(false), [error, setError] = useState('');
-  const query = useQuery({ queryKey: ['report', 'calling-targets', asked], enabled: asked !== null, queryFn: ({ signal }) => api.get<Row[]>(manage + '/targets' + queryString({ q: asked }) , { signal }) }), shown: Row | undefined = target ?? (record && { ...record, code: record.personCode, name: record.personName }), find = () => { const next = text.trim(); if (next === asked) void query.refetch(); else setAsked(next); };
+  const query = useQuery({ queryKey: ['report', 'calling-targets', asked], enabled: asked !== null, staleTime: 0, gcTime: 0, queryFn: ({ signal }) => api.get<Row[]>(manage + '/targets' + queryString({ q: asked }) , { signal }) }), shown: Row | undefined = target ?? (record && { ...record, code: record.personCode, name: record.personName }), find = () => { const next = text.trim(); if (next === asked) void query.refetch(); else setAsked(next); };
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -61,7 +61,7 @@ export function RecordEditor({ record, options, today, onClose, onSaved }: Props
 }
 
 export function TargetDetail({ row, onClose }: { row: Row; onClose: () => void }) {
-  const id = useId(), query = useReport<Row>('/api/programs/people/items/' + encodeURIComponent(row.personId)), target = query.data;
+  const id = useId(), query = useCurrentItem<Row>('/api/programs/people/items/' + encodeURIComponent(row.personId)), target = query.data;
   const details: [string, unknown][] = target ? [['식별번호', target.code], ['이름', target.name], ['성별', target.gender], ['나이', target.age], ['구역', row.districtName], ['인도자', target.introducerName || row.introducer], ['담당자', target.worker], ['단계', target.stageId], ['찾은 날짜', target.dateUnknown ? '미상' : target.foundDate], ['찾은 시간', target.foundTime], ['찾은 장소', target.place], ['사용 도구', target.tool]] : [];
   return <Dialog className="panel calling-target-detail" labelledBy={id} onClose={onClose}><h2 id={id}>대상자 상세</h2>{query.error ? <LoadError error={query.error} retry={query.reload} /> : !target ? <Notice>대상자를 조회하고 있습니다.</Notice> : <dl className="detail">{details.flatMap(([label, value]) => [<dt key={label}>{label}</dt>, <dd key={label + 'v'}>{String(value ?? '—')}</dd>])}</dl>}<Button onClick={onClose}>닫기</Button></Dialog>;
 }

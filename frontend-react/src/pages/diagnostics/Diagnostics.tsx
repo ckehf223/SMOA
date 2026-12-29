@@ -36,7 +36,8 @@ export default function Diagnostics() {
   const place = venueSelection(data?.activity, selection, localDistricts);
   const local = active === '1' && !!data?.activity && !!(place.weekday || place.district);
   const venue = useReport<Row>(local ? base + '/data/venue' + queryString({ ...shown.params, ...venueParams(place, !localDistricts.length) }) : null);
-  const change = (patch: Partial<typeof draft>) => { const next = { ...draft, ...patch }; if (!next.anchor) filters.set(patch); else if (!filters.submit(patch)) query.reload(); };
+  const change = (patch: Partial<typeof draft>) => { const next = { ...draft, ...patch }; if (!next.anchor) filters.set(patch); else if (!filters.submit(patch)) reload(); };
+  function reload() { if (local) venue.reload(); return query.reload(); }
   function shift(direction: number) {
     const date = asDate(direction ? month ? (draft.anchor || today).slice(0, 7) + '-01' : draft.anchor || today : today);
     if (direction && month) date.setUTCMonth(date.getUTCMonth() + direction); else if (direction) date.setUTCDate(date.getUTCDate() + direction * 7);
@@ -45,7 +46,7 @@ export default function Diagnostics() {
   }
   const exportUrl = base + '/export/summary.xlsx' + queryString(active === '1' ? { ...params, ...venueParams(place, !!applied.district, true), place: place.place ? JSON.parse(place.place) : '', hour: place.hour } : params);
   const shiftButton = (glyph: string, label: string, direction: number) => <Button className="diagnostic-shift" aria-label={label} disabled={direction > 0 && !!data && data.periods[0].period.to >= today} onClick={() => shift(direction)}><Icon name={glyph} /></Button>;
-  return <Page bodyClass="report-view detail-analysis diagnostics-analysis"><FilterForm filters={filters} query={query} className="panel detail-filters diagnostics-filters" label="통계 진단 조회 조건" validate={() => draft.anchor ? '' : '기준일을 선택해 주세요.'}>
+  return <Page bodyClass="report-view detail-analysis diagnostics-analysis"><FilterForm filters={filters} query={{ reload }} className="panel detail-filters diagnostics-filters" label="통계 진단 조회 조건" validate={() => draft.anchor ? '' : '기준일을 선택해 주세요.'}>
     <div className="diagnostic-period-group"><div className="diagnostic-period-unit" role="group" aria-label="기간 단위">{[['week', '주별'], ['month', '월별']].map(([kind, label]) => <Button key={kind} aria-pressed={draft.kind === kind} onClick={() => { if (draft.kind !== kind) change({ kind, anchor: draft.anchor || today }); }}>{label}</Button>)}</div>
       <div className="diagnostic-anchor-row">{shiftButton('back', '이전 기간', -1)}<Field label={month ? '조회월' : '주 기준일'}>{month ? <input type="month" required max={today.slice(0, 7)} value={draft.anchor.slice(0, 7)} onChange={event => change({ anchor: event.target.value && event.target.value + '-01' })} />
         : <DateInput label="주 기준일" value={draft.anchor} max={today} required onChange={anchor => change({ anchor })} />}</Field>{shiftButton('chevron', '다음 기간', 1)}<Button onClick={() => shift(0)}>{month ? '이번 달' : '이번 주'}</Button></div></div>

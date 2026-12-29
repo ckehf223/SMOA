@@ -6,7 +6,7 @@ import { Button, Field, LoadError, Notice, Select } from '../../components/ui/ba
 import { QualificationBadge } from '../../components/ui/QualificationBadge';
 import { toast } from '../../components/ui/toast';
 import { useAssignment } from '../../hooks/useAssignment';
-import { useReport } from '../../hooks/useData';
+import { useCurrentItem } from '../../hooks/useData';
 import { useProgram } from '../../hooks/useSession';
 import { todayInSeoul } from '../../lib/dates';
 import { districtKey, splitDistrict } from '../../lib/districts';
@@ -18,11 +18,11 @@ const events: Record<string, string> = { AUTO_ASSIGN: '자동 배정', AUTO_EVAL
 type Run = (path: 'review' | 'evaluate', body: Row, refreshDetail?: boolean) => Promise<void>;
 
 export function QualificationReview({ base, application, onChanged }: { base: string; application: Row; onChanged: Changed }) {
-  const { programId, permission } = useProgram(), endpoint = base + '/items/' + encodeURIComponent(application.applicationId), query = useReport<Row>(endpoint + '/qualification'), current = query.data, [busy, setBusy] = useState(false), [error, setError] = useState('');
+  const { programId, permission } = useProgram(), endpoint = base + '/items/' + encodeURIComponent(application.applicationId), query = useCurrentItem<Row>(endpoint + '/qualification'), current = query.data, [busy, setBusy] = useState(false), [error, setError] = useState('');
   const run: Run = async (path, body, refreshDetail = true) => {
     if (busy) return;
     setBusy(true); setError('');
-    try { await api.write('PUT', endpoint + '/' + path, { ...body, revision: current!.revision }); toast('저장했습니다.', 'ok'); query.reload(); onChanged({ refreshDetail }); } catch (failure) { setError(errorMessage(failure)); }
+    try { await api.write('PUT', endpoint + '/' + path, { ...body, revision: current!.revision }); toast('저장했습니다.', 'ok'); if (!refreshDetail) query.reload(); onChanged({ refreshDetail }); } catch (failure) { setError(errorMessage(failure)); }
     setBusy(false);
   };
   if (!current) return query.error ? <LoadError error={query.error} retry={query.reload} /> : <Notice>합자 판별을 불러오는 중입니다.</Notice>;

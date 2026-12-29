@@ -10,7 +10,7 @@ import { Icon } from '../../components/ui/Icon';
 import { PageSize, TablePagination } from '../../components/ui/Pagination';
 import { QualificationBadge } from '../../components/ui/QualificationBadge';
 import { currentWeek } from '../../domain/scope';
-import { useCalendar, useReport } from '../../hooks/useData';
+import { useCalendar, useCurrentItem } from '../../hooks/useData';
 import { useFilters } from '../../hooks/useFilters';
 import { useServerList } from '../../hooks/useServerList';
 import { useProgram } from '../../hooks/useSession';
@@ -50,7 +50,7 @@ export default function Applications() {
     <section className="panel ya-list" aria-labelledby="yeobeak-list-title"><header className="ya-list-head table-view-heading-row"><div className="ya-list-heading"><h3 id="yeobeak-list-title" tabIndex={-1}>접수 목록</h3><span className="ya-result-count" role="status">{query.data && list.total.toLocaleString('ko-KR') + '건'}</span></div>
       <div className="ya-list-actions">{canAdd && <Button onClick={() => setAdding(true)}>신청서 신규 등록</Button>}<PageSize value={list.size} onChange={list.setSize} /></div></header>
       {filtered && <p className="ya-applied-filter">{[applied.from || applied.to ? `${applied.from || '처음'} ~ ${applied.to || '최근'}` : '', applied.search && '검색 결과', applied.assigned !== 'all' && assignments.find(([key]) => key === applied.assigned)?.[1], applied.place].filter(Boolean).join(' · ')}</p>}
-      <div className="ya-results" aria-busy={query.fetching}>{query.data && (list.items.length ? <><DataTable<Row> id={programId + '.applications'} label="접수 목록" className="ya-table" mobileCards paging={false} rows={list.items} rowKey={row => row.applicationId} columns={[
+      <div className="ya-results" aria-busy={query.fetching} inert={query.fetching || query.stale}>{query.data && (list.items.length ? <><DataTable<Row> id={programId + '.applications'} label="접수 목록" className="ya-table" mobileCards paging={false} rows={list.items} rowKey={row => row.applicationId} columns={[
         column('name', '신청자', row => <button type="button" className="ya-name" aria-label={`${display(row.name)} 신청서 보기 (${submitted(row.submittedAt)})`} onClick={() => setOpen({ row, mode: 'detail' })}>{display(row.name)}<span aria-hidden="true">›</span></button>, { className: 'mobile-record-primary', value: row => display(row.name) }),
         column('submittedAt', '접수 일시', row => submitted(row.submittedAt), { value: row => row.submittedAt }), column('location', '선호 장소', row => display(row.location)), column('assignment', '배정 구역', assignmentLabel), column('referral', '추천인', row => display(row.referral)),
         column('decision', '합자 판별', row => row.qualificationStatus === 'CALLING_ONLY' ? '—' : isUnapplied(row) ? '업무 반영 대기' : <QualificationBadge value={row.qualificationDecision} aria-label={display(row.name) + ' 합자 판별 보기'} onClick={() => setOpen({ row, mode: 'qualification' })} />),
@@ -62,7 +62,7 @@ export default function Applications() {
 }
 
 function Detail({ row, mode, base, onClose, reloadList }: { row: Row; mode: Mode; base: string; onClose: () => void; reloadList: () => void }) {
-  const query = useReport<Row>(base + '/items/' + encodeURIComponent(row.applicationId)), data = query.data, name = data?.name ?? row.name, at = data?.submittedAt ?? row.submittedAt;
+  const query = useCurrentItem<Row>(base + '/items/' + encodeURIComponent(row.applicationId)), data = query.data, name = data?.name ?? row.name, at = data?.submittedAt ?? row.submittedAt;
   const changed: Changed = outcome => { reloadList(); if (!outcome?.resubmitted && outcome?.refreshDetail !== false) query.reload(); };
   const [copyStatus, setCopyStatus] = useState<'done' | 'manual' | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);

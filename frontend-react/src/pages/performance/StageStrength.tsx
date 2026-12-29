@@ -5,7 +5,7 @@ import { Button, Field, LoadError, Notice, Select } from '../../components/ui/ba
 import { DataTable } from '../../components/ui/DataTable';
 import { Dialog } from '../../components/ui/Dialog';
 import { PageSize, TablePagination, usePageSize } from '../../components/ui/Pagination';
-import { useCalendar, useReport } from '../../hooks/useData';
+import { useCalendar, useCurrentItem, useReport } from '../../hooks/useData';
 import { useFilters } from '../../hooks/useFilters';
 import { asDate, asIso, calendarPeriod, todayInSeoul } from '../../lib/dates';
 import { reportNumber } from '../../lib/format';
@@ -76,7 +76,7 @@ function Results({ data, label, group, display, setDisplay, open }: { data: Row;
 
 function Basis({ data, row, cell, onClose }: { data: Row; row: Row; cell: Row; onClose: () => void }) {
   const [size, setSize] = usePageSize('stagePerformance.strengthBasis', 50), [page, setPage] = useState(1), whole = row === data.total;
-  const query = useReport<Row>(base + '/data/strength-basis' + queryString({ from: data.period.from, to: data.period.to, stage: cell.key, regionCode: row.regionCode || data.period.regionCode, districtCode: row.regionCode ? row.districtCode : data.period.districtCode,
+  const query = useCurrentItem<Row>(base + '/data/strength-basis' + queryString({ from: data.period.from, to: data.period.to, stage: cell.key, regionCode: row.regionCode || data.period.regionCode, districtCode: row.regionCode ? row.districtCode : data.period.districtCode,
     withoutDistrict: !whole && data.grouping === 'district' && !row.districtCode, page, size }) + (typeof row.className === 'string' ? '&className=' + encodeURIComponent(row.className) : ''));
   const { data: basis } = query, pages = Math.max(1, Math.ceil((basis?.total ?? 0) / (basis?.size ?? size)));
   return <Dialog onClose={onClose} className="panel stage-strength-dialog" labelledBy="stage-strength-basis-title"><header><h2 id="stage-strength-basis-title">{row.label} · {cell.label} 산정 내역</h2>

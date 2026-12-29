@@ -1,4 +1,5 @@
 import { SPRING_BUILD, isAllowedRequest, READ_ONLY_CODE, READ_ONLY_MESSAGE } from './readonly';
+import { recordSave } from './reportChanges';
 
 export class ApiError extends Error {
   constructor(readonly status: number, readonly code: string, message: string) { super(message); }
@@ -32,7 +33,11 @@ export const hasPendingSubmission = () => pending > 0;
 async function send(method: string, url: string, body?: unknown, options: RequestOptions = {}): Promise<Response> {
   if (method === 'GET') return request(method, url, body, options);
   pending++;
-  try { return await request(method, url, body, options); }
+  try {
+    const response = await request(method, url, body, options);
+    recordSave(url);
+    return response;
+  }
   finally { pending--; }
 }
 

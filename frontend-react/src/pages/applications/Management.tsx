@@ -5,7 +5,7 @@ import { ActionButton } from '../../components/form/Editor';
 import { Button, Field, LoadError, Notice, Select } from '../../components/ui/basic';
 import { toast } from '../../components/ui/toast';
 import { useAssignment } from '../../hooks/useAssignment';
-import { useReport } from '../../hooks/useData';
+import { useCurrentItem } from '../../hooks/useData';
 import { useRetrySave } from '../../hooks/useRetrySave';
 import { useProgram } from '../../hooks/useSession';
 import { todayInSeoul } from '../../lib/dates';
@@ -18,7 +18,7 @@ const destinations: Record<string, string> = { CALLING: '콜링시트만', DAILY
 const localNow = () => new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
 export function ApplicationEntry({ base, onClose, onSaved }: { base: string; onClose: () => void; onSaved: (applicationId: string) => void }) {
-  const query = useReport<Row>(base + '/entry-options'), options = query.data, version = options?.consentVersion, [consented, setConsented] = useState(false), [now] = useState(localNow), districts: Row[] = options?.districts ?? [];
+  const query = useCurrentItem<Row>(base + '/entry-options'), options = query.data, version = options?.consentVersion, [consented, setConsented] = useState(false), [now] = useState(localNow), districts: Row[] = options?.districts ?? [];
   const save = useRetrySave<Row>(request => api.write('POST', base + '/items', request), result => { toast('신청서를 등록했습니다. 업무배정은 별도로 선택해 주세요.', 'ok'); onClose(); onSaved((result as Row).applicationId); });
   const text = (name: string, label: string, max: number, required = false, type = 'text') => <Field label={label}><input name={name} type={type} maxLength={max} required={required} autoComplete="off" /></Field>;
   const choice = (name: string, label: string, values: string[]) => <Field label={label}><Select name={name} required defaultValue="" options={[['', '선택'], ...values]} /></Field>;
@@ -40,7 +40,7 @@ export function ApplicationEntry({ base, onClose, onSaved }: { base: string; onC
 
 const states: Record<string, string> = { MISSING: '미등록', TRASHED: '삭제됨', ACTIVE: '등록됨' };
 export function ApplicationActions({ base, application, onChanged, onDeleted }: { base: string; application: Row; onChanged: Changed; onDeleted: () => void }) {
-  const { permission, programId, me } = useProgram(), endpoint = base + '/items/' + encodeURIComponent(application.applicationId), query = useReport<Row>(permission.write ? endpoint + '/management' : null), current = query.data, [publishing, setPublishing] = useState(false);
+  const { permission, programId, me } = useProgram(), endpoint = base + '/items/' + encodeURIComponent(application.applicationId), query = useCurrentItem<Row>(permission.write ? endpoint + '/management' : null), current = query.data, [publishing, setPublishing] = useState(false);
   if (!permission.write) return null;
   const entry = me.admin && programId === 'yeobeakApplications', repair = current?.repair, overview = repair ? `콜링시트 ${states[repair.calling]} · 전도일보 및 대상자 ${states[repair.daily]}` : '';
   return <section className="ya-detail-group ya-management"><h4>신청서 관리</h4>{query.error ? <LoadError error={query.error} retry={query.reload} /> : current && <>
@@ -48,7 +48,7 @@ export function ApplicationActions({ base, application, onChanged, onDeleted }: 
     {entry && !current.canApply && <Notice kind="warn">{repair?.blocked || '개인정보 동의를 확인할 수 없어 배정할 수 없습니다.'}</Notice>}
     <div className="actions">{entry && <Button look="primary" disabled={!current.canApply} onClick={() => setPublishing(true)}>업무배정</Button>}
       <ActionButton look="danger" confirm={'신청서를 삭제할까요?\n신청서 목록에서 제거되며, 이미 반영한 전도일보·콜링시트·대상자 자료는 유지됩니다.'} success="신청서를 삭제했습니다." onDone={onDeleted} run={() => api.write('DELETE', endpoint, { revision: current.revision })}>신청서 삭제</ActionButton></div></>}
-    {publishing && current && <Publish {...{ base, endpoint, application, current, overview }} onClose={() => setPublishing(false)} onSaved={() => { query.reload(); onChanged({}); }} />}</section>;
+    {publishing && current && <Publish {...{ base, endpoint, application, current, overview }} onClose={() => setPublishing(false)} onSaved={() => onChanged({})} />}</section>;
 }
 function Publish({ base, endpoint, application, current, overview, onClose, onSaved }: { base: string; endpoint: string; application: Row; current: Row; overview: string; onClose: () => void; onSaved: () => void }) {
   const today = todayInSeoul(), repair = current.repair as Row | undefined, [target, setTarget] = useState(''), needsRoster = !repair || (repair.daily === 'MISSING' && ['ALL', 'DAILY'].includes(target));

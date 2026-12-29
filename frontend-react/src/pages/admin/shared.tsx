@@ -12,9 +12,14 @@ import type { Row } from '../../types/common';
 export const normalize = (value: unknown) => String(value ?? '').normalize('NFKC').trim().toLocaleLowerCase('ko-KR');
 export const actionLabels: Record<string, string> = { access: '접근', read: '조회', write: '저장', export: '내보내기' };
 export const StateBadge = ({ active }: { active: boolean }) => <Badge kind={active ? 'ok' : 'error'}>{active ? '사용' : '비활성'}</Badge>;
-export function AdminStatus({ queries }: { queries: ReportQuery<unknown>[] }) {
+export function AdminStatus({ queries, children }: { queries: ReportQuery<unknown>[]; children: ReactNode }) {
   const failed = queries.find(query => query.error);
-  return failed ? <LoadError error={failed.error} retry={failed.reload} previous={failed.data !== undefined} /> : queries.some(query => query.data === undefined) ? <Notice>관리 항목을 불러오는 중입니다.</Notice> : null;
+  const busy = queries.some(query => query.fetching || query.data === undefined);
+  return <>
+    {failed ? <LoadError error={failed.error} retry={failed.reload} previous={failed.data !== undefined} />
+      : busy && <Notice>관리 항목을 불러오는 중입니다.</Notice>}
+    <div style={{ display: 'contents' }} inert={busy || !!failed}>{children}</div>
+  </>;
 }
 
 /** 검색·상태·패키지 조건으로 좁히는 관리 목록. */

@@ -23,7 +23,7 @@ const samePermissions = (a: Permissions, b: Permissions) => { const ids = Object
 
 export default function Packages() {
   const packages = useReport<Row[]>(base), programs = useReport<Row[]>('/api/admin/programs'), reference = useReport<Row>('/api/admin/reference');
-  return <Page bodyClass="identity-admin"><AdminStatus queries={[packages, programs, reference]} />{packages.data && programs.data && reference.data && <Editor packages={packages.data} programs={programs.data} reference={reference.data} reload={packages.reload} />}</Page>;
+  return <Page bodyClass="identity-admin"><AdminStatus queries={[packages, programs, reference]}>{packages.data && programs.data && reference.data && <Editor packages={packages.data} programs={programs.data} reference={reference.data} reload={packages.reload} />}</AdminStatus></Page>;
 }
 function Editor({ packages, programs, reference, reload }: { packages: Row[]; programs: Row[]; reference: Row; reload: () => void }) {
   const fallback = (packages.find(item => !item.superAdmin) ?? packages[0])?.packageId as string | undefined;

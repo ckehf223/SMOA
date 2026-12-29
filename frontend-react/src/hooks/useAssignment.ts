@@ -3,14 +3,14 @@ import { errorMessage } from '../api/client';
 import { districtKey, splitDistrict } from '../lib/districts';
 import { queryString } from '../lib/query';
 import type { Row } from '../types/common';
-import { useReport } from './useData';
+import { useCurrentItem } from './useData';
 
 /** 선택한 일자의 명부에서 구역과 인도자를 고른다. 추천은 직접 고르기 전 한 번만 적용한다. */
 export function useAssignment(endpoint: string, { date: firstDate, district: firstDistrict = '', applicationId, recommend = true, enabled = true, texts }: {
   date: string; district?: string; applicationId?: string; recommend?: boolean; enabled?: boolean; texts: { empty: string; loading: string; applied: string; ready: string };
 }) {
   const [value, setValue] = useState({ date: firstDate, district: firstDistrict, employee: '' }), offered = useRef(!recommend), [applied, setApplied] = useState(false), [missing, setMissing] = useState(false);
-  const query = useReport<Row>(enabled && value.date ? endpoint + queryString({ date: value.date, applicationId, ...splitDistrict(value.district) }) : null);
+  const query = useCurrentItem<Row>(enabled && value.date ? endpoint + queryString({ date: value.date, applicationId, ...splitDistrict(value.district) }) : null);
   const current = !query.stale && !query.fetching && !query.error ? query.data : undefined, employees: Row[] = value.district ? current?.employees ?? [] : [];
   useEffect(() => {
     if (!current) return;

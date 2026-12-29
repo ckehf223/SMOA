@@ -22,7 +22,7 @@ interface Props { date?: string; initial?: Partial<DistrictRef>; id?: string; on
 /** 대상자 관리와 전도일보가 같은 사람 정보를 저장한다. 권한은 열려 있는 메뉴의 것을 쓴다. */
 export function TargetEditor({ date = todayInSeoul(), initial, id, onClose, onSaved }: Props) {
   const { programId } = useProgram(), root = `/api/programs/${programId}/target-editor`, [scope, setScope] = useState<DistrictRef>({ regionCode: initial?.regionCode || '', districtCode: initial?.districtCode || '' });
-  const params = queryString({ date, ...scope }), options = useReport<Row>(root + '/options' + params), person = useCurrentItem<Row>(id && scope.districtCode ? `${root}/items/${encodeURIComponent(id)}${params}` : null), first = options.data?.districts?.[0] as DistrictRef | undefined;
+  const params = queryString({ date, ...scope }), options = useReport<Row>(root + '/options' + params, { refreshOnOpen: true }), person = useCurrentItem<Row>(id && scope.districtCode ? `${root}/items/${encodeURIComponent(id)}${params}` : null), first = options.data?.districts?.[0] as DistrictRef | undefined;
   useEffect(() => { if (!scope.districtCode && first) setScope({ regionCode: first.regionCode, districtCode: first.districtCode }); }, [first, scope.districtCode]);
   const failed = options.error && !options.data ? options : person.error && !person.data ? person : null, empty = options.data && !scope.districtCode && !first;
   if (options.data && scope.districtCode && (!id || person.data)) return <TargetForm {...{ date, id, root, scope, setScope, onClose, onSaved }} options={options.data} rosterReady={!options.stale && !options.fetching} rosterError={options.stale ? options.error : null} person={id ? person.data! : {}} />;

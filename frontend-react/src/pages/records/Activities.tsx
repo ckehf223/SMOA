@@ -8,7 +8,7 @@ import { DateInput } from '../../components/ui/DateInput';
 import { Dialog } from '../../components/ui/Dialog';
 import { Icon } from '../../components/ui/Icon';
 import { ProgramLink } from '../../components/ui/ProgramLink';
-import { useBoot, useReport } from '../../hooks/useData';
+import { useBoot, useCurrentItem, useReport } from '../../hooks/useData';
 import { useFilters } from '../../hooks/useFilters';
 import { useServerList } from '../../hooks/useServerList';
 import { useProgram } from '../../hooks/useSession';
@@ -45,13 +45,13 @@ export default function Activities() {
 interface EditorProps { id?: string; district: string; choices: (readonly [string, string])[]; onClose: () => void; onSaved: () => void }
 const segmentUrl = base + '/time-segments';
 function TimeEditor(props: EditorProps) {
-  const query = useReport<Row>(props.id ? segmentUrl + '/' + encodeURIComponent(props.id) : null);
+  const query = useCurrentItem<Row>(props.id ? segmentUrl + '/' + encodeURIComponent(props.id) : null);
   if (!props.id || query.data) return <TimeForm {...props} row={query.data ?? {}} />;
   return <Dialog className="panel business-editor" label="활동 기록 수정" onClose={props.onClose}>{query.error ? <LoadError error={query.error} retry={query.reload} /> : <Notice>활동 기록을 불러오는 중입니다.</Notice>}<div className="actions"><Button onClick={props.onClose}>닫기</Button></div></Dialog>;
 }
 function TimeForm({ id, district: firstDistrict, choices, onClose, onSaved, row }: EditorProps & { row: Row }) {
   const linked = !!Number(row.linkedReport), [day, setDay] = useState<string>(row.date || todayInSeoul()), [district, setDistrict] = useState(id ? districtKey(row) : firstDistrict || choices[0]?.[0] || ''), [worker, setWorker] = useState<string>(row.workerId ? String(row.workerId) : '');
-  const roster = useReport<Row[]>(!linked && district && day ? segmentUrl + '/members' + queryString({ ...splitDistrict(district), date: day }) : null), ready = linked || (!!roster.data && !roster.stale && !roster.fetching), members = roster.data ?? [];
+  const roster = useCurrentItem<Row[]>(!linked && district && day ? segmentUrl + '/members' + queryString({ ...splitDistrict(district), date: day }) : null), ready = linked || (!!roster.data && !roster.stale && !roster.fetching), members = roster.data ?? [];
   const text = (name: string, label: string, attributes: Record<string, unknown> = {}, fallback = '') => <Field label={label}><input name={name} defaultValue={row[name] || fallback} {...attributes} /></Field>;
   return <Editor title={id ? '활동 기록 수정' : '활동 기록 등록'} onClose={onClose} onSaved={onSaved} onSave={async form => { if (!ready) throw new Error('구역 명부를 불러온 뒤 저장해 주세요.'); const body = { ...formValues(form), ...(linked ? {} : { date: day, workerId: worker }), ...splitDistrict(district), revision: row.revision }; await (id ? api.write('PUT', segmentUrl + '/' + encodeURIComponent(id), body) : api.write('POST', segmentUrl, body)); }}>
     <Field label="활동일"><DateInput label="활동일" value={day} required disabled={linked} onChange={value => { setDay(value); setWorker(''); }} /></Field><Field label="구역"><Select value={district} required disabled={linked} options={choices} onValue={value => { setDistrict(value); setWorker(''); }} /></Field>

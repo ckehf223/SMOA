@@ -5,7 +5,7 @@ import { Button, Field, LoadError, Notice, Select } from '../../components/ui/ba
 import { DateInput } from '../../components/ui/DateInput';
 import { Dialog } from '../../components/ui/Dialog';
 import { toast } from '../../components/ui/toast';
-import { useReport } from '../../hooks/useData';
+import { useCurrentItem } from '../../hooks/useData';
 import { splitDistrict } from '../../lib/districts';
 import type { Row } from '../../types/common';
 import { base, codes, Grid, labelOf, monthName, num, StatusTag } from './views';
@@ -33,7 +33,7 @@ export function RecordEditor({ data, row, month, day, onClose, onSaved }: Props 
 
 const rules = [['excludedText', '제외할 활동자', '구역|이름'], ['aliasesText', '이름 통합', '구역|이전 이름|현재 이름']] as const;
 export function RuleEditor({ onClose, onSaved }: Props) {
-  const task = useTask(), url = base + '/data/roster-rules', query = useReport<Row>(url), data = query.data, [typed, setTyped] = useState<Record<string, string>>({}), value = (key: string): string => typed[key] ?? data?.[key] ?? '', set = (key: string, text: string) => setTyped(current => ({ ...current, [key]: text }));
+  const task = useTask(), url = base + '/data/roster-rules', query = useCurrentItem<Row>(url), data = query.data, [typed, setTyped] = useState<Record<string, string>>({}), value = (key: string): string => typed[key] ?? data?.[key] ?? '', set = (key: string, text: string) => setTyped(current => ({ ...current, [key]: text }));
   const load = (key: string, file?: File) => file && void task.run(async () => { if (file.size > 100000) throw new Error('텍스트 파일의 크기를 확인해 주세요.'); set(key, await file.text()); });
   return <Modal title="활동자 제외·이름 통합" task={task} onClose={onClose} actions={data?.writable && <Button look="primary" onClick={() => void task.run(async () => { await api.write('PUT', url, { excludedText: value('excludedText'), aliasesText: value('aliasesText'), revision: data.revision }); toast('활동자 설정을 저장했습니다.', 'ok'); onClose(); onSaved(); })}>활동자 설정 저장</Button>}>
     <div className="regional-rule-fields">{query.error ? <LoadError error={query.error} retry={query.reload} /> : !data ? <Notice>설정을 불러오는 중입니다.</Notice> : <><p className="muted">지역활동기록에 적용할 제외·이름 통합 규칙을 지정합니다.</p><div className="regional-rule-grid">{rules.map(([key, label, format]) => <section key={key}><Field label={label} hint={`한 줄에 ${format} 형식으로 입력하세요.`}><textarea rows={5} maxLength={20000} spellCheck={false} readOnly={!data.writable} value={value(key)} onChange={event => set(key, event.target.value)} /></Field>

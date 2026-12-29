@@ -28,7 +28,7 @@ export function MemberPicker({ title = '인도자 선택', selected = '', curren
     return () => clearTimeout(timer);
   }, [text]);
   const query = useQuery({
-    queryKey: [...queryKey, 'picker', keyword], queryFn: () => load(keyword),
+    queryKey: [...queryKey, 'picker', keyword], queryFn: () => load(keyword), gcTime: 0, staleTime: 0,
     // 같은 명단의 검색어만 바뀌면 새 응답까지 이름으로 거른 행을 유지한다.
     // 마우스를 누르고 떼는 사이에 선택 버튼이 사라지지 않도록 한다.
     placeholderData: (rows, previous) => previous && previous.queryKey.length === queryKey.length + 2 &&

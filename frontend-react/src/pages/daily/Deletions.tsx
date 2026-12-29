@@ -4,7 +4,7 @@ import { column, ReportGrid } from '../../components/report/Report';
 import { Badge, Button, Field, LoadError, Notice, Select } from '../../components/ui/basic';
 import { Dialog } from '../../components/ui/Dialog';
 import { toast } from '../../components/ui/toast';
-import { useReport, type ReportQuery } from '../../hooks/useData';
+import { useCurrentItem, type ReportQuery } from '../../hooks/useData';
 import type { Row } from '../../types/common';
 import { data as url } from './shared';
 
@@ -22,7 +22,7 @@ export function Deletions({ query, onChanged }: { query: ReportQuery<Row[]>; onC
     {open && <Review id={open} onClose={() => setOpen(null)} onChanged={onChanged} />}</section>;
 }
 function Review({ id, onClose, onChanged }: { id: string; onClose: () => void; onChanged: () => void }) {
-  const heading = useId(), endpoint = url + '/deletion-requests/' + encodeURIComponent(id), query = useReport<Row>(endpoint), detail = query.data, row: Row = detail?.request ?? {}, impact: Row = detail?.impact ?? {}, [note, setNote] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
+  const heading = useId(), endpoint = url + '/deletion-requests/' + encodeURIComponent(id), query = useCurrentItem<Row>(endpoint), detail = query.data, row: Row = detail?.request ?? {}, impact: Row = detail?.impact ?? {}, [note, setNote] = useState(''), [error, setError] = useState(''), [busy, setBusy] = useState(false);
   async function review(decision: 'APPROVE' | 'REJECT') {
     if (decision === 'REJECT' && !note.trim()) return setError('반려 사유를 입력해 주세요.');
     if (!confirm(decision === 'APPROVE' ? `${row.name}의 찾B 신규 등록과 대상자·콜링시트·연결 콜링 기록을 삭제할까요? 신청서 원본은 보관됩니다.` : '이 삭제 상신을 반려할까요?')) return;

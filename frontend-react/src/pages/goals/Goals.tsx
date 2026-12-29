@@ -34,7 +34,7 @@ export default function Goals() {
       <Field label="반"><Select value={draft.className} options={[['', '전체 반'], ...(data?.classes ?? []).filter((code: string) => code !== '0B').map((code: string) => [code, data!.classOptions?.[code] || code] as const)]} onValue={className => filters.set({ className })} /></Field>
       <Field label="단계"><Select name="stage" value={draft.stage} options={[['', '전체 단계'], ...(data?.stages ?? []).map((row: Row) => [row.code, row.name] as const)]} onValue={stage => filters.set({ stage })} /></Field>
       <Button look="primary" type="submit" disabled={query.fetching}>조회</Button><Button look="ghost" onClick={() => { if (!filters.reset()) query.reload(); }}>초기화</Button></FilterForm></section>
-    <ReportStatus query={query} />{data && <section className="panel business-results" aria-busy={query.fetching}><Matrix {...matrix} rows={shown.filter(row => !row.className)} /><Matrix {...matrix} rows={shown.filter(row => row.className)} classMode />
+    <ReportStatus query={query} />{data && <section className="panel business-results" aria-busy={query.fetching} inert={query.fetching || query.stale}><Matrix {...matrix} rows={shown.filter(row => !row.className)} /><Matrix {...matrix} rows={shown.filter(row => row.className)} classMode />
       {data.items.length > 0 && <Details items={data.items} canWrite={canWrite} reload={query.reload} open={item => { const row = rows.find(period => periodKey(period) === periodKey(item)); if (row) matrix.open(row); }} />}</section>}
     {editing && data && <GoalEditor data={data} initial={applied} original={editing.row} classMode={editing.classMode} weekStart={calendar.weekStart} onClose={() => setEditing(null)} onSaved={query.reload} />}</Page>;
 }

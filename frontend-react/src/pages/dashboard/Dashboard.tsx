@@ -82,7 +82,7 @@ export default function Dashboard() {
   const prior = useReport<Summary>(comparison ? base + '/data/summary' + queryString({ ...range, from: comparison.from, to: comparison.to }) : null);
   const ready = summary.data && !summary.stale, data = summary.data;
 
-  const apply = (patch: Partial<typeof draft>) => { setInvalid(''); if (!filters.submit(patch)) { summary.reload(); workbench.reload(); } };
+  const apply = (patch: Partial<typeof draft>) => { setInvalid(''); if (!filters.submit(patch)) { summary.reload(); workbench.reload(); if (comparison) prior.reload(); } };
   const setPeriod = (date: string, shift = 0, next = draft.mode as Mode) => {
     if (!date) return;
     const [start, end] = periodOf(date, next, weekStart, shift);

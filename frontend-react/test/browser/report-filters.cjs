@@ -95,6 +95,9 @@ async function run(browser,width) {
   assert(await button('진단 엑셀').isDisabled());
 
   failure=false;
+  const venueRetry=page.waitForRequest(req=>req.url().includes('/diagnostics/data/venue?'));
+  await button('조회').click();
+  await venueRetry;
   // 실패한 조건으로 이전 조회의 구역·직업 표시를 바꾸지 않는다.
   await open('findingStats');
   const filters=page.locator('.finding-filters select');

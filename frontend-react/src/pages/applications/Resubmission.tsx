@@ -8,7 +8,7 @@ import { Button, Field, LoadError, Notice, Select } from '../../components/ui/ba
 import { DateInput } from '../../components/ui/DateInput';
 import { ProgramLink } from '../../components/ui/ProgramLink';
 import { useAssignment } from '../../hooks/useAssignment';
-import { useReport } from '../../hooks/useData';
+import { useCurrentItem } from '../../hooks/useData';
 import { useRetrySave } from '../../hooks/useRetrySave';
 import { todayInSeoul } from '../../lib/dates';
 import { splitDistrict } from '../../lib/districts';
@@ -17,7 +17,7 @@ import type { Changed } from './shared';
 
 const root = '/api/programs/applicationReview';
 export function Resubmission({ application, onChanged }: { application: Row; onChanged: Changed }) {
-  const endpoint = root + '/items/' + encodeURIComponent(application.applicationId), query = useReport<Row>(endpoint + '/resubmission'), data = query.data;
+  const endpoint = root + '/items/' + encodeURIComponent(application.applicationId), query = useCurrentItem<Row>(endpoint + '/resubmission'), data = query.data;
   return <section className="ya-detail-group application-resubmission"><h4>대상자 정보 입력 · 재상신</h4>{query.error ? <LoadError error={query.error} retry={query.reload} /> : !data ? <Notice>재상신 가능 여부를 확인하고 있습니다.</Notice> : <>
     <p className="muted">{data.reason || '신청 취소·배정·대상자 단계와 관계없이 기존 신청 내용으로 새 대상자를 상신할 수 있습니다. 이전 대상자와 이력은 보존됩니다.'}</p>
     {data.canResubmit && <ResubmissionForm key={data.revision} endpoint={endpoint + '/resubmit'} applicationId={application.applicationId} data={data} onRefresh={query.reload} onSaved={() => onChanged({ resubmitted: true })} />}
