@@ -126,6 +126,8 @@ async function run(browser, width, height) {
   await click(pending);
   await list.nth(1).waitFor();
   assert.equal(last.get('pending'),'only');
+  assert.equal(await list.getByRole('button',{name:/이력/}).count(),0);
+  assert.deepEqual(await list.first().locator('.pending-actions button').allInnerTexts(), ['결과 입력', '콜링자 변경', '배분 취소']);
   assert.match(await list.first().innerText(),/가상과거[\s\S]*1차[\s\S]*가상콜러[\s\S]*2025-01-02/);
   assert.match(await list.nth(1).innerText(),/2차[\s\S]*가상담당/);
   assert.equal(await list.first().locator('.pending-phone').innerText(), rows[0].phone);
@@ -265,6 +267,8 @@ async function run(browser, width, height) {
   await click(pending);
   await list.first().waitFor();
   assert.equal(await page.locator('.pending-calls input[type=checkbox]').count(),0);
+  assert.equal(await list.getByRole('button',{name:/이력/}).count(),0);
+  assert.equal(await list.locator('.pending-actions').count(),0);
   assert.equal(await button('결과 입력').count(),0);
   assert.equal(await button('콜링자 변경').count(),0);
   assert.equal(await button('배분 취소').count(),0);

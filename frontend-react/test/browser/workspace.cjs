@@ -94,6 +94,10 @@ async function run(browser, width, all) {
   const ready = async id => {
     await page.waitForSelector('#main:not([aria-busy]) [data-program-id="'+id+'"]');
     await page.waitForTimeout(180);
+    if (server) {
+      assert.equal(page.url(), origin, id + ' 주소창에는 루트 경로만 표시');
+      assert.equal(await page.locator('#sidebar a:not([href="/"])').count(), 0, '메뉴·홈·비밀번호 변경 링크 주소');
+    }
     assert.equal(await page.locator('.program-page').count(), 1, id);
     const item = account.menus.find(menu => menu.programId === id);
     const path = item.group.split('/').map(name => name.trim()).filter(Boolean);
@@ -333,16 +337,22 @@ async function run(browser, width, all) {
     // 앞에서 바꾼 가상 계정 권한을 새 세션 조회에 반영한 뒤 주소 이동만 검사한다.
     await page.reload();
     await ready('dailyEvangelism');
-    // 주소창에서 연속으로 해시 주소를 열어도 URL과 실제 업무 탭이 일치한다.
+    // 이전 해시 링크로 연속 이동해도 실제 업무 탭은 바뀌고 주소는 루트에 머문다.
     for (const id of ['regionalActivity', 'diagnostics', 'findingStats']) {
       await page.goto(origin + '#/' + id);
       await ready(id);
-      assert.equal(new URL(page.url()).hash, '#/' + id);
     }
     await page.goBack();
     await ready('diagnostics');
     await page.goForward();
     await ready('findingStats');
+    await menu('regionalActivity');
+    await page.reload();
+    await ready('regionalActivity');
+    await page.goBack();
+    await ready('findingStats');
+    await page.goForward();
+    await ready('regionalActivity');
   }
   assert.deepEqual(errors, []);
   console.log(width, '새로고침·복제·닫기·조회 조건·권한·결과 색상·판별 근거 통과');

@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useLocation } from 'react-router';
+import { useMenuNavigate } from './lib/menuRouter';
 import { SPRING_BUILD } from './api/readonly';
 import { api, ApiError, errorMessage } from './api/client';
 import { Shell } from './components/layout/Shell';
@@ -17,7 +18,7 @@ export const LocalBanner = () => <div className="local-banner" role="note">[ë¡œì
 export function App() {
   const client = useQueryClient();
   const location = useLocation();
-  const navigate = useNavigate();
+  const navigate = useMenuNavigate();
   const [expired, setExpired] = useState(false);
   const me = useQuery({ queryKey: ['me'], queryFn: () => api.get<Me>('/api/auth/me'), staleTime: Infinity, retry: false });
 

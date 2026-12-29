@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Link } from 'react-router';
+import { MenuLink } from '../../lib/menuRouter';
 import { useMe } from '../../hooks/useSession';
 import { favoriteMenus, isProgram, menuKey, menuPath, readList, save, searchMenus, visibleMenuTree, type MenuNode } from '../../lib/menu';
 import { Icon } from '../ui/Icon';
@@ -105,14 +105,14 @@ export function Navigation({ active, expanded, favorites, onNavigate }: Props) {
   function render(nodes: MenuNode[]): React.ReactNode {
     return nodes.map(node => {
       if (isProgram(node)) return <li key={node.programId} className="nav-row">
-        <Link data-program-id={node.programId} to={'/' + node.programId}
+        <MenuLink data-program-id={node.programId} to={'/' + node.programId}
           className={'nav-link' + (cursor === node.programId ? ' nav-highlight' : '')}
           aria-current={node.programId === active ? 'page' : undefined}
           onClick={event => {
             if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
             if (query) search('');
             onNavigate();
-          }}><span>{node.name}</span></Link>
+          }}><span>{node.name}</span></MenuLink>
       </li>;
       const open = searching ? !folded.has(node.path) : opened.has(node.path);
       return <li key={menuKey(node)} data-menu-path={node.path}>

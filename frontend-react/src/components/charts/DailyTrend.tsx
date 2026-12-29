@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router';
+import { MenuLink } from '../../lib/menuRouter';
 import { reportNumber as number, shortDate } from '../../lib/format';
 import { Notice } from '../ui/basic';
 
@@ -41,7 +41,7 @@ function Chart({ days, previous, compact, index, href }: { days: DayPoint[]; pre
           const mark = <><circle className={prior ? 'dashboard-prior-point' : 'dashboard-trend-point'} cx={px} cy={py} r={3.5} />
             <text className={`dashboard-point-value${prior ? ' dashboard-prior-value' : ''}`} x={Math.min(width - half, Math.max(half, px))} y={below ? py + 16 : py - 10} textAnchor="middle">{number(point.total)}</text></>;
           const link = prior ? null : href(point.day), label = `${point.day} 찾기 ${number(point.total)}건 · 구역별 데이터`;
-          return link ? <Link key={at} to={link} aria-label={label} className="dashboard-chart-link"><title>{label}</title><circle className="dashboard-trend-hit" cx={px} cy={py} r={12} />{mark}</Link> : <g key={at}>{mark}</g>;
+          return link ? <MenuLink key={at} to={link} aria-label={label} className="dashboard-chart-link"><title>{label}</title><circle className="dashboard-trend-hit" cx={px} cy={py} r={12} />{mark}</MenuLink> : <g key={at}>{mark}</g>;
         })}</g>;
     });
   };
@@ -74,6 +74,6 @@ export function DailyTrend({ days, previous, comparison, href, linkText }: {
         onChange={event => setPicked(Number(event.target.value))} />}
       <output className="dashboard-date-readout" aria-live="off"><span>{current ? `${shortDate(current.day)} · ${amount(current.total)}` : '조회 기간 · —'}</span>
         {previous.length > 0 && <span>{prior ? `${shortDate(prior.day)} · ${amount(prior.total)}` : `${comparison?.label || '이전 기간'} · —`}</span>}</output>
-      <span className="dashboard-wb-drill">{link && <Link className="dashboard-analysis-link" to={link}>{linkText}</Link>}</span></div>
+      <span className="dashboard-wb-drill">{link && <MenuLink className="dashboard-analysis-link" to={link}>{linkText}</MenuLink>}</span></div>
   </div>;
 }

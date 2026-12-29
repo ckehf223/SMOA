@@ -1,0 +1,49 @@
+.calling-history-dialog .calling-history-head {
+  position: sticky;
+  top: -16px;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: -16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel);
+}
+.calling-history-head h3 { margin: 0; overflow-wrap: anywhere; }
+.calling-history-head .btn { flex: none; }
+.calling-sheet-attempt-history.calling-history-list {
+  display: block;
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  text-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+.calling-history-list > .muted { margin: 16px 0 4px; }
+.calling-history-round {
+  display: grid;
+  grid-template-columns: min(20%, 68px) minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding-block: 13px;
+}
+.calling-history-round:last-child { padding-bottom: 0; }
+.calling-history-round + .calling-history-round { border-top: 1px solid var(--line); }
+.calling-history-round h4 { margin: 0; font-size: 14px; color: var(--primary); }
+.calling-history-record + .calling-history-record { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); }
+.calling-history-record > header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-weight: 600; }
+.calling-history-record > header > span { min-width: 0; }
+.calling-history-record .calling-notion-tag { font-weight: 650; }
+.calling-sheet-notion .calling-history-record .calling-notion-tag { height: auto; white-space: normal; font-size: 12px; }
+.calling-history-record .calling-history-latest { color: var(--primary); font-size: 11px; }
+.calling-history-record small { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 12px; font-variant-numeric: tabular-nums; }
+.calling-history-record > div { margin-top: 4px; color: var(--muted); }
+.calling-history-list .calling-history-record p { display: block; margin: 5px 0 0; white-space: pre-wrap; }
+@media (max-width: 520px) {
+  .calling-history-round { grid-template-columns: min(25%, 56px) minmax(0, 1fr); gap: 8px; }
+  .calling-history-record small { flex-basis: 100%; }
+}

@@ -2,15 +2,17 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { api, errorMessage } from '../../../api/client';
 import { READ_ONLY_CODE, READ_ONLY_MESSAGE } from '../../../api/readonly';
-import { Badge, Button, Field, Notice, Select } from '../../../components/ui/basic';
+import { Button, Field, Notice } from '../../../components/ui/basic';
 import { Dialog } from '../../../components/ui/Dialog';
 import { Icon } from '../../../components/ui/Icon';
 import type { Row } from '../../../types/common';
 import { AttemptHeading, AttemptInputs, changeAttempt, firstAttempt, readAttempt, type AttemptValue } from '../AttemptForm';
 import { stamp, useSheet } from './context';
+import { ResultTag } from './ResultColors';
 import { PlainResultSelect, ResultSelect } from './ResultSelect';
 import { useRow } from './store';
 import { TaskDialog, type SaveResult } from '../distribute/TaskDialog';
+import './attempt-history.css';
 
 export interface AssignmentActions { more: boolean; refresh: (next: boolean) => void }
 export interface AttemptTarget { row: Row; code: string; anchor: HTMLElement; assignment?: AssignmentActions }
@@ -82,26 +84,60 @@ function SheetAttemptDialog({ target: { row, code }, onClose }: { target: Attemp
     <div ref={status} role="status" tabIndex={-1}>{message}</div>
     <AttemptInputs {...{ value, label, disabled }} onChange={change} result={notion ? <Field label="콜링 결과"><ResultSelect {...picker} /></Field> : <Field label="콜링 결과"><PlainResultSelect {...picker} /></Field>} />
     <div className="calling-sheet-attempt-prior">{previous ? <p><strong>이 차수 최근 결과: {previous.result}</strong><small>{stamp(previous)} · {previous.caller}</small></p> : <p className="muted">이 차수에 저장된 결과가 없습니다.</p>}
-      {previous && <Button look="small" disabled={disabled} aria-expanded={narrow ? showPrior : undefined} onClick={event => narrow ? setShowPrior(!showPrior) : openHistory(row, event.currentTarget, code)}>{narrow ? '전체 이력 보기' : '이 차수 이력 보기'}</Button>}{notion && resetButton}{showPrior && <div className="calling-sheet-history-inline"><History row={row} /></div>}</div>
+      {previous && <Button look="small" disabled={disabled} aria-expanded={narrow ? showPrior : undefined} onClick={event => narrow ? setShowPrior(!showPrior) : openHistory(row, event.currentTarget)}>전체 이력 보기</Button>}{notion && resetButton}{showPrior && <div className="calling-sheet-history-inline"><History row={row} /></div>}</div>
     <div className="row calling-sheet-attempt-actions">{!notion && resetButton}{pending && <Button disabled={disabled} onClick={() => { if (store.setAttempt(row, code, null)) onClose(); }}>미저장 입력 되돌리기</Button>}
       {(!problem || problem === 'uncertain') && <button type="submit" className="btn primary" disabled={!!busy}>{busy === 'save' ? '저장 중…' : problem ? '다시 시도' : '결과 저장'}</button>}<Button disabled={!!busy} onClick={onClose}>닫기</Button></div>
   </form></Dialog>;
 }
 
-/** 전체 콜링 이력. 저장으로 이력이 바뀌면 다시 읽는다. */
-export function History({ row, code = '' }: { row: Row; code?: string }) {
+/** 시트에 숨긴 차수도 포함한다. 차수 안에서는 서버가 보낸 최신순을 유지한다. */
+function byRound(attempts: Row[]) {
+  const groups = new Map<string, Row[]>();
+  for (const item of attempts) {
+    const code = String(item.roundCode ?? item.roundLabel ?? '');
+    const group = groups.get(code);
+    if (group) group.push(item);
+    else groups.set(code, [item]);
+  }
+  const order = (code: string) => code === '001' ? -1 : /^\d+$/.test(code) ? Number(code) : Number.MAX_SAFE_INTEGER;
+  return [...groups].sort(([a], [b]) => order(a) - order(b));
+}
+
+function AttemptRecord({ item, latest }: { item: Row; latest: boolean }) {
+  const more = item.details, meeting = [more?.meetingDate, more?.meetingTime].filter(Boolean).join(' ');
+  const extra = [more?.preferredPlace, more?.schoolWork, more?.mbti].filter(Boolean).join(' · ');
+  return <article className="calling-history-record">
+    <header>
+      <ResultTag value={item.result} />
+      {latest && <span className="calling-history-latest">최신</span>}
+      <span>{item.caller}</span>
+      <small>{[item.date, item.time].filter(Boolean).join(' ')}</small>
+    </header>
+    {meeting && <div>만남 {meeting}</div>}
+    {extra && <div>{extra}</div>}
+    {item.notes && <p>{item.notes}</p>}
+  </article>;
+}
+
+export function History({ row }: { row: Row }) {
   const { store, base } = useSheet(); useRow(store, row);
   const query = useQuery({ queryKey: ['calling-attempts', base, row.id, JSON.stringify([row.attemptCount, row.roundRevisions])], queryFn: ({ signal }) => api.get<Row[]>(`${base}/items/${row.id}/attempts`, { signal }) });
   if (query.error) return <div className="calling-sheet-attempt-history"><Notice kind="error">{errorMessage(query.error)}</Notice><Button look="small" onClick={() => void query.refetch()}>다시 불러오기</Button></div>;
   if (!query.data) return <div className="calling-sheet-attempt-history" aria-busy="true"><Notice>콜링 이력을 불러오는 중입니다.</Notice></div>;
-  const visible = query.data.filter(item => !code || item.roundCode === code);
-  return <div className="calling-sheet-attempt-history" role="region" aria-label={row.targetName + ' 콜링 이력'}>{visible.length ? visible.map(item => { const more = item.details, meeting = [more?.meetingDate, more?.meetingTime].filter(Boolean).join(' '), extra = [more?.preferredPlace, more?.schoolWork, more?.mbti].filter(Boolean).join(' · ');
-    return <article key={item.id} className="calling-sheet-attempt-entry"><header><Badge>{item.roundLabel}</Badge><strong>{item.result}</strong>{query.data[0].id === item.id && <span className="calling-sheet-attempt-latest">최신</span>}</header><small className="muted">{stamp(item)} · {item.caller}</small>{meeting && <small>만남 {meeting}</small>}{extra && <small>{extra}</small>}{item.notes && <p>{item.notes}</p>}</article>; }) : <p className="muted">저장된 콜링 기록이 없습니다.</p>}</div>;
+  const attempts = query.data;
+  return <div className="calling-sheet-attempt-history calling-history-list" role="region" aria-label={row.targetName + ' 콜링 이력'}>
+    {attempts.length ? byRound(attempts).map(([code, calls]) => <section className="calling-history-round" key={code}>
+      <h4>{calls[0].roundLabel || code || '기타'}</h4>
+      <div>{calls.map(item => <AttemptRecord key={item.id} item={item} latest={item === attempts[0]} />)}</div>
+    </section>) : <p className="muted">저장된 콜링 기록이 없습니다.</p>}
+  </div>;
 }
-export function HistoryDialog({ row, code: first = '', anchor, onClose }: { row: Row; code?: string; anchor: HTMLElement; onClose: () => void }) {
-  const { rounds, notion } = useSheet(), [code, setCode] = useState(first);
-  return <Dialog anchor={notion ? anchor : null} preferSide backdropClose={notion} className="panel calling-sheet-dialog calling-sheet-attempt-dialog calling-history-dialog" label={row.targetName + ' · 콜링 이력'} onClose={onClose}><h3>{row.targetName} · 콜링 이력</h3><p className="muted">최근 날짜·시간 순입니다. 같은 차수의 여러 기록도 함께 보관합니다.</p>
-    <Field label="차수별 보기"><Select aria-label="이력 차수" value={code} onValue={setCode} options={[['', '전체 차수'], ...rounds.map(round => [round.code, round.label] as const)]} /></Field><History row={row} code={code} /><Button onClick={onClose}>닫기</Button></Dialog>;
+export function HistoryDialog({ row, anchor, onClose }: { row: Row; anchor: HTMLElement; onClose: () => void }) {
+  const { notion } = useSheet(), title = row.targetName + ' · 콜링 이력';
+  return <Dialog anchor={notion ? anchor : null} preferSide backdropClose={notion} className="panel calling-sheet-dialog calling-sheet-attempt-dialog calling-history-dialog" label={title} onClose={onClose}>
+    <header className="calling-history-head"><h3>{title}</h3><Button look="small" onClick={onClose}>닫기</Button></header>
+    <History row={row} />
+  </Dialog>;
 }
 export function HistoryToggle({ row }: { row: Row }) {
   const { store } = useSheet(), [open, setOpen] = useState(false); useRow(store, row);

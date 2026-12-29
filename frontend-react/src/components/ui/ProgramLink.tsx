@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Link } from 'react-router';
+import { MenuLink } from '../../lib/menuRouter';
 import { useMe } from '../../hooks/useSession';
 import { queryString } from '../../lib/query';
 
@@ -15,5 +15,5 @@ export function useProgramHref() {
 }
 export function ProgramLink({ to, query, children, fallback = null, className }: { to: string; query?: Query; children: ReactNode; fallback?: ReactNode; className?: string }) {
   const href = useProgramHref()(to, query);
-  return href ? <Link className={className} to={href}>{children}</Link> : fallback;
+  return href ? <MenuLink className={className} to={href}>{children}</MenuLink> : fallback;
 }

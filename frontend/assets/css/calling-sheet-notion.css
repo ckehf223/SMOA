@@ -256,7 +256,7 @@ html .shell-body .calling-sheet-module.calling-sheet-notion dialog.calling-ancho
   padding: 16px;
 }
 html .shell-body .calling-sheet-module.calling-sheet-notion dialog.calling-anchored-popup:modal.calling-sheet-editor { width: 590px; }
-html .shell-body .calling-sheet-module.calling-sheet-notion dialog.calling-anchored-popup:modal.calling-history-dialog { width: 360px; }
+html .shell-body .calling-sheet-module.calling-sheet-notion dialog.calling-anchored-popup:modal.calling-history-dialog { width: 480px; }
 .calling-sheet-notion .calling-anchored-popup.notion-popup { width: 335px; }
 .calling-sheet-notion .calling-anchored-popup.member-picker-dialog { width: 350px; }
 .calling-sheet-notion .calling-anchored-popup :is(h3, .notion-popup-head strong) { font-size: 15px; font-weight: 600; }

@@ -21,7 +21,7 @@ interface Props {
 interface Entry { row: Row; round: Row }
 
 export function PendingAssignments({ rows, total, page, pages, setPage, search, onSearch, caller, onCaller, onChange, onResult, onSaved }: Props) {
-  const { opts, store, base, members, districtName, openHistory } = useSheet();
+  const { opts, store, base, members, districtName } = useSheet();
   const [draft, setDraft] = useState(search), [target, setTarget] = useState<Entry | null>(null);
   const [choosing, setChoosing] = useState<{ one?: Entry } | null>(null);
   const [picked, setPicked] = useState<ReadonlyMap<string, Entry>>(new Map());
@@ -102,6 +102,7 @@ export function PendingAssignments({ rows, total, page, pages, setPage, search, 
       </div>
       <ul className="pending-call-list">{entries.map(({ row, round }) => {
         const code = String(round.code), checked = picked.has(row.id), phone = displayPhone(row);
+        const canRecord = opts.canRecordAttempts && !!round.callerName;
         return <li key={row.id} className={checked ? 'is-picked' : ''}>
           <div className="pending-identity">
             {writable && <label><input type="checkbox" aria-label={`${row.targetName} ${code}차 선택`} checked={checked}
@@ -112,13 +113,13 @@ export function PendingAssignments({ rows, total, page, pages, setPage, search, 
           </div>
           <div className="pending-caller"><b>{code}차</b><strong>{round.callerName || '담당자 미표시'}</strong></div>
           <span className="pending-date muted">배분일 {round.assignedAt ? koreaDay(new Date(round.assignedAt)) : '미상'}</span>
-          <div className="pending-actions"><Button look="small" onClick={e => openHistory(row, e.currentTarget, code)}>이력</Button>
-            {opts.canRecordAttempts && round.callerName && <Button look="small primary" aria-haspopup="dialog" onClick={e => void result.open(row, code, e.currentTarget)}>결과 입력</Button>}
+          {(canRecord || writable) && <div className="pending-actions">
+            {canRecord && <Button look="small primary" aria-haspopup="dialog" onClick={e => void result.open(row, code, e.currentTarget)}>결과 입력</Button>}
             {writable && <>
               <Button look="small" aria-haspopup="dialog" onClick={() => setChoosing({ one: { row, round } })}>콜링자 변경</Button>
               <Button look="small danger" onClick={() => void apply(undefined, { row, round })}>배분 취소</Button>
             </>}
-          </div>
+          </div>}
         </li>;
       })}</ul>
     </>}

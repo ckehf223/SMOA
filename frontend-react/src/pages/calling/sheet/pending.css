@@ -46,9 +46,6 @@
 @container pending-list (max-width: 500px) {
   .pending-call-list .pending-actions .btn { flex:1 0 auto; padding-inline:6px; }
 }
-@container pending-list (max-width: 310px) {
-  .pending-call-list .pending-actions .btn { flex-basis:42%; }
-}
 @media (max-width: 840px) {
   .pending-calls form { width:100%; }
   .pending-calls form input { font-size:16px; }

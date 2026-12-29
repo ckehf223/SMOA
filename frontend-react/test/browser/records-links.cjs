@@ -47,13 +47,23 @@ const dist = path.join(__dirname, '../../dist-spring'), origin = 'https://react.
     const button = name => page.getByRole('button', {name, exact:true});
     const list = link('전도일보에서 대상자 관리'), detail = link('전도일보에서 이 대상자 관리');
     await list.waitFor();
-    assert.ok((await list.getAttribute('href')).endsWith('/dailyEvangelism?tab=targets'));
+    async function checkDailyLink(anchor, params) {
+      assert.equal(await anchor.getAttribute('href'), '/');
+      await anchor.click();
+      await page.locator('#main [data-program-id="dailyEvangelism"]').waitFor();
+      assert.equal(page.url(), origin + '/');
+      const search = await page.evaluate(() => history.state.masked.search);
+      assert.deepEqual(Object.fromEntries(new URLSearchParams(search)), params);
+      await page.goBack();
+      await list.waitFor();
+      assert.equal(page.url(), origin + '/');
+    }
+    await checkDailyLink(list, {tab:'targets'});
     assert.equal(await button('대상자 등록').count(),0);
     await button('가상대상1').first().click();
     await detail.waitFor();
-    const next = new URL((await detail.getAttribute('href')).split('#').at(-1), origin);
-    assert.deepEqual(Object.fromEntries(next.searchParams),{tab:'targets',regionCode:'R1',districtCode:'D1',targetId:'1'});
     assert.equal(await button('대상자 수정').count(),0);
+    await checkDailyLink(detail, {tab:'targets',regionCode:'R1',districtCode:'D1',targetId:'1'});
     console.log('PASS people=read daily=write, both routes + no direct editing');
     canDaily = false; peopleWrite = true;
     await page.reload();
@@ -71,6 +81,8 @@ const dist = path.join(__dirname, '../../dist-spring'), origin = 'https://react.
     await page.locator('a[href="https://t.me/fixture?start=2"]').waitFor();
     assert.equal(count,2);
     console.log('PASS Telegram expiry, refresh via GET, no external calls');
+    // 이전 두 링크가 열었던 전도일보 요청과 이번 직접 진입을 구분한다.
+    dates.length = 0;
     await open('dailyEvangelism');
     await page.locator('.daily-confirm-controls').waitFor({ state:'attached' });
     assert.deepEqual(dates, ['2026-12-29']);

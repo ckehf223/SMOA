@@ -162,6 +162,13 @@ async function run(browser, width, height, mobile) {
 
   await page.goto(origin + '/#/callingAssign');
   await click(page.getByRole('button', { name: '배분 내역', exact: true }));
+  await click(action(row.targetName + ' 2차 배분 이력'));
+  const log = page.getByRole('dialog', { name: row.targetName + ' · 2차 배분 이력' });
+  await log.getByText('현재 배분', { exact: true }).waitFor();
+  await log.getByText('변경', { exact: true }).waitFor();
+  await log.getByText('취소', { exact: true }).waitFor();
+  await click(log.getByRole('button', { name: '닫기' }));
+  await log.waitFor({ state: 'hidden' });
   await click(record(first.targetName).getByRole('button', { name: '결과 입력', exact: true }));
   await dialog.waitFor();
   assert.equal(await remark.count(), 0);

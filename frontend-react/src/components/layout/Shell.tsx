@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { Link, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
+import { MenuLink } from '../../lib/menuRouter';
 import { logout } from '../../api/client';
 import { useMediaQuery } from '../../hooks/useMediaQuery';
 import { Workspace } from './Workspace';
@@ -69,9 +70,9 @@ export function Shell() {
       <aside ref={sidebar} id="sidebar" className={`sidebar${open ? ' open' : ''}`} hidden={!compact && !expanded} inert={!expanded}
         {...(open ? { role: 'dialog', 'aria-modal': true, 'aria-label': '업무 메뉴' } : {})}>
         <div className="brand">
-          <Link className="brand-home" to={home ? '/' + home : '/'} aria-label="SMOA 홈" title="홈으로 이동" onClick={() => setOpen(false)}>
+          <MenuLink className="brand-home" to={home ? '/' + home : '/'} aria-label="SMOA 홈" title="홈으로 이동" onClick={() => setOpen(false)}>
             <img src="/assets/smoa.svg" className="brand-mark" alt="" width="36" height="36" />
-            <span><strong className="brand-name">SMOA</strong><span className="brand-sub" lang="en">ACTIVITY WORKSPACE</span></span></Link>
+            <span><strong className="brand-name">SMOA</strong><span className="brand-sub" lang="en">ACTIVITY WORKSPACE</span></span></MenuLink>
           <button ref={collapseButton} className="btn small nav-collapse" type="button" aria-label="메뉴 접기" title="메뉴 접기" aria-controls="sidebar" onClick={() => changeCollapsed(true)}><Icon name="back" /></button>
           <button ref={closeButton} className="btn small nav-close" type="button" aria-label="메뉴 닫기" onClick={closeMenu}><Icon name="close" /></button>
         </div>
@@ -82,7 +83,7 @@ export function Shell() {
             <div className="operator"><div className="operator-text"><strong>{me.displayName}</strong><small>{me.pkg?.name}</small></div>
               <div className="operator-actions">
                 <button id="samdong-account" className="btn small" type="button" aria-haspopup="dialog" onClick={() => { setOpen(false); setSamdong(true); }}><Icon name="send" />내 텔레그램 연동</button>
-                <Link className="btn small operator-password" to="/password"><Icon name="lock" /><span>비밀번호 변경</span></Link>
+                <MenuLink className="btn small operator-password" to="/password"><Icon name="lock" /><span>비밀번호 변경</span></MenuLink>
                 <button id="logout" className="btn small" type="button" onClick={() => void signOut()}><Icon name="logout" />로그아웃</button>
               </div></div></details>
         </div>

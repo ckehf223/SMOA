@@ -1,7 +1,8 @@
 import { Activity, useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
-import { useBlocker, useLocation, useNavigate, useNavigationType } from 'react-router';
+import { useBlocker, useLocation, useNavigationType } from 'react-router';
+import { useMenuNavigate } from '../../lib/menuRouter';
 import { api, errorMessage, hasPendingSubmission } from '../../api/client';
 import { toast } from '../ui/toast';
 import { queryClient } from '../../api/queries';
@@ -84,7 +85,7 @@ function Panel({ tab, program, active, main }: { tab: Tab; program: MenuItem; ac
 
 export function Workspace({ program, logoutGuard }: { program: MenuItem; logoutGuard: RefObject<(() => Promise<boolean>) | null> }) {
   const me = useMe(), auth = useQueryClient(), home = homeProgram(me.menus), id = program.programId;
-  const route = useLocation(), navigate = useNavigate(), type = useNavigationType();
+  const route = useLocation(), navigate = useMenuNavigate(), type = useNavigationType();
   // 주소창에서 #/메뉴를 바꾸면 서로 다른 방문에도 라우터가 같은 기본 키를 준다.
   // 방문 기록에는 검색 조건을 넣지 않고 메뉴만 구분한다.
   const direct = route.key === 'default';

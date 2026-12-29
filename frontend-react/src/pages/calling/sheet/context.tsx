@@ -15,7 +15,7 @@ export const stamp = (attempt: Row) => [attempt.date, attempt.time ? `${Number(a
 export interface SheetContext {
   store: SheetStore; opts: Row; base: string; notion: boolean; narrow: boolean; rounds: Row[]; districts: [string, string][]; results: string[]; recent: string[];
   members: (keyword: string) => Promise<MemberOption[]>; districtName: (row: Row) => string;
-  openAttempt: (row: Row, code: string, anchor: HTMLElement) => void; openHistory: (row: Row, anchor: HTMLElement, code?: string) => void; openDetails: (row: Row, anchor: HTMLElement) => void; remove: (row: Row) => Promise<boolean>;
+  openAttempt: (row: Row, code: string, anchor: HTMLElement) => void; openHistory: (row: Row, anchor: HTMLElement) => void; openDetails: (row: Row, anchor: HTMLElement) => void; remove: (row: Row) => Promise<boolean>;
 }
 export const SheetCtx = createContext<SheetContext | null>(null);
 export const useSheet = () => useContext(SheetCtx)!;

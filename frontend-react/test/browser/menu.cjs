@@ -85,6 +85,7 @@ async function run(browser, width, height = 820) {
   await checkLogin('login');
   await page.goto(origin + '/index.html#/dashboard');
   await page.locator('#main .program-page').waitFor();
+  assert.equal(page.url(), origin + '/');
   const currentStar = page.locator('.screen-favorite');
   const header = page.locator('.topbar');
   assert.equal(await currentStar.getAttribute('aria-pressed'), 'false');
@@ -122,6 +123,7 @@ async function run(browser, width, height = 820) {
   assert.equal(await nav.locator('.nav-highlight').getAttribute('data-program-id'), 'callingSheetNotion');
   await search.press('Enter');
   await page.locator('#main [data-program-id="callingSheetNotion"]').waitFor();
+  assert.equal(page.url(), origin + '/');
   if (mobile) assert.equal(await sidebar.isVisible(), false);
   assert.deepEqual(await header.locator('.breadcrumb > *').allTextContents(), ['콜링','콜링 업무','콜링시트(노션)']);
   await star(currentStar);
@@ -156,6 +158,7 @@ async function run(browser, width, height = 820) {
   assert.equal(await nav.getByRole('link').count(), 1);
   await nav.getByRole('link',{name:'콜링시트(노션)'}).click();
   await page.locator('#main [data-program-id="callingSheetNotion"]').waitFor();
+  assert.equal(page.url(), origin + '/');
   await star(currentStar);
   await header.locator('[aria-pressed="false"]').waitFor();
   assert.deepEqual(changes, [{key:'callingSheetNotion',selected:true},{key:'dashboard',selected:true},{key:'callingSheetNotion',selected:false}]);

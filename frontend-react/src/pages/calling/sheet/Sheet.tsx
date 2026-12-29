@@ -137,14 +137,14 @@ function SheetView({ pendingView, onPendingChange, notion = false, opts: source,
   });
 
   // 팝업은 표 밖에 한 번만 둔다. 표가 다시 그려져도 열려 있는 입력이 사라지지 않는다.
-  const [attempt, setAttempt] = useState<AttemptTarget | null>(null), [history, setHistory] = useState<{ row: Row; anchor: HTMLElement; code?: string } | null>(null), [detail, setDetail] = useState<{ row: Row; anchor: HTMLElement } | null>(null), [filter, setFilter] = useState<FilterTarget | null>(null), [picker, setPicker] = useState<HTMLElement | null>(null), [creating, setCreating] = useState<HTMLElement | null>(null), [work, setWork] = useState<{ id: string; anchor: HTMLElement } | null>(null), [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set()), checking = useRef<string | null>(null);
+  const [attempt, setAttempt] = useState<AttemptTarget | null>(null), [history, setHistory] = useState<{ row: Row; anchor: HTMLElement } | null>(null), [detail, setDetail] = useState<{ row: Row; anchor: HTMLElement } | null>(null), [filter, setFilter] = useState<FilterTarget | null>(null), [picker, setPicker] = useState<HTMLElement | null>(null), [creating, setCreating] = useState<HTMLElement | null>(null), [work, setWork] = useState<{ id: string; anchor: HTMLElement } | null>(null), [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set()), checking = useRef<string | null>(null);
   const members = useCallback(async (q: string): Promise<MemberOption[]> => (await api.get<Row[]>(`${base}/members?${toParams({ q, limit: 500 })}`)).map(row => ({ id: String(row.id), name: row.name, group: districtName(row), detail: [districtName(row), row.code && '명부 코드 ' + row.code].filter(Boolean).join(' · ') })), [base, districtName]);
-  const openHistory = useCallback((row: Row, anchor: HTMLElement, code?: string) => {
+  const openHistory = useCallback((row: Row, anchor: HTMLElement) => {
     if (narrow && anchor.closest('.calling-sheet-grid tbody > tr')) setExpanded(open => { const next = new Set(open); if (!next.delete(row.id)) next.add(row.id); return next; });
-    else setHistory({ row, anchor, code });
+    else setHistory({ row, anchor });
   }, [narrow]);
   const openAttempt = useCallback(async (row: Row, code: string, anchor: HTMLElement, assignment?: AttemptTarget['assignment']) => {
-    if (!opts.canRecordAttempts || row.deleted) return openHistory(row, anchor, code);
+    if (!opts.canRecordAttempts || row.deleted) return openHistory(row, anchor);
     if (store.autosave || assignment) {
       if (checking.current === row.id) return;
       checking.current = row.id;
