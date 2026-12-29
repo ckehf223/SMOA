@@ -22,7 +22,7 @@ async function run(browser, width, admin, telegramVisible = true) {
       },
     } });
   });
-  const errors = [], writes = [], secrets = [randomBytes(12).toString('hex'), randomBytes(12).toString('hex')];
+  const errors = [], writes = [], secrets = [randomBytes(4).toString('hex'), randomBytes(12).toString('hex')];
   const phone = '000' + String(randomInt(1e8)).padStart(8, '0');
   const row = { applicationId: randomUUID(), name: '가상신청자', phoneLast4: phone.slice(-4),
     submittedAt: '2026-12-23T03:00:00Z', referral: '가상추천인', location: '가상역', districtName: '1구역', assigned: true };
@@ -33,11 +33,22 @@ async function run(browser, width, admin, telegramVisible = true) {
   const canManageBot = admin && telegramVisible;
   const botPath = '/api/admin/after-telegram', botReads = [];
   let enabled = false, reads = 0, accountReads = 0;
+  const resetIds = [], members = [
+    { employeeId: '88', name: '가상인도자', username: '가상인도자#88', district: '가상1구역', group: '1반', changed: true },
+    { employeeId: '89', name: '가상인도자', username: '가상인도자#89', district: '가상2구역', group: '2반', changed: true },
+  ];
   page.on('pageerror', error => errors.push(error.name));
   await page.route('**/*', route => {
     const req = route.request(), url = new URL(req.url()), p = url.pathname;
     const deny = () => { errors.push('허용하지 않은 요청 또는 형식'); return route.abort(); };
     if (url.origin !== origin || [...secrets, phone].some(value => req.url().includes(value))) return deny();
+    if (p === settings + '/members' && admin && req.method() === 'GET') return route.fulfill({ json: members });
+    if (p === settings + '/reset') {
+      if (!admin || req.method() !== 'PUT' || req.headers()['x-csrf-token'] !== csrf || req.postDataJSON().employeeId !== '89') return deny();
+      resetIds.push(req.postDataJSON().employeeId);
+      members[1].changed = false;
+      return route.fulfill({ status: 200, body: '' });
+    }
     if (p === settings) {
       if (!admin || url.search) return deny();
       if (req.method() === 'GET') reads++;
@@ -50,7 +61,7 @@ async function run(browser, width, admin, telegramVisible = true) {
         enabled = body.enabled;
         writes.push(enabled);
       } else return deny();
-      return route.fulfill({ json: { enabled } });
+      return route.fulfill({ json: { enabled, configured: writes.length > 0 } });
     }
     if (p === '/api/auth/samdong' && req.method() === 'POST') {
       if (req.headers()['x-csrf-token'] !== csrf || req.postDataJSON().action !== 'status') return deny();
@@ -115,11 +126,12 @@ async function run(browser, width, admin, telegramVisible = true) {
     const submit = async (password, repeat = password) => {
       await inputs.first().fill(password);
       await inputs.last().fill(repeat);
-      await click(button(panel, enabled ? '비밀번호 변경' : '공유 시작'));
+      if (enabled) page.once('dialog', dialog => dialog.accept());
+      await click(button(panel, enabled ? '초기 비밀번호 변경' : '공유 시작'));
     };
-    for (const value of [secrets[0].slice(0, 11), ' ' + secrets[0], '가'.repeat(25)]) {
+    for (const value of [secrets[0].slice(0, 7), '가'.repeat(7)]) {
       await submit(value);
-      await panel.getByRole('alert').filter({ hasText: /앞뒤 공백/ }).waitFor();
+      await panel.getByRole('alert').filter({ hasText: /8자 이상/ }).waitFor();
     }
     await submit(secrets[0], secrets[1]);
     await panel.getByText(/두 비밀번호가 일치하지 않습니다/).waitFor();
@@ -132,6 +144,15 @@ async function run(browser, width, admin, telegramVisible = true) {
       assert.equal(writes.length, index + 1);
       await checkWidth();
     }
+    await panel.getByLabel('인도자 검색').fill('가상2구역');
+    assert.equal(await panel.getByText('가상인도자#88').count(), 0);
+    page.once('dialog', dialog => dialog.accept());
+    await click(button(panel, '가상인도자#89 비밀번호 초기화'));
+    await panel.getByText('초기 상태', { exact: true }).waitFor();
+    assert.deepEqual(resetIds, ['89']);
+    await panel.getByLabel('인도자 검색').fill('');
+    await panel.getByText('변경 완료', { exact: true }).waitFor();
+    await checkWidth();
     page.once('dialog', dialog => dialog.accept());
     await click(button(panel, '공유 중지'));
     await panel.getByText('공유를 중지했습니다.').waitFor();

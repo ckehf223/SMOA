@@ -16,7 +16,6 @@ import java.util.Map;
 import java.util.Set;
 
 import org.apache.ibatis.builder.xml.XMLMapperBuilder;
-import org.apache.ibatis.cursor.Cursor;
 import org.apache.ibatis.session.Configuration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -124,7 +123,7 @@ class YeobeakApplicationServiceTest {
     }
 
     @Test
-    void viewerUsesAllActiveDistrictPairsAndReturnsFullPhoneOnlyInTheDedicatedDetailField() throws Exception {
+    void viewerUsesAssignedEmployeeAndReturnsFullPhoneOnlyInTheDedicatedDetailField() throws Exception {
         when(reference.activeDistricts()).thenReturn(Set.of(ALLOWED, OTHER));
         var districts = List.of(DISTRICTS.getFirst(), Map.of("regionCode", "R2", "districtCode", "D1"));
         var data = row();
@@ -137,12 +136,12 @@ class YeobeakApplicationServiceTest {
                 "occupation", "학생", "field", "가상 학업", "availability", "화요일 오후",
                 "referral", "가상 추천인 010-0000-1234", "notes", "010-0000-1234", "phone", "01000001234")),
                 YeobeakIntakeService.aad(ID, "APPLICATION_DETAIL_ENC")));
-        when(mapper.viewerCount(any(), eq(districts), eq("SYSTEM"))).thenReturn(1L);
-        when(mapper.viewerPage(any(), eq(districts), eq("SYSTEM"))).thenReturn(List.of(data));
-        when(mapper.viewerDetail(ID, districts, "SYSTEM")).thenReturn(data);
+        when(mapper.viewerCount(eq(41L), any(), eq(districts), eq("SYSTEM"))).thenReturn(1L);
+        when(mapper.viewerPage(eq(41L), any(), eq(districts), eq("SYSTEM"))).thenReturn(List.of(data));
+        when(mapper.viewerDetail(41L, ID, districts, "SYSTEM")).thenReturn(data);
 
-        var page = service.viewerPage(Map.of("q", "1234", "size", "25"));
-        var detail = service.viewerDetail(ID);
+        var page = service.viewerPage(41L, Map.of("q", "1234", "size", "25"));
+        var detail = service.viewerDetail(41L, ID);
         var item = json.valueToTree(page).path("items").get(0);
         var body = json.valueToTree(detail);
         var keys = Set.of("applicationId", "submittedAt", "name", "gender", "phoneLast4", "districtName", "location", "referral");
@@ -166,46 +165,20 @@ class YeobeakApplicationServiceTest {
     }
 
     @Test
-    @SuppressWarnings("unchecked")
-    void referralSearchFiltersBeforePagingIncludingArchivedAnswersAndEscapesWildcards() throws Exception {
-        when(reference.activeDistricts()).thenReturn(Set.of(ALLOWED));
-        var stored = row();
-        stored.put("referral", "첫 번째 a%_!");
-        var missing = row();
-        missing.put("applicationDetail", "unreadable-fixture");
-        var archived = row();
-        archived.put("applicationDetail", vault.sealText(json.writeValueAsString(Map.of("referral", "보관 A%_! 추천인")),
-                YeobeakIntakeService.aad(ID, "APPLICATION_DETAIL_ENC")));
-        var unrelated = row();
-        unrelated.put("applicationDetail", vault.sealText(json.writeValueAsString(Map.of("referral", "다른 추천인")),
-                YeobeakIntakeService.aad(ID, "APPLICATION_DETAIL_ENC")));
-        var cursor = (Cursor<Map<String, Object>>) mock(Cursor.class);
-        when(cursor.iterator()).thenReturn(List.of(stored, missing, unrelated, archived).iterator());
-        var filter = new YeobeakApplicationService.Filter("%1234%", "1234", LocalDateTime.parse("2026-11-28T15:00"),
-                LocalDateTime.parse("2026-11-29T15:00"), "all", null, 2, 1, 1);
-        when(mapper.viewerReferralCandidates(filter, "%a!%!_!!%", DISTRICTS, "SYSTEM")).thenReturn(cursor);
-        var result = service.viewerPage(Map.of("q", "1234", "referral", " A%_! ", "from", "2026-11-29",
-                "to", "2026-11-29", "page", "2", "size", "1"));
-        assertThat(result.total()).isEqualTo(2);
-        assertThat(result.items()).extracting(YeobeakApplicationService.ViewerItem::referral).containsExactly("보관 A%_! 추천인");
-        verify(cursor).close();
-    }
-
-    @Test
     void viewerRejectsStaffFiltersAndInvalidIdsAndDoesNotRecoverMissingRecordsFromAdminQueries() {
         for (var filters : List.of(Map.of("assignment", "cancelled"), Map.of("districtCode", "D1"),
-                Map.of("referral", "가".repeat(101)),
+                Map.of("referral", "추천인"), Map.of("viewerId", "42"), Map.of("employeeId", "42"),
                 Map.of("size", "101"), Map.of("from", "2026-11-30", "to", "2026-11-29"))) {
-            assertThatThrownBy(() -> service.viewerPage(filters)).isInstanceOfSatisfying(ApiException.class,
+            assertThatThrownBy(() -> service.viewerPage(41L, filters)).isInstanceOfSatisfying(ApiException.class,
                     error -> assertThat(error.status().value()).isEqualTo(400));
         }
-        assertThatThrownBy(() -> service.viewerDetail("bad-id")).isInstanceOfSatisfying(ApiException.class,
+        assertThatThrownBy(() -> service.viewerDetail(41L, "bad-id")).isInstanceOfSatisfying(ApiException.class,
                 error -> assertThat(error.status().value()).isEqualTo(404));
         verifyNoInteractions(reference, mapper);
         when(reference.activeDistricts()).thenReturn(Set.of());
-        assertThatThrownBy(() -> service.viewerDetail(ID)).isInstanceOfSatisfying(ApiException.class,
+        assertThatThrownBy(() -> service.viewerDetail(41L, ID)).isInstanceOfSatisfying(ApiException.class,
                 error -> assertThat(error.status().value()).isEqualTo(404));
-        verify(mapper).viewerDetail(ID, List.of(), "SYSTEM");
+        verify(mapper).viewerDetail(41L, ID, List.of(), "SYSTEM");
         org.mockito.Mockito.verifyNoMoreInteractions(mapper);
     }
 
@@ -214,15 +187,15 @@ class YeobeakApplicationServiceTest {
         when(reference.activeDistricts()).thenReturn(Set.of(ALLOWED));
         String phone = "01000001234";
         String envelope = vault.sealText(phone, YeobeakIntakeService.aad(ID, "PHONE_ENC"));
-        when(mapper.viewerPhone(ID, DISTRICTS, "SYSTEM")).thenReturn(envelope).thenReturn(null);
-        var result = service.viewerPhone(ID);
+        when(mapper.viewerPhone(41L, ID, DISTRICTS, "SYSTEM")).thenReturn(envelope).thenReturn(null);
+        var result = service.viewerPhone(41L, ID);
         assertThat(result.phone()).isEqualTo(phone);
         assertThat(result.toString()).doesNotContain(phone);
-        assertThatThrownBy(() -> service.viewerPhone(ID)).isInstanceOfSatisfying(ApiException.class,
+        assertThatThrownBy(() -> service.viewerPhone(41L, ID)).isInstanceOfSatisfying(ApiException.class,
                 error -> assertThat(error.status().value()).isEqualTo(404));
         String otherId = "b2034e08-888d-40f4-b645-ab2df08add27";
-        when(mapper.viewerPhone(otherId, DISTRICTS, "SYSTEM")).thenReturn(envelope);
-        assertThatThrownBy(() -> service.viewerPhone(otherId)).isInstanceOfSatisfying(ApiException.class, error -> {
+        when(mapper.viewerPhone(41L, otherId, DISTRICTS, "SYSTEM")).thenReturn(envelope);
+        assertThatThrownBy(() -> service.viewerPhone(41L, otherId)).isInstanceOfSatisfying(ApiException.class, error -> {
             assertThat(error.code()).isEqualTo("APPLICATION_PHONE_UNAVAILABLE");
             assertThat(error.getMessage()).doesNotContain(phone, envelope);
             assertThat(error.getCause()).isNull();
@@ -237,17 +210,21 @@ class YeobeakApplicationServiceTest {
             new XMLMapperBuilder(input, config, resource, config.getSqlFragments()).parse();
         }
         var filter = new YeobeakApplicationService.Filter("%1234%", "1234", null, null, "all", null, 1, 25, 0);
-        Map<String, Object> params = Map.of("f", filter, "id", ID, "districts", DISTRICTS, "libraryId", "fixture");
-        for (String statement : List.of("viewerPage", "viewerCount", "viewerReferralCandidates", "viewerDetail", "viewerPhone")) {
+        Map<String, Object> params = Map.of("f", filter, "id", ID, "districts", DISTRICTS, "libraryId", "fixture", "viewerId", 41L);
+        for (String statement : List.of("viewerPage", "viewerCount", "viewerDetail", "viewerPhone")) {
             String sql = bound(config, statement, params);
             assertThat(sql).contains("DELETED.CONFIG_CODE=CONCAT('YAD1_',A.APPLICATION_ID)",
                     "A.CONSENT_IND='Y'", "C.CONSENT_IND='Y'", "JSON_VALUE(M.CONFIG_VALUE,'$.state')='APPLIED'",
                     "COALESCE(JSON_VALUE(HLD.CONFIG_VALUE,'$.state'),'') != 'DELETED'",
                     "WF.CONFIG_CODE IS NOT NULL AND RS.SHEET_ID IS NOT NULL",
-                    "R.CONFIG_CODE IS NULL OR S.SHEET_ID IS NOT NULL", "!= 'CANCELLED'",
-                    "JSON_VALUE(M.CONFIG_VALUE,'$.regionCode')) IS NULL", "JSON_VALUE(M.CONFIG_VALUE,'$.districtCode')) IS NULL",
+                    "R.CONFIG_CODE IS NULL OR S.SHEET_ID IS NOT NULL", "NOT IN ('PENDING','CANCELLED')",
+                    "WHEN WF.CONFIG_CODE IS NOT NULL THEN RS.EMPL_ID", "ELSE S.EMPL_ID", "END = ?",
+                    "SELECT P.EMPL_ID FROM PERSON_MSTR", "SELECT CS.EMPL_ID FROM CALLING_SHEET",
                     "JSON_VALUE(M.CONFIG_VALUE,'$.regionCode')) = ?", "JSON_VALUE(M.CONFIG_VALUE,'$.districtCode')) = ?")
-                    .doesNotContain(" AS birthDate", " AS personId", "qualificationDecision");
+                    .doesNotContain(" AS birthDate", " AS personId", "qualificationDecision",
+                            "JSON_VALUE(M.CONFIG_VALUE,'$.regionCode')) IS NULL", "REFERRAL_CODE LIKE");
+            var bound = config.getMappedStatement(YeobeakApplicationMapper.class.getName() + "." + statement).getBoundSql(params);
+            assertThat(bound.getParameterMappings().stream().filter(p -> p.getProperty().equals("viewerId")).count()).isEqualTo(2L);
             if (statement.equals("viewerPhone")) {
                 assertThat(sql).contains("WHERE A.APPLICATION_ID = ?", "PAYLOAD.PHONE_ENC", "$.phoneEnvelope")
                         .doesNotContain("APPLICATION_DETAIL_ENC", " AS name", " AS phoneLast4");
@@ -260,11 +237,6 @@ class YeobeakApplicationServiceTest {
                 assertThat(sql).doesNotContain("PHONE_ENC", "phoneEnvelope");
                 assertThat(sql).contains("JSON_VALUE(M.CONFIG_VALUE,'$.phoneLast4')) = ?", "LIKE ? ESCAPE '!'")
                         .doesNotContain("CONVERT(A.APPLICATION_ID USING utf8mb4)");
-            }
-            if (statement.equals("viewerReferralCandidates")) {
-                assertThat(sql).contains("NULLIF(S.REFERRAL_CODE,'') IS NULL OR LOWER(S.REFERRAL_CODE) LIKE ? ESCAPE '!'",
-                        "PAYLOAD.APPLICATION_DETAIL_ENC", "ORDER BY A.APPLIED_DTTM DESC, A.APPLICATION_ID DESC")
-                        .doesNotContain("LIMIT", "OFFSET");
             }
             if (statement.equals("viewerCount")) assertThat(sql).doesNotContain("APPLICATION_DETAIL_ENC");
         }

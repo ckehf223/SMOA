@@ -117,6 +117,9 @@ public class SecurityConfig {
                     auth.requestMatchers(HttpMethod.HEAD, viewerPages).permitAll();
                     auth.requestMatchers(HttpMethod.GET, "/api/application-viewer/session").permitAll();
                     auth.requestMatchers(HttpMethod.POST, "/api/application-viewer/login", "/api/application-viewer/logout").permitAll();
+                    auth.requestMatchers(HttpMethod.POST, "/api/application-viewer/password")
+                            .access((ignored, context) -> new AuthorizationDecision(
+                                    ApplicationViewerAccess.hasLogin(context.getRequest())));
                     // 열람 세션은 SMOA Authentication을 발급하지 않는다. 실제 조회 직전에 공유 상태와 만료도 재검사한다.
                     auth.requestMatchers(HttpMethod.POST, "/api/application-viewer/page", "/api/application-viewer/detail",
                             "/api/application-viewer/copy")

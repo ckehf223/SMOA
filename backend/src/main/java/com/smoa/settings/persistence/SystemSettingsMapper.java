@@ -1,5 +1,6 @@
 package com.smoa.settings.persistence;
 
+import java.util.List;
 import java.util.Map;
 
 import org.apache.ibatis.annotations.Mapper;
@@ -10,6 +11,15 @@ import com.smoa.audit.AuditStamp;
 @Mapper
 public interface SystemSettingsMapper {
     String selectViewerSetting(@Param("libId") String storageKey);
+
+    String lockViewerSetting(@Param("libId") String storageKey);
+
+    String selectViewerPassword(@Param("libId") String storageKey, @Param("employeeId") long employeeId);
+
+    List<Long> changedViewerIds(@Param("libId") String storageKey);
+
+    int saveViewerPassword(@Param("libId") String storageKey, @Param("employeeId") long employeeId,
+            @Param("sealed") String sealed, @Param("stamp") AuditStamp stamp);
 
     int saveViewerSetting(@Param("libId") String storageKey, @Param("setting") String setting,
             @Param("stamp") AuditStamp stamp);

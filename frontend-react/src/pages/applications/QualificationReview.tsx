@@ -65,6 +65,6 @@ function AssignmentForm({ base, application, unsure, busy, run }: { base: string
   return <section className="qualification-assignment"><h4>검토 및 배정</h4>{unsure && <Notice kind="warn">합자 판별은 참고 정보입니다. 추천인·구역을 확인한 후 사유를 남겨 배정해 주세요.</Notice>}
     <form noValidate onSubmit={event => { event.preventDefault(); act('ASSIGN'); }}><AssignmentFields className="qualification-grid" value={value} max={today} dateLabel="일보 등록일" districtLabel="배정 구역" employeeLabel="인도자" /><p className="muted" role="status">{value.message}</p>
       <Field label="검토 사유"><textarea required maxLength={1000} rows={2} placeholder="배정 또는 취소 사유" value={reason} onChange={event => setReason(event.target.value)} /></Field>
-      <p className="qualification-assignment-note muted">구역 보류함에 넣으면 관리자승인 대기중으로 조회만 가능합니다. 인도자 없이도 구역을 먼저 정할 수 있으며, 추천인·대상자를 확인한 후 승인하면 찾B로 등록됩니다.</p>{problem && <Notice kind="error">{problem}</Notice>}
+      <p className="qualification-assignment-note muted">승인 후 찾B로 등록하면 신청서 열람 화면에서는 위에서 선택한 인도자만 이 신청서를 볼 수 있습니다. 추천인과 다른 경우 인도자를 다시 확인해 주세요. 구역 보류함에 넣은 건은 승인 전까지 인도자에게 보이지 않습니다.</p>{problem && <Notice kind="error">{problem}</Notice>}
       <div className="actions"><Button disabled={busy} onClick={() => act('HOLD')}>구역 보류함에 넣기</Button><Button look="primary" type="submit" disabled={busy || !value.ready}>승인 후 찾B 등록</Button><Button look="danger" disabled={busy} onClick={() => act('CANCEL')}>신청 취소</Button></div></form></section>;
 }

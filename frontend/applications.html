@@ -24,30 +24,55 @@
     <section id="gate" class="auth" aria-labelledby="gate-title">
       <div class="paper">
         <h1 id="gate-title">여백 신청서 열람</h1>
-        <p class="intro">인도자에게 안내된 열람 비밀번호를 입력해 주세요.</p>
+        <p class="intro" id="intro">명부에 등록된 이름으로 로그인하면 본인에게 배정된 신청서를 볼 수 있습니다.</p>
         <noscript>신청서를 보려면 자바스크립트를 켜 주세요.</noscript>
         <p id="gate-message" role="status">접속 상태를 확인하고 있습니다.</p>
-        <form id="login" method="post" autocomplete="off" hidden>
-          <label for="password">열람 비밀번호</label>
+        <form id="login" method="post" hidden>
+          <label for="username">아이디</label>
+          <input id="username" type="text" autocomplete="username" placeholder="본인 이름" maxlength="160" required>
+          <label for="password">비밀번호</label>
           <div class="password-input">
-            <input id="password" autocomplete="off" type="password" maxlength="128" required>
-            <button type="button" class="password-visibility" aria-controls="password" aria-label="열람 비밀번호 표시" aria-pressed="false"></button>
+            <input id="password" autocomplete="current-password" type="password" required>
+            <button type="button" class="password-visibility" aria-controls="password" aria-label="비밀번호 표시" aria-pressed="false"></button>
           </div>
           <p id="login-error" class="error" role="alert" hidden></p>
-          <button class="primary" type="submit">신청서 보기</button>
+          <button class="primary" type="submit">로그인</button>
+          <p class="help">비밀번호를 잊었거나 동명이인인 경우 관리자에게 문의해 주세요.</p>
+        </form>
+        <form id="password-form" method="post" hidden>
+          <div id="current-field">
+            <label for="current-password">현재 비밀번호</label>
+            <div class="password-input">
+              <input id="current-password" autocomplete="current-password" type="password" required>
+              <button type="button" class="password-visibility" aria-controls="current-password" aria-pressed="false"></button>
+            </div>
+          </div>
+          <label for="new-password">새 비밀번호</label>
+          <div class="password-input">
+            <input id="new-password" type="password" autocomplete="new-password" placeholder="8자 이상" required>
+            <button type="button" class="password-visibility" aria-controls="new-password" aria-pressed="false"></button>
+          </div>
+          <label for="confirm-password">새 비밀번호 확인</label>
+          <div class="password-input">
+            <input id="confirm-password" type="password" autocomplete="new-password" required>
+            <button type="button" class="password-visibility" aria-controls="confirm-password" aria-pressed="false"></button>
+          </div>
+          <p id="change-error" class="error" role="alert" hidden></p>
+          <button class="primary" type="submit">변경 후 신청서 보기</button>
+          <button id="cancel-change" class="quiet" type="button">취소</button>
         </form>
         <button id="retry" class="secondary" type="button" hidden>다시 시도</button>
       </div>
     </section>
 
     <section id="viewer" class="wrap" aria-labelledby="title" hidden>
-      <h1 id="title" tabindex="-1">여백 신청서</h1>
+      <div class="viewer-heading">
+        <h1 id="title" tabindex="-1">여백 신청서</h1>
+        <div><span id="viewer-name"></span><button id="change-password" type="button" class="quiet">비밀번호 변경</button></div>
+      </div>
       <form id="filters" method="post" role="search" aria-label="신청서 검색" autocomplete="off">
         <label>신청자 검색
           <input type="search" id="keyword" placeholder="이름 / 끝 4자리" maxlength="100" autocomplete="off">
-        </label>
-        <label>추천인 검색
-          <input type="search" id="referral" placeholder="추천인 이름" maxlength="100" autocomplete="off">
         </label>
         <div class="date-field"><span id="from-label">접수 시작일</span>
           <input type="date" id="from" aria-labelledby="from-label" min="1900-01-01" max="9998-12-31">

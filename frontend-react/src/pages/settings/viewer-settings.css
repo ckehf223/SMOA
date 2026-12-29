@@ -57,6 +57,25 @@
 .ya-viewer-settings .field input { width: 100%; min-width: 0; }
 .ya-viewer-settings .ya-viewer-actions { margin-top: 6px; }
 .ya-viewer-settings .ya-viewer-actions button[type="submit"] { margin-inline-start: auto; }
+.ya-viewer-members {
+  display: grid; gap: 10px; min-width: 0;
+  padding-top: 16px; border-top: 1px solid var(--line);
+}
+.ya-viewer-members h4 { margin: 0; font-size: 15px; }
+.ya-viewer-members ul {
+  list-style: none; margin: 0; padding: 0; max-height: min(44vh, 380px); overflow-y: auto;
+  border: 1px solid var(--line); border-radius: var(--radius);
+}
+.ya-viewer-members li {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center; gap: 8px; padding: 10px; font-size: 14px; overflow-wrap: anywhere;
+}
+.ya-viewer-members li + li { border-top: 1px solid var(--line); }
+.ya-viewer-members li p { font-size: 12px; }
+@media (max-width: 400px) {
+  .ya-viewer-members li { grid-template-columns: minmax(0, 1fr) auto; gap: 4px; justify-items: start; }
+  .ya-viewer-members li button { grid-column: 2; grid-row: 1/3; }
+}
 
 @media (max-width: 540px) {
   .ya-viewer-settings .ya-viewer-inputs { grid-template-columns: minmax(0, 1fr); }

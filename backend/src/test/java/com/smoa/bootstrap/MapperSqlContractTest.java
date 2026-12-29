@@ -408,6 +408,13 @@ class MapperSqlContractTest {
         assertThat(params(lock, parameters)).containsExactly("libId", "stamp.userId", "stamp.ip", "stamp.utcNow",
                 "stamp.userId", "stamp.ip", "stamp.utcNow");
         String settings = "com.smoa.settings.persistence.SystemSettingsMapper.";
+        for (String id : List.of("selectViewerSetting", "lockViewerSetting", "saveViewerSetting")) {
+            assertThat(sql(settings + id, parameters)).contains("APPLICATION_VIEWER_V2").doesNotContain("APPLICATION_VIEWER_V1");
+        }
+        assertThat(sql(settings + "lockViewerSetting", parameters)).contains("FOR UPDATE");
+        assertThat(params(settings + "selectViewerPassword", parameters)).containsExactly("libId", "employeeId");
+        assertThat(params(settings + "saveViewerPassword", parameters)).startsWith("libId", "employeeId", "sealed");
+        assertThat(sql(settings + "changedViewerIds", parameters)).contains("LIB_ID = ?", "APV2!_%");
         for (String id : List.of("selectWeekStart", "selectWebMenuGroups", "selectMenuFavorites")) {
             assertThat(sql(settings + id, parameters)).contains("FROM SYSCFG", "LIB_ID = ?").doesNotContain("LIBMSTR");
         }

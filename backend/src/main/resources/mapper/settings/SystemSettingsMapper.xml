@@ -3,15 +3,43 @@
 <mapper namespace="com.smoa.settings.persistence.SystemSettingsMapper">
     <select id="selectViewerSetting" resultType="string">
         SELECT CONFIG_VALUE FROM SYSCFG
-         WHERE LIB_ID = #{libId} AND CONFIG_CODE = 'APPLICATION_VIEWER_V1'
+         WHERE LIB_ID = #{libId} AND CONFIG_CODE = 'APPLICATION_VIEWER_V2'
     </select>
+
+    <!-- 첫 등록과 초기화가 경합할 때도 같은 설정 행을 잠근 뒤 개인 버전을 재확인한다. -->
+    <select id="lockViewerSetting" resultType="string">
+        SELECT CONFIG_VALUE FROM SYSCFG
+         WHERE LIB_ID = #{libId} AND CONFIG_CODE = 'APPLICATION_VIEWER_V2' FOR UPDATE
+    </select>
+
+    <select id="selectViewerPassword" resultType="string">
+        SELECT CONFIG_VALUE FROM SYSCFG
+         WHERE LIB_ID = #{libId} AND CONFIG_CODE = CONCAT('APV2_', #{employeeId})
+    </select>
+
+    <select id="changedViewerIds" resultType="long">
+        SELECT CAST(SUBSTRING(CONFIG_CODE, 6) AS UNSIGNED) FROM SYSCFG
+         WHERE LIB_ID = #{libId} AND CONFIG_CODE LIKE 'APV2!_%' ESCAPE '!' AND CONFIG_VALUE LIKE 'P:%'
+    </select>
+
+    <insert id="saveViewerPassword">
+        INSERT INTO SYSCFG (
+            LIB_ID, CONFIG_CODE, CONFIG_NAME, CONFIG_VALUE,
+            SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM
+        ) VALUES (
+            #{libId}, CONCAT('APV2_', #{employeeId}), '신청서 개인 열람', #{sealed},
+            #{stamp.userId}, #{stamp.ip}, #{stamp.utcNow}, #{stamp.userId}, #{stamp.ip}, #{stamp.utcNow}
+        )
+        ON DUPLICATE KEY UPDATE CONFIG_VALUE = VALUES(CONFIG_VALUE), SYS_MUSR_ID = VALUES(SYS_MUSR_ID),
+            SYS_MUSR_IP = VALUES(SYS_MUSR_IP), SYS_MUSR_DTTM = VALUES(SYS_MUSR_DTTM)
+    </insert>
 
     <insert id="saveViewerSetting">
         INSERT INTO SYSCFG (
             LIB_ID, CONFIG_CODE, CONFIG_NAME, CONFIG_VALUE,
             SYS_RUSR_ID, SYS_RUSR_IP, SYS_RUSR_DTTM, SYS_MUSR_ID, SYS_MUSR_IP, SYS_MUSR_DTTM
         ) VALUES (
-            #{libId}, 'APPLICATION_VIEWER_V1', '신청서 열람 공유', #{setting},
+            #{libId}, 'APPLICATION_VIEWER_V2', '신청서 개인 열람 설정', #{setting},
             #{stamp.userId}, #{stamp.ip}, #{stamp.utcNow}, #{stamp.userId}, #{stamp.ip}, #{stamp.utcNow}
         )
         ON DUPLICATE KEY UPDATE CONFIG_VALUE = VALUES(CONFIG_VALUE), SYS_MUSR_ID = VALUES(SYS_MUSR_ID),

@@ -6,6 +6,10 @@ import { mountPasswordVisibility } from './password-visibility.js';
 const $ = id => document.getElementById(id);
 const login = $('login'), submit = login.querySelector('[type=submit]');
 const hidePassword = mountPasswordVisibility(login);
+const change = $('password-form'), savePassword = change.querySelector('[type=submit]');
+const hideChange = mountPasswordVisibility(change);
+const intro = $('intro').textContent;
+let sessionKey;
 const modal = $('detail'), filters = $('filters');
 installDatePickers();
 for (const el of document.querySelectorAll('[data-icon]')) el.prepend(icon(el.dataset.icon));
@@ -17,6 +21,7 @@ async function request(path, body) {
   const { signal } = lifetime;
   const headers = { Accept: 'application/json' };
   if (body) {
+    if (sessionKey && ['password', 'page', 'detail', 'copy'].includes(path)) headers['X-Viewer-Session'] = sessionKey;
     if (!csrf) csrf = await request('/api/auth/csrf');
     signal.throwIfAborted();
     headers[csrf.headerName] = csrf.token;
@@ -29,7 +34,8 @@ async function request(path, body) {
   if (!response.ok) {
     // 팝업을 닫는 동안 도착한 응답이어도 열람권이 만료됐으면 목록까지 즉시 비운다.
     if (!signal.aborted && !$('viewer').hidden && [401, 403].includes(response.status)) promptLogin(expired);
-    throw Object.assign(new Error(), { status: response.status });
+    const code = response.status === 400 ? (await response.json().catch(() => ({}))).code : undefined;
+    throw Object.assign(new Error(), { status: response.status, code });
   }
   const data = response.status === 204 ? null : await response.json();
   signal.throwIfAborted();
@@ -65,8 +71,16 @@ function clearViewer() {
   $('page').textContent = $('count').textContent = '';
   $('from').disabled = $('to').disabled = true;
   filters.reset();
+  sessionKey = undefined;
+  $('change-password').onclick = null;
+  $('viewer-name').textContent = '';
+  $('gate-title').textContent = '여백 신청서 열람';
+  $('intro').textContent = intro;
   login.reset();
-  submit.disabled = false;
+  change.reset();
+  change.hidden = true;
+  message($('change-error'));
+  submit.disabled = savePassword.disabled = false;
   $('gate').hidden = false;
   login.hidden = $('retry').hidden = true;
   message($('gate-message'));
@@ -86,7 +100,7 @@ function retry(text, action = start) {
 }
 
 const throttled = '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.';
-const expired = '열람 시간이 만료되었습니다. 비밀번호를 다시 입력해 주세요.';
+const expired = '열람 시간이 만료되었거나 계정이 변경되었습니다. 다시 로그인해 주세요.';
 const disabled = '현재 신청서 열람이 중지되어 있습니다. 관리자에게 문의해 주세요.';
 
 async function start() {
@@ -96,14 +110,25 @@ async function start() {
   try {
     const session = await request('session');
     if (!session.enabled) return retry(disabled);
-    if (session.active) return openViewer();
+    if (session.active || session.changeRequired) return showSession(session);
     promptLogin();
   } catch (error) {
     if (!signal.aborted) retry(error.status === 429 ? throttled : '접속 상태를 확인하지 못했습니다.');
   }
 }
 
-function openViewer() {
+function showSession(session) {
+  sessionKey = session.sessionKey;
+  if (session.changeRequired) return showPasswordForm(true, session.name);
+  login.reset();
+  change.reset();
+  change.hidden = true;
+  $('viewer-name').textContent = session.name + ' 님';
+  $('change-password').onclick = () => {
+    clearViewer();
+    sessionKey = session.sessionKey;
+    showPasswordForm(false);
+  };
   $('from').disabled = $('to').disabled = false;
   $('gate').hidden = true;
   $('viewer').hidden = $('logout').hidden = false;
@@ -117,24 +142,63 @@ login.addEventListener('submit', async event => {
   const { signal } = lifetime;
   submit.disabled = true;
   hidePassword();
-  const password = $('password').value;
+  const username = $('username').value.trim(), password = $('password').value;
   $('password').value = '';
   message($('login-error'));
   try {
-    const session = await request('login', { password });
+    const session = await request('login', { username, password });
     csrf = null;
     if (!session.enabled) { clearViewer(); return retry(disabled); }
-    if (!session.active) return promptLogin('비밀번호를 확인해 주세요.');
-    csrf = await request('/api/auth/csrf');
-    openViewer();
+    if (!session.active && !session.changeRequired) return promptLogin('이름과 비밀번호를 확인해 주세요.');
+    showSession(session);
   } catch (error) {
     if (signal.aborted) return;
     csrf = null;
-    const text = error.status === 429 ? throttled : error.status === 401 ? '열람 비밀번호가 올바르지 않습니다.'
+    const text = error.status === 429 ? throttled : error.status === 401 ? '이름 또는 비밀번호가 올바르지 않습니다.'
       : error.status === 403 ? '접속 상태가 변경되었습니다. 다시 시도해 주세요.' : '접속하지 못했습니다. 잠시 후 다시 시도해 주세요.';
     message($('login-error'), text, true);
     submit.disabled = false;
     $('password').focus();
+  }
+});
+
+function showPasswordForm(required, name) {
+  login.reset();
+  login.hidden = true;
+  change.hidden = $('gate').hidden = $('logout').hidden = false;
+  $('gate-title').textContent = required ? '개인 비밀번호 설정' : '비밀번호 변경';
+  $('intro').textContent = required
+    ? name + ' 님, 처음 로그인했거나 비밀번호가 초기화되었습니다. 8자 이상으로 변경하면 신청서를 볼 수 있습니다.'
+    : '새 비밀번호는 8자 이상으로 입력해 주세요.';
+  $('current-field').hidden = $('current-password').disabled = $('cancel-change').hidden = required;
+  $(required ? 'new-password' : 'current-password').focus();
+}
+$('cancel-change').addEventListener('click', start);
+
+change.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (savePassword.disabled) return;
+  const currentPassword = $('current-password').value, newPassword = $('new-password').value;
+  const fail = text => message($('change-error'), text, true);
+  if ([...newPassword].length < 8) return fail('비밀번호를 8자 이상 입력해 주세요.');
+  if (newPassword !== $('confirm-password').value) return fail('새 비밀번호가 일치하지 않습니다.');
+  const { signal } = lifetime;
+  savePassword.disabled = $('cancel-change').disabled = $('logout').disabled = true;
+  hideChange();
+  message($('change-error'));
+  try {
+    const session = await request('password', { currentPassword, newPassword });
+    csrf = null;
+    if (!session.active) return promptLogin(expired);
+    showSession(session);
+  } catch (error) {
+    if (signal.aborted) return;
+    if (error.status === 401 || error.status === 403) return promptLogin(expired);
+    fail(error.status === 429 ? throttled : error.code === 'VIEWER_CURRENT_PASSWORD' ? '현재 비밀번호가 올바르지 않습니다.'
+      : error.code === 'VIEWER_REUSE' ? '초기 비밀번호 및 현재 비밀번호와 다른 비밀번호를 입력해 주세요.'
+      : '비밀번호를 변경하지 못했습니다. 다시 시도해 주세요.');
+  } finally {
+    savePassword.disabled = $('cancel-change').disabled = $('logout').disabled = false;
   }
 });
 
@@ -156,13 +220,14 @@ $('logout').addEventListener('click', logout);
 
 // 새 탭에서의 로그아웃, 열람 중지와 비밀번호 변경을 확인한다. 상태 조회는 열람 시간을 연장하지 않는다.
 async function verify() {
-  if (document.hidden || $('viewer').hidden || checking) return;
+  if (document.hidden || ($('viewer').hidden && change.hidden) || checking || savePassword.disabled) return;
   const { signal } = lifetime;
   checking = true;
   try {
     const session = await request('session');
+    if (savePassword.disabled || signal.aborted) return;
     if (!session.enabled) { clearViewer(); retry(disabled); }
-    else if (!session.active) promptLogin(expired);
+    else if (session.sessionKey !== sessionKey || (!session.active && !session.changeRequired)) promptLogin(expired);
   } catch {
     if (!signal.aborted) { clearViewer(); retry('접속 상태를 확인하지 못했습니다.'); }
   } finally {
@@ -252,7 +317,7 @@ function search() {
     $('keyword').value = q;
   }
   current = 1;
-  applied = { q, referral: $('referral').value.trim(), from: $('from').value, to: $('to').value };
+  applied = { q, from: $('from').value, to: $('to').value };
   page(1);
 }
 function updateRange() {
@@ -267,7 +332,7 @@ filters.addEventListener('submit', event => {
 });
 filters.addEventListener('reset', event => {
   event.preventDefault();
-  $('keyword').value = $('referral').value = $('from').value = $('to').value = '';
+  $('keyword').value = $('from').value = $('to').value = '';
   updateRange();
   if (!$('viewer').hidden) search();
 });

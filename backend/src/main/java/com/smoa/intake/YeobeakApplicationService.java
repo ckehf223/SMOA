@@ -1,15 +1,12 @@
 package com.smoa.intake;
 
-import java.io.IOException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeParseException;
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -145,45 +142,22 @@ public class YeobeakApplicationService {
 
     // 전용 세션을 확인한 열람 컨트롤러에서만 사용한다. 요청으로 구역이나 업무 상태를 지정하지 않는다.
     @Transactional(readOnly = true)
-    public ViewerPage viewerPage(Map<String, String> filters) {
-        if (filters == null || !Set.of("q", "referral", "from", "to", "page", "size").containsAll(filters.keySet())) {
+    ViewerPage viewerPage(long viewerId, Map<String, String> filters) {
+        if (filters == null || !Set.of("q", "from", "to", "page", "size").containsAll(filters.keySet())) {
             throw invalidFilters();
         }
         Filter filter = parse(filters);
-        String referral = text(filters.get("referral"), 100);
         var districts = viewerDistricts();
-        if (referral != null) return viewerByReferral(filter, districts, referral);
-        long total = mapper.viewerCount(filter, districts, libraryId);
-        var items = filter.offset() < total ? mapper.viewerPage(filter, districts, libraryId).stream()
+        long total = mapper.viewerCount(viewerId, filter, districts, libraryId);
+        var items = filter.offset() < total ? mapper.viewerPage(viewerId, filter, districts, libraryId).stream()
                 .map(row -> viewerItem(row, value(row, "name"), referral(row))).toList() : List.<ViewerItem>of();
         return new ViewerPage(items, total, filter.page(), filter.size());
     }
 
-    // 추천인이 암호화된 원본에만 남은 건도 포함해 일치 여부를 먼저 판정한 뒤 요청한 페이지만 보관한다.
-    private ViewerPage viewerByReferral(Filter filter, List<Map<String, String>> districts, String query) {
-        String needle = query.toLowerCase(Locale.ROOT);
-        var items = new ArrayList<ViewerItem>(filter.size());
-        long total = 0;
-        try (var rows = mapper.viewerReferralCandidates(filter, likePattern(needle), districts, libraryId)) {
-            for (var row : rows) {
-                String name = referral(row);
-                if (name == null || !name.toLowerCase(Locale.ROOT).contains(needle)) continue;
-                if (total >= filter.offset() && items.size() < filter.size()) {
-                    items.add(viewerItem(row, value(row, "name"), name));
-                }
-                total++;
-            }
-        } catch (IOException unavailable) {
-            throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE, "APPLICATION_SEARCH_UNAVAILABLE",
-                    "신청서를 검색할 수 없습니다. 잠시 후 다시 시도해 주세요.");
-        }
-        return new ViewerPage(List.copyOf(items), total, filter.page(), filter.size());
-    }
-
     @Transactional(readOnly = true)
-    ViewerDetail viewerDetail(String applicationId) {
+    ViewerDetail viewerDetail(long viewerId, String applicationId) {
         String id = canonicalId(applicationId);
-        var row = mapper.viewerDetail(id, viewerDistricts(), libraryId);
+        var row = mapper.viewerDetail(viewerId, id, viewerDistricts(), libraryId);
         if (row == null || row.isEmpty()) throw notFound();
 
         OriginalAnswers answers = readAnswers(id, value(row, "applicationDetail"));
@@ -197,15 +171,15 @@ public class YeobeakApplicationService {
 
     // 상세를 열어 둔 동안 공유가 중지될 수 있으므로 복사 시점에도 해당 건의 열람 범위를 확인한다.
     @Transactional(readOnly = true)
-    ViewerPhone viewerPhone(String applicationId) {
+    ViewerPhone viewerPhone(long viewerId, String applicationId) {
         String id = canonicalId(applicationId);
-        String envelope = mapper.viewerPhone(id, viewerDistricts(), libraryId);
+        String envelope = mapper.viewerPhone(viewerId, id, viewerDistricts(), libraryId);
         if (envelope == null || envelope.isBlank()) throw notFound();
         return new ViewerPhone(phone(id, envelope));
     }
 
     private List<Map<String, String>> viewerDistricts() {
-        return new ScopeSpec(true, reference.activeDistricts()).districtPairs();
+        return new ScopeSpec(false, reference.activeDistricts()).districtPairs();
     }
 
     private static ViewerItem viewerItem(Map<String, Object> row, String name, String maskedReferral) {

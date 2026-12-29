@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -19,9 +20,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
-import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
+import com.smoa.account.UnitOfWork;
+import com.smoa.intake.persistence.YeobeakIntakeMapper;
 import com.smoa.config.LibraryContext;
 import com.smoa.config.SmoaProperties;
 import com.smoa.crypto.ContactVault;
@@ -37,16 +40,21 @@ class ApplicationViewerApiTest extends ApiTestBase {
     static final String ID = UUID.randomUUID().toString();
     static final Map<String, String> ITEM = Map.of("applicationId", ID);
     static final String SECRET = UUID.randomUUID().toString();
+    static final String PERSONAL = "가".repeat(8);
+    static final String USER = "가상인도자";
+    static final String OTHER = "다른인도자";
     static final Instant START = Instant.parse("2026-03-01T00:00:00Z");
 
     @TestConfiguration
     static class Fixtures {
+        @Bean YeobeakIntakeMapper viewerRoster() { return mock(YeobeakIntakeMapper.class); }
         @Bean Clock viewerClock() { return mock(Clock.class); }
         @Bean SystemSettingsMapper mockSettings() { return mock(SystemSettingsMapper.class); }
         @Bean YeobeakApplicationService viewerData() { return mock(YeobeakApplicationService.class); }
         @Bean ApplicationViewerAccess viewerAccess(SystemSettingsMapper mapper, SmoaProperties props,
-                PasswordEncoder encoder, ContactVault vault, Clock viewerClock) {
-            return new ApplicationViewerAccess(mapper, new LibraryContext(props), encoder, vault, props, viewerClock);
+                ContactVault vault, Clock viewerClock, YeobeakIntakeMapper roster, UnitOfWork tx) {
+            return new ApplicationViewerAccess(mapper, new LibraryContext(props), roster, vault, props, tx, viewerClock,
+                    Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8());
         }
         @Bean ApplicationViewerController viewerController(ApplicationViewerAccess access, YeobeakApplicationService data) {
             return new ApplicationViewerController(access, data);
@@ -56,42 +64,132 @@ class ApplicationViewerApiTest extends ApiTestBase {
         }
     }
 
+    @Autowired YeobeakIntakeMapper roster;
     @Autowired SystemSettingsMapper settings;
+    final Map<Long,String> passwords = new HashMap<>();
     @Autowired YeobeakApplicationService data;
     @Autowired Clock viewerClock;
     private final AtomicReference<String> stored = new AtomicReference<>();
 
     @BeforeEach void init() {
-        reset(settings, data, viewerClock);
+        reset(settings, data, viewerClock, roster);
+        when(roster.members(anyString())).thenReturn(List.of(member(41L, USER), member(42L, OTHER),
+                member(43L, "동명이인"), member(44L, "동명이인"), Map.of("assignable", "N", "name", "비활성", "memberId", 45L)));
+        when(settings.lockViewerSetting("SYSTEM")).thenAnswer(inv -> stored.get());
+        when(settings.selectViewerPassword(eq("SYSTEM"), anyLong())).thenAnswer(inv -> passwords.get((long)inv.getArgument(1)));
+        when(settings.saveViewerPassword(eq("SYSTEM"), anyLong(), anyString(), any())).thenAnswer(inv -> {
+            passwords.put(inv.getArgument(1), inv.getArgument(2)); return 1;
+        });
+        when(settings.changedViewerIds("SYSTEM")).thenAnswer(inv -> passwords.keySet().stream()
+                .filter(id -> passwords.get(id).startsWith("P:")).toList());
         when(viewerClock.instant()).thenReturn(START);
         when(settings.selectViewerSetting("SYSTEM")).thenAnswer(inv -> stored.get());
         when(settings.saveViewerSetting(eq("SYSTEM"), anyString(), any())).thenAnswer(inv -> {
             stored.set(inv.getArgument(1)); return 1;
         });
-        when(data.viewerPage(anyMap())).thenReturn(new YeobeakApplicationService.ViewerPage(List.of(), 0, 1, 25));
+        when(data.viewerPage(anyLong(), anyMap())).thenReturn(new YeobeakApplicationService.ViewerPage(List.of(), 0, 1, 25));
         var item = new YeobeakApplicationService.ViewerItem(ID, START.toString(), "가상 신청인", null, "9999", null, null, "추천인");
-        when(data.viewerDetail(ID)).thenReturn(new YeobeakApplicationService.ViewerDetail(item, null, null, null,
+        when(data.viewerDetail(41L, ID)).thenReturn(new YeobeakApplicationService.ViewerDetail(item, null, null, null,
                 null, null, null, null, "01000009999"));
-        when(data.viewerPhone(ID)).thenReturn(new YeobeakApplicationService.ViewerPhone("01000009999"));
+        when(data.viewerPhone(41L, ID)).thenReturn(new YeobeakApplicationService.ViewerPhone("01000009999"));
     }
 
     private TestClient enabled() throws Exception {
         var admin = loggedInAdmin();
         var result = admin.put(ADMIN, Map.of("enabled", true, "password", SECRET))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(true));
-        assertThat(admin.json(result).size()).isOne();
+        assertThat(admin.json(result).size()).isEqualTo(2);
         assertThat(stored.get()).isNotEmpty().doesNotContain(SECRET, "$2");
         return admin;
     }
 
-    private TestClient enter(TestClient viewer) throws Exception {
+    static Map<String, Object> member(long id, String name) {
+        return Map.of("memberId", id, "name", name, "districtName", "가상구역", "assignable", "Y");
+    }
+    static Map<String, String> credentials(String name, String password) {
+        return Map.of("username", name, "password", password);
+    }
+    private TestClient initial(TestClient viewer, String username) throws Exception {
         viewer.refreshCsrf();
         String before = viewer.sessionId();
-        viewer.post(BASE + "login", Map.of("password", SECRET))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.active").value(true));
+        viewer.post(BASE + "login", credentials(username, SECRET)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.changeRequired").value(true)).andExpect(jsonPath("$.active").value(false));
         assertThat(viewer.sessionId()).isNotEqualTo(before);
         viewer.refreshCsrf();
         return viewer;
+    }
+    private TestClient enter(TestClient viewer) throws Exception {
+        if (passwords.getOrDefault(41L, "").startsWith("P:")) {
+            viewer.refreshCsrf();
+            viewer.post(BASE + "login", credentials(USER, PERSONAL)).andExpect(status().isOk()).andExpect(jsonPath("$.active").value(true));
+        } else {
+            initial(viewer, USER);
+            viewer.post(BASE + "password", Map.of("newPassword", PERSONAL)).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.active").value(true)).andExpect(jsonPath("$.changeRequired").value(false));
+        }
+        viewer.refreshCsrf();
+        return viewer;
+    }
+
+    @Test void previousSharedPasswordAndFirstLoginCannotReadBeforePersonalChange() throws Exception {
+        var admin = enabled();
+        var first = client();
+        first.refreshCsrf();
+        first.post(BASE + "login", Map.of("password", SECRET)).andExpect(status().isUnauthorized());
+        first.post(BASE + "login", credentials("비활성", SECRET)).andExpect(status().isUnauthorized());
+        first.post(BASE + "login", credentials("동명이인", SECRET)).andExpect(status().isUnauthorized());
+        initial(first, USER);
+        var second = initial(client(), USER);
+        first.perform(MockMvcRequestBuilders.post(BASE + "password").header(TestClient.CSRF_HEADER, first.csrf())
+                .header("X-Viewer-Session", UUID.randomUUID().toString()).contentType("application/json")
+                .content("{\"newPassword\":\"가상비밀번호변경검증\"}")).andExpect(status().isUnauthorized());
+        first.get(BASE + "session").andExpect(jsonPath("$.changeRequired").value(true));
+        for (String action : List.of("page", "detail", "copy")) first.post(BASE + action, ITEM).andExpect(status().isUnauthorized());
+        verifyNoInteractions(data);
+        first.postWithoutCsrf(BASE + "password", Map.of("newPassword", PERSONAL)).andExpect(status().isForbidden());
+        for (var invalid : List.of("가".repeat(7), SECRET)) {
+            first.post(BASE + "password", Map.of("newPassword", invalid)).andExpect(status().isBadRequest());
+        }
+        first.post(BASE + "password", Map.of("newPassword", PERSONAL)).andExpect(status().isOk());
+        assertThat(passwords.get(41L)).doesNotContain(PERSONAL, SECRET);
+        second.post(BASE + "password", Map.of("newPassword", PERSONAL)).andExpect(status().isUnauthorized());
+        second.post(BASE + "login", credentials(USER, SECRET)).andExpect(status().isUnauthorized());
+        first.post(BASE + "password", Map.of("newPassword", SECRET + "X")).andExpect(status().isBadRequest());
+        String longPassword = "나".repeat(40);
+        first.post(BASE + "password", Map.of("currentPassword", PERSONAL, "newPassword", longPassword)).andExpect(status().isOk());
+        first.post(BASE + "login", credentials(USER, PERSONAL)).andExpect(status().isUnauthorized());
+        first.post(BASE + "login", credentials(USER, longPassword)).andExpect(status().isOk()).andExpect(jsonPath("$.active").value(true));
+        admin.get(ADMIN + "/members").andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(4))
+                .andExpect(jsonPath("$[0].changed").value(true)).andExpect(jsonPath("$[2].username").value("동명이인#43"))
+                .andExpect(jsonPath("$[0].hash").doesNotExist());
+        initial(client(), "동명이인#44");
+    }
+
+    @Test void resetRevokesOnlyOneEmployeeAndSelectionCannotOverrideSessionOwner() throws Exception {
+        var admin = enabled();
+        var one = enter(client());
+        var two = initial(client(), OTHER);
+        two.post(BASE + "password", Map.of("newPassword", PERSONAL)).andExpect(status().isOk());
+        two.refreshCsrf();
+        two.post(BASE + "page", Map.of()).andExpect(status().isOk());
+        verify(data).viewerPage(42L, Map.of());
+        when(data.viewerDetail(42L, ID)).thenThrow(com.smoa.common.ApiException.notFound("없음"));
+        when(data.viewerPhone(42L, ID)).thenThrow(com.smoa.common.ApiException.notFound("없음"));
+        for (var path : List.of("detail", "copy")) {
+            two.post(BASE + path, Map.of("applicationId", ID, "employeeId", 41L)).andExpect(status().is4xxClientError());
+            two.post(BASE + path, ITEM).andExpect(status().isNotFound());
+        }
+        verify(data, never()).viewerPhone(41L, ID);
+        verify(data, never()).viewerDetail(41L, ID);
+        two.put(ADMIN + "/reset", Map.of("employeeId", 41)).andExpect(status().isUnauthorized());
+        admin.put(ADMIN + "/reset", Map.of("employeeId", 45)).andExpect(status().isNotFound());
+        admin.put(ADMIN + "/reset", Map.of("employeeId", 41)).andExpect(status().isOk());
+        one.post(BASE + "detail", ITEM).andExpect(status().isUnauthorized());
+        two.get(BASE + "session").andExpect(jsonPath("$.active").value(true));
+        one.post(BASE + "login", credentials(USER, PERSONAL)).andExpect(status().isUnauthorized());
+        initial(one, USER);
+        when(roster.members(anyString())).thenReturn(List.of(member(41L, USER)));
+        two.post(BASE + "page", Map.of()).andExpect(status().isUnauthorized());
     }
 
     @Test void publicViewerUsesOneCleanAddressAndRedirectsOldLinksWithoutQueryParameters() throws Exception {
@@ -124,10 +222,12 @@ class ApplicationViewerApiTest extends ApiTestBase {
         viewer.put(ADMIN, Map.of("enabled", true, "password", SECRET)).andExpect(status().isUnauthorized());
         var staff = loggedIn(createAccount(createPackage("가상", Map.of(), org())));
         staff.get(ADMIN).andExpect(status().isForbidden());
+        staff.get(ADMIN + "/members").andExpect(status().isForbidden());
+        staff.put(ADMIN + "/reset", Map.of("employeeId", 41)).andExpect(status().isForbidden());
         staff.put(ADMIN, Map.of("enabled", true, "password", SECRET)).andExpect(status().isForbidden());
         var admin = loggedInAdmin();
         admin.perform(MockMvcRequestBuilders.put(ADMIN)).andExpect(status().isForbidden());
-        for (String invalid : List.of("", "short", "a".repeat(11), "한".repeat(25), " " + SECRET)) {
+        for (String invalid : List.of("", "short", "a".repeat(7), "한".repeat(7))) {
             admin.put(ADMIN, Map.of("enabled", true, "password", invalid)).andExpect(status().isBadRequest());
         }
         admin.put(ADMIN, Map.of("enabled", true)).andExpect(status().isBadRequest());
@@ -157,11 +257,11 @@ class ApplicationViewerApiTest extends ApiTestBase {
         viewer.post(BASE + "detail", ITEM).andExpect(status().isOk())
                 .andExpect(jsonPath("$.phone").value("01000009999"))
                 .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")));
-        verify(data, never()).viewerPhone(any());
+        verify(data, never()).viewerPhone(anyLong(), any());
         viewer.post(BASE + "copy", ITEM).andExpect(status().isOk())
                 .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
                 .andExpect(jsonPath("$.phone").value("01000009999"));
-        verify(data).viewerPhone(ID);
+        verify(data).viewerPhone(41L, ID);
         viewer.post(BASE + "logout", Map.of()).andExpect(status().isNoContent());
         viewer.post(BASE + "copy", ITEM).andExpect(status().isUnauthorized());
         enter(admin).post(BASE + "logout", Map.of()).andExpect(status().isNoContent());
@@ -172,16 +272,20 @@ class ApplicationViewerApiTest extends ApiTestBase {
         var admin = enabled();
         var one = enter(client());
         var two = enter(client());
+        var original = passwords.get(41L);
         admin.put(ADMIN, Map.of("enabled", true, "password", UUID.randomUUID().toString())).andExpect(status().isOk());
         one.post(BASE + "detail", ITEM).andExpect(status().isUnauthorized());
         one.post(BASE + "copy", ITEM).andExpect(status().isUnauthorized());
         two.get(BASE + "session").andExpect(jsonPath("$.active").value(false));
-        two.post(BASE + "login", Map.of("password", SECRET)).andExpect(status().isUnauthorized());
+        two.post(BASE + "login", credentials(USER, SECRET)).andExpect(status().isUnauthorized());
+        assertThat(passwords.get(41L)).isEqualTo(original);
         admin.put(ADMIN, Map.of("enabled", true, "password", SECRET)).andExpect(status().isOk());
         enter(one);
         admin.put(ADMIN, Map.of("enabled", false)).andExpect(status().isOk());
         one.post(BASE + "page", Map.of()).andExpect(status().isUnauthorized());
         one.get(BASE + "session").andExpect(jsonPath("$.enabled").value(false));
+        admin.put(ADMIN, Map.of("enabled", true)).andExpect(status().isOk());
+        enter(one);
         verifyNoInteractions(data);
     }
 
@@ -199,7 +303,7 @@ class ApplicationViewerApiTest extends ApiTestBase {
         }
         when(viewerClock.instant()).thenReturn(START.plus(Duration.ofMinutes(510)));
         viewer.post(BASE + "copy", ITEM).andExpect(status().isUnauthorized());
-        verify(data, never()).viewerPhone(any());
+        verify(data, never()).viewerPhone(anyLong(), any());
     }
 
     @Test void repeatedFailuresAndExcessiveFullPhoneReadsAreLimited() throws Exception {
@@ -207,16 +311,16 @@ class ApplicationViewerApiTest extends ApiTestBase {
         var viewer = client();
         viewer.refreshCsrf();
         for (int i = 0; i < 5; ++i) {
-            viewer.post(BASE + "login", Map.of("password", UUID.randomUUID().toString())).andExpect(status().isUnauthorized());
+            viewer.post(BASE + "login", credentials(USER, UUID.randomUUID().toString())).andExpect(status().isUnauthorized());
         }
-        viewer.post(BASE + "login", Map.of("password", SECRET)).andExpect(status().isTooManyRequests());
+        viewer.post(BASE + "login", credentials(USER, SECRET)).andExpect(status().isTooManyRequests());
         var other = enter(client());
         for (int i = 0; i < 30; ++i) other.post(BASE + "detail", ITEM).andExpect(status().isOk());
         other.post(BASE + "detail", ITEM).andExpect(status().isTooManyRequests());
-        verify(data, times(30)).viewerDetail(ID);
+        verify(data, times(30)).viewerDetail(41L, ID);
         for (int i = 0; i < 30; ++i) other.post(BASE + "copy", ITEM).andExpect(status().isOk());
         other.post(BASE + "copy", ITEM).andExpect(status().isTooManyRequests());
         other.post(BASE + "page", Map.of()).andExpect(status().isOk());
-        verify(data, times(30)).viewerPhone(ID);
+        verify(data, times(30)).viewerPhone(41L, ID);
     }
 }

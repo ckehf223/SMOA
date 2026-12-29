@@ -16,6 +16,9 @@ async function check(browser, width) {
   const item = { applicationId: randomUUID(), name: '가상 신청인', districtName: '가상 구역', phoneLast4: phone.slice(-4),
     gender: '남', location: '가상 역', referral: '가상 인도자', submittedAt: '2026-10-25T01:10:00Z' };
   let enabled = false, active = false, copies = 0, query, block = false;
+  const username = '가상 인도자', personal = randomUUID().slice(0, 8);
+  let changeRequired = false, sessionKey, credential = password;
+  const status = () => ({ active, enabled, changeRequired, sessionKey, name: active || changeRequired ? username : null });
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'clipboard', { value: {
       async write(items) {
@@ -37,12 +40,26 @@ async function check(browser, width) {
     if (p === '/api/auth/csrf') return reply({ token, headerName: 'X-CSRF-TOKEN' });
     if (!p.startsWith('/api/application-viewer/')) return deny();
     const key = p.split('/').pop();
-    if (key === 'session') return reply({ active, enabled });
+    if (key === 'session') return reply(status());
     if (req.method() !== 'POST' || req.headers()['x-csrf-token'] !== token) return deny();
     const body = req.postDataJSON();
+    if (['page', 'detail', 'copy', 'password'].includes(key) && req.headers()['x-viewer-session'] !== sessionKey) return deny();
     if (key === 'login') {
-      active = enabled && body.password === password;
-      return reply({ active, enabled }, active ? 200 : 401);
+      const ok = enabled && body.username === username && body.password === credential;
+      changeRequired = ok && credential === password;
+      active = ok && !changeRequired;
+      sessionKey = ok ? randomUUID() : undefined;
+      return reply(status(), ok ? 200 : 401);
+    }
+    if (key === 'password') {
+      if (!changeRequired && (!active || body.currentPassword !== credential)) return reply({ code: 'VIEWER_CURRENT_PASSWORD' }, 400);
+      if (body.newPassword === password) return reply({ code: 'VIEWER_REUSE' }, 400);
+      if (body.newPassword.length < 8) return deny();
+      credential = body.newPassword;
+      active = true;
+      changeRequired = false;
+      sessionKey = randomUUID();
+      return reply(status());
     }
     if (key === 'logout') {
       active = false;
@@ -68,16 +85,38 @@ async function check(browser, width) {
   enabled = true;
   await page.locator('#retry').click();
   const signIn = async value => {
+    await page.locator('#username').fill(username);
     await page.locator('#password').fill(value);
     await page.locator('#login [type=submit]').click();
   };
+  if (process.env.VIEWER_SHOTS) await page.screenshot({ path: path.join(process.env.VIEWER_SHOTS, 'login-' + width + '.png') });
   await signIn(randomUUID());
   await page.locator('#login-error').waitFor();
   await signIn(password);
+  await page.locator('#password-form').waitFor();
+  assert.equal(query, undefined);
+  assert.equal(await page.locator('#current-password').isVisible(), false);
+  assert.equal(await page.locator('#viewer').isVisible(), false);
+  const setPassword = async (value, confirm = value) => {
+    await page.locator('#new-password').fill(value);
+    await page.locator('#confirm-password').fill(confirm);
+    await page.locator('#password-form [type=submit]').click();
+  };
+  await setPassword(personal.slice(0, 7));
+  await page.getByText('비밀번호를 8자 이상 입력해 주세요.', { exact: true }).waitFor();
+  await setPassword(personal, randomUUID());
+  await page.getByText('새 비밀번호가 일치하지 않습니다.', { exact: true }).waitFor();
+  await setPassword(password);
+  await page.locator('#change-error').filter({ hasText: '초기 비밀번호' }).waitFor();
+  assert.equal(query, undefined);
+  await setPassword(personal);
   await page.locator('#rows .entry').waitFor();
+  assert.equal(await page.locator('#viewer-name').innerText(), username + ' 님');
+  assert.equal(await page.locator('#new-password').inputValue(), '');
+  assert.equal(await page.locator('#referral').count(), 0);
   assert.equal(await page.locator('#title').innerText(), '여백 신청서');
   assert.deepEqual((await page.locator('#filters > label, .date-field > span[id], .actions button').allTextContents())
-    .map(label => label.trim()), ['신청자 검색', '추천인 검색', '접수 시작일', '접수 종료일', '조회', '초기화']);
+    .map(label => label.trim()), ['신청자 검색', '접수 시작일', '접수 종료일', '조회', '초기화']);
   assert.ok(!(await page.locator('body').innerText()).includes(phone));
   const from = page.getByRole('textbox', { name: '접수 시작일' });
   const to = page.getByRole('textbox', { name: '접수 종료일' });
@@ -104,18 +143,17 @@ async function check(browser, width) {
   await calendar.locator('[data-day="2026-10-25"]').click();
   assert.equal(await to.inputValue(), '2026-10-25');
   await page.locator('#keyword').fill(item.name);
-  await page.locator('#referral').fill('  인도  ');
   await page.locator('#filters [type=submit]').click();
   await page.locator('#rows .entry').waitFor();
-  assert.deepEqual(query, { q: item.name, referral: '인도', from: '2026-10-25', to: '2026-10-25', page: '1', size: '25' });
+  assert.deepEqual(query, { q: item.name, from: '2026-10-25', to: '2026-10-25', page: '1', size: '25' });
   if (process.env.VIEWER_SHOTS) await page.screenshot({ path: path.join(process.env.VIEWER_SHOTS, 'list-' + width + '.png') });
   await page.locator('#next').click();
   await page.waitForFunction(() => document.querySelector('#previous').disabled === false);
-  assert.equal(query.referral, '인도');
+  assert.ok(!('referral' in query));
   assert.equal(query.page, '2');
   await page.locator('#filters [type=reset]').click();
   await page.locator('#rows .entry').waitFor();
-  assert.deepEqual(query, { q: '', referral: '', from: '', to: '', page: '1', size: '25' });
+  assert.deepEqual(query, { q: '', from: '', to: '', page: '1', size: '25' });
   assert.equal(await from.inputValue(), '');
   assert.equal(await to.inputValue(), '');
   assert.equal(await page.locator('#to').getAttribute('min'), '1900-01-01');
@@ -152,17 +190,27 @@ async function check(browser, width) {
   await page.locator('#login').waitFor();
   assert.equal(await page.locator('#rows .entry').count(), 0);
   assert.equal(await page.locator('#answers').textContent(), '');
-  await signIn(password);
+  await signIn(personal);
   await page.locator('#rows .entry').waitFor();
-  await page.locator('#referral').fill('임시 검색');
+  await page.locator('#change-password').click();
+  await page.locator('#current-password').fill(randomUUID());
+  const another = randomUUID();
+  await setPassword(another);
+  await page.locator('#change-error').filter({ hasText: '현재 비밀번호' }).waitFor();
+  await page.locator('#current-password').fill(personal);
+  await setPassword(another);
+  await page.locator('#rows .entry').waitFor();
+  await page.locator('#keyword').fill('임시 검색');
   await from.press('Alt+ArrowDown');
   await calendar.waitFor();
   active = false;
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await page.locator('#login').waitFor();
   await calendar.waitFor({ state: 'detached' });
-  assert.equal(await page.locator('#referral').inputValue(), '');
-  await signIn(password);
+  assert.equal(await page.locator('#keyword').inputValue(), '');
+  assert.equal(await page.locator('#viewer-name').textContent(), '');
+  await signIn(another);
+  await page.locator('#rows .entry').waitFor();
   await page.locator('#logout').click();
   await page.locator('#login').waitFor();
   assert.equal(active, false);

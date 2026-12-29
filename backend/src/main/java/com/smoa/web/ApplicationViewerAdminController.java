@@ -1,5 +1,7 @@
 package com.smoa.web;
 
+import java.util.List;
+
 import org.springframework.context.annotation.Profile;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -22,6 +24,19 @@ public class ApplicationViewerAdminController {
 
     public record Change(Boolean enabled, String password) {
         @Override public String toString() { return "Change[redacted]"; }
+    }
+    public record Reset(long employeeId) {}
+
+    @GetMapping("/members")
+    List<ApplicationViewerAccess.Member> members() {
+        AdminGuard.superAdmin();
+        return access.members();
+    }
+
+    @PutMapping(value = "/reset", consumes = MediaType.APPLICATION_JSON_VALUE)
+    void reset(@RequestBody Reset input) {
+        AdminGuard.superAdmin();
+        access.reset(input.employeeId());
     }
 
     @GetMapping

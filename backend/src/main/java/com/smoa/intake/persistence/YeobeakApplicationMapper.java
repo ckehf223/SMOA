@@ -5,7 +5,6 @@ import java.util.Map;
 
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
-import org.apache.ibatis.cursor.Cursor;
 
 import com.smoa.intake.YeobeakApplicationService.Filter;
 
@@ -20,18 +19,15 @@ public interface YeobeakApplicationMapper {
     Map<String, Object> detail(@Param("id") String applicationId, @Param("unassigned") boolean unassigned,
             @Param("districts") List<Map<String, String>> districts, @Param("libraryId") String libraryId);
 
-    List<Map<String, Object>> viewerPage(@Param("f") Filter filter,
+    List<Map<String, Object>> viewerPage(@Param("viewerId") long viewerId, @Param("f") Filter filter,
             @Param("districts") List<Map<String, String>> districts, @Param("libraryId") String libraryId);
 
-    Cursor<Map<String, Object>> viewerReferralCandidates(@Param("f") Filter filter, @Param("referralLike") String referralLike,
+    long viewerCount(@Param("viewerId") long viewerId, @Param("f") Filter filter,
             @Param("districts") List<Map<String, String>> districts, @Param("libraryId") String libraryId);
 
-    long viewerCount(@Param("f") Filter filter,
+    Map<String, Object> viewerDetail(@Param("viewerId") long viewerId, @Param("id") String applicationId,
             @Param("districts") List<Map<String, String>> districts, @Param("libraryId") String libraryId);
 
-    Map<String, Object> viewerDetail(@Param("id") String applicationId,
-            @Param("districts") List<Map<String, String>> districts, @Param("libraryId") String libraryId);
-
-    String viewerPhone(@Param("id") String applicationId,
+    String viewerPhone(@Param("viewerId") long viewerId, @Param("id") String applicationId,
             @Param("districts") List<Map<String, String>> districts, @Param("libraryId") String libraryId);
 }

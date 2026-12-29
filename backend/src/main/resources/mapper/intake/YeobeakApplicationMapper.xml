@@ -128,16 +128,26 @@
         <include refid="scope"/>
     </select>
 
-    <!-- 전용 열람은 동의가 확인된 접수 건만 허용한다. 재상신한 원본은 현재 회차가 있어야 한다. -->
+    <!-- 신청서 열람은 원문 추천인 대신 현재 회차의 배정 인도자로 제한한다. 미배정·취소 건은 제외한다. -->
     <sql id="viewerScope">
-        <bind name="unassigned" value="true"/>
+        <bind name="unassigned" value="false"/>
         <include refid="scope"/>
+        AND #{viewerId} &gt; 0
+        AND CASE
+            WHEN WF.CONFIG_CODE IS NOT NULL THEN RS.EMPL_ID
+            WHEN JSON_VALUE(M.CONFIG_VALUE,'$.destination')='DAILY' THEN
+                (SELECT P.EMPL_ID FROM PERSON_MSTR P WHERE P.PERSON_ID=A.PERSON_ID)
+            WHEN JSON_VALUE(M.CONFIG_VALUE,'$.destination')='CALLING' THEN
+                (SELECT CS.EMPL_ID FROM CALLING_SHEET CS WHERE CS.APPLICATION_ID=A.APPLICATION_ID
+                   AND CS.PERSON_ID IS NULL AND CS.SYS_RUSR_ID='YEOBEAK')
+            ELSE S.EMPL_ID
+        END = #{viewerId}
         AND A.CONSENT_IND='Y' AND (A.CONSENT_ID IS NULL OR C.CONSENT_IND='Y')
         AND ((M.CONFIG_CODE IS NULL AND A.PERSON_ID IS NOT NULL) OR JSON_VALUE(M.CONFIG_VALUE,'$.state')='APPLIED')
         AND COALESCE(JSON_VALUE(HLD.CONFIG_VALUE,'$.state'),'') != 'DELETED'
         AND ((WF.CONFIG_CODE IS NOT NULL AND RS.SHEET_ID IS NOT NULL)
           OR (WF.CONFIG_CODE IS NULL AND (R.CONFIG_CODE IS NULL OR S.SHEET_ID IS NOT NULL)
-            AND COALESCE(JSON_VALUE(Q.CONFIG_VALUE,'$.status'),'') != 'CANCELLED'))
+            AND COALESCE(JSON_VALUE(Q.CONFIG_VALUE,'$.status'),'') NOT IN ('PENDING','CANCELLED')))
     </sql>
 
     <sql id="viewerFilters">
@@ -157,24 +167,14 @@
         <include refid="viewerFilters"/>
     </select>
 
-    <sql id="viewerRows">
+    <select id="viewerPage" resultType="map">
         SELECT <include refid="receiptColumns"/>, <include refid="referralColumns"/>
         <include refid="fromApplications"/>
         <include refid="payloadTables"/>
         <include refid="districtNames"/>
         <include refid="viewerFilters"/>
-    </sql>
-
-    <select id="viewerPage" resultType="map">
-        <include refid="viewerRows"/>
         ORDER BY A.APPLIED_DTTM DESC, A.APPLICATION_ID DESC
         LIMIT #{f.size} OFFSET #{f.offset}
-    </select>
-
-    <select id="viewerReferralCandidates" resultType="map" fetchSize="200" resultSetType="FORWARD_ONLY" useCache="false">
-        <include refid="viewerRows"/>
-        AND (NULLIF(S.REFERRAL_CODE,'') IS NULL OR LOWER(S.REFERRAL_CODE) LIKE #{referralLike} ESCAPE '!')
-        ORDER BY A.APPLIED_DTTM DESC, A.APPLICATION_ID DESC
     </select>
 
     <select id="viewerDetail" resultType="map">

@@ -27,8 +27,11 @@ public class ApplicationViewerController {
         this.applications = applications;
     }
 
-    record Login(String password) {
+    record Login(String username, String password) {
         @Override public String toString() { return "Login[redacted]"; }
+    }
+    record PasswordChange(String currentPassword, String newPassword) {
+        @Override public String toString() { return "PasswordChange[redacted]"; }
     }
     record Selection(String applicationId) {}
 
@@ -39,7 +42,12 @@ public class ApplicationViewerController {
 
     @PostMapping(value = "/login", consumes = MediaType.APPLICATION_JSON_VALUE)
     ApplicationViewerAccess.SessionStatus login(HttpServletRequest request, @RequestBody Login login) {
-        return access.login(request, login.password());
+        return access.login(request, login.username(), login.password());
+    }
+
+    @PostMapping(value = "/password", consumes = MediaType.APPLICATION_JSON_VALUE)
+    ApplicationViewerAccess.SessionStatus password(HttpServletRequest request, @RequestBody PasswordChange change) {
+        return access.changePassword(request, change.currentPassword(), change.newPassword());
     }
 
     @PostMapping("/logout")
@@ -50,19 +58,16 @@ public class ApplicationViewerController {
 
     @PostMapping(value = "/page", consumes = MediaType.APPLICATION_JSON_VALUE)
     YeobeakApplicationService.ViewerPage page(HttpServletRequest request, @RequestBody Map<String,String> filters) {
-        access.requireRead(request, ApplicationViewerAccess.Read.LIST);
-        return applications.viewerPage(filters);
+        return applications.viewerPage(access.requireRead(request, ApplicationViewerAccess.Read.LIST), filters);
     }
 
     @PostMapping(value = "/detail", consumes = MediaType.APPLICATION_JSON_VALUE)
     YeobeakApplicationService.ViewerDetail detail(HttpServletRequest request, @RequestBody Selection selection) {
-        access.requireRead(request, ApplicationViewerAccess.Read.DETAIL);
-        return applications.viewerDetail(selection.applicationId());
+        return applications.viewerDetail(access.requireRead(request, ApplicationViewerAccess.Read.DETAIL), selection.applicationId());
     }
 
     @PostMapping(value = "/copy", consumes = MediaType.APPLICATION_JSON_VALUE)
     YeobeakApplicationService.ViewerPhone copy(HttpServletRequest request, @RequestBody Selection selection) {
-        access.requireRead(request, ApplicationViewerAccess.Read.COPY);
-        return applications.viewerPhone(selection.applicationId());
+        return applications.viewerPhone(access.requireRead(request, ApplicationViewerAccess.Read.COPY), selection.applicationId());
     }
 }

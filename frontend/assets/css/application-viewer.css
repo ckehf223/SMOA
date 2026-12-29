@@ -100,14 +100,21 @@ button:disabled { opacity: .45; cursor: default; }
 .auth { width: min(410px, 100% - 32px); margin: clamp(36px, 18vh, 192px) auto; }
 .auth .paper { padding: clamp(22px, 6vw, 34px); box-shadow: 0 12px 36px #23344909; }
 .intro, #gate-message { color: var(--muted); margin-top: 10px; font-size: 14px; }
-#gate-message, #login { margin-top: 24px; }
+#gate-message, #login, #password-form { margin-top: 22px; }
+#login > label:not(:first-child), #password-form > label { margin-top: 14px; }
+.auth .help { font-size: 13px; margin-top: 14px; color: var(--muted); }
+#cancel-change { width: 100%; margin: 4px 0 0; }
 .auth input { height: 48px; }
 .auth .primary, #retry { width: 100%; margin-top: 20px; min-height: 46px; font-size: 16px; }
-#login-error { margin-top: 10px; font-size: 14px; }
+#login-error, #change-error { margin-top: 10px; font-size: 14px; }
 
 #viewer { padding-top: 26px; padding-bottom: 48px; }
 #title { outline: none; }
+.viewer-heading, .viewer-heading > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; }
+#viewer-name { font-size: 14px; color: var(--muted); }
+#change-password { font-size: 13px; color: var(--primary); }
 #filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: 20px; gap: 12px 8px; align-items: end; }
+#filters > label { grid-column: 1/-1; }
 .smoa-date-control { display: grid; margin-top: 6px; border-color: var(--edge); }
 .smoa-date-text { height: 42px; }
 .smoa-calendar-heading :is(input, select) {
@@ -118,9 +125,14 @@ button:disabled { opacity: .45; cursor: default; }
 .smoa-calendar-footer .btn:first-child { color: var(--primary); font-weight: 700; }
 .actions { display: flex; gap: 8px; grid-column: 1/-1; }
 .actions .primary { flex: 1; }
-@media (min-width: 940px) {
-  #filters { grid-template-columns: minmax(190px, 1.2fr) minmax(145px, 1fr) repeat(2, minmax(156px, .9fr)) auto; gap: 12px; }
-  .actions { grid-column: auto; }
+@media (min-width: 760px) {
+  #filters { grid-template-columns: minmax(175px, 1fr) repeat(2, minmax(150px, 20%)) auto; gap: 10px; }
+  #filters > label, .actions { grid-column: auto; }
+}
+@media (max-width: 480px) {
+  .viewer-heading > div { width: 100%; }
+  #filters { margin-top: 8px; }
+  .auth { margin-top: 26px; }
 }
 .list-heading, dialog header { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .list-heading { margin: 16px 0 4px; }
