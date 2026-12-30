@@ -63,9 +63,14 @@ test('custom rounds and every connection are included once, with a placeholder f
   assert.ok(text.endsWith('✔️5차콜링 7건 중 1건 연결\n\n가상콜러/가상인도/가상대상\n예시/미입력/대상 둘\n\n🔺 총 8건 중 2건 연결 (25%)'));
 });
 
-test('a day with no records keeps the six regular lines and no empty name section', () => {
-  const text = callingReportText({ ...summary([], []), connected: [] }, reportQuery(query, '2027-01-03', false));
-  assert.ok(text.includes('날짜: 01.03(일)'));
-  assert.equal(text.match(/✔️/g).length, 6);
-  assert.ok(text.endsWith('✔️당일콜링 0건 중 0건 연결\n\n🔺 총 0건 중 0건 연결 (0%)'));
+test('daily and weekly reports omit empty rounds but keep attempts with no connections', () => {
+  for (const weekly of [false, true]) {
+    const params = reportQuery(query, '2027-01-03', weekly);
+    const text = callingReportText({ ...summary([0, 3], []), connected: [] }, params);
+    assert.deepEqual(text.split('\n').slice(3), ['✔️1차콜링 3건 중 0건 연결', '', '🔺 총 3건 중 0건 연결 (0%)']);
+    const empty = callingReportText({ ...summary([], []), connected: [] }, params);
+    assert.deepEqual(empty.split('\n').slice(1), [
+      weekly ? '날짜: 01.02 ~ 01.08 (토-금)' : '날짜: 01.03(일)', '', '🔺 총 0건 중 0건 연결 (0%)',
+    ]);
+  }
 });

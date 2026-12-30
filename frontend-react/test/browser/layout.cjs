@@ -33,8 +33,16 @@ async function check(browser, width, height) {
       if (failReport) return route.fulfill({ status: 503, json: { message: '가상 보고 조회 실패' } });
       body.summary.report = '조회 기간 보고';
     }
-    if (p.endsWith('/callingManage/summary')) {
-      body.connected = Array.from({ length: 24 }, (_, i) => ({ caller: '가상콜러', introducer: '가상인도자', personName: '가상대상' + i }));
+    // 주간은 목록과 함께 받은 집계를 재사용하고 일일은 기준일로 다시 조회한다.
+    if (p.endsWith('/callingManage/page') || p.endsWith('/callingManage/summary')) {
+      const summary = p.endsWith('/page') ? body.summary : body;
+      summary.byRound = [
+        { roundLabel: '신규', count: 0, successes: 0, rate: null },
+        { roundLabel: '1차', count: 3, successes: 0, rate: 0 },
+        { roundLabel: '2차', count: 24, successes: 24, rate: 100 },
+      ];
+      summary.totals = { count: 27, successes: 24, rate: 100 * 24 / 27 };
+      summary.connected = Array.from({ length: 24 }, (_, i) => ({ caller: '가상콜러', introducer: '가상인도자', personName: '가상대상' + i }));
     }
     if (p.endsWith('/callingDistribute/result-message')) return route.fulfill({ json: [
       { roundCode: '1', introducer: '가상인도자', target: '가상대상', result: '부재', time: '12:00' },
@@ -76,6 +84,11 @@ async function check(browser, width, height) {
       await popup.getByText('보고 내용을 복사했습니다.').waitFor();
       const text = await preview.inputValue();
       assert.match(text, expected);
+      if (mode !== '조회 기간') {
+        assert.deepEqual(text.split('\n').filter(line => line.startsWith('✔️')), [
+          '✔️1차콜링 3건 중 0건 연결', '✔️2차콜링 24건 중 24건 연결',
+        ]);
+      }
       assert.equal(await page.evaluate(() => window.copied), text);
       assert.equal(await preview.evaluate(el => el.scrollTop), 0);
       await preview.evaluate(el => { el.scrollTop = el.scrollHeight; });

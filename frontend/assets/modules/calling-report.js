@@ -26,20 +26,22 @@ export function callingReportText({ byRound, connected, totals }, query) {
   const weekly = from !== to;
   const day = '일월화수목금토'[new Date(from + 'T00:00:00Z').getUTCDay()];
   const lines = weekly
-    ? ['<콜링 결과 누적 보고>', `날짜: ${monthDay(from)} ~ ${monthDay(to)} (토-금)`, '']
-    : ['< 콜링 결과 보고 >', `날짜: ${monthDay(from)}(${day})`, ''];
+    ? ['<콜링 결과 누적 보고>', `날짜: ${monthDay(from)} ~ ${monthDay(to)} (토-금)`]
+    : ['< 콜링 결과 보고 >', `날짜: ${monthDay(from)}(${day})`];
   const rounds = new Map(standardRounds.map(label => [label, { count: 0, successes: 0 }]));
   for (const row of byRound) {
-    if (!row.count) continue;
     const label = row.roundLabel.replace(/콜링$/, '');
     if (!rounds.has(label)) rounds.set(label, { count: 0, successes: 0 });
     const group = rounds.get(label);
     group.count += row.count;
     group.successes += row.successes;
   }
+  const roundLines = [];
   for (const [label, group] of rounds) {
-    lines.push(`✔️${label}콜링 ${count(group.count)}건 중 ${count(group.successes)}건 연결`);
+    if (group.count === 0 && group.successes === 0) continue;
+    roundLines.push(`✔️${label}콜링 ${count(group.count)}건 중 ${count(group.successes)}건 연결`);
   }
+  if (roundLines.length) lines.push('', ...roundLines);
   if (!weekly && connected.length) {
     lines.push('');
     for (const row of connected) lines.push([row.caller, row.introducer, row.personName].map(name).join('/'));

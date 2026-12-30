@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { duplicateValues } from '@legacy/calling-row-menu.js';
 import { newSheetPayload } from '../../src/pages/calling/sheet/newSheet';
+import { callingReportText, reportRange } from '../../src/pages/calling/report';
 import { isAllowedRequest } from '../../src/api/readonly';
 
 const source = {
@@ -10,6 +11,33 @@ const source = {
   regionCode:'R1', districtCode:'D1', consultTopic:'진로', sexCode:'여', preferredPlace:'가상역',
   manpikConfirmedAt:'2026-12-22', manpikInfo:'', notes:'가상메모', foundDate:'2026-12-21',
 };
+
+describe.each([false, true])('콜링 결과 보고 (주간 여부 %s)', weekly => {
+  const range = reportRange('2026-12-23', weekly);
+
+  it('빈 차수만 생략하고 연결이 없는 시도와 추가 차수는 표시한다', () => {
+    const text = callingReportText({
+      byRound: [
+        { roundLabel: '5차', count: 1, successes: 1 },
+        { roundLabel: '1차', count: 0, successes: 0 },
+        { roundLabel: '2차', count: 3, successes: 0 },
+        { roundLabel: '6차', count: 0, successes: 0 },
+      ],
+      connected: [{ caller: '가상콜러', introducer: '가상인도', personName: '가상대상' }],
+      totals: { count: 4, successes: 1 },
+    }, range);
+    expect(text.split('\n').filter(line => line.startsWith('✔️'))).toEqual([
+      '✔️2차콜링 3건 중 0건 연결', '✔️5차콜링 1건 중 1건 연결',
+    ]);
+    expect(text.includes('가상콜러/가상인도/가상대상')).toBe(!weekly);
+    expect(text).toContain('🔺 총 4건 중 1건 연결 (25%)');
+  });
+
+  it('기록이 없으면 제목과 날짜 아래에 총계만 표시한다', () => {
+    const text = callingReportText({ byRound: [], connected: [], totals: { count: 0, successes: 0 } }, range);
+    expect(text.split('\n')).toEqual([expect.any(String), expect.stringMatching(/^날짜:/), '', '🔺 총 0건 중 0건 연결 (0%)']);
+  });
+});
 
 describe('콜링시트 복제와 등록', () => {
   it('복제할 때 허용된 속성만 채우고 마스킹된 전화번호와 기존 연결을 제외한다', () => {
