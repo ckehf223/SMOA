@@ -82,7 +82,7 @@ public class DashboardWorkbench {
         if (!grant.canAll("dashboard", ProgramAction.ACCESS, ProgramAction.READ)) throw ApiException.forbidden("OUT_OF_SCOPE", "대시보드 조회 권한이 없습니다.");
         if (!Set.of("week", "month", "custom").contains(unit)) throw ApiException.badRequest("INVALID_PERIOD", "집계 단위를 확인해 주세요.");
         var query = AnalyticsService.period(from, to, region, district);
-        var scope = enforcer.effectiveScope(grant);
+        var scope = enforcer.effectiveScope(grant,LocalDate.parse(query.to()));
         if (region != null && !scope.covers(new DistrictKey(region, district))) throw ApiException.forbidden("OUT_OF_SCOPE", "조회할 수 없는 구역입니다.");
         LocalDate today = LocalDate.now(ZoneId.of("Asia/Seoul"));
         var history = periods(LocalDate.parse(query.from()), LocalDate.parse(query.to()), unit);
@@ -91,7 +91,7 @@ public class DashboardWorkbench {
         var filter = new Filter(current.from(), current.to(), region, district, false);
         var districts = scope.districts().stream().sorted().toList();
         boolean unassigned = scope.type() == ScopeType.ALL && region == null;
-        var names = summary.districtNames(scope);
+        var names = summary.districtNames(scope,LocalDate.parse(query.to()));
         var classLabels = reference.displayCodes("PS02");
         var stageLabels = reference.displayCodes("JD01");
         var kinds = reference.displayCodes("AT02");

@@ -11,7 +11,7 @@ import { DateInput } from '../../components/ui/DateInput';
 import { Icon } from '../../components/ui/Icon';
 import { ProgramLink, useProgramHref } from '../../components/ui/ProgramLink';
 import { useSuspenseQueries } from '@tanstack/react-query';
-import { bootQuery, calendarQuery, useReport } from '../../hooks/useData';
+import { bootQuery, calendarQuery, useBoot, useReport } from '../../hooks/useData';
 import { useFilters } from '../../hooks/useFilters';
 import { asDate, asIso, normalizeDay, shiftDay, todayInSeoul } from '../../lib/dates';
 import { reportNumber as number } from '../../lib/format';
@@ -59,14 +59,14 @@ const Panel = ({ title, description, className = '', action, children }: { title
 
 export default function Dashboard() {
   // 두 목록 사이에 의존성이 없으므로 첫 요청에서 함께 가져온다.
-  const [{ data: { weekStart } }, { data: options }] = useSuspenseQueries({
+  const [{ data: { weekStart } }, { data: initialOptions }] = useSuspenseQueries({
     queries: [calendarQuery, bootQuery<District[]>(base + '/options')],
   });
   const params = useTabSearch();
-  const today = todayInSeoul(), known = new Map(options.map(row => [districtValue(row), row.name ?? '']));
+  const today = todayInSeoul(), initial = new Map(initialOptions.map(row => [districtValue(row), row.name ?? '']));
   const [routed] = useState(() => {
     const from = normalizeDay(params.get('from') || ''), to = normalizeDay(params.get('to') || ''), district = `${params.get('regionCode')}|${params.get('districtCode')}`;
-    return from && to && from <= to ? { mode: 'custom', from, to, district: known.has(district) ? district : '' } : null;
+    return from && to && from <= to ? { mode: 'custom', from, to, district: initial.has(district) ? district : '' } : null;
   });
   const [from, to] = periodOf(today, 'week', weekStart);
   const filters = useFilters('dashboard', 'period', { mode: 'week', from, to, district: '' }, routed);
@@ -74,6 +74,8 @@ export default function Dashboard() {
   const [tab, setTab] = useViewState<string>('dashboard', 'tab', 'performance');
   const [invalid, setInvalid] = useState('');
 
+  const options = useBoot<District[]>(base + '/options' + queryString({ asOf: applied.to }));
+  const known = new Map(options.map(row => [districtValue(row), row.name ?? '']));
   const [regionCode = '', districtCode = ''] = known.has(applied.district) ? applied.district.split('|') : [];
   const range = { from: applied.from, to: applied.to, regionCode, districtCode };
   const summary = useReport<Summary>(base + '/data/summary' + queryString(range));

@@ -21,8 +21,9 @@ const tabs = ['주관자', '회차·장소 점수', '시간대·일자', '미연
 const Panel = ({ title, children }: { title: string; children: ReactNode }) => <section className="panel"><h3>{title}</h3>{children}</section>;
 
 export default function FindingStats() {
-  const districts = useBoot<District[]>(base + '/options'), calendar = useCalendar();
+  const calendar = useCalendar();
   const filters = useFilters('findingStats', 'finding.filters', { ...currentWeek(calendar.weekStart), district: '', job: '' }), { draft, applied } = filters;
+  const districts = useBoot<District[]>(base + '/options' + queryString({ asOf: applied.to }));
   const [display, setDisplay] = useViewState('findingStats', 'finding.display', { active: 0, empty: false });
   const params = queryString({ from: applied.from, to: applied.to, job: applied.job, ...splitDistrict(applied.district) });
   const query = useReport<Row>(base + '/data/summary' + params), { data } = query;

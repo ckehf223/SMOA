@@ -58,8 +58,10 @@ public class ClassReportScope {
         this.mapper = mapper; this.reference = reference; this.enforcer = enforcer;
     }
 
-    public Access resolve(AccessGrant grant, String program) {
-        DataScope original = enforcer.effectiveScope(grant);
+    public Access resolve(AccessGrant grant, String program) { return resolve(grant,program,null); }
+
+    public Access resolve(AccessGrant grant, String program, LocalDate asOf) {
+        DataScope original = enforcer.effectiveScope(grant,asOf);
         if (!"classData".equals(program) || original.type() == ScopeType.ALL) return new Access(original, null);
         if (original.isEmptyAssignment()) return new Access(original, List.of());
         var codes = reference.displayCodes("PS02");

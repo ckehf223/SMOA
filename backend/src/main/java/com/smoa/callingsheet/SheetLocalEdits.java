@@ -47,6 +47,7 @@ public final class SheetLocalEdits {
     public static String phoneEnvelope(String source) { return marker(source).path("phone").path("enc").asText(null); }
 
     public static DistrictKey securityDistrict(SheetRow row) {
+        if (row.storedScope() != null) return row.storedScope().district();
         var original = marker(row.sourceEnc()).path("originalDistrict");
         if (!original.isObject()) return row.districtKey();
         String region = original.path("regionCode").asText(null), district = original.path("districtCode").asText(null);

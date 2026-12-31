@@ -33,6 +33,7 @@ class MyBatisDailyReportTextMilestones implements DailyReportTextMilestones {
         parameters.put("from",DailyEvangelismRules.databaseDate(from));
         parameters.put("through",DailyEvangelismRules.databaseDate(through));
         parameters.put("day",DailyEvangelismRules.databaseDate(day));
+        parameters.put("asOf",DailyEvangelismRules.databaseDate(day));
         parameters.put("libraryId",library.id());
         var events=reports.selectEvents(parameters).stream().map(row->new Event(key(row),
                 DailyEvangelismRules.storedDate(row.get("baseDate")), Objects.toString(row.get("metric")),

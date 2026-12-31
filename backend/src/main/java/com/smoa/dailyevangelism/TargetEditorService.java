@@ -34,8 +34,8 @@ public class TargetEditorService {
                 !grant.canAll(program, ProgramAction.ACCESS, ProgramAction.READ, ProgramAction.WRITE))
             throw ApiException.forbidden("TARGET_EDIT_DENIED", "대상자 편집 권한이 필요합니다.");
     }
-    private DistrictKey district(AccessGrant grant, String region, String district) {
-        var row = DailyEvangelismService.district(daily.districts(grant), region, district);
+    private DistrictKey district(AccessGrant grant, String region, String district, LocalDate day) {
+        var row = DailyEvangelismService.district(daily.districts(grant,day), region, district);
         return new DistrictKey(row.regionCode(),row.districtCode());
     }
     @Transactional(readOnly = true)
@@ -43,9 +43,9 @@ public class TargetEditorService {
         require(grant,program);
         var day = DailyEvangelismRules.date(date,false);
         var stages = DailyEvangelismRules.PROGRAM.equals(program) ? daily.reportStages() : records.codes("JD01");
-        return Map.of("districts",daily.districts(grant),"stages",stages,"type1",records.codes("AT03"),
+        return Map.of("districts",daily.districts(grant,day),"stages",stages,"type1",records.codes("AT03"),
                 "type2",records.codes("AT02"),"genders",records.codes("PS04"),"members",
-                DailyEvangelismRules.blank(district) ? List.of() : records.roster(district(grant,region,district),day).stream()
+                DailyEvangelismRules.blank(district) ? List.of() : records.roster(district(grant,region,district,day),day).stream()
                     .map(row -> Map.of("id", Long.toString(row.id()), "name",row.name(),"className",Objects.toString(row.className(),""))).toList());
     }
 
@@ -106,8 +106,8 @@ public class TargetEditorService {
         }
         return values;
     }
-    private Map<String,Object> form(DistrictKey district, long id) {
-        var row = records.targetForm(district,id);
+    private Map<String,Object> form(DistrictKey district, long id, LocalDate day) {
+        var row = day==null ? records.targetForm(district,id) : records.targetFormOn(district,id,day);
         if (row == null) throw ApiException.notFound("구역에서 대상자를 찾을 수 없습니다.");
         return new HashMap<>(row);
     }
@@ -115,14 +115,18 @@ public class TargetEditorService {
     @Transactional(readOnly=true)
     public Map<String,Object> read(AccessGrant grant, String program, String region, String districtCode, long id) {
         require(grant,program);
-        return readFields(district(grant,region,districtCode),id,"people".equals(program));
+        return readFields(district(grant,region,districtCode,null),id,"people".equals(program),null);
+    }
+    Map<String,Object> readOn(AccessGrant grant,DistrictKey key,long id,LocalDate day) {
+        require(grant,DailyEvangelismRules.PROGRAM);
+        return readFields(district(grant,key.regionCode(),key.districtCode(),day),id,false,day);
     }
     /** Internal comparison only: the caller has already checked report read access and district scope. */
-    Map<String,Object> readForDailyComparison(DistrictKey district,long id) {
-        return readFields(district,id,false);
+    Map<String,Object> readForDailyComparison(DistrictKey district,long id,LocalDate day) {
+        return readFields(district,id,false,day);
     }
-    private Map<String,Object> readFields(DistrictKey district,long id,boolean maskPhone) {
-        var found = records.readTargetForm(district,id);
+    private Map<String,Object> readFields(DistrictKey district,long id,boolean maskPhone,LocalDate day) {
+        var found = day==null ? records.readTargetForm(district,id) : records.readTargetFormOn(district,id,day);
         if(found==null) throw ApiException.notFound("구역에서 대상자를 찾을 수 없습니다.");
         var row = new HashMap<>(found);
         row.put("phone",TargetContacts.open(vault,id,found));
@@ -148,11 +152,12 @@ public class TargetEditorService {
     public String save(AccessGrant grant, String program, Long id, Map<String,String> input) {
         require(grant,program);
         var day = DailyEvangelismRules.date(input.get("date"),false);
-        var key = district(grant,input.get("regionCode"),input.get("districtCode"));
+        var reportDay = DailyEvangelismRules.PROGRAM.equals(program) ? day : null;
+        var key = district(grant,input.get("regionCode"),input.get("districtCode"),reportDay);
         boolean peopleEdit = "people".equals(program) && id!=null;
         if (peopleEdit) daily.requireNotFinalized(grant,key,day);
         else daily.requireEditable(grant,key,day);
-        var before = id == null ? Map.<String,Object>of() : form(key,id);
+        var before = id == null ? Map.<String,Object>of() : form(key,id,reportDay);
         if (id != null && !Objects.equals(before.get("revision"),input.get("revision"))) throw DailyEvangelismService.stale();
         var name = DailyEvangelismRules.field(input.get("name"),100,"대상자 이름",true);
         LocalDate found = DailyEvangelismRules.blank(input.get("findDate")) ? null : DailyEvangelismRules.date(input.get("findDate"),false);
@@ -258,10 +263,11 @@ public class TargetEditorService {
         if (id == null) {
             String stage = DailyEvangelismRules.stage(input.get("stageCode"),records.codes("JD01"));
             id = records.createTarget(new NewPerson(key,day,employee,name,stage,found,type1,type2),stamp).id();
-            before = form(key,id);
+            before = form(key,id,reportDay);
         }
         var row = new HashMap<String,Object>();
         row.put("personId",id); row.put("revision",before.get("revision")); row.put("name",name);
+        row.put("writeIntroducer",employee != null);
         row.put("employeeId",employee == null ? before.get("employeeId") : Long.valueOf(employee.id()));
         row.put("employeeName",employeeName); row.put("className",className);
         row.put("regionCode",key.regionCode()); row.put("districtCode",key.districtCode());
@@ -290,7 +296,7 @@ public class TargetEditorService {
         row.put("fromStage",before.get("stageCode"));
         if ((dateChanged || reasonChanged) && nextDrop == null) records.saveDropout(row);
         if (changeStage) {
-            String revision = form(key,id).get("revision").toString();
+            String revision = form(key,id,reportDay).get("revision").toString();
             var change = new DailyEvangelismData.UpdateTargetRequest(stageDay.toString(),key.regionCode(),
                     key.districtCode(),requestedStage,null,revision);
             if (peopleOnlyStage) daily.changeTarget(grant,key,stageDay,id,change,true);

@@ -134,6 +134,25 @@ class MapperSqlContractTest {
     }
 
     @Test
+    void 인도자_이동시_일보는_조회일_대상자는_오늘_기준이고_일반_수정은_기존_소속을_보존한다() {
+        String prefix = DailyEvangelismMapper.class.getName() + ".";
+        var shape = map("introScope",true,"introClass",true);
+        var p = map("shape",shape,"regionCode","R","districtCode","D9","personId",1,"lockTarget",false);
+        assertThat(sql(prefix+"targetForm",p)).contains("DATE_FORMAT(UTC_TIMESTAMP() + INTERVAL 9 HOUR",
+                "THEN d.ORG_CODE ELSE s.ORG_CODE", "THEN COALESCE(br.CODE_NAME_HAN, e.BAN_CODE)");
+        p.put("from","20270104");
+        for (var query : List.of("targets","targetForm","scopedJournal")) {
+            assertThat(sql(prefix+query,p)).contains("r.ORG_MSTR_CODE = ? AND r.ORG_CODE = ?",
+                    "e.EFF_DATE_FROM <= ? AND e.EFF_DATE_TO >= ?", "HLD1_", "PDEL1_")
+                    .doesNotContain("UTC_TIMESTAMP()");
+        }
+        p.put("fields",Map.of());
+        assertThat(sql(prefix+"saveTargetForm",p)).doesNotContain("INTRO_ORG_CODE =", "INTRO_CLASS_NAME =", "EMPL_ID =");
+        p.put("writeIntroducer",true);
+        assertThat(sql(prefix+"saveTargetForm",p)).contains("INTRO_ORG_CODE =", "INTRO_CLASS_NAME =", "EMPL_ID =");
+    }
+
+    @Test
     void 편집_조회는_구역과_원본_접수_조건을_검사하고_보낸_단계일만_수정한다() {
         String prefix = DailyEvangelismMapper.class.getName() + ".";
         var shape = map("intakeEnvelope",true,"maskedContact",true,"intakeContact",true);

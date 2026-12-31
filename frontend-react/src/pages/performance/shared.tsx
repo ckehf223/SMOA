@@ -19,11 +19,14 @@ export const percent = (value: number | null) => value === null ? '—' : `${val
 
 export function usePerformance() {
   const { programId } = useProgram();
-  const districts = useBoot<District[]>(base(programId) + '/options'), options = useBoot<FilterOptions>(base(programId) + '/data/filter-options');
+  const initialDistricts = useBoot<District[]>(base(programId) + '/options'), initial = useBoot<FilterOptions>(base(programId) + '/data/filter-options');
   const params = useTabSearch();
-  const [routed] = useState(() => scopeFromUrl(params, districts, options));
-  const defaults = { ...emptyScope, ...currentWeek(options.weekStart) };
+  const [routed] = useState(() => scopeFromUrl(params, initialDistricts, initial));
+  const defaults = { ...emptyScope, ...currentWeek(initial.weekStart) };
   const filters = useFilters<Scope>(programId, 'performance.filters', defaults, routed);
+  const end = filters.applied.to;
+  const options = useBoot<FilterOptions>(base(programId) + '/data/filter-options' + (end ? '?asOf=' + encodeURIComponent(end) : ''));
+  const districts = end && options.districts?.every(d => d.name) ? options.districts : initialDistricts;
   return { districts, options, filters, view: params.get('view') };
 }
 export type Performance = ReturnType<typeof usePerformance>;

@@ -36,7 +36,7 @@ public class PerformanceController {
     @GetMapping("/options")
     public List<AnalyticsService.DistrictOption> options(@PathVariable String program) {
         var access = classScopes.resolve(CurrentAccount.require(), program);
-        return analytics.districtNames(access.scope()).entrySet().stream()
+        return analytics.districtNames(access.scope(), null).entrySet().stream()
                 .map(e -> new AnalyticsService.DistrictOption(e.getKey().regionCode(), e.getKey().districtCode(), e.getValue())).toList();
     }
 

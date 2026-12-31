@@ -83,8 +83,8 @@ public class StageStrengthService {
             case "class" -> true;
             default -> throw invalid();
         };
-        DataScope scope = enforcer.effectiveScope(grant);
-        Map<DistrictKey, String> districts = analytics.districtNames(scope);
+        DataScope scope = enforcer.effectiveScope(grant,java.time.LocalDate.parse(query.to()));
+        Map<DistrictKey, String> districts = analytics.districtNames(scope,java.time.LocalDate.parse(query.to()));
         Map<String, String> classes = byClass ? analytics.classNames() : Map.of();
         var buckets = new LinkedHashMap<Group, Bucket>();
         var total = new Bucket();
@@ -143,7 +143,7 @@ public class StageStrengthService {
         int size = requestedSize == null ? DETAIL_SIZE : requestedSize;
         if (page < 1 || page > 100_000 || size < 1 || size > 100 || className != null && className.length() > 60
                 || withoutDistrict && region != null) throw invalid();
-        DataScope scope = enforcer.effectiveScope(grant);
+        DataScope scope = enforcer.effectiveScope(grant,java.time.LocalDate.parse(query.to()));
         boolean unassigned = scope.type() == ScopeType.ALL && region == null;
         if (!hasScope(scope, query) || withoutDistrict && !unassigned) return new Basis(metric, 0, page, size, List.of());
         var detail = new DetailFilter(stage, className == null ? null : classKey(className), withoutDistrict, size, (page - 1) * size);
@@ -152,7 +152,7 @@ public class StageStrengthService {
         var schema = performance.dashboardSchema();
         long total = mapper.countBasis(schema, filter, allowed, unassigned, detail);
         if (total <= detail.offset()) return new Basis(metric, total, page, size, List.of());
-        Map<DistrictKey, String> districts = analytics.districtNames(scope);
+        Map<DistrictKey, String> districts = analytics.districtNames(scope,java.time.LocalDate.parse(query.to()));
         Map<String, String> classes = analytics.classNames();
         var rows = mapper.selectBasis(schema, filter, allowed, unassigned, detail).stream()
                 .map(value -> new BasisRow(dateLabel(text(value, "eventDate")), PhoneMasker.maskForDisplay(text(value, "personName")),

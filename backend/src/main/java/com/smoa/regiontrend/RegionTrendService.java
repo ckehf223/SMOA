@@ -94,13 +94,13 @@ public class RegionTrendService {
             throw ApiException.badRequest("INVALID_DISTRICT", "구역을 선택할 때 지역도 지정해 주세요.");
         }
 
-        var visible = scope.effectiveScope(grant);
+        var visible = scope.effectiveScope(grant,anchor);
         Map<String, String> regionNames = new HashMap<>();
         var regions = reference.regions();
         for (Region option : regions) {
             regionNames.put(option.regionCode(), option.name());
         }
-        var available = reference.districts().stream().filter(option -> option.active())
+        var available = scope.districtsOn(anchor).stream().filter(option -> option.active())
                 .map(option -> new DistrictOption(option.key().regionCode(), option.key().districtCode(), option.name(),
                         regionNames.getOrDefault(option.key().regionCode(), option.key().regionCode())))
                 .toList();
@@ -168,7 +168,12 @@ public class RegionTrendService {
         if (mapper.hasStockSnapshots()) {
             for (var row : mapper.selectStockSnapshots(parameters)) {
                 Integer stage = SNAPSHOT_STAGES.get(row.get("metric"));
-                if (stage != null) snapshots.put(new FactKey(number(row, "periodIndex").intValue(), district(row), stage),
+                var index = number(row, "periodIndex").intValue();
+                var district = district(row);
+                // A pre-reorganization district total cannot be split by employee. Recompute from milestones.
+                if (windows.stream().anyMatch(slot -> slot.index() == index
+                        && reference.changedBetween(district.regionCode(), slot.to(), anchor))) continue;
+                if (stage != null) snapshots.put(new FactKey(index, district, stage),
                         number(row, "amount").longValue());
             }
         }

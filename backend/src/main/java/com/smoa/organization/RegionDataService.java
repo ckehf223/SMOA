@@ -105,7 +105,7 @@ public class RegionDataService {
         String selectedClassification = "all".equals(request.classification2()) ? null : BusinessService.optional(request.classification2(), 60);
         LocalDate previousFrom = compare ? from.minusDays(period) : null;
         LocalDate previousTo = compare ? from.minusDays(1) : null;
-        var scope = enforcer.effectiveScope(grant);
+        var scope = enforcer.effectiveScope(grant,to);
         String regionCode = BusinessService.optional(request.regionCode(), 60);
         String districtCode = BusinessService.optional(request.districtCode(), 60);
         if ((regionCode != null || districtCode != null) && !DistrictKey.valid(regionCode, districtCode)) {
@@ -123,7 +123,7 @@ public class RegionDataService {
         Map<String, String> jobs = shared.displayCodes("PS03");
         Map<String, String> kinds = shared.displayCodes("AT02");
         selectedClassification = kinds.getOrDefault(selectedClassification == null ? "" : selectedClassification, selectedClassification);
-        var districts = shared.districts(grant);
+        var districts = shared.districts(grant,to);
         Predicate<DistrictKey> isSelected = district -> scope.covers(district)
                 && (selectedDistrict == null || selectedDistrict.equals(district));
 
@@ -136,7 +136,7 @@ public class RegionDataService {
         }
         var total = new Tally("조회 합계");
         var rosterByName = new HashMap<Credited, List<String>>();
-        for (var member : database.districtMembers(scope, filter, LocalDate.now(BusinessService.SEOUL))) {
+        for (var member : database.districtMembers(scope, filter, to == null ? LocalDate.now(BusinessService.SEOUL) : to)) {
             var district = member.district();
             if (!isSelected.test(district)) continue;
             rosterByName.computeIfAbsent(new Credited(district, normalize(member.name())), unused -> new ArrayList<>()).add(member.id());

@@ -63,7 +63,7 @@ public class DistrictDailyReportService {
         if (districtSelected && !DistrictKey.valid(region, district)) {
             throw ApiException.badRequest("INVALID_DISTRICT", "지역과 구역을 함께 선택해 주세요.");
         }
-        var options = options(grant);
+        var options = options(grant,day);
         var selected = options.stream().filter(row -> !regionSelected || row.regionCode().equals(region))
                 .filter(row -> !districtSelected || row.districtCode().equals(district)).toList();
         if ((regionSelected || districtSelected) && selected.isEmpty()) {
@@ -80,11 +80,11 @@ public class DistrictDailyReportService {
         return new Report(day, periods, options, rows, total(rows));
     }
 
-    private List<DistrictOption> options(AccessGrant grant) {
+    private List<DistrictOption> options(AccessGrant grant, LocalDate day) {
         Map<String, String> names = new HashMap<>();
         reference.regions().forEach(row -> names.put(row.regionCode(), row.name()));
-        var visible = scope.visibility(grant);
-        return reference.districts().stream().filter(row -> visible.test(row.key())).map(row -> new DistrictOption(
+        var visible = scope.visibility(grant,day);
+        return scope.districtsOn(day).stream().filter(row -> visible.test(row.key())).map(row -> new DistrictOption(
                 row.key().regionCode(), row.key().districtCode(), row.name(), names.get(row.key().regionCode()))).toList();
     }
 

@@ -37,7 +37,7 @@ public class DailyDeletionService {
         DailyEvangelismService.require(grant,ProgramAction.WRITE);
         if(input==null) throw ApiException.badRequest("INVALID_DELETE_REQUEST","삭제할 대상자를 확인해 주세요.");
         var day=DailyEvangelismRules.date(input.date(),false);
-        var selected=DailyEvangelismService.district(daily.districts(grant),input.regionCode(),input.districtCode());
+        var selected=DailyEvangelismService.district(daily.districts(grant,day),input.regionCode(),input.districtCode());
         var district=DailyEvangelismService.key(selected);
         String reason=input.reason()==null?"":input.reason().strip();
         if(reason.length()>500) throw ApiException.badRequest("INVALID_DELETE_REASON","삭제 사유는 500자 이내로 입력해 주세요.");
@@ -78,7 +78,7 @@ public class DailyDeletionService {
         DailyEvangelismService.requireReportAdmin(grant);
         DailyEvangelismService.require(grant,ProgramAction.WRITE);
         var day=DailyEvangelismRules.date(input.date(),false);
-        var selected=DailyEvangelismService.district(daily.districts(grant),input.regionCode(),input.districtCode());
+        var selected=DailyEvangelismService.district(daily.districts(grant,day),input.regionCode(),input.districtCode());
         var district=DailyEvangelismService.key(selected);
         var reason=text(input.reason(),500,"삭제 상신 사유");
         if (personId==null || !personId.matches("-?[1-9][0-9]{0,17}"))
@@ -166,7 +166,7 @@ public class DailyDeletionService {
                     .filter(t -> t.personId().equals(personId)).findFirst().orElse(null);
             if (original==null || !"CB".equals(original.stageCode()) || !"NEW".equals(original.reportGroup()))
                 throw ApiException.conflict("ONLY_NEW_FIND_B","기존 유지 대상자는 일보의 단계를 임시 변경해도 삭제할 수 없습니다.");
-            var live=records.readTargetForm(key,id);
+            var live=records.readTargetFormOn(key,id,day);
             if (live==null || !"CB".equals(live.get("stageCode")) || !Objects.toString(live.get("failDate"),"").isBlank())
                 throw ApiException.conflict("DELETE_TARGET_CHANGED","현재 단계가 변경되었거나 탈락한 대상자는 삭제할 수 없습니다.");
             for (String milestone : List.of("manpikDate","findADate","habBDate","habADate","youngTtaDate","bokshinDate","cardReceivedDate","centerRegisteredDate"))

@@ -173,6 +173,9 @@ public class DailyReportDraftService {
         for (var edit : edits) {
             var target = edit.target();
             var existing=targets.get(target.personId());
+            // A saved draft must never put a transferred person back in a former district.
+            // Keep the draft itself so confirmation can reject stale revisions without losing edits.
+            if (existing == null && edit.id() > 0 && edit.action() != DraftAction.ASSIGN) continue;
             if(existing!=null && "DROPPED".equals(existing.status()) && !"DROPPED".equals(target.status()))continue;
             if (target.teacher()==null) {
                 var previous = targets.get(target.personId());
@@ -290,8 +293,8 @@ public class DailyReportDraftService {
         // A pending intake has no district person form until its assignment is confirmed.
         boolean assignedHere = edits.stream().anyMatch(edit -> edit.id()==id && edit.action()==DraftAction.ASSIGN);
         if (assignedHere) throw ApiException.conflict("ASSIGNMENT_PENDING","인도자 배정을 확정한 뒤 상세 정보를 수정할 수 있습니다.");
-        var fields = id < 0 ? new HashMap<String,Object>() : comparison ? editor.readForDailyComparison(scope.district(),id)
-                : editor.read(grant,PROGRAM,scope.district().regionCode(),scope.district().districtCode(),id);
+        var fields = id < 0 ? new HashMap<String,Object>() : comparison ? editor.readForDailyComparison(scope.district(),id,scope.day())
+                : editor.readOn(grant,scope.district(),id,scope.day());
         for (var edit : edits) {
             if (edit.id() != id) continue;
             if (edit.action()==DraftAction.FORM) fields.putAll(openValues(scope,edit));
@@ -430,7 +433,7 @@ public class DailyReportDraftService {
         if(move && (person.findDate()!=null && next.isBefore(person.findDate())
                 || last.previous()!=null && next.isBefore(last.previous())))
             throw ApiException.badRequest("INVALID_STAGE_ORDER","찾기일이나 이전 단계보다 앞선 날짜로 옮길 수 없습니다.");
-        var fields=records.targetForm(key,id);
+        var fields=records.targetFormOn(key,id,day);
         if(fields==null)throw stale();
         var toField=DailyTargetHistory.milestoneField(last.to());
         boolean adjust=!Objects.equals(toField,DailyTargetHistory.milestoneField(last.from()));
@@ -477,7 +480,7 @@ public class DailyReportDraftService {
                     || !scope.day().equals(live.findDate()) || !"CB".equals(dated.stageCode()) || !"NEW".equals(dated.reportGroup()))
                 throw ApiException.conflict("ONLY_NEW_FIND_B","기존 유지 건이나 진행 이력이 있는 대상자는 보류할 수 없습니다.");
             if (edits.stream().anyMatch(edit -> edit.id()==id && !Objects.equals(edit.baseRevision(),live.revision()))) throw stale();
-            original=editor.read(grant,PROGRAM,scope.district().regionCode(),scope.district().districtCode(),id);
+            original=editor.readOn(grant,scope.district(),id,scope.day());
             for (String field : DailyTargetHistory.DATE_FIELDS.subList(1,DailyTargetHistory.DATE_FIELDS.size()))
                 if (!Objects.toString(original.get(field),"").isBlank())
                     throw ApiException.conflict("HOLD_TARGET_PROGRESS","다음 단계 이력이 있는 대상자는 신규 보류할 수 없습니다.");
@@ -537,6 +540,8 @@ public class DailyReportDraftService {
             });
             master.pendingIntake().forEach(row -> live.put(row.personId(),row.revision()));
             for (var edit : edits) {
+                if (edit.id()>0 && !live.containsKey(edit.target().personId()))
+                    throw ApiException.conflict("TARGET_CHANGED","임시 변경한 대상자의 소속 또는 상태가 달라졌습니다. 원본과 소속을 확인한 후 다시 확정해 주세요.");
                 if (edit.id()>0 && !Objects.equals(edit.baseRevision(),live.get(edit.target().personId())))
                     throw ApiException.conflict("TARGET_CHANGED",scope.day()+" 일보에서 "+edit.target().name()+" 님의 원본이 변경되었습니다. 대상자 탭에서 되돌리기를 눌러 임시 변경을 취소한 뒤 다시 확인해 주세요.");
             }
@@ -570,7 +575,7 @@ public class DailyReportDraftService {
                     var values = openValues(scope,edit);
                     values.putAll(so);
                     if (id>0) {
-                        var currentForm=records.targetForm(key,id);
+                        var currentForm=records.targetFormOn(key,id,day);
                         if(currentForm==null)throw stale();
                         if(values.containsKey("stageCode"))daily.rollbackFields(key,day,id,Objects.toString(currentForm.get("stageCode"),""),
                                 edit.target().stageCode(),currentForm,false);
@@ -663,8 +668,9 @@ public class DailyReportDraftService {
     }
 
     private ReportScope scope(AccessGrant grant,String date,String region,String district) {
-        var key = DailyEvangelismService.key(DailyEvangelismService.district(daily.districts(grant),region,district));
-        return new ReportScope(key,DailyEvangelismRules.date(date,false));
+        var day=DailyEvangelismRules.date(date,false);
+        var key = DailyEvangelismService.key(DailyEvangelismService.district(daily.districts(grant,day),region,district));
+        return new ReportScope(key,day);
     }
 
     private ReportScope editable(AccessGrant grant,String date,String region,String district) {

@@ -54,9 +54,16 @@ class AnalysisService {
         this.settings = settings;
     }
 
-    List<DistrictOption> districts(AccessGrant grant, String program) {
+    List<DistrictOption> diagnosticDistricts(AccessGrant grant, String anchor, String kind) {
+        require(grant, DIAGNOSTICS, ProgramAction.READ);
+        return districts(grant, DIAGNOSTICS, diagnosticPeriods(grant, anchor, kind, null, LocalDate.now(SEOUL)).getFirst().to());
+    }
+
+    List<DistrictOption> districts(AccessGrant grant, String program) { return districts(grant, program, null); }
+
+    List<DistrictOption> districts(AccessGrant grant, String program, LocalDate asOf) {
         require(grant, program, ProgramAction.READ);
-        return districtNames(enforcer.effectiveScope(grant)).entrySet().stream()
+        return districtNames(enforcer.effectiveScope(grant, asOf), asOf).entrySet().stream()
                 .map(e -> new DistrictOption(e.getKey().regionCode(), e.getKey().districtCode(), e.getValue())).toList();
     }
 
@@ -65,10 +72,10 @@ class AnalysisService {
         Filter filter = filter(date(from), date(to), region, district, true);
         job = FindingAnalysis.clean(job);
         if (job != null && job.length() > 60) throw ApiException.badRequest("INVALID_JOB", "직업 구분을 확인하세요.");
-        DataScope scope = enforcer.effectiveScope(grant);
+        DataScope scope = enforcer.effectiveScope(grant,filter.to());
         var accessible = new Filter(filter.from(), filter.to(), null, null, true);
-        return FindingAnalysis.summarize(filter, read(scope, accessible), districtNames(scope), job,
-                currentMembers(scope, LocalDate.now(SEOUL)), records.codes());
+        return FindingAnalysis.summarize(filter, read(scope, accessible), districtNames(scope,filter.to()), job,
+                currentMembers(scope, filter.to() == null ? LocalDate.now(SEOUL) : filter.to()), records.codes());
     }
 
     DiagnosticsAnalysis.Summary diagnostics(AccessGrant grant, String anchor, String kind, String region, String district,
@@ -77,9 +84,9 @@ class AnalysisService {
         LocalDate today = LocalDate.now(SEOUL);
         List<DiagnosticsAnalysis.Period> periods = diagnosticPeriods(grant, anchor, kind, weekday, today);
         Filter filter = filter(periods.getLast().from(), periods.getFirst().to(), region, district, false);
-        DataScope scope = enforcer.effectiveScope(grant);
+        DataScope scope = enforcer.effectiveScope(grant,filter.to());
         var scopeRows = read(scope, new Filter(filter.from(), filter.to(), null, null, false));
-        return DiagnosticsAnalysis.summarize(periods, scopeRows, filter, today, districtNames(scope), weekday, records.codes(), currentMembers(scope, today));
+        return DiagnosticsAnalysis.summarize(periods, scopeRows, filter, today, districtNames(scope,filter.to()), weekday, records.codes(), currentMembers(scope, filter.to() == null ? today : filter.to()));
     }
 
     private List<DiagnosticsAnalysis.Period> diagnosticPeriods(AccessGrant grant, String anchor, String kind, Integer weekday, LocalDate today) {
@@ -108,16 +115,18 @@ class AnalysisService {
         var today = LocalDate.now(SEOUL);
         var period = diagnosticPeriods(grant, anchor, kind, weekday, today).getFirst();
         var filter = filter(period.from(), period.to(), region, district, false);
-        var scope = enforcer.effectiveScope(grant);
+        var scope = enforcer.effectiveScope(grant,filter.to());
         var rows = read(scope, new Filter(period.from(), period.to(), null, null, false));
-        return VenueActivityAnalysis.summarize(rows, filter, today, weekday, districtNames(scope), records.codes(), currentMembers(scope, today));
+        return VenueActivityAnalysis.summarize(rows, filter, today, weekday, districtNames(scope,filter.to()), records.codes(), currentMembers(scope, filter.to() == null ? today : filter.to()));
     }
 
-    private Map<DistrictKey, String> districtNames(DataScope scope) {
+    private Map<DistrictKey, String> districtNames(DataScope scope) { return districtNames(scope,null); }
+
+    private Map<DistrictKey, String> districtNames(DataScope scope, LocalDate asOf) {
         Map<String, String> regions = new LinkedHashMap<>();
         reference.regions().forEach(region -> regions.put(region.regionCode(), region.name()));
         Map<DistrictKey, String> names = new LinkedHashMap<>();
-        reference.districts().stream().filter(d -> scope.covers(d.key())).forEach(district ->
+        enforcer.districtsOn(asOf).stream().filter(d -> scope.covers(d.key())).forEach(district ->
                 names.put(district.key(), regions.getOrDefault(district.key().regionCode(), district.key().regionCode()) + " / " + district.name()));
         return names;
     }
@@ -134,7 +143,7 @@ class AnalysisService {
         var scope=enforcer.effectiveScope(grant);
         var db=database.getIfAvailable();
         Rows rows=db==null?readMemory(scope,filter,true):db.read(scope,filter,filter.from(),true);
-        return DailyWorkAnalysis.summarize(filter,rows,districtNames(scope),reference.displayCodes("PS02"),segmentLimit);
+        return DailyWorkAnalysis.summarize(filter,rows,districtNames(scope,filter.to()),reference.displayCodes("PS02"),segmentLimit);
     }
 
     private Rows readMemory(DataScope scope, Filter filter) {

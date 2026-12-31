@@ -25,7 +25,8 @@ public record ScopeSpec(boolean unassigned, Set<DistrictKey> districts) {
     }
 
     public static ScopeSpec of(AccessGrant grant, ReferenceRepository reference) {
-        Set<DistrictKey> active = reference.activeDistricts();
+        Set<DistrictKey> active = grant.scope().type() == ScopeType.ALL && reference.hasDistrictCalendar()
+                ? reference.physicalDistricts() : reference.activeDistricts();
         if (grant.scope().type() == ScopeType.ALL) {
             return new ScopeSpec(true, active);
         }

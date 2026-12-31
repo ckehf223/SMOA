@@ -465,14 +465,20 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
 
     @Override
     public Map<String, Object> targetForm(DistrictKey district, long personId) {
-        return targetForm(district,personId,true);
+        return targetForm(district,personId,null,true);
     }
     @Override
     public Map<String,Object> readTargetForm(DistrictKey district,long personId) {
-        return targetForm(district,personId,false);
+        return targetForm(district,personId,null,false);
     }
-    private Map<String,Object> targetForm(DistrictKey district,long personId,boolean lock) {
-        var data = new HashMap<String,Object>();
+    @Override public Map<String,Object> targetFormOn(DistrictKey district,long personId,LocalDate day) {
+        return targetForm(district,personId,day,true);
+    }
+    @Override public Map<String,Object> readTargetFormOn(DistrictKey district,long personId,LocalDate day) {
+        return targetForm(district,personId,day,false);
+    }
+    private Map<String,Object> targetForm(DistrictKey district,long personId,LocalDate day,boolean lock) {
+        var data = day==null ? new HashMap<String,Object>() : targetQuery(district,day);
         data.put("lockTarget",lock);
         data.put("regionCode", district.regionCode());
         data.put("districtCode", district.districtCode());

@@ -39,6 +39,7 @@ class MyBatisDistrictDailyReportRepository implements DistrictDailyReportReposit
         parameters.put("districts", districts);
         parameters.put("from", from.format(DB_DATE));
         parameters.put("through", through.format(DB_DATE));
+        parameters.put("asOf", through.format(DB_DATE));
         parameters.put("targetsThrough", targetsThrough.format(DB_DATE));
         parameters.put("findA", findA);
         parameters.put("journal", journal);

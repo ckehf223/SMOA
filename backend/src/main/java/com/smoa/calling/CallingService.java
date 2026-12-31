@@ -260,7 +260,7 @@ class CallingService {
         require(grant, MANAGE, ProgramAction.WRITE);
         return write(() -> {
             calling.lock();
-            DataScope scope = enforcer.effectiveScope(grant);
+            DataScope scope = enforcer.callingScope(grant);
             CallingRecord before = id == null ? null : find(scope, id);
             if (before != null) checkVersion(before, input.rowVersion());
             String targetId = input.personId();
@@ -288,7 +288,7 @@ class CallingService {
         require(grant, MANAGE, ProgramAction.WRITE);
         write(() -> {
             calling.lock();
-            var scope = enforcer.effectiveScope(grant);
+            var scope = enforcer.callingScope(grant);
             var before = find(scope, id);
             checkVersion(before, version);
             if (!calling.delete(scope, before)) throw stale();
@@ -385,7 +385,7 @@ class CallingService {
 
     private DataScope scope(AccessGrant grant, String program, ProgramAction action) {
         require(grant, program, action);
-        return enforcer.effectiveScope(grant);
+        return enforcer.callingScope(grant);
     }
 
     static void require(AccessGrant grant, String program, ProgramAction action) {

@@ -38,7 +38,7 @@ class ClassReportServiceTest {
         when(reference.districts()).thenReturn(List.of(new District(FIRST,"1구역",true),new District(PEER,"3구역",true),new District(OTHER,"4구역",true)));
         when(reference.displayCodes("PS02")).thenReturn(Map.of("1B","1반","2B","2반"));
         when(analytics.classNames()).thenReturn(Map.of("1B","1반","2B","2반"));
-        when(analytics.districtNames(any())).thenAnswer(call->{DataScope scope=call.getArgument(0);
+        when(analytics.districtNames(any(), any())).thenAnswer(call->{DataScope scope=call.getArgument(0);
             var names=new java.util.LinkedHashMap<DistrictKey,String>();
             for(var d:reference.districts())if(scope.covers(d.key()))names.put(d.key(),d.name());return names;});
         when(mapper.currentDistrictClasses(anyString())).thenReturn(List.of(

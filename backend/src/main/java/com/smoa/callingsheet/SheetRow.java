@@ -42,7 +42,23 @@ public record SheetRow(
         String updatedAt,
         String sourceEnc,
         String applicationRemarks,
-        String linkedRound) {
+        String linkedRound,
+        @com.fasterxml.jackson.annotation.JsonIgnore StoredScope storedScope) {
+
+    /** A physical sheet can be unassigned even when its linked introducer has a district. */
+    public record StoredScope(DistrictKey district) {}
+
+    public SheetRow(long id, Long targetId, String callStatus, String foundDate, String callResult, String targetName,
+            String introducerId, String introducerName, String regionCode, String districtCode, String sexCode,
+            String ageText, String residence, String preferredPlace, String notes, String consultTopic,
+            String manpikConfirmedAt, String manpikInfo, String assignedUserId, String assignedUserName,
+            String phoneLast4, List<RoundEntry> rounds, long rowVersion, boolean deleted, String createdAt,
+            String updatedAt, String sourceEnc, String applicationRemarks, String linkedRound) {
+        this(id, targetId, callStatus, foundDate, callResult, targetName, introducerId, introducerName, regionCode,
+                districtCode, sexCode, ageText, residence, preferredPlace, notes, consultTopic, manpikConfirmedAt,
+                manpikInfo, assignedUserId, assignedUserName, phoneLast4, rounds, rowVersion, deleted, createdAt,
+                updatedAt, sourceEnc, applicationRemarks, linkedRound, null);
+    }
 
     /** 저장 원본에는 연결 실적을 쓰지 않는다. 조회 범위에 맞춘 실적의 최고 정규 차수만 읽을 때 채운다. */
     public SheetRow(long id, Long targetId, String callStatus, String foundDate, String callResult, String targetName,
@@ -157,14 +173,14 @@ public record SheetRow(
                 (String) v.apply(SheetField.MANPIK_INFO), (String) v.apply(SheetField.ASSIGNED_USER_ID),
                 (String) v.apply(SheetField.ASSIGNED_USER_NAME), phoneChange ? newLast4 : phoneLast4,
                 newRounds == null ? rounds : new ArrayList<>(newRounds), newVersion, deleted, createdAt, updated,
-                sourceChange ? newSourceEnc : sourceEnc, applicationRemarks, historyRound);
+                sourceChange ? newSourceEnc : sourceEnc, applicationRemarks, historyRound, storedScope);
     }
 
     public SheetRow withDeleted(boolean value, long newVersion, String updated) {
         return new SheetRow(id, targetId, callStatus, foundDate, callResult, targetName, introducerId, introducerName,
                 regionCode, districtCode, sexCode, ageText, residence, preferredPlace, notes, consultTopic,
                 manpikConfirmedAt, manpikInfo, assignedUserId, assignedUserName, phoneLast4, rounds, newVersion, value,
-                createdAt, updated, sourceEnc, applicationRemarks, linkedRound);
+                createdAt, updated, sourceEnc, applicationRemarks, linkedRound, storedScope);
     }
 
     @Override

@@ -81,7 +81,7 @@ public class StageFlowService {
         String district = params.get("districtCode");
         var selectedPeriod = PerformanceService.reportPeriod(params.get("from"), params.get("to"),
                 region, district, criteria.allPeriod());
-        var scope = enforcer.effectiveScope(grant);
+        var scope = enforcer.effectiveScope(grant,selectedPeriod.to()==null?null:LocalDate.parse(selectedPeriod.to()));
         if (region != null && !scope.covers(new DistrictKey(region, district))) {
             throw ApiException.forbidden("OUT_OF_SCOPE", "조회할 수 없는 구역입니다.");
         }

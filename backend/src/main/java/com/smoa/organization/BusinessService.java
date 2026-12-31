@@ -82,10 +82,11 @@ public class BusinessService {
         }
     }
 
-    /** Compares the strongest activity status for each eligible member on the current roster. */
+    /** Compares the strongest activity status for each eligible member on the period-end roster. */
     public DashboardRegionalActivity dashboardRegionalActivity(AccessGrant grant, Filters filters,
             LocalDate previousFrom, LocalDate previousTo, boolean monthly) {
-        var criteria = query(grant, filters);
+        var criteria = query(grant, filters, date(filters.to()));
+        criteria.put("activityAsOf", criteria.get("memberAsOf"));
         var members = mapper.selectOrganizationMembers(criteria);
         var rules = regionalActivityStore.readRules();
         var excluded = new HashSet<String>();
@@ -116,7 +117,7 @@ public class BusinessService {
     }
 
     public Map<String, Object> organization(AccessGrant grant, Filters filters, String regionFilter, LocalDate asOf) {
-        List<Map<String, Object>> districts = districts(grant);
+        List<Map<String, Object>> districts = districts(grant,asOf);
         var regionCodes = new LinkedHashSet<>();
         districts.forEach(row -> regionCodes.add(row.get("regionCode")));
         boolean all = grant.scope().type() == ScopeType.ALL;
@@ -128,7 +129,7 @@ public class BusinessService {
         memberCodes.stream().filter(row -> "PS02".equals(text(row, "groupCode")))
                 .forEach(row -> classLabels.put(text(row, "code"), text(row, "name")));
         String search = Objects.toString(optional(filters.q(), 120), "").toLowerCase(Locale.ROOT);
-        var query = query(grant, filters);
+        var query = query(grant, filters,asOf);
         query.put("rosterSort", hasRosterSort());
         String region = optional(regionFilter, 60);
         if (region != null && regions.stream().noneMatch(item -> region.equals(item.regionCode()))) {
@@ -137,7 +138,15 @@ public class BusinessService {
         query.put("regionFilter", region);
         if (asOf != null) query.put("memberAsOf", asOf.format(ROSTER_DATE));
         query.put("strictRosterDate", true);
+        var districtNames = new java.util.HashMap<DistrictKey,String>();
+        for(var area:districts) districtNames.put(new DistrictKey(text(area,"regionCode"),text(area,"districtCode")),text(area,"districtName"));
         var members = mapper.selectOrganizationMembers(query).stream()
+                .map(row -> {
+                    var copy = new LinkedHashMap<>(row);
+                    var name = districtNames.get(key(text(row,"regionCode"),text(row,"districtCode")));
+                    if(name!=null) copy.put("districtName",name);
+                    return copy;
+                })
                 .filter(row -> search.isEmpty() || List.of("name", "code", "className", "districtName").stream()
                         .anyMatch(field -> text(row, field).toLowerCase(Locale.ROOT).contains(search))
                         || classLabels.getOrDefault(text(row, "className"), "").toLowerCase(Locale.ROOT).contains(search))
@@ -333,8 +342,17 @@ public class BusinessService {
         if (!List.of("all", "month", "day", "range").contains(mode)) {
             throw ApiException.badRequest("INVALID_ACTIVITY_MODE", "조회 기준을 확인해 주세요.");
         }
-        var query = query(grant, filters);
         LocalDate now = LocalDate.now(SEOUL);
+        var asOf = switch (mode) {
+            case "day" -> date(filters.date());
+            case "range" -> date(filters.to());
+            case "month" -> optional(filters.month(), 7) == null ? now :
+                    YearMonth.parse(month(filters.month())).atEndOfMonth();
+            default -> null;
+        };
+        if ("month".equals(mode) && asOf.isAfter(now)) asOf = now;
+        var query = query(grant, filters, asOf);
+        if ("range".equals(mode)) query.put("activityAsOf", query.get("memberAsOf"));
         query.put("rosterSort", hasRosterSort());
         LocalDate from = (LocalDate) query.get("from");
         LocalDate to = (LocalDate) query.get("to");
@@ -354,7 +372,7 @@ public class BusinessService {
         allowed.put("regionCode", null);
         allowed.put("districtCode", null);
         var labels = activityLabels(query);
-        var districts = districts(grant);
+        var districts = districts(grant, asOf);
         var rules = regionalActivityStore.readRules();
         var excluded = new HashSet<String>();
         var rosters = activityMembers(allowed, rules, excluded);
@@ -412,6 +430,15 @@ public class BusinessService {
             items = activityRecords(grant, query, from, to, rules, excluded, labels);
             items = RegionalActivityReport.visible(items, selected);
         }
+        var names = new java.util.HashMap<DistrictKey,String>();
+        districts.forEach(row -> names.put(RegionalActivityReport.district(row), text(row,"districtName")));
+        items = items.stream().map(row -> {
+            var name = names.get(RegionalActivityReport.district(row));
+            if (name == null) return row;
+            Map<String,Object> copy = new LinkedHashMap<>(row);
+            copy.put("districtName", name);
+            return copy;
+        }).toList();
         addActivityList(output, items, active, districts, now, filters.status(), labels, range);
         return output;
     }
@@ -565,18 +592,22 @@ public class BusinessService {
                 "converted", converted, "pending", total - converted, "districts", districts(grant));
     }
 
-    List<Map<String, Object>> districts(AccessGrant grant) {
-        Predicate<DistrictKey> visible = enforcer.visibility(grant);
+    List<Map<String, Object>> districts(AccessGrant grant) { return districts(grant,null); }
+
+    List<Map<String, Object>> districts(AccessGrant grant,LocalDate asOf) {
+        Predicate<DistrictKey> visible = enforcer.visibility(grant,asOf);
         var names = new LinkedHashMap<String, String>();
         reference.regions().forEach(region -> names.put(region.regionCode(), region.name()));
-        return reference.districts().stream().filter(district -> visible.test(district.key())).map(district ->
+        return enforcer.districtsOn(asOf).stream().filter(district -> visible.test(district.key())).map(district ->
                 Map.<String, Object>of("regionCode", district.key().regionCode(), "districtCode", district.key().districtCode(),
                         "regionName", names.getOrDefault(district.key().regionCode(), ""), "districtName", district.name(),
                         "active", district.active())).toList();
     }
 
-    Map<String, Object> query(AccessGrant grant, Filters filters) {
-        var scope = enforcer.effectiveScope(grant);
+    Map<String, Object> query(AccessGrant grant, Filters filters) { return query(grant,filters,null); }
+
+    private Map<String, Object> query(AccessGrant grant, Filters filters,LocalDate asOf) {
+        var scope = enforcer.effectiveScope(grant,asOf);
         String region = optional(filters.regionCode(), 60);
         String district = optional(filters.districtCode(), 60);
         if ((region != null || district != null) && !DistrictKey.valid(region, district)) {
@@ -592,7 +623,7 @@ public class BusinessService {
         }
         var q = new LinkedHashMap<String, Object>();
         q.put("libraryId", library.id());
-        q.put("memberAsOf", LocalDate.now(SEOUL).format(ROSTER_DATE));
+        q.put("memberAsOf", (asOf == null ? LocalDate.now(SEOUL) : asOf).format(ROSTER_DATE));
         q.put("unassigned", scope.type() == ScopeType.ALL);
         q.put("districts", scope.districts());
         q.put("regionCode", region);

@@ -52,8 +52,10 @@ public class AnalyticsService {
         this.reference = reference;
     }
 
-    public List<DistrictOption> districts(AccessGrant grant) {
-        return districtNames(enforcer.effectiveScope(grant)).entrySet().stream()
+    public List<DistrictOption> districts(AccessGrant grant) { return districts(grant, null); }
+
+    public List<DistrictOption> districts(AccessGrant grant, LocalDate asOf) {
+        return districtNames(enforcer.effectiveScope(grant, asOf), asOf).entrySet().stream()
                 .map(e -> new DistrictOption(e.getKey().regionCode(), e.getKey().districtCode(), e.getValue()))
                 .toList();
     }
@@ -61,8 +63,9 @@ public class AnalyticsService {
     @Transactional(readOnly = true)
     public Dashboard dashboard(AccessGrant grant, String from, String to, String region, String district) {
         Query query = period(from, to, region, district);
-        DataScope scope = enforcer.effectiveScope(grant);
-        Map<DistrictKey, String> names = districtNames(scope);
+        LocalDate asOf = LocalDate.parse(query.to());
+        DataScope scope = enforcer.effectiveScope(grant,asOf);
+        Map<DistrictKey, String> names = districtNames(scope,asOf);
         List<Map<String, Object>> people = new ArrayList<>();
         List<Map<String, Object>> activities = new ArrayList<>();
         if (!scope.isEmptyAssignment()) {
@@ -93,11 +96,13 @@ public class AnalyticsService {
         return new Query(start.toString(), end.toString(), region, district);
     }
 
-    Map<DistrictKey, String> districtNames(DataScope scope) {
+    Map<DistrictKey, String> districtNames(DataScope scope) { return districtNames(scope,null); }
+
+    Map<DistrictKey, String> districtNames(DataScope scope, LocalDate asOf) {
         Map<String, String> regions = new LinkedHashMap<>();
         reference.regions().forEach(r -> regions.put(r.regionCode(), r.name()));
         Map<DistrictKey, String> names = new LinkedHashMap<>();
-        reference.districts().stream().filter(d -> scope.covers(d.key()))
+        enforcer.districtsOn(asOf).stream().filter(d -> scope.covers(d.key()))
                 .forEach(d -> names.put(d.key(), regions.getOrDefault(d.key().regionCode(), d.key().regionCode()) + " / " + d.name()));
         return names;
     }

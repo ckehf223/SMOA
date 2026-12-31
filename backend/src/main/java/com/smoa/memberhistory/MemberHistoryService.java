@@ -128,11 +128,11 @@ public class MemberHistoryService {
     private FullTime fullTimeAt(AccessGrant grant, String rawAnchor, String region, String district, String rawSearch,
             LocalDate asOf, TargetAgeFilter ages) {
         requireRead(grant, MEMBER);
-        DataScope allowed = scope.effectiveScope(grant);
-        DistrictKey selected = selectedDistrict(allowed, region, district);
-        String search = normalize(optional(rawSearch, 100));
         LocalDate anchor = date(rawAnchor, asOf);
         if (anchor.isAfter(asOf)) anchor = asOf;
+        DataScope allowed = scope.effectiveScope(grant,anchor);
+        DistrictKey selected = selectedDistrict(allowed, region, district);
+        String search = normalize(optional(rawSearch, 100));
         int weekStart = settings.read(grant).weekStart();
         var current = new Period(anchor.minusDays(Math.floorMod(anchor.getDayOfWeek().getValue() % 7 - weekStart, 7)), anchor);
         var previous = new Period(current.from().minusDays(7), anchor.minusDays(7));
@@ -140,7 +140,7 @@ public class MemberHistoryService {
 
         List<DistrictKey> pairs = allowed.districts().stream().sorted().toList();
         boolean unassigned = allowed.type() == ScopeType.ALL;
-        var roster = mapper.roster(asOf.format(BASIC), pairs, unassigned, reference.hasRosterSort());
+        var roster = mapper.roster(anchor.format(BASIC), pairs, unassigned, reference.hasRosterSort());
         var unique = uniqueRosterNames(roster);
         Map<String, Member> members = new HashMap<>();
         Map<DistrictKey, List<Member>> groups = new HashMap<>();
@@ -169,7 +169,7 @@ public class MemberHistoryService {
             }
         }
 
-        var labels = labels(allowed);
+        var labels = labels(allowed,anchor);
         var districtOrder = List.copyOf(labels.keySet());
         var result = new ArrayList<District>();
         if (selected != null && search.isEmpty()) groups.computeIfAbsent(selected, ignored -> new ArrayList<>());
@@ -215,20 +215,20 @@ public class MemberHistoryService {
             throw ApiException.notFound("찾기 상세 메뉴를 찾을 수 없습니다.");
         }
         requireRead(grant, program);
-        var access = classScopes.resolve(grant, program);
-        var allowed = access.scope();
-        String classFilter = access.classFilter(optional(className, 60));
-        selectedDistrict(allowed, region, district);
         var requested = com.smoa.analytics.PerformanceService.reportPeriod(rawFrom, rawTo, region, district, allPeriod);
         var period = new Period(requested.from() == null ? null : LocalDate.parse(requested.from()),
                 requested.to() == null ? null : LocalDate.parse(requested.to()));
+        var access = classScopes.resolve(grant, program,period.to());
+        var allowed = access.scope();
+        String classFilter = access.classFilter(optional(className, 60));
+        selectedDistrict(allowed, region, district);
         List<Map<String, Object>> facts = allowed.isEmptyAssignment() ? List.of() : mapper.findingGroups(
                 analytics.dashboardSchema(), new Criteria(requested.from(), requested.to(), region, district,
                         classFilter, optional(classification, 60), optional(employment, 60), access.classes(), ages.from(), ages.to(), ages.unknown()), allowed.districts().stream().sorted().toList(),
                 allowed.type() == ScopeType.ALL);
         if (access.classes() != null) facts = facts.stream().filter(row -> allowed.covers(rowDistrict(row))
                 && access.includes(text(row, "regionCode"), text(row, "className"))).toList();
-        return summarizeFindings(program, period, facts, labels(allowed),
+        return summarizeFindings(program, period, facts, labels(allowed,period.to()),
                 CLASS.equals(program) ? reference.displayCodes("PS02") : Map.of(), optional(requestedGroup, 360));
     }
 
@@ -457,11 +457,13 @@ public class MemberHistoryService {
         return result;
     }
 
-    private Map<DistrictKey, String> labels(DataScope dataScope) {
+    private Map<DistrictKey, String> labels(DataScope dataScope) { return labels(dataScope,null); }
+
+    private Map<DistrictKey, String> labels(DataScope dataScope,LocalDate day) {
         Map<String, String> regions = new HashMap<>();
         reference.regions().forEach(region -> regions.put(region.regionCode(), region.name()));
         Map<DistrictKey, String> result = new LinkedHashMap<>();
-        reference.districts().stream().filter(district -> dataScope.covers(district.key())).forEach(district -> {
+        scope.districtsOn(day).stream().filter(district -> dataScope.covers(district.key())).forEach(district -> {
             String region = regions.get(district.key().regionCode());
             result.put(district.key(), safe(region == null ? district.name() : region + " / " + district.name()));
         });

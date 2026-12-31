@@ -55,27 +55,36 @@ public class DailyReportTextService {
             throw ApiException.forbidden("REGIONAL_REPORT_SCOPE","지역 전체 전도일보를 조회할 권한이 필요합니다.");
         var region=reference.regions().stream().filter(row->row.active() && row.regionCode().equals(regionCode)).findFirst()
                 .orElseThrow(()->ApiException.badRequest("INVALID_REGION","조회할 지역을 선택해 주세요."));
-        var activeDistricts=reference.activeDistricts();
-        var districts=reference.districts().stream().filter(row->activeDistricts.contains(row.key()) && row.key().regionCode().equals(regionCode))
+        var day=DailyEvangelismRules.date(rawDate,true);
+        var activeDistricts=reference.hasDistrictCalendar()?reference.activeDistrictsOn(day):reference.activeDistricts();
+        var districts=(reference.hasDistrictCalendar()?reference.districtsOn(day):reference.districts()).stream().filter(row->activeDistricts.contains(row.key()) && row.key().regionCode().equals(regionCode))
                 .map(row->new DistrictOption(regionCode,row.key().districtCode(),row.name(),region.name()))
                 .sorted(Comparator.comparingInt((DistrictOption row)->ActivityRosterOrder.number(row.name()))
                         .thenComparing(DistrictOption::name,ActivityRosterOrder::names).thenComparing(DistrictOption::districtCode)).toList();
         if(districts.isEmpty() || districts.stream().anyMatch(row->!allowed.allows(key(row))))
             throw ApiException.forbidden("REGIONAL_REPORT_SCOPE","지역 전체 전도일보를 조회할 권한이 필요합니다.");
-        var day=DailyEvangelismRules.date(rawDate,true);
         var from=day.with(TemporalAdjusters.previousOrSame(DayOfWeek.SATURDAY));
         var to=from.plusDays(6);
         var previousFrom=from.minusWeeks(1);
         var previousTo=from.minusDays(1);
         var all=new ArrayList<Attendance>();
         var roster=new LinkedHashMap<Long,Attendance>();
-        for(var district:districts) {
+        var sources = new ArrayList<>(districts);
+        // Confirmed activities remain under their original keys. Include districts retired during this window.
+        if (reference.hasDistrictCalendar()) {
+            var earlier = reference.activeDistrictsOn(previousFrom);
+            reference.districtsOn(previousFrom).stream()
+                    .filter(d -> regionCode.equals(d.key().regionCode()) && earlier.contains(d.key())
+                            && !activeDistricts.contains(d.key()) && allowed.allows(d.key()))
+                    .forEach(d -> sources.add(new DistrictOption(regionCode,d.key().districtCode(),d.name(),region.name())));
+        }
+        for(var district:sources) {
             var key=key(district);
             var excluded=records.attendanceExclusions(key);
             var currentMembers=records.roster(key,day).stream().filter(member -> !excluded.contains(member.id())).toList();
             Map<LocalDate,Map<Long,Employee>> datedRosters=new HashMap<>();
             datedRosters.put(day,index(currentMembers));
-            for(var member:currentMembers) roster.putIfAbsent(member.id(),attendance(key,district.name(),day,member,0));
+            if (activeDistricts.contains(key)) for(var member:currentMembers) roster.putIfAbsent(member.id(),attendance(key,district.name(),day,member,0));
             var frozen=records.snapshots(key,previousFrom,to);
             var activity=new ArrayList<>(records.activity(key,previousFrom,to));
             activity.removeIf(row->frozen.containsKey(row.date()));
@@ -91,6 +100,14 @@ public class DailyReportTextService {
                 all.add(new Attendance(key,district.name(),row));
             }
         }
+        // Count each employee once in the reporting roster, without editing stored daily snapshots.
+        all.replaceAll(entry -> {
+            var row = entry.row();
+            var owner = roster.get(row.employeeId());
+            if (owner == null || owner.district().equals(entry.district()) || row.date().equals(day)) return entry;
+            return new Attendance(owner.district(), owner.districtName(), new RecordedActivity(
+                    row.date(), row.employeeId(), row.name(), owner.row().className(), row.status(), owner.row().titleName()));
+        });
         var fixedLeader=ActivityRosterOrder.regionalLeader(List.of(new DailyEvangelismWorkbook.Input(
                 districts.getFirst(),List.of(),List.of(),Map.of())));
         Attendance regionalLeader=roster.values().stream().filter(DailyReportTextService::leader).findFirst().orElse(null);

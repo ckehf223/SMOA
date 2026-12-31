@@ -46,14 +46,14 @@ class ClassReportSqlTest {
     }
 
     @Test
-    void growthUsesHistoricalClassAndOrgOnFactsWithoutExposingNotesOrContacts() throws Exception {
+    void growthUsesPeriodEndClassAndOrgOnFactsWithoutExposingNotesOrContacts() throws Exception {
         var filter = new PerformanceService.Filter("2026-09-11","2026-12-17",null,null,null,null,"CLASS",null,
                 List.of(new ClassReportScope.ClassKey("R1","1B","1반","1")));
         String id="com.smoa.module.mapper.AnalyticsMapper.growthFacts";
         var bound=sql(id,filter);
         assertScope(bound,"R.BAN_CODE");
         assertThat(text(bound)).contains("LOCAL_ACTIVE_LOG","ACTIVE_MSTR","MANAGER_REPORT","ACTIVE_REPORT",
-                "D.BASE_DATE BETWEEN V.EFF_DATE_FROM AND V.EFF_DATE_TO")
+                "COALESCE(REPLACE(?, '-', ''), DATE_FORMAT(UTC_TIMESTAMP() + INTERVAL 9 HOUR, '%Y%m%d')) BETWEEN V.EFF_DATE_FROM AND V.EFF_DATE_TO")
                 .doesNotContain("CALL_MEMO","PHONE","ANSWER1","CALL_EMPL_ID");
         var findings=sql("com.smoa.module.mapper.AnalyticsMapper.growthFindings",filter);
         assertScope(findings,"R.BAN_CODE");

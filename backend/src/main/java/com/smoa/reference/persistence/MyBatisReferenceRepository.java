@@ -18,6 +18,7 @@ import org.springframework.stereotype.Repository;
 
 import com.smoa.permission.DistrictKey;
 import com.smoa.reference.District;
+import com.smoa.reference.DistrictCalendar;
 import com.smoa.reference.ReferenceRepository;
 import com.smoa.reference.Region;
 
@@ -30,9 +31,22 @@ public class MyBatisReferenceRepository implements ReferenceRepository {
 
     private final ReferenceMapper mapper;
 
-    public MyBatisReferenceRepository(ReferenceMapper mapper) {
+    private final DistrictCalendar calendar;
+
+    public MyBatisReferenceRepository(ReferenceMapper mapper) { this(mapper, new DistrictCalendar(List.of())); }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public MyBatisReferenceRepository(ReferenceMapper mapper, DistrictCalendar calendar) {
         this.mapper = mapper;
+        this.calendar = calendar;
     }
+
+    @Override public boolean changedBetween(String region, LocalDate date, LocalDate through) {
+        return calendar.changes().stream().anyMatch(c -> c.regionCode().equals(region)
+                && c.from().isAfter(date) && !c.from().isAfter(through));
+    }
+
+    @Override public boolean hasDistrictCalendar() { return !calendar.changes().isEmpty(); }
 
     @Override
     public List<Region> regions() {
@@ -41,9 +55,11 @@ public class MyBatisReferenceRepository implements ReferenceRepository {
     }
 
     @Override
-    public List<District> districts() {
-        return mapper.selectDistricts().stream().map(MyBatisReferenceRepository::toDistrict)
-                .flatMap(Optional::stream).toList();
+    public List<District> districts() { return districtsOn(null); }
+
+    @Override public List<District> districtsOn(LocalDate day) {
+        return calendar.apply(mapper.selectDistricts().stream().map(MyBatisReferenceRepository::toDistrict)
+                .flatMap(Optional::stream).toList(), day);
     }
 
     @Override
@@ -77,12 +93,18 @@ public class MyBatisReferenceRepository implements ReferenceRepository {
     }
 
     @Override
-    public Set<DistrictKey> activeDistricts() {
+    public Set<DistrictKey> activeDistricts() { return activeDistrictsOn(null); }
+
+    @Override public Set<DistrictKey> activeDistrictsOn(LocalDate day) {
+        return calendar.active(physicalDistricts(),day);
+    }
+
+    @Override public Set<DistrictKey> physicalDistricts() {
         Set<DistrictKey> keys = new HashSet<>();
         for (DistrictRow row : mapper.selectActiveDistricts()) {
             toDistrict(row).ifPresent(d -> keys.add(d.key()));
         }
-        return keys;
+        return Set.copyOf(keys);
     }
 
     private static Optional<District> toDistrict(DistrictRow d) {

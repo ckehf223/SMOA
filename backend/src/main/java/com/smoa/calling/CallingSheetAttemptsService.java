@@ -118,7 +118,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
     public List<Map<String, Object>> history(AccessGrant grant, long id) {
         var sheet = sheets.get(grant, id, false);
         var details = details(sheet);
-        return rows(enforcer.effectiveScope(grant), sheet).stream().map(row -> view(row, details)).toList();
+        return rows(enforcer.callingScope(grant), sheet).stream().map(row -> view(row, details)).toList();
     }
 
     public record MessageEntry(String roundCode, String regionCode, String districtCode,
@@ -130,7 +130,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
         var range = new CallingRepository.Range(CallingRules.date(from, true), CallingRules.date(to, true), null, null);
         if (range.from().isAfter(range.to())) throw CallingRules.invalid("콜링 시작일과 종료일을 확인하세요.");
         return worksheetRead(() -> {
-            var scope = enforcer.effectiveScope(grant);
+            var scope = enforcer.callingScope(grant);
             var entries = new ArrayList<MessageEntry>();
             for (int page = 1; ; page++) {
                 // list 검증으로 명부와 구역, 보류·삭제 제외를 적용한다. 연락처와 신청 상세는 열지 않는다.
@@ -172,7 +172,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
     }
 
     public void checkRevisions(AccessGrant grant, long id, Map<String,String> expected) {
-        var actual = calling.sheetCalls(enforcer.effectiveScope(grant), List.of(id)).stream()
+        var actual = calling.sheetCalls(enforcer.callingScope(grant), List.of(id)).stream()
                 .map(CallingRepository.SheetCall::record)
                 .collect(java.util.stream.Collectors.groupingBy(CallingSheetAttemptsService::code,
                         java.util.stream.Collectors.collectingAndThen(java.util.stream.Collectors.toList(),
@@ -210,7 +210,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
                         throw ApiException.badRequest("CALLER_REQUIRED","이 차수의 담당자를 먼저 선택하세요.");
                     switch(Objects.toString(pending.action(),"")) {
                         case "create" -> {
-                            if(rows(enforcer.effectiveScope(grant),sheet).stream().anyMatch(row -> Objects.equals(code(row),pending.roundCode()))) throw stale();
+                            if(rows(enforcer.callingScope(grant),sheet).stream().anyMatch(row -> Objects.equals(code(row),pending.roundCode()))) throw stale();
                             save(grant,item.id(),new Input(sheet.rowVersion(),pending.requestId(),pending.roundCode(),pending.date(),pending.time(),pending.caller(),pending.result(),pending.notes()), pending.details());
                         }
                         case "edit" -> edit(grant,item.id(),new EditInput(sheet.rowVersion(),pending.roundCode(),pending.callingId(),pending.callingVersion(),pending.date(),pending.time(),pending.caller(),pending.result(),pending.notes()), pending.details());
@@ -241,7 +241,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
             if (receipt != null) {
                 if (receipt.sheetId() != id || !receipt.actorId().equals(grant.accountId()) || !receipt.requestHash().equals(hash))
                     throw ApiException.conflict("ATTEMPT_REQUEST_REUSED", "이미 사용한 입력 요청입니다. 폼을 다시 열어 주세요.");
-                if (calling.find(enforcer.effectiveScope(grant), receipt.callingId()).isEmpty())
+                if (calling.find(enforcer.callingScope(grant), receipt.callingId()).isEmpty())
                     throw ApiException.conflict("ATTEMPT_DELETED", "이미 삭제된 콜링 기록입니다. 다시 조회해 주세요.");
                 return Map.of("callingId", receipt.callingId(), "item", sheets.assignmentView(sheet), "duplicate", true);
             }
@@ -266,7 +266,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
             var record = new CallingRecord(null, 0, subject, date, time, caller, round,
                     CallingRules.parseOutcome(result, false), notes.isBlank() ? null : notes);
             String callingId = calling.insert(record);
-            var scope = enforcer.effectiveScope(grant);
+            var scope = enforcer.callingScope(grant);
             CallingRecord saved = calling.find(scope, callingId).orElseThrow();
             try {
                 calling.linkSheetCall(new CallingRepository.SheetLink(id, callingId, input.requestId(), grant.accountId(), hash));
@@ -299,7 +299,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
     private void enrich(AccessGrant grant, List<Map<String,Object>> list, List<SheetRow> sheets, boolean summary) {
         if (list.isEmpty()) return;
         var sources = sheets.stream().collect(java.util.stream.Collectors.toMap(SheetRow::id, sheet -> sheet));
-        var scope = enforcer.effectiveScope(grant);
+        var scope = enforcer.callingScope(grant);
         var ids = list.stream().map(raw -> Long.parseLong(raw.get("id").toString())).toList();
         var grouped = calling.sheetCalls(scope, ids).stream().collect(java.util.stream.Collectors.groupingBy(CallingRepository.SheetCall::sheetId));
         for (var item : list) {
@@ -353,7 +353,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
             throw CallingRules.invalid("수정할 콜링 결과를 다시 확인하세요.");
         return atomicWorksheetWrite(true, () -> {
             var sheet = checkedSheet(grant, input.id(), input.rowVersion(), input.roundCode());
-            var scope = enforcer.effectiveScope(grant);
+            var scope = enforcer.callingScope(grant);
             // The selected assignment identifies the row shown in the popup, not the logged-in user.
             if (sheet.rounds().stream().noneMatch(r -> input.roundCode().equals(r.code()) && assigned(r)
                     && Objects.equals(input.callerEmployeeId(), r.callerEmployeeId()))) throw stale();
@@ -381,7 +381,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
         return calling.serialized(() -> work.execute(() -> sheetRepository.executeBatch(() -> {
             calling.lock();
             var sheet = checkedSheet(grant,id,input.rowVersion(),input.roundCode());
-            var scope = enforcer.effectiveScope(grant);
+            var scope = enforcer.callingScope(grant);
             var latest = rows(scope,sheet).stream().filter(row -> input.roundCode().equals(code(row))).findFirst().orElseThrow(CallingSheetAttemptsService::stale);
             if (!Objects.equals(latest.id(),input.callingId()) || !Objects.equals(latest.rowVersion(),input.callingVersion())) throw stale();
             var date = CallingRules.date(input.date(),true);
@@ -407,7 +407,7 @@ public class CallingSheetAttemptsService implements CallingSheetResultProjection
         return calling.serialized(() -> work.execute(() -> sheetRepository.executeBatch(() -> {
             calling.lock();
             var sheet = checkedSheet(grant,id,input.rowVersion(),input.roundCode());
-            var scope = enforcer.effectiveScope(grant);
+            var scope = enforcer.callingScope(grant);
             var records = rows(scope,sheet).stream().filter(row -> input.roundCode().equals(code(row))).toList();
             if (records.isEmpty() || !revision(records).equals(input.revision())) throw stale();
             records.forEach(row -> management.delete(grant,row.id(),row.rowVersion()));

@@ -73,23 +73,22 @@
                     WHEN ev.ordinal = 3 THEN CASE
                         WHEN ev.TEACHER_ORG_MSTR_CODE &lt;&gt; '' AND ev.TEACHER_ORG_CODE &lt;&gt; '' THEN ev.TEACHER_ORG_MSTR_CODE
                         ELSE teacher.ORG_MSTR_CODE END
+                    WHEN e.EMPL_ID IS NOT NULL THEN e.ORG_MSTR_CODE
                     WHEN ev.INTRO_ORG_MSTR_CODE &lt;&gt; '' AND ev.INTRO_ORG_CODE &lt;&gt; '' THEN ev.INTRO_ORG_MSTR_CODE
-                    WHEN e.ORG_MSTR_CODE &lt;&gt; '' AND e.ORG_CODE &lt;&gt; '' THEN e.ORG_MSTR_CODE
                     ELSE introducer.ORG_MSTR_CODE
                 END AS ORG_MSTR_CODE,
                 CASE
                     WHEN ev.ordinal = 3 THEN CASE
                         WHEN ev.TEACHER_ORG_MSTR_CODE &lt;&gt; '' AND ev.TEACHER_ORG_CODE &lt;&gt; '' THEN ev.TEACHER_ORG_CODE
                         ELSE teacher.ORG_CODE END
+                    WHEN e.EMPL_ID IS NOT NULL THEN e.ORG_CODE
                     WHEN ev.INTRO_ORG_MSTR_CODE &lt;&gt; '' AND ev.INTRO_ORG_CODE &lt;&gt; '' THEN ev.INTRO_ORG_CODE
-                    WHEN e.ORG_MSTR_CODE &lt;&gt; '' AND e.ORG_CODE &lt;&gt; '' THEN e.ORG_CODE
                     ELSE introducer.ORG_CODE
                 END AS ORG_CODE
               FROM rawEvents ev
               LEFT JOIN PSMSTR e ON e.EMPL_ID = ev.EMPL_ID AND e.EFF_DATE_FROM = (
                    SELECT MAX(valid.EFF_DATE_FROM) FROM PSMSTR valid
-                    WHERE valid.EMPL_ID = ev.EMPL_ID AND valid.EFF_DATE_FROM &lt;= ev.BASE_DATE
-                      AND valid.EFF_DATE_TO &gt;= ev.BASE_DATE
+                    WHERE valid.EMPL_ID = ev.EMPL_ID AND COALESCE(#{asOf},#{through}) BETWEEN valid.EFF_DATE_FROM AND valid.EFF_DATE_TO
               )
               LEFT JOIN uniqueDistrictLabels introducer ON introducer.regionName = TRIM(ev.INTRO_ORG_NAME)
                    AND introducer.districtName = TRIM(ev.INTRO_DISTRICT_NAME)

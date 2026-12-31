@@ -53,14 +53,17 @@ public class ReportFilterOptions {
         this.classScopes = classScopes;
     }
 
+    public Choices choices(String program) { return choices(program, null); }
+
     @GetMapping("/api/programs/{program:regionData|memberData|classData|findingEfficiency|stagePerformance|stages}/data/filter-options")
     @Transactional(readOnly = true)
-    public Choices choices(@PathVariable String program) {
+    public Choices choices(@PathVariable String program,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) LocalDate asOf) {
         var grant = CurrentAccount.require();
-        var access = classScopes.resolve(grant, program);
+        var access = classScopes.resolve(grant, program, asOf);
         var scope = access.scope();
         boolean includeMembers = "memberData".equals(program) || "stages".equals(program);
-        String today = LocalDate.now(ZoneId.of("Asia/Seoul")).toString();
+        String today = (asOf == null ? LocalDate.now(ZoneId.of("Asia/Seoul")) : asOf).toString();
         var schema = mapper.dashboardSchema();
         var rows = scope.isEmptyAssignment() ? List.<Map<String, Object>>of() : mapper.performanceOptions(
                 schema, new AnalyticsService.Query(null, today, null, null),
@@ -79,15 +82,15 @@ public class ReportFilterOptions {
                         employmentCode(jobs, text(row, "employment"))));
             }
         }
-        var ranks = includeMembers ? memberOrder(mapper, schema, scope) : Map.<String, Integer>of();
+        var ranks = includeMembers ? memberOrder(mapper, schema, scope, asOf) : Map.<String, Integer>of();
         var ordered = members.stream().sorted(Comparator.comparingInt((Member m) -> ranks.getOrDefault(m.value(), Integer.MAX_VALUE))
                 .thenComparing(Member::label, Collator.getInstance(Locale.KOREAN))
                 .thenComparing(Member::value)).toList();
         // The region dashboard can open directly on growth, without loading the overview's filter labels.
         Map<String, String> regions = new LinkedHashMap<>();
-        if ("regionData".equals(program)) reference.regions().forEach(r -> regions.put(r.regionCode(), r.name()));
-        var districts = reference.districts().stream().filter(d -> scope.covers(d.key()))
-                .map(d -> new Pair(d.key().regionCode(), d.key().districtCode(), "regionData".equals(program)
+        if (asOf != null || "regionData".equals(program)) reference.regions().forEach(r -> regions.put(r.regionCode(), r.name()));
+        var districts = (asOf != null && reference.hasDistrictCalendar() ? reference.districtsOn(asOf) : reference.districts()).stream().filter(d -> scope.covers(d.key()))
+                .map(d -> new Pair(d.key().regionCode(), d.key().districtCode(), asOf != null || "regionData".equals(program)
                         ? regions.getOrDefault(d.key().regionCode(), d.key().regionCode()) + " / " + d.name() : null)).toList();
         List<Option> classOptions = options(classes, rows, "className");
         if ("classData".equals(program)) classOptions = classOptions.stream()
@@ -99,10 +102,10 @@ public class ReportFilterOptions {
                         .map(e -> new Option(e.getKey(), e.getValue())).toList(), options(kinds, rows, "classification"), ordered);
     }
 
-    static Map<String, Integer> memberOrder(AnalyticsMapper mapper, Map<String, Object> schema, com.smoa.permission.DataScope scope) {
+    static Map<String, Integer> memberOrder(AnalyticsMapper mapper, Map<String, Object> schema, com.smoa.permission.DataScope scope, LocalDate asOf) {
         Object flag = schema.get("rosterSort");
         if (scope.isEmptyAssignment() || !(Boolean.TRUE.equals(flag) || flag instanceof Number n && n.intValue() != 0)) return Map.of();
-        var today = LocalDate.now(ZoneId.of("Asia/Seoul")).toString();
+        var today = (asOf == null ? LocalDate.now(ZoneId.of("Asia/Seoul")) : asOf).toString();
         var ranks = new java.util.HashMap<String, Integer>();
         for (var row : mapper.memberDisplayOrder(new AnalyticsService.Query(null, today, null, null),
                 List.copyOf(scope.districts()), scope.type() == ScopeType.ALL)) {

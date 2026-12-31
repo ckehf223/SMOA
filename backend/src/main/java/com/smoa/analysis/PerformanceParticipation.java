@@ -68,7 +68,7 @@ public class PerformanceParticipation {
                 request.to() == null ? null : LocalDate.parse(request.to()), request.regionCode(), request.districtCode(), false);
         var data = database.read(scope, filter, filter.from(), true);
         var ages = new com.smoa.analytics.TargetAgeFilter(request.ageFrom(), request.ageTo(), request.ageUnknown());
-        var roster = database.districtMembers(scope, filter, LocalDate.now(ZoneId.of("Asia/Seoul")));
+        var roster = database.districtMembers(scope, filter, filter.to() == null ? LocalDate.now(ZoneId.of("Asia/Seoul")) : filter.to());
         var classes = reference.displayCodes("PS02");
         var jobs = reference.displayCodes("PS03");
         var kinds = reference.displayCodes("AT02");

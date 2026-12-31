@@ -34,7 +34,7 @@ public class DailyFinalizationService {
         var day=DailyEvangelismRules.date(date,true);
         var writeScope=grant.scopeFor(DailyEvangelismRules.PROGRAM,ProgramAction.WRITE);
         var groups=new LinkedHashMap<String,java.util.ArrayList<DailyEvangelismData.DistrictOption>>();
-        daily.districts(grant).forEach(d->groups.computeIfAbsent(d.regionCode(),k->new java.util.ArrayList<>()).add(d));
+        daily.districts(grant,day).forEach(d->groups.computeIfAbsent(d.regionCode(),k->new java.util.ArrayList<>()).add(d));
         return new Status(day,groups.entrySet().stream().map(g->{
             var region=g.getKey();
             var latestFinalization=records.latestRegionalFinalization(region,false);
@@ -56,7 +56,7 @@ public class DailyFinalizationService {
         DailyEvangelismService.require(grant,ProgramAction.WRITE);
         var writer=grant.forProgram(DailyEvangelismRules.PROGRAM,ProgramAction.WRITE);
         var day=DailyEvangelismRules.date(input.date(),false);
-        var selected=DailyEvangelismService.district(daily.districts(writer),input.regionCode(),input.districtCode());
+        var selected=DailyEvangelismService.district(daily.districts(writer,day),input.regionCode(),input.districtCode());
         var key=DailyEvangelismService.key(selected);records.lockDistrict(key);
         daily.requireCurrentReport(key,day);
         if(records.isFinalized(selected.regionCode(),day))
@@ -72,7 +72,7 @@ public class DailyFinalizationService {
         var writer=grant.forProgram(DailyEvangelismRules.PROGRAM,ProgramAction.WRITE);
         if(writer.scope().type()!=ScopeType.ALL) throw ApiException.forbidden("REPORT_REGION_SCOPE","전체 구역 권한이 필요합니다.");
         var day=DailyEvangelismRules.date(input.date(),false);
-        var districts=daily.districts(writer).stream().filter(d->d.regionCode().equals(input.regionCode()))
+        var districts=daily.districts(writer,day).stream().filter(d->d.regionCode().equals(input.regionCode()))
             .sorted(Comparator.comparing(DailyEvangelismData.DistrictOption::districtCode)).toList();
         if(districts.isEmpty()) throw ApiException.badRequest("INVALID_REGION","최종 확정할 지역을 선택해 주세요.");
         // All district writers take these same locks; cancellation and finalization cannot pass each other.

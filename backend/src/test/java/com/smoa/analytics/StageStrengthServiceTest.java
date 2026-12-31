@@ -41,11 +41,11 @@ class StageStrengthServiceTest {
     void stagesCompareAdjacentCountsAndGroupMeanWithDistinctActivityWorkers() throws Exception {
         var first = new DistrictKey("R1", "D1");
         var second = new DistrictKey("R2", "D1");
-        when(enforcer.effectiveScope(grant)).thenReturn(DataScope.allListed(List.of(first, second)));
+        when(enforcer.effectiveScope(org.mockito.ArgumentMatchers.eq(grant), org.mockito.ArgumentMatchers.any())).thenReturn(DataScope.allListed(List.of(first, second)));
         var districtNames = new LinkedHashMap<DistrictKey, String>();
         districtNames.put(first, "1구역");
         districtNames.put(second, "2구역");
-        when(analytics.districtNames(any())).thenReturn(districtNames);
+        when(analytics.districtNames(any(), any())).thenReturn(districtNames);
         when(performance.dashboardSchema()).thenReturn(Map.of());
         when(performance.selectPerformancePeople(anyMap(), any(), anyList(), eq(true))).thenReturn(List.of(
                 Map.of("regionCode", "R1", "districtCode", "D1", "findings", 2L, "manpik", 4L),
@@ -82,8 +82,8 @@ class StageStrengthServiceTest {
     @Test
     void classesNormalizeRosterAndPeriodAliasesWhileBasisUsesTheSameGroupAndMasksNumbers() {
         var district = new DistrictKey("R1", "D1");
-        when(enforcer.effectiveScope(grant)).thenReturn(DataScope.org(List.of(district)));
-        when(analytics.districtNames(any())).thenReturn(Map.of(district, "1구역"));
+        when(enforcer.effectiveScope(org.mockito.ArgumentMatchers.eq(grant), org.mockito.ArgumentMatchers.any())).thenReturn(DataScope.org(List.of(district)));
+        when(analytics.districtNames(any(), any())).thenReturn(Map.of(district, "1구역"));
         when(performance.dashboardSchema()).thenReturn(Map.of());
         when(mapper.selectRosterClasses(any(), anyList())).thenReturn(List.of("1", "2반"));
         when(performance.selectPerformancePeople(anyMap(), any(), anyList(), eq(false)))
@@ -108,9 +108,9 @@ class StageStrengthServiceTest {
     @Test
     void selectedBasisPageSizeBoundsOffsetsAndResponse() {
         var district = new DistrictKey("R1", "D1");
-        when(enforcer.effectiveScope(grant)).thenReturn(DataScope.org(List.of(district)));
+        when(enforcer.effectiveScope(org.mockito.ArgumentMatchers.eq(grant), org.mockito.ArgumentMatchers.any())).thenReturn(DataScope.org(List.of(district)));
         when(performance.dashboardSchema()).thenReturn(Map.of());
-        when(analytics.districtNames(any())).thenReturn(Map.of(district, "1구역"));
+        when(analytics.districtNames(any(), any())).thenReturn(Map.of(district, "1구역"));
         when(analytics.classNames()).thenReturn(Map.of());
         var detail = new StageStrengthService.DetailFilter("findings", null, false, 25, 50);
         when(mapper.countBasis(anyMap(), any(), eq(List.of(district)), eq(false), eq(detail))).thenReturn(72L);
@@ -129,8 +129,8 @@ class StageStrengthServiceTest {
     @Test
     void requestedOutOfScopeOrUnassignedDistrictDoesNotQueryRows() {
         var district = new DistrictKey("R1", "D1");
-        when(enforcer.effectiveScope(grant)).thenReturn(DataScope.org(List.of(district)));
-        when(analytics.districtNames(any())).thenReturn(Map.of(district, "1구역"));
+        when(enforcer.effectiveScope(org.mockito.ArgumentMatchers.eq(grant), org.mockito.ArgumentMatchers.any())).thenReturn(DataScope.org(List.of(district)));
+        when(analytics.districtNames(any(), any())).thenReturn(Map.of(district, "1구역"));
         assertThat(service.summary(grant, null, null, "R2", "D1", "district").rows()).isEmpty();
         assertThat(service.basis(grant, null, null, "R2", "D1", "findings", null, false, 1).total()).isZero();
         assertThat(service.basis(grant, null, null, null, null, "findings", null, true, 1).total()).isZero();

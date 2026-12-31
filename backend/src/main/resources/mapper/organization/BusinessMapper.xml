@@ -27,9 +27,13 @@
         ON s.EMPL_ID = a.EMPL_ID AND (
             s.EFF_DATE_FROM = (
                 SELECT MAX(e.EFF_DATE_FROM) FROM PSMSTR e WHERE e.EMPL_ID = a.EMPL_ID
-                  AND e.EFF_DATE_FROM &lt;= a.BASE_DATE AND e.EFF_DATE_TO &gt;= a.BASE_DATE
+                  <choose>
+                    <when test="activityAsOf != null">AND #{activityAsOf} BETWEEN e.EFF_DATE_FROM AND e.EFF_DATE_TO</when>
+                    <otherwise>AND e.EFF_DATE_FROM &lt;= a.BASE_DATE AND e.EFF_DATE_TO &gt;= a.BASE_DATE</otherwise>
+                  </choose>
             )
-            OR (a.BASE_DATE &lt; s.EFF_DATE_FROM AND <include refid="initialRegionalRoster"/>)
+            OR (<choose><when test="activityAsOf != null">#{activityAsOf}</when><otherwise>a.BASE_DATE</otherwise></choose>
+                &lt; s.EFF_DATE_FROM AND <include refid="initialRegionalRoster"/>)
         )
     </sql>
 

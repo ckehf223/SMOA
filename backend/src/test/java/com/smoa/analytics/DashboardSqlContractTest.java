@@ -29,11 +29,11 @@ class DashboardSqlContractTest {
                 "districts", List.of(new DistrictKey("R1", "D1"), new DistrictKey("R2", "D1")), "unassigned", false));
 
         String people = sql(configuration, "selectPeopleMetrics", parameters);
-        assertThat(people).contains("FROM PERSON_MSTR", "MAX(valid.EFF_DATE_FROM)", "valid.EFF_DATE_TO >= COALESCE",
+        assertThat(people).contains("FROM PERSON_MSTR", "MAX(valid.EFF_DATE_FROM)", "COALESCE(REPLACE(?, '-', ''), DATE_FORMAT(UTC_TIMESTAMP() + INTERVAL 9 HOUR, '%Y%m%d')) BETWEEN valid.EFF_DATE_FROM AND valid.EFF_DATE_TO",
                         "s.PATTERN_ID = 'JD01'", "R.FAIL_DATE IS NOT NULL", "R.ORG_MSTR_CODE = ? AND R.ORG_CODE = ?")
                 .doesNotContain("TGMSTR", "LIB_ID", "p.INTRO_ORG_", "R.ORG_CODE IS NULL");
         String activities = sql(configuration, "selectActivityMetrics", parameters);
-        assertThat(activities).contains("FROM ACTIVE_MSTR", "valid.EFF_DATE_TO >= a.BASE_DATE", "a.START_TIME <> a.END_TIME",
+        assertThat(activities).contains("FROM ACTIVE_MSTR", "COALESCE(REPLACE(?, '-', ''), DATE_FORMAT(UTC_TIMESTAMP() + INTERVAL 9 HOUR, '%Y%m%d')) BETWEEN valid.EFF_DATE_FROM AND valid.EFF_DATE_TO", "a.START_TIME <> a.END_TIME",
                 "MOD((CAST(LEFT(a.END_TIME, 2) AS SIGNED)", "COALESCE(R.DURATION_MINUTES, 0)",
                         "R.CLASS2_CODE IN ('LB', '노방')", "a.BASE_DATE BETWEEN REPLACE(?, '-', '')")
                 .doesNotContain("ACTMSTR", "LIB_ID", "SOURCE_REPORT_ID", "R.ORG_CODE IS NULL");

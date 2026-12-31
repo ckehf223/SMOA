@@ -17,8 +17,10 @@ const value = (n: number | null) => n === null || n === undefined ? '—' : numb
 const extra = ['search', 'basis', 'stage', 'status', 'findingPlace', 'fromStage', 'toStage'] as const;
 
 export default function Stages() {
-  const options = useBoot<FilterOptions>(base + '/data/filter-options'), codes = useBoot<Choice[]>(base + '/data/stage-codes'), districts = useBoot<District[]>(base + '/data/options'), today = todayInSeoul();
+  const codes = useBoot<Choice[]>(base + '/data/stage-codes'), initialDistricts = useBoot<District[]>(base + '/data/options'), today = todayInSeoul();
   const filters = useFilters('stages', 'filters', { ...emptyScope, from: today, to: today, search: '', basis: 'stage', stage: '', status: '', findingPlace: '', fromStage: '', toStage: '' }), { draft, applied } = filters;
+  const options = useBoot<FilterOptions>(base + '/data/filter-options' + (applied.to ? '?asOf=' + encodeURIComponent(applied.to) : ''));
+  const districts = applied.to && options.districts?.every(d => d.name) ? options.districts : initialDistricts;
   const more = queryString(Object.fromEntries(extra.map(key => [key, applied[key].trim()]))), scope = scopeQuery(applied), params = scope ? scope + more.replace('?', '&') : more;
   const query = useReport<Row>(base + '/data/period' + params), { data } = query;
   const change = (patch: Partial<typeof draft>) => { if (scopeProblem({ ...draft, ...patch })) filters.set(patch); else filters.submit(patch); };

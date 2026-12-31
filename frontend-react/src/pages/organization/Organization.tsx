@@ -65,6 +65,6 @@ function MemberEditor({ data, row, add, asOf, district, onClose, onSaved }: { da
     <Field label="이름"><input name="name" defaultValue={row.name} maxLength={60} required autoFocus /></Field><Field label="관리 코드"><input name="code" defaultValue={row.code} maxLength={80} /></Field>
     <Field label="사용 시작일" hint={add ? '기존 기간과 겹치면 기존 종료일이 새 시작일 전날로 바뀝니다.' : undefined}><DateInput label="사용 시작일" value={start} min={add ? shiftDay(original, 1) : '1000-01-01'} max="9999-12-31" required onChange={setStart} /></Field>
     <Field label="사용 종료일" hint="종료일 당일까지 명부에 표시됩니다."><DateInput label="사용 종료일" value={end} min="1000-01-01" max="9999-12-31" required onChange={setEnd} /></Field>
-    <Field label="구역"><Select value={scope} options={[['', '미소속'], ...data.districts.map((item: District) => [districtKey(item), districtName(item)] as const)]} onValue={move} /></Field>
+    <Field label="구역" hint={row.id && home !== scope ? "구역 이동 시 이전 반과 직책이 유지됩니다. 새 소속에 맞게 확인해 주세요." : undefined}><Select value={scope} options={[['', '미소속'], ...data.districts.map((item: District) => [districtKey(item), districtName(item)] as const)]} onValue={move} /></Field>
     {codeField('className', '반', codeMap(data, 'PS02'), row.className)}{codeField('title', '직책', codeMap(data, 'PS01'), row.title)}<Field label="직업구분"><Select name="job" defaultValue={job} options={jobs} /></Field></Editor>;
 }

@@ -37,7 +37,7 @@ class PerformanceRegressionTest {
         var r2 = new DistrictKey("R1", "D2");
         var grant = mock(AccessGrant.class);
         when(scope.effectiveScope(grant)).thenReturn(DataScope.org(Set.of(r1, r2)));
-        when(analytics.districtNames(any())).thenReturn(Map.of(r1, "1구역", r2, "2구역"));
+        when(analytics.districtNames(any(), any())).thenReturn(Map.of(r1, "1구역", r2, "2구역"));
         when(mapper.dashboardSchema()).thenReturn(Map.of());
         when(mapper.selectPerformancePeople(anyMap(), any(), anyList(), anyBoolean())).thenReturn(List.of(
                 Map.of("regionCode", "R1", "districtCode", "D1", "groupKey", "1반", "findings", 2L),
@@ -45,7 +45,7 @@ class PerformanceRegressionTest {
         when(activities.read(any(), any(), any(), nullable(String.class), anyMap())).thenReturn(new PerformanceParticipation.Summary(List.of(
                 Map.of("regionCode", "R1", "districtCode", "D2", "groupKey", "1반", "activities", 4L, "minutes", 60L)), List.of(), List.of(), List.of()));
         var classScopes = mock(ClassReportScope.class);
-        when(classScopes.resolve(eq(grant), anyString())).thenReturn(new ClassReportScope.Access(DataScope.org(Set.of(r1, r2)), null));
+        when(classScopes.resolve(eq(grant), anyString(), any())).thenReturn(new ClassReportScope.Access(DataScope.org(Set.of(r1, r2)), null));
         var service = new PerformanceService(analytics, mapper, activities, classScopes, mock(SystemSettingsService.class));
         var classes = service.overview(grant, "classData", "2026-11-01", "2026-11-27", null, null, null, null);
         assertThat(classes.rows()).hasSize(1);
@@ -73,14 +73,14 @@ class PerformanceRegressionTest {
         classNames.put("3", "세 번째 반");
         classNames.put("1", "첫 번째 반");
         when(scope.effectiveScope(grant)).thenReturn(DataScope.org(Set.of(tenth, first)));
-        when(analytics.districtNames(any())).thenReturn(districts);
+        when(analytics.districtNames(any(), any())).thenReturn(districts);
         when(analytics.classNames()).thenReturn(classNames);
         when(mapper.dashboardSchema()).thenReturn(Map.of());
         when(mapper.selectPerformancePeople(anyMap(), any(), anyList(), anyBoolean())).thenReturn(List.of(
                 Map.of("regionCode", "R1", "districtCode", "D10", "groupKey", "1", "findings", 2L),
                 Map.of("regionCode", "R1", "districtCode", "D1", "groupKey", "3", "findings", 3L)));
         var classScopes = mock(ClassReportScope.class);
-        when(classScopes.resolve(eq(grant), anyString())).thenReturn(new ClassReportScope.Access(DataScope.org(Set.of(tenth, first)), null));
+        when(classScopes.resolve(eq(grant), anyString(), any())).thenReturn(new ClassReportScope.Access(DataScope.org(Set.of(tenth, first)), null));
         var service = new PerformanceService(analytics, mapper, activities, classScopes, mock(SystemSettingsService.class));
         assertThat(service.overview(grant, "memberData", "2026-11-01", "2026-11-27", null, null, null, null).rows())
                 .extracting(PerformanceService.Line::district).containsExactly("1구역", "10구역");

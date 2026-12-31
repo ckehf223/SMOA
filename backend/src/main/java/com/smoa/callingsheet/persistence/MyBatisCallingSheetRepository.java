@@ -316,6 +316,11 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
 
     private static SheetRow toSheet(Map<String, Object> r, List<RoundEntry> rounds) {
         Long targetId = r.get("targetId") == null ? null : num(r.get("targetId"));
+        var region = str(r, "securityRegionCode");
+        var district = str(r, "securityDistrictCode");
+        var stored = r.containsKey("securityRegionCode") ? new SheetRow.StoredScope(
+                com.smoa.permission.DistrictKey.valid(region, district)
+                        ? new com.smoa.permission.DistrictKey(region, district) : null) : null;
         var row = new SheetRow(num(r.get("id")), targetId, str(r, "callStatus"), str(r, "foundDate"), str(r, "callResult"),
                 str(r, "targetName"), str(r, "introducerId"), str(r, "introducerName"),
                 str(r, "regionCode"), str(r, "districtCode"), str(r, "sexCode"), str(r, "ageText"), str(r, "residence"),
@@ -323,7 +328,7 @@ public class MyBatisCallingSheetRepository implements CallingSheetRepository {
                 str(r, "manpikInfo"), str(r, "assignedUserId"), PhoneMasker.mask(str(r, "assignedUserName")).text(),
                 str(r, "phoneLast4"),
                 rounds, num(r.get("rowVersion")), flag(r.get("deleted")), str(r, "createdAt"), str(r, "updatedAt"), str(r, "sourceEnc"),
-                PhoneMasker.maskForDisplay(str(r, "applicationRemarks")), str(r, "linkedRound"));
+                PhoneMasker.maskForDisplay(str(r, "applicationRemarks")), str(r, "linkedRound"), stored);
         if (r.containsKey("securityRegionCode")) row = com.smoa.callingsheet.SheetLocalEdits.securitySnapshot(row,
                 str(r, "securityRegionCode"), str(r, "securityDistrictCode"));
         return com.smoa.callingsheet.SheetLocalEdits.apply(row);

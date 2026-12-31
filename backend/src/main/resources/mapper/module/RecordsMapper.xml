@@ -210,12 +210,14 @@
                      <when test="shape.introName">COALESCE(e.EMPL_NAME_HAN, p.INTRO_EMPL_NAME) AS introducerName,</when>
                      <otherwise>e.EMPL_NAME_HAN AS introducerName,</otherwise>
                    </choose>
-                   COALESCE(br.CODE_NAME_HAN, e.BAN_CODE<if test="shape.introClass">, (SELECT MAX(b.CODE_NAME_HAN) FROM CDBASE b WHERE b.PATTERN_ID = 'PS02' AND b.BASE_CODE = <include refid="com.smoa.module.mapper.AnalyticsMapper.recordedIntroducerClass"/>), p.INTRO_CLASS_NAME</if>) AS className,
+                   CASE WHEN e.EMPL_ID IS NOT NULL THEN COALESCE(br.CODE_NAME_HAN, e.BAN_CODE)
+                     <if test="shape.introClass">ELSE COALESCE((SELECT MAX(b.CODE_NAME_HAN) FROM CDBASE b WHERE b.PATTERN_ID = 'PS02' AND b.BASE_CODE = <include refid="com.smoa.module.mapper.AnalyticsMapper.recordedIntroducerClass"/>), p.INTRO_CLASS_NAME)</if>
+                   END AS className,
                    COALESCE(j.CODE_NAME_HAN, NULLIF(e.JOB_CODE, '0')) AS employment,
                    <choose>
                      <when test="shape.introScope">
-                       COALESCE(s.ORG_MSTR_CODE, d.ORG_MSTR_CODE) AS ORG_MSTR_CODE,
-                       COALESCE(s.ORG_CODE, d.ORG_CODE) AS ORG_CODE,
+                       CASE WHEN e.EMPL_ID IS NOT NULL THEN d.ORG_MSTR_CODE ELSE s.ORG_MSTR_CODE END AS ORG_MSTR_CODE,
+                       CASE WHEN e.EMPL_ID IS NOT NULL THEN d.ORG_CODE ELSE s.ORG_CODE END AS ORG_CODE,
                      </when>
                      <otherwise>d.ORG_MSTR_CODE AS ORG_MSTR_CODE, d.ORG_CODE AS ORG_CODE,</otherwise>
                    </choose>
@@ -250,8 +252,7 @@
               LEFT JOIN SYSCFG PD ON PD.LIB_ID=#{libraryId} AND PD.CONFIG_CODE=CONCAT('PDEL1_',p.PERSON_ID)
               LEFT JOIN PSMSTR e ON e.EMPL_ID = p.EMPL_ID AND e.EFF_DATE_FROM = (
                   SELECT MAX(r.EFF_DATE_FROM) FROM PSMSTR r WHERE r.EMPL_ID = p.EMPL_ID
-                   AND r.EFF_DATE_FROM &lt;= (<include refid="com.smoa.module.mapper.RecordsMapper.canonicalPeopleFindDate"/>)
-                   AND r.EFF_DATE_TO &gt;= p.FIND_DATE
+                   AND DATE_FORMAT(UTC_TIMESTAMP() + INTERVAL 9 HOUR,'%Y%m%d') BETWEEN r.EFF_DATE_FROM AND r.EFF_DATE_TO
               )
               LEFT JOIN ORGDTL d ON d.ORG_MSTR_CODE = e.ORG_MSTR_CODE AND d.ORG_CODE = e.ORG_CODE
               <if test="shape.introScope">

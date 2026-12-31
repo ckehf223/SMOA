@@ -35,7 +35,7 @@ class StageFlowServiceTest {
         var startOnly = new AnalyticsService.Query("2020-01-01", today, "R", "D");
         var endOnly = new AnalyticsService.Query(null, "2020-01-31", "R", "D");
         when(grant.canAll("stages", ProgramAction.ACCESS, ProgramAction.READ)).thenReturn(true);
-        when(enforcer.effectiveScope(grant)).thenReturn(DataScope.org(allowed));
+        when(enforcer.effectiveScope(org.mockito.ArgumentMatchers.eq(grant), org.mockito.ArgumentMatchers.any())).thenReturn(DataScope.org(allowed));
         when(analytics.dashboardSchema()).thenReturn(schema);
 
         Map<String, String> starting = Map.of("from", startOnly.from(), "allPeriod", "true", "regionCode", "R", "districtCode", "D");

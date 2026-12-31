@@ -48,6 +48,12 @@ export default function Evangelism() {
   }, [query.data, fresh]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!query.error) return;
+    if (wanted.districtCode && query.error instanceof ApiError && query.error.status === 403) {
+      setRecover(false); setLoaded(null); setTyped({}); setFocused('');
+      move({ date: wanted.date, regionCode: '', districtCode: '' });
+      toast('해당 일자에 조회할 수 있는 구역을 다시 선택해 주세요.', 'info');
+      return;
+    }
     if (recover && query.error instanceof ApiError && [400, 403].includes(query.error.status)) { setRecover(false); move({ date: today, regionCode: '', districtCode: '' }); toast('저장한 조회 범위를 복원할 수 없어 오늘 기준으로 조회했습니다.', 'info'); } else if (loaded) setForm({ date: loaded.scope.date, district: districtKey(loaded.scope) });
   }, [query.error]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -62,7 +68,7 @@ export default function Evangelism() {
   function go(next: Scope) {
     if (blocked) return;
     const sameDistrict = districtKey(next) === districtKey(scope), same = sameDistrict && next.date === scope.date;
-    if (!same) { if (sameDistrict && unsaved && !confirm('저장하지 않은 구성원 활동이 있습니다. 저장하지 않고 다른 일자로 이동하시겠습니까?')) return setForm({ date: scope.date, district: districtKey(scope) }); setFocused(''); }
+    if (!same) { if (unsaved && !confirm('저장하지 않은 구성원 활동이 있습니다. 저장하지 않고 조회 조건을 변경하시겠습니까?')) return setForm({ date: scope.date, district: districtKey(scope) }); setFocused(''); }
     if (next.date === wanted.date && sameDistrict && districtKey(next) === districtKey(wanted)) reload(); else move(next);
   }
   function reload() {
@@ -71,7 +77,7 @@ export default function Evangelism() {
     void client.refetchQueries({ type: 'active', predicate: ({ queryKey: [kind, path] }) =>
       kind === 'report' && typeof path === 'string' && path.startsWith(url + '/') });
   }
-  const setDay = (date: string) => { setForm({ ...form, date }); if (form.district) go({ date, ...splitDistrict(form.district) }); };
+  const setDay = (date: string) => { setForm({ ...form, date }); if (normalizeDay(date)) go({ date, ...splitDistrict(form.district) }); };
   async function confirmWork(endpoint: string, body: Row, text: string) {
     const final = endpoint.endsWith('finalize');
     if (blocked) return;
@@ -95,7 +101,7 @@ export default function Evangelism() {
     setTyped(values => Object.fromEntries(Object.entries(values).filter(([id]) => !excluded.includes(id))));
     setManaging(false);
   }
-  return <Page bodyClass="daily-evangelism">{view === 'report' && manage && managing && <AttendanceExclusions {...{ scope, districts }} onClose={() => setManaging(false)} onSaved={attendanceSaved} />}<form className="panel daily-report-scope" aria-label="일보 조회 조건" onSubmit={(event: FormEvent) => { event.preventDefault(); go({ date: form.date, ...splitDistrict(form.district) }); }}><Field label="일보 일자"><DateInput label="일보 일자" value={form.date} required disabled={blocked} onChange={date => setForm({ ...form, date })} /></Field>
+  return <Page bodyClass="daily-evangelism">{view === 'report' && manage && managing && <AttendanceExclusions {...{ scope, districts }} onClose={() => setManaging(false)} onSaved={attendanceSaved} />}<form className="panel daily-report-scope" aria-label="일보 조회 조건" onSubmit={(event: FormEvent) => { event.preventDefault(); go({ date: form.date, ...splitDistrict(form.district) }); }}><Field label="일보 일자"><DateInput label="일보 일자" value={form.date} required disabled={blocked} onChange={setDay} /></Field>
       <Field label="구역" className="daily-district-field"><Select required value={form.district} disabled={blocked} options={[['', '구역을 선택하세요'], ...options]} onValue={district => setForm({ ...form, district })} /></Field><div className="daily-report-filter-actions"><Button look="ghost" disabled={blocked} onClick={() => setDay(shiftDay(today, -1))}>어제</Button><Button look="ghost" disabled={blocked} onClick={() => setDay(today)}>오늘</Button><Button look="primary" type="submit" icon="search" disabled={blocked}>조회</Button></div></form>
     <div role="status">{query.error && !query.fetching ? <LoadError error={query.error} retry={reload} previous={!!loaded} /> : progress.error && !progress.fetching ? <LoadError error={progress.error} retry={progress.reload} previous={!!progress.data} /> : query.fetching ? <Notice>전도 일보를 조회하는 중입니다.</Notice> : message && <Notice kind={message.kind}>{message.text}</Notice>}</div>
     {context && !progress.stale && progress.data && <div className="daily-confirm-controls" inert={blocked || progress.fetching}><Confirmation {...{ scope, context, admin, editable, cutoff, draftHelp }} write={permission.write} regions={progress.data.regions ?? []} run={confirmWork} onDistrict={row => go({ date: scope.date, regionCode: row.regionCode, districtCode: row.districtCode })} /></div>}

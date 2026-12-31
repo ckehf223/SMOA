@@ -346,7 +346,8 @@
 
     <select id="targetForm" resultType="map">
         SELECT p.NAME AS name, p.EMPL_ID AS employeeId, p.STATUS_CODE AS stageCode, NULLIF(p.FAIL_DATE,'') AS failDate, p.FAIL_RSN AS dropReason,
-               p.INTRO_EMPL_NAME AS employeeName, p.INTRO_CLASS_NAME AS className,
+               COALESCE(r.EMPL_NAME_HAN,p.INTRO_EMPL_NAME) AS employeeName,
+               CASE WHEN r.EMPL_ID IS NULL THEN p.INTRO_CLASS_NAME ELSE r.BAN_CODE END AS className,
                NULLIF(p.FIND_DATE,'') AS findDate, p.FIND_TIME AS foundTime, p.TYPE1 AS type1, p.TYPE2 AS type2,
                p.SEX_CODE AS gender, p.AGE AS age, p.RESIDENCE AS residence, p.FIND_TOOL AS tool,
                p.FIND_PLACE AS place, p.TEACHER_NAME AS teacher, p.REMARK AS notes,
@@ -356,6 +357,12 @@
                CONCAT(COALESCE(DATE_FORMAT(p.SYS_MUSR_DTTM,'%Y%m%d%H%i%s'),''), ':', COALESCE(p.STATUS_CODE,''),
                       ':', COALESCE(p.FAIL_DATE,'')) AS revision
           FROM PERSON_MSTR p
+          LEFT JOIN PSMSTR r ON r.EMPL_ID=p.EMPL_ID AND
+          <choose>
+              <when test="from != null"><include refid="effectiveEmployee"/></when>
+              <otherwise>r.EFF_DATE_FROM = (SELECT MAX(e.EFF_DATE_FROM) FROM PSMSTR e WHERE e.EMPL_ID=p.EMPL_ID
+                 AND DATE_FORMAT(UTC_TIMESTAMP() + INTERVAL 9 HOUR,'%Y%m%d') BETWEEN e.EFF_DATE_FROM AND e.EFF_DATE_TO)</otherwise>
+          </choose>
           <if test="shape.intakeEnvelope">
               LEFT JOIN (
                   SELECT PERSON_ID, MAX(APPLICATION_ID) AS applicationId, MAX(PHONE_ENC) AS intakePhone
@@ -366,15 +373,23 @@
                      AND p.PHONE_LAST4 IS NULL AND p.PHONE_ENC IS NULL AND NULLIF(p.PHONE,'') IS NULL
           </if>
          WHERE p.PERSON_ID = #{personId}
-           <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="p.PERSON_ID"/></include>
-           AND EXISTS (SELECT 1 <include refid="com.smoa.module.mapper.RecordsMapper.canonicalPeopleSource"/>
-                       WHERE T.id = p.PERSON_ID AND T.ORG_MSTR_CODE = #{regionCode} AND T.ORG_CODE = #{districtCode})
+           <choose>
+               <when test="from != null">AND <include refid="targetScope"/></when>
+               <otherwise>
+                   <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="p.PERSON_ID"/></include>
+                   AND EXISTS (SELECT 1 <include refid="com.smoa.module.mapper.RecordsMapper.canonicalPeopleSource"/>
+                               WHERE T.id = p.PERSON_ID AND T.ORG_MSTR_CODE = #{regionCode} AND T.ORG_CODE = #{districtCode})
+               </otherwise>
+           </choose>
          <if test="lockTarget == null or lockTarget">FOR UPDATE</if>
     </select>
 
     <update id="saveTargetForm">
-        UPDATE PERSON_MSTR SET NAME = #{name}, EMPL_ID = #{employeeId}, INTRO_EMPL_NAME = #{employeeName},
-               INTRO_CLASS_NAME = #{className}, INTRO_ORG_MSTR_CODE = #{regionCode}, INTRO_ORG_CODE = #{districtCode},
+        UPDATE PERSON_MSTR SET NAME = #{name},
+               <if test="writeIntroducer">
+                 EMPL_ID = #{employeeId}, INTRO_EMPL_NAME = #{employeeName}, INTRO_CLASS_NAME = #{className},
+                 INTRO_ORG_MSTR_CODE = #{regionCode}, INTRO_ORG_CODE = #{districtCode},
+               </if>
                FIND_DATE = #{findDate}, TYPE1 = #{type1}, TYPE2 = #{type2},
                <if test="typeChanged">SOURCE_TYPE1 = NULL, SOURCE_TYPE2 = NULL,</if>
                AGE = NULLIF(#{fields.age},''), SEX_CODE = NULLIF(#{fields.gender},''),

@@ -23,16 +23,18 @@ const overviewTabs = [['findings', '찾기 증감'], ['participation', '참여 �
 const collator = new Intl.Collator('ko', { numeric: true });
 
 export default function RegionData() {
-  const options = useBoot<FilterOptions & { districts: District[] }>('/api/programs/regionData/data/filter-options'), { districts } = options;
+  const initial = useBoot<FilterOptions & { districts: District[] }>('/api/programs/regionData/data/filter-options');
   const params = useTabSearch();
-  const [routed] = useState(() => scopeFromUrl(params, districts, options));
+  const [routed] = useState(() => scopeFromUrl(params, initial.districts, initial));
   const [saved, setView] = useViewState('regionData', 'region.view', 'overview');
   const [asked, setAsked] = useState(params.get('view'));
   const view = asked ?? saved;
   const [display, setDisplay] = useViewState('regionData', 'region.overview-display', { view: 'findings', weekly: false });
   const [trendDistrict, setTrendDistrict] = useState<string | null>(null);
-  const week = { ...emptyScope, ...currentWeek(options.weekStart) };
+  const week = { ...emptyScope, ...currentWeek(initial.weekStart) };
   const filters = useFilters<Scope>('regionData', 'filters', week, routed), { draft, applied } = filters;
+  const options = useBoot<FilterOptions & { districts: District[] }>('/api/programs/regionData/data/filter-options' + (applied.to ? '?asOf=' + encodeURIComponent(applied.to) : ''));
+  const { districts } = options;
   const query = useReport<Row>(view === 'trend' || view === 'growth' ? null : '/api/programs/regionData/data/overview' + overviewQuery(applied));
   const show = (key: string) => { setAsked(null); if (key === 'trend' || key === 'growth') setView(key); else { setView('overview'); if (key !== 'overview') setDisplay({ ...display, view: key }); } };
   const growthDistrict = view === 'growth' && trendDistrict !== null ? trendDistrict : applied.district;

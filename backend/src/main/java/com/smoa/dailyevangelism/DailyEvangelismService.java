@@ -63,7 +63,7 @@ public class DailyEvangelismService {
     /** Only suggest a name when exactly one current district leader is in scope. */
     @Transactional(readOnly = true)
     public String districtLeader(AccessGrant grant, DistrictKey district, LocalDate date) {
-        if (district == null || !scope.effectiveScope(grant).allows(district)) return "";
+        if (district == null || !scope.effectiveScope(grant,date).allows(district)) return "";
         var leaders = records.roster(district, date).stream().filter(e -> ActivityRosterOrder.roleRank(e.titleName()) == 0).toList();
         return leaders.size() == 1 ? leaders.getFirst().name() : "";
     }
@@ -72,7 +72,7 @@ public class DailyEvangelismService {
     public Context context(AccessGrant grant, String rawDate, String region, String district) {
         require(grant, ProgramAction.READ);
         LocalDate day = DailyEvangelismRules.date(rawDate, true);
-        var options = districts(grant);
+        var options = districts(grant,day);
         if (DailyEvangelismRules.blank(region) && DailyEvangelismRules.blank(district)) {
             var stages = reportStages();
             return new Context(day, options, List.of(), List.of(), stages, pendingIntake(grant, stages), type1Options(), activityOptions(),false,List.of(),false);
@@ -164,7 +164,7 @@ public class DailyEvangelismService {
         records.lockDistrict(district);
         if (beforeLatestConfirmation(day,latestConfirmedDate(district,true))) return;
         if (records.isConfirmed(district,day) || records.isFinalized(district.regionCode(),day)) {
-            var options=districts(grant);
+            var options=districts(grant,day);
             var selected=district(options,district.regionCode(),district.districtCode());
             writeConfirmation(grant,options,selected,day,editedForms);
         }
@@ -188,7 +188,7 @@ public class DailyEvangelismService {
     Context confirm(AccessGrant grant,DailyEvangelismData.ConfirmRequest input,java.util.Set<String> editedForms) {
         require(grant,ProgramAction.WRITE);
         var day=DailyEvangelismRules.date(input.date(),false);
-        var options=districts(grant);
+        var options=districts(grant,day);
         var selected=district(options,input.regionCode(),input.districtCode());
         var key=key(selected);
         records.lockDistrict(key);
@@ -227,7 +227,7 @@ public class DailyEvangelismService {
             }
             var details = new LinkedHashMap<String,Map<String,String>>();
             for (var id : changed) {
-                var fields = records.readTargetForm(key,DailyEvangelismRules.id(id));
+                var fields = records.readTargetFormOn(key,DailyEvangelismRules.id(id),day);
                 if (fields == null) continue;
                 var meta = new LinkedHashMap<String,String>();
                 Map.of("도구","tool","성별","gender","나이","age","거주지","residence","찾기장소","place",
@@ -266,7 +266,7 @@ public class DailyEvangelismService {
     public Context saveActivities(AccessGrant grant, ActivityRequest input) {
         require(grant, ProgramAction.WRITE);
         LocalDate day = DailyEvangelismRules.date(input.date(), false);
-        var options = districts(grant);
+        var options = districts(grant,day);
         DistrictOption selected = district(options, input.regionCode(), input.districtCode());
         DistrictKey key = key(selected);
         requireEditable(grant,key,day);
@@ -299,7 +299,7 @@ public class DailyEvangelismService {
     public Target create(AccessGrant grant, NewTargetRequest input) {
         require(grant, ProgramAction.WRITE);
         LocalDate day = DailyEvangelismRules.date(input.date(), false);
-        DistrictKey district = key(district(districts(grant), input.regionCode(), input.districtCode()));
+        DistrictKey district = key(district(districts(grant,day), input.regionCode(), input.districtCode()));
         LocalDate found = DailyEvangelismRules.blank(input.findDate()) ? day
                 : DailyEvangelismRules.date(input.findDate(), false);
         if (found.isAfter(day)) throw ApiException.badRequest("INVALID_FIND_DATE", "찾기일은 보고일 이후일 수 없습니다.");
@@ -323,7 +323,7 @@ public class DailyEvangelismService {
             throw ApiException.forbidden("INTAKE_SCOPE_DENIED", "전체 구역 범위에서만 미배정 접수를 확인하고 배정할 수 있습니다.");
         }
         LocalDate day = DailyEvangelismRules.date(input.date(), false);
-        DistrictKey district = key(district(districts(grant), input.regionCode(), input.districtCode()));
+        DistrictKey district = key(district(districts(grant,day), input.regionCode(), input.districtCode()));
         requireEditable(grant,district,day);
         return target(records.assignIntake(district, day, DailyEvangelismRules.id(personId),
                 introducer(district, day, input.employeeId()), input.revision(), AuditStamp.current()), stages());
@@ -333,7 +333,7 @@ public class DailyEvangelismService {
     public Target update(AccessGrant grant, String personId, UpdateTargetRequest input) {
         require(grant, ProgramAction.WRITE);
         LocalDate day = DailyEvangelismRules.date(input.date(), false);
-        DistrictKey district = key(district(districts(grant), input.regionCode(), input.districtCode()));
+        DistrictKey district = key(district(districts(grant,day), input.regionCode(), input.districtCode()));
         return updateReportTarget(grant,district,day,DailyEvangelismRules.id(personId),input,false);
     }
 
@@ -341,7 +341,7 @@ public class DailyEvangelismService {
     public Target restore(AccessGrant grant,String personId,UpdateTargetRequest input) {
         require(grant,ProgramAction.WRITE);
         var day=DailyEvangelismRules.date(input.date(),false);
-        var district=key(district(districts(grant),input.regionCode(),input.districtCode()));
+        var district=key(district(districts(grant,day),input.regionCode(),input.districtCode()));
         if(records.lockTarget(district,day,DailyEvangelismRules.id(personId))==null)throw ApiException.notFound("대상자를 찾을 수 없습니다.");
         throw DailyEvangelismRules.newSubmissionRequired();
     }
@@ -389,7 +389,7 @@ public class DailyEvangelismService {
             return target(person,stageCodes,entry.group());
         var reason=drop ? DailyEvangelismRules.dropReason(input.dropReason(),true) : null;
         var source=stageChange && !entry.laterStage() && StageRollback.backward(current.stageCode(),stage) ? current : person;
-        var cleared=stageChange ? rollbackFields(district,day,id,source.stageCode(),stage,records.targetForm(district,id),entry.laterStage()) : Map.<String,String>of();
+        var cleared=stageChange ? rollbackFields(district,day,id,source.stageCode(),stage,records.targetFormOn(district,id,day),entry.laterStage()) : Map.<String,String>of();
         var change=new TargetChange(district,day,source,stage,reason,entry.laterStage(),entry.laterLifecycle(),restore,teacher,cleared);
         return target(records.updateTarget(change,AuditStamp.current()),stageCodes);
     }
@@ -439,7 +439,7 @@ public class DailyEvangelismService {
         if (stageChange && display.equals(DailyEvangelismRules.displayStage(current.stageCode(),stages))
                 && display.equals(DailyEvangelismRules.displayStage(dated.person().stageCode(),stages))) return target(current,stages);
         var source=stageChange && !dated.laterStage() && StageRollback.backward(current.stageCode(),stage) ? current : dated.person();
-        var cleared=stageChange ? rollbackFields(district,day,id,source.stageCode(),stage,records.targetForm(district,id),dated.laterStage()) : Map.<String,String>of();
+        var cleared=stageChange ? rollbackFields(district,day,id,source.stageCode(),stage,records.targetFormOn(district,id,day),dated.laterStage()) : Map.<String,String>of();
         var change=new TargetChange(district,day,source,stage,reason,dated.laterStage(),dated.laterLifecycle(),false,teacher,cleared);
         return target(records.updateTarget(change,AuditStamp.current()),stages);
     }
@@ -470,7 +470,7 @@ public class DailyEvangelismService {
     public Summary summary(AccessGrant grant, String rawDate, String region, String district) {
         require(grant, ProgramAction.READ);
         LocalDate day = DailyEvangelismRules.date(rawDate, true);
-        DistrictOption selected = district(districts(grant), region, district);
+        DistrictOption selected = district(districts(grant,day), region, district);
         DistrictKey key = key(selected);
         int weekday = day.getDayOfWeek().getValue() % 7;
         LocalDate weekStart = day.minusDays(Math.floorMod(weekday - records.weekStart(), 7));
@@ -537,7 +537,7 @@ public class DailyEvangelismService {
         if(rollbackIds.isEmpty())return stored;
         var fields=new HashMap<String,Map<String,?>>();
         for(var id:rollbackIds) {
-            var form=records.readTargetForm(key,DailyEvangelismRules.id(id));
+            var form=records.readTargetFormOn(key,DailyEvangelismRules.id(id),day);
             if(form==null)continue;
             var values=new HashMap<String,Object>(form);values.put("authoritativeStageDates","1");fields.put(id,values);
         }
@@ -611,9 +611,9 @@ public class DailyEvangelismService {
             throw ApiException.badRequest("INVALID_REPORT_RANGE", "누적 엑셀은 보고일 하루씩 반영해 주세요.");
         }
         List<DistrictOption> selected;
-        if(!DailyEvangelismRules.blank(district)) selected=List.of(district(districts(grant),region,district));
+        if(!DailyEvangelismRules.blank(district)) selected=List.of(district(districts(grant,to),region,district));
         else {
-            selected=districts(grant).stream().filter(d->DailyEvangelismRules.blank(region)||d.regionCode().equals(region)).toList();
+            selected=districts(grant,to).stream().filter(d->DailyEvangelismRules.blank(region)||d.regionCode().equals(region)).toList();
             if(selected.isEmpty()) throw ApiException.badRequest("INVALID_REGION","반영할 지역과 구역을 확인해 주세요.");
         }
         var groups=new ArrayList<DailyEvangelismWorkbook.Input>();
@@ -768,11 +768,13 @@ public class DailyEvangelismService {
                 .orElseThrow(() -> ApiException.badRequest("INVALID_INTRODUCER", "선택한 날짜와 구역의 인도자를 확인해 주세요."));
     }
 
-    List<DistrictOption> districts(AccessGrant grant) {
-        var visible = scope.visibility(grant);
+    List<DistrictOption> districts(AccessGrant grant) { return districts(grant,null); }
+
+    List<DistrictOption> districts(AccessGrant grant, LocalDate day) {
+        var visible = scope.visibility(grant,day);
         Map<String, String> regions = new HashMap<>();
         reference.regions().forEach(region -> regions.put(region.regionCode(), region.name()));
-        return reference.districts().stream().filter(row -> visible.test(row.key()))
+        return scope.districtsOn(day).stream().filter(row -> visible.test(row.key()))
                 .map(row -> new DistrictOption(row.key().regionCode(), row.key().districtCode(), row.name(),
                         regions.getOrDefault(row.key().regionCode(), ""))).toList();
     }

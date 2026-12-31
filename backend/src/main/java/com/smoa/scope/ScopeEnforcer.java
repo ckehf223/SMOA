@@ -1,6 +1,8 @@
 package com.smoa.scope;
 
 import java.util.List;
+import java.time.LocalDate;
+import com.smoa.reference.District;
 import java.util.function.UnaryOperator;
 
 import org.slf4j.Logger;
@@ -43,12 +45,26 @@ public class ScopeEnforcer {
     }
 
     /** 목록용: 활성 구역 집합을 한 번만 읽고 행마다 판정한다(행마다 조회하지 않는다). */
-    public java.util.function.Predicate<DistrictKey> visibility(AccessGrant grant) {
+    public List<District> districtsOn(LocalDate day) {
+        return day == null || !reference.hasDistrictCalendar() ? reference.districts() : reference.districtsOn(day);
+    }
+
+    private java.util.Set<DistrictKey> activeOn(LocalDate day) {
+        return day == null || !reference.hasDistrictCalendar() ? reference.activeDistricts() : reference.activeDistrictsOn(day);
+    }
+
+    public boolean retiredOn(DistrictKey key, LocalDate day) {
+        return day != null && reference.hasDistrictCalendar() && !reference.activeDistrictsOn(day).contains(key);
+    }
+
+    public java.util.function.Predicate<DistrictKey> visibility(AccessGrant grant) { return visibility(grant,null); }
+
+    public java.util.function.Predicate<DistrictKey> visibility(AccessGrant grant, LocalDate day) {
         DataScope scope = grant.scope();
         if (scope.isEmptyAssignment()) {
             return k -> false;
         }
-        java.util.Set<DistrictKey> active = reference.activeDistricts();
+        java.util.Set<DistrictKey> active = activeOn(day);
         return k -> k == null ? scope.type() == com.smoa.permission.ScopeType.ALL : scope.covers(k) && active.contains(k);
     }
 
@@ -56,12 +72,20 @@ public class ScopeEnforcer {
      * SQL·저장소에 넘기는 유효 범위: 패키지 범위와 활성 구역의 교집합. ORG 는 배정∩활성, ALL 은 "활성 구역 + 구역 미지정"이다.
      * 이 범위로 읽으면 {@link #visible} 로 행마다 걸러낸 것과 같은 결과가 SQL 총건수·페이지에도 그대로 반영된다.
      */
-    public DataScope effectiveScope(AccessGrant grant) {
+    /** Only ALL can still read physical call history of calendar-retired, DB-active districts. */
+    public DataScope callingScope(AccessGrant grant) {
+        return grant.scope().type() == com.smoa.permission.ScopeType.ALL && reference.hasDistrictCalendar()
+                ? DataScope.allListed(reference.physicalDistricts()) : effectiveScope(grant);
+    }
+
+    public DataScope effectiveScope(AccessGrant grant) { return effectiveScope(grant,null); }
+
+    public DataScope effectiveScope(AccessGrant grant, LocalDate day) {
         DataScope scope = grant.scope();
         if (scope.isEmptyAssignment()) {
             return scope;
         }
-        java.util.Set<DistrictKey> active = reference.activeDistricts();
+        java.util.Set<DistrictKey> active = activeOn(day);
         if (scope.type() == com.smoa.permission.ScopeType.ALL) {
             return DataScope.allListed(active);
         }

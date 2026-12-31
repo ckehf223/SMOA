@@ -25,13 +25,30 @@
         (CASE WHEN JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits.values.introducerName')
             THEN COALESCE(JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.introducerName'), '') ELSE S.EMPL_NAME_HAN END)
     </sql>
+    <!-- Display only. The original sheet key still joins its assignments, attempts and permissions. -->
+    <sql id="introducerJoin">
+        LEFT JOIN PERSON_MSTR IP ON IP.PERSON_ID=S.PERSON_ID
+        LEFT JOIN PSMSTR IE ON IE.EMPL_ID=COALESCE(IP.EMPL_ID,S.EMPL_ID)
+          AND (IP.EMPL_ID IS NULL OR S.EMPL_ID IS NULL OR IP.EMPL_ID=S.EMPL_ID)
+          AND IE.EFF_DATE_FROM=(SELECT MAX(iv.EFF_DATE_FROM) FROM PSMSTR iv
+             WHERE iv.EMPL_ID=IE.EMPL_ID
+               AND DATE_FORMAT(UTC_TIMESTAMP() + INTERVAL 9 HOUR,'%Y%m%d') BETWEEN iv.EFF_DATE_FROM AND iv.EFF_DATE_TO)
+          AND COALESCE(JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits.values.introducerName'),0)=0
+          AND COALESCE(JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits.values.regionCode'),0)=0
+          AND COALESCE(JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits.values.districtCode'),0)=0
+          AND (1=0
+            <foreach collection="districts" item="district">
+              OR (IE.ORG_MSTR_CODE=#{district.regionCode} AND IE.ORG_CODE=#{district.districtCode})
+            </foreach>
+          )
+    </sql>
     <sql id="displayRegionCode">
         (CASE WHEN JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits.values.regionCode')
-            THEN JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.regionCode') ELSE S.ORG_MSTR_CODE END)
+            THEN JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.regionCode') ELSE COALESCE(IE.ORG_MSTR_CODE,S.ORG_MSTR_CODE) END)
     </sql>
     <sql id="displayDistrictCode">
         (CASE WHEN JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits.values.districtCode')
-            THEN JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.districtCode') ELSE S.ORG_CODE END)
+            THEN JSON_VALUE(S.SOURCE_ENC, '$.f._notionEdits.values.districtCode') ELSE COALESCE(IE.ORG_CODE,S.ORG_CODE) END)
     </sql>
     <sql id="displaySexCode">
         (CASE WHEN JSON_EXISTS(S.SOURCE_ENC, '$.f._notionEdits.values.sexCode')
@@ -175,6 +192,7 @@
         )
     </sql>
     <sql id="sheetJoins">
+        <include refid="introducerJoin"/>
         <include refid="ownerJoin"/>
         <include refid="roundJoin"/>
         <include refid="lastResultJoin"/>
@@ -193,6 +211,10 @@
         <bind name="byStatus" value="f.callStatus != null or requestedKey == 'callStatus' or fieldsUsed.contains('callStatus')
                 or rulesUsed.contains('callStatus') or sortUsed.contains('callStatus')"/>
         FROM CALLING_SHEET S
+        <if test="f.regionCode != null or requestedKey == 'district' or fieldsUsed.contains('district')
+                or rulesUsed.contains('district') or sortUsed.contains('district')">
+            <include refid="introducerJoin"/>
+        </if>
         <if test="f.qLike != null or requestedKey == 'assignedUserName' or fieldsUsed.contains('assignedUserName')
                 or rulesUsed.contains('assignedUserName') or sortUsed.contains('assignedUserName')">
             <include refid="ownerJoin"/>
@@ -565,6 +587,7 @@
         SELECT CONVERT(<include refid="pendingCallerKey"/> USING utf8mb4) COLLATE utf8mb4_bin AS callerKey,
                MAX(COALESCE(TRIM(P.CALL_USER_NAME),'')) AS callerName, COUNT(*) AS cnt
         FROM CALLING_SHEET S JOIN CALLING_ASSIGN P ON P.SHEET_ID=S.SHEET_ID
+        <include refid="introducerJoin"/>
         <include refid="filters"/>
         AND <include refid="pendingRound"/>
         GROUP BY callerKey ORDER BY cnt DESC, callerName, callerKey

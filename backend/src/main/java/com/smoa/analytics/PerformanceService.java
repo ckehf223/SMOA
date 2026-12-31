@@ -173,7 +173,7 @@ public class PerformanceService {
                 window(read, program, report, dates.previousFrom(), dates.previousTo()), STAGES,List.of());
     }
 
-    // Each period needs its own end date for the historical roster fallback when FIND_DATE is missing.
+    // Sub-periods limit event dates. All rows in a single comparison use the same reporting roster.
     private Window window(AccessGrant grant, String program, Report report, LocalDate start, LocalDate end) {
         var f = report.filter();
         var filter = new Filter(start.toString(), end.toString(), f.regionCode(), f.districtCode(), f.className(),
@@ -190,7 +190,8 @@ public class PerformanceService {
             case "stagePerformance", "regionData" -> "STAGE";
             default -> throw ApiException.notFound("통계 메뉴를 찾을 수 없습니다.");
         };
-        var access = classScopes.resolve(grant, program);
+        var asOf = query.to()==null ? null : java.time.LocalDate.parse(query.to());
+        var access = classScopes.resolve(grant, program,asOf);
         String selectedClass = access.classFilter(optional(className, 60));
         Filter filter = new Filter(query.from(), query.to(), query.regionCode(), query.districtCode(),
                 selectedClass, optional(classification, 60), mode, optional(employment, 60), access.classes(),
@@ -202,9 +203,9 @@ public class PerformanceService {
         String selected = optional(member, 60);
         if (scope.isEmptyAssignment()) return new Report(access, filter, selected, Map.of(), Map.of(), Map.of(), Map.of());
         var schema = mapper.dashboardSchema();
-        return new Report(access, filter, selected, analytics.districtNames(scope),
+        return new Report(access, filter, selected, analytics.districtNames(scope,asOf),
                 "CLASS".equals(mode) ? analytics.classNames() : Map.of(), schema,
-                "MEMBER".equals(mode) ? ReportFilterOptions.memberOrder(mapper, schema, scope) : Map.of());
+                "MEMBER".equals(mode) ? ReportFilterOptions.memberOrder(mapper, schema, scope, asOf) : Map.of());
     }
 
     private Overview summarize(AccessGrant grant, String program, Report report, Filter filter) {
@@ -226,7 +227,12 @@ public class PerformanceService {
         List<DistrictKey> allowed = List.copyOf(scope.districts());
         Map<DistrictKey, String> names = report.names();
         boolean unassigned = scope.type() == ScopeType.ALL && region == null;
-        List<Map<String, Object>> findings = mapper.selectPerformancePeople(report.schema(), filter, allowed, unassigned);
+        var schema = report.schema();
+        if (filter.stagesOnly() && !java.util.Objects.equals(filter.to(), report.filter().to())) {
+            schema = new java.util.HashMap<>(schema);
+            schema.put("comparisonRosterDate", report.filter().to());
+        }
+        List<Map<String, Object>> findings = mapper.selectPerformancePeople(schema, filter, allowed, unassigned);
         var detail = stageView ? PerformanceParticipation.Summary.empty() : participation.read(grant, scope, filter, selected, names);
         Map<Group, String> labels = new LinkedHashMap<>();
         Map<Group, Map<String, Long>> rows = new LinkedHashMap<>();

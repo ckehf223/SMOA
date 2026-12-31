@@ -24,10 +24,11 @@ const tabs = ['기간 비교', '장소·시간대', '단계 관찰', '반별 인
 const noPlace: Place = { place: '', hour: '', weekday: '', district: '' };
 
 export default function Diagnostics() {
-  const districts = useBoot<District[]>(base + '/options'), today = todayInSeoul();
+  const today = todayInSeoul();
   const filters = useFilters('diagnostics', 'filters', { anchor: today, kind: 'week', district: '' }), { draft, applied } = filters, month = draft.kind === 'month';
   const [tab, setTab] = useViewState('diagnostics', 'tab', '0'), [selection, setPlace] = useViewState('diagnostics', 'location', noPlace);
   const params = { anchor: applied.kind === 'month' ? applied.anchor.slice(0, 7) + '-01' : applied.anchor, kind: applied.kind, ...splitDistrict(applied.district) };
+  const districts = useBoot<District[]>(base + '/options' + queryString({ anchor: params.anchor, kind: params.kind }));
   const query = useReport<Row>(base + '/data/summary' + queryString(params)), { data } = query;
   const active = tabs.some(([key]) => key === tab) ? tab : '0';
   const drawn = useRef({ applied, params });

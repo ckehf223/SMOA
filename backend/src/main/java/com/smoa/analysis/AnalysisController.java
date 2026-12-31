@@ -61,8 +61,8 @@ public class AnalysisController {
     }
 
     @GetMapping("/findingStats/options")
-    public List<AnalysisService.DistrictOption> findingOptions() {
-        return service.districts(CurrentAccount.require(), AnalysisService.FINDINGS);
+    public List<AnalysisService.DistrictOption> findingOptions(@RequestParam(required = false) java.time.LocalDate asOf) {
+        return service.districts(CurrentAccount.require(), AnalysisService.FINDINGS, asOf);
     }
 
     @GetMapping("/findingStats/data/summary")
@@ -115,8 +115,9 @@ public class AnalysisController {
     }
 
     @GetMapping("/diagnostics/options")
-    public List<AnalysisService.DistrictOption> diagnosticOptions() {
-        return service.districts(CurrentAccount.require(), AnalysisService.DIAGNOSTICS);
+    public List<AnalysisService.DistrictOption> diagnosticOptions(@RequestParam(required = false) String anchor,
+            @RequestParam(required = false) String kind) {
+        return service.diagnosticDistricts(CurrentAccount.require(), anchor, kind);
     }
 
     @GetMapping("/diagnostics/data/summary")

@@ -147,7 +147,10 @@ class SheetAdvancedFilterTest {
                     .doesNotContain("가상", "부재", "메모  내용");
         }
         String ordered=CONFIG.getMappedStatement(CallingSheetMapper.class.getName()+".selectSheets").getBoundSql(params).getSql().replaceAll("\\s+"," ");
-        assertThat(ordered).contains("_notionEdits.values.regionCode", "ELSE S.ORG_MSTR_CODE END) ASC",
-                "_notionEdits.values.districtCode", "ELSE S.ORG_CODE END) ASC , S.FIND_DATE DESC , S.SHEET_ID DESC");
+        assertThat(ordered).contains("LEFT JOIN PERSON_MSTR IP ON IP.PERSON_ID=S.PERSON_ID",
+                "IE.EMPL_ID=COALESCE(IP.EMPL_ID,S.EMPL_ID)", "IP.EMPL_ID=S.EMPL_ID",
+                "BETWEEN iv.EFF_DATE_FROM AND iv.EFF_DATE_TO", "IE.ORG_MSTR_CODE=? AND IE.ORG_CODE=?",
+                "S.ORG_MSTR_CODE = ? AND S.ORG_CODE = ?", "AS securityDistrictCode", "_notionEdits.values.regionCode", "ELSE COALESCE(IE.ORG_MSTR_CODE,S.ORG_MSTR_CODE) END) ASC",
+                "_notionEdits.values.districtCode", "ELSE COALESCE(IE.ORG_CODE,S.ORG_CODE) END) ASC , S.FIND_DATE DESC , S.SHEET_ID DESC");
     }
 }

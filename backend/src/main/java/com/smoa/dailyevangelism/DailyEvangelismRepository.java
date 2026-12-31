@@ -59,6 +59,12 @@ interface DailyEvangelismRepository {
     Person createTarget(NewPerson input, AuditStamp stamp);
 
     Map<String, Object> targetForm(DistrictKey district, long personId);
+    default Map<String,Object> targetFormOn(DistrictKey district,long personId,LocalDate day) {
+        return targetForm(district,personId);
+    }
+    default Map<String,Object> readTargetFormOn(DistrictKey district,long personId,LocalDate day) {
+        return readTargetForm(district,personId);
+    }
     default Map<String,Object> readTargetForm(DistrictKey district,long personId) { return targetForm(district,personId); }
 
     void saveTargetForm(Map<String, Object> values);

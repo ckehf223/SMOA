@@ -45,7 +45,7 @@ class GrowthTest {
 
     GrowthTest() {
         when(reference.activeDistricts()).thenReturn(Set.of(FIRST, OTHER));
-        when(analytics.districtNames(any())).thenReturn(Map.of(FIRST, "가 / 1구역", OTHER, "나 / 1구역"));
+        when(analytics.districtNames(any(), any())).thenReturn(Map.of(FIRST, "가 / 1구역", OTHER, "나 / 1구역"));
         when(settings.read(any())).thenReturn(new SystemSettingsService.View(1, "", false));
         when(mapper.dashboardSchema()).thenReturn(Map.of("rosterSort", true));
     }

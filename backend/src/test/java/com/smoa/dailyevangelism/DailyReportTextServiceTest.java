@@ -161,6 +161,22 @@ class DailyReportTextServiceTest {
     }
 
     @Test
+    void frozenActivityMovesToTheEmployeesReportDistrictWhenTheOldKeyCloses() {
+        when(reference.hasDistrictCalendar()).thenReturn(true);
+        var start = LocalDate.of(2026,12,5);
+        var end = LocalDate.of(2026,12,18);
+        when(reference.activeDistrictsOn(DAY)).thenReturn(java.util.Set.of(TEN));
+        when(reference.activeDistrictsOn(start)).thenReturn(java.util.Set.of(TWO,TEN));
+        when(reference.districtsOn(DAY)).thenReturn(List.of(new District(TEN,"9구역",true)));
+        when(reference.districtsOn(start)).thenReturn(List.of(new District(TWO,"2구역",true),new District(TEN,"10구역",true)));
+        when(records.roster(TEN,DAY)).thenReturn(List.of(new Employee(11,"가상 이동","2","구역원")));
+        when(records.snapshots(TWO,start,end)).thenReturn(Map.of(DAY.minusDays(1),
+                new DailyEvangelismData.Snapshot(List.of(),List.of(),List.of(row(11,"가상 이동",1,DAY.minusDays(1),"구역장")),List.of(),Map.of())));
+        var report=service.report(grant(DataScope.all()),DAY.toString(),"R1");
+        assertThat(report.weeklyText()).contains("-9구역: 가상 이동").doesNotContain("-2구역: 가상 이동");
+    }
+
+    @Test
     void oldFrozenRowsRecoverOnlyMissingTitlesFromTheirOwnDaysRosterOnce() {
         var before=DAY.minusDays(1);
         when(records.roster(TWO,DAY)).thenReturn(List.of(new Employee(11,"가상 하늘","1","구역원"),

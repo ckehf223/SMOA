@@ -19,8 +19,8 @@ public class AnalyticsController {
     }
 
     @GetMapping("/options")
-    public List<AnalyticsService.DistrictOption> options() {
-        return service.districts(CurrentAccount.require());
+    public List<AnalyticsService.DistrictOption> options(@RequestParam(required = false) java.time.LocalDate asOf) {
+        return service.districts(CurrentAccount.require(), asOf);
     }
 
     @GetMapping("/data/summary")

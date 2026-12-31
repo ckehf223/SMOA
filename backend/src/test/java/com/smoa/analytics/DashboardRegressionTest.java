@@ -24,7 +24,7 @@ class DashboardRegressionTest {
         var reference = mock(ReferenceRepository.class);
         var enforcer = mock(ScopeEnforcer.class);
         var grant = mock(AccessGrant.class);
-        when(enforcer.effectiveScope(grant)).thenReturn(DataScope.all());
+        when(enforcer.effectiveScope(org.mockito.ArgumentMatchers.eq(grant), org.mockito.ArgumentMatchers.any())).thenReturn(DataScope.all());
         when(records.searchPeople(any(), any())).thenReturn(List.of(
                 new Person("1", null, Map.of(PersonField.FOUND_DATE, "2026-11-10", PersonField.DATE_UNKNOWN, true),
                         null, false, 1L, null, null),
@@ -56,7 +56,7 @@ class DashboardRegressionTest {
         Map<String, Object> schema = Map.of("introducerCodes", true);
         when(mapper.getIfAvailable()).thenReturn(sql);
         when(sql.dashboardSchema()).thenReturn(schema);
-        when(enforcer.effectiveScope(grant)).thenReturn(DataScope.allListed(allowed));
+        when(enforcer.effectiveScope(org.mockito.ArgumentMatchers.eq(grant), org.mockito.ArgumentMatchers.any())).thenReturn(DataScope.allListed(allowed));
         var service = new AnalyticsService(mapper, records, enforcer, reference);
 
         var filter = new AnalyticsService.Query("2026-11-01", "2026-11-27", "R1", "D1");

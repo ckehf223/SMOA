@@ -37,12 +37,12 @@ public class DailyAttendanceService {
         this.records = records;
     }
 
-    private List<DailyEvangelismData.DistrictOption> districts(AccessGrant grant) {
+    private List<DailyEvangelismData.DistrictOption> districts(AccessGrant grant,LocalDate day) {
         DailyEvangelismService.require(grant, ProgramAction.WRITE);
         if (!grant.superAdmin()) {
             throw ApiException.forbidden("ATTENDANCE_ADMIN_REQUIRED", "관리자만 출결 제외 명단을 관리할 수 있습니다.");
         }
-        return daily.districts(grant).stream()
+        return daily.districts(grant,day).stream()
                 .filter(area -> DailyEvangelismService.writable(grant, DailyEvangelismService.key(area))).toList();
     }
 
@@ -52,8 +52,8 @@ public class DailyAttendanceService {
 
     @Transactional(readOnly = true)
     public List<Member> list(AccessGrant grant, String date) {
-        var areas = districts(grant);
         var day = DailyEvangelismRules.date(date, false);
+        var areas = districts(grant,day);
         var result = new ArrayList<Member>();
         for (var area : areas) {
             var key = DailyEvangelismService.key(area);
@@ -68,8 +68,8 @@ public class DailyAttendanceService {
 
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void save(AccessGrant grant, Request input) {
-        var areas = districts(grant);
         var day = DailyEvangelismRules.date(input.date(), false);
+        var areas = districts(grant,day);
         if (input.changes() == null || input.changes().isEmpty() || input.changes().size() > 2_000) throw invalid();
         var byDistrict = new TreeMap<DistrictKey, Map<Long, Boolean>>();
         for (var change : input.changes()) {
