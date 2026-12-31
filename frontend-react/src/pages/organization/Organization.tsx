@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from 'react';
+import { Reorganization } from './Reorganization';
 import { api } from '../../api/client';
 import { Editor, formValues } from '../../components/form/Editor';
 import { Page } from '../../components/layout/Page';
@@ -27,7 +28,14 @@ export default function Organization() {
   const params = queryString({ regionFilter: scoped && !scoped.some(row => row.regionCode === applied.region) ? '' : applied.region, ...splitDistrict(allowed(applied.district) ? applied.district : ''), asOf: started && applied.asOf, q: applied.q });
   const query = useReport<Row>(base + '/data/list' + params), { data } = query, [editing, setEditing] = useState<{ row: Row; add: boolean } | null>(null);
   const pick = (region: string, district = '') => { if (!filters.submit({ region, district })) query.reload(); };
-  return <Page actions={<ExportButton url={data ? base + '/export' + params : null} filename="organization.xlsx" disabled={query.fetching || query.stale} />}>
+  const [planning, setPlanning] = useState(false);
+  const canPlan = permission.write && data?.canReorganize;
+  if (planning && canPlan && data) return <Reorganization regions={data.regions} initialRegion={applied.region} onClose={saved => {
+    setPlanning(false);
+    if (saved && filters.submit({ district: '', q: '', asOf: todayInSeoul() })) return;
+    query.reload();
+  }} />;
+  return <Page actions={<>{canPlan && <Button icon="flow" onClick={() => setPlanning(true)}>조직개편 관리</Button>}<ExportButton url={data ? base + '/export' + params : null} filename="organization.xlsx" disabled={query.fetching || query.stale} /></>}>
     <section className="panel business-filters"><FilterForm filters={filters} query={query} validate={() => draft.asOf ? '' : '기준일을 선택해 주세요.'}>
       <Field label="지역"><Select value={draft.region} options={[['', '전체 지역'], ...(data?.regions ?? []).map((row: Row) => [row.regionCode, row.name] as const)]} onValue={region => filters.set({ region, district: '' })} /></Field>
       <Field label="구역"><Select value={draft.district} options={[['', '전체 구역'], ...(data?.districts ?? []).map((row: District) => [districtKey(row), districtName(row)] as const)]} onValue={district => filters.set({ district, ...(district ? { region: splitDistrict(district).regionCode } : {}) })} /></Field>

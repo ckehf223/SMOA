@@ -166,13 +166,16 @@ public class RegionTrendService {
         }
         Map<FactKey, Long> snapshots = new HashMap<>();
         if (mapper.hasStockSnapshots()) {
+            record Boundary(String region, LocalDate date) {}
+            var changed = new HashMap<Boundary,Boolean>();
             for (var row : mapper.selectStockSnapshots(parameters)) {
                 Integer stage = SNAPSHOT_STAGES.get(row.get("metric"));
                 var index = number(row, "periodIndex").intValue();
                 var district = district(row);
                 // A pre-reorganization district total cannot be split by employee. Recompute from milestones.
                 if (windows.stream().anyMatch(slot -> slot.index() == index
-                        && reference.changedBetween(district.regionCode(), slot.to(), anchor))) continue;
+                        && changed.computeIfAbsent(new Boundary(district.regionCode(), slot.to()),
+                            boundary -> reference.changedBetween(boundary.region(),boundary.date(),anchor)))) continue;
                 if (stage != null) snapshots.put(new FactKey(index, district, stage),
                         number(row, "amount").longValue());
             }

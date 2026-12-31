@@ -145,8 +145,9 @@ public class BusinessWriteService {
         var current = id == null ? Map.<String, Object>of()
                 : memberRevision(arguments, input.version());
         var district = assign(grant, arguments, input.regionCode(), input.districtCode());
-        if (district != null && enforcer.retiredOn(district, input.effectiveFrom())) {
-            throw ApiException.badRequest("INACTIVE_DISTRICT","사용 시작일에 종료된 구역입니다. 새 소속을 선택해 주세요.");
+        if (district != null && (enforcer.retiredOn(district, input.effectiveFrom())
+                || enforcer.retiredOn(district, input.effectiveTo()))) {
+            throw ApiException.badRequest("INACTIVE_DISTRICT","소속 기간 중 종료되는 구역입니다. 종료일이나 새 소속을 확인해 주세요.");
         }
         if (district == null) {
             arguments.put("newRegion", id == null ? read.unassignedMemberRegion() : text(current, "regionCode"));

@@ -16,6 +16,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Repository;
 
+import com.smoa.organization.OrganizationSchedules;
 import com.smoa.permission.DistrictKey;
 import com.smoa.reference.District;
 import com.smoa.reference.DistrictCalendar;
@@ -31,22 +32,35 @@ public class MyBatisReferenceRepository implements ReferenceRepository {
 
     private final ReferenceMapper mapper;
 
-    private final DistrictCalendar calendar;
+    private final DistrictCalendar fixedCalendar;
+    private final OrganizationSchedules schedules;
 
     public MyBatisReferenceRepository(ReferenceMapper mapper) { this(mapper, new DistrictCalendar(List.of())); }
 
-    @org.springframework.beans.factory.annotation.Autowired
     public MyBatisReferenceRepository(ReferenceMapper mapper, DistrictCalendar calendar) {
         this.mapper = mapper;
-        this.calendar = calendar;
+        this.fixedCalendar = calendar;
+        this.schedules = null;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public MyBatisReferenceRepository(ReferenceMapper mapper, OrganizationSchedules schedules) {
+        this.mapper = mapper;
+        this.fixedCalendar = null;
+        this.schedules = schedules;
+    }
+
+    private DistrictCalendar calendar() {
+        return schedules == null ? fixedCalendar : schedules.calendar();
     }
 
     @Override public boolean changedBetween(String region, LocalDate date, LocalDate through) {
-        return calendar.changes().stream().anyMatch(c -> c.regionCode().equals(region)
+        if (schedules != null) return schedules.changedBetween(region,date,through);
+        return fixedCalendar.changes().stream().anyMatch(c -> c.regionCode().equals(region)
                 && c.from().isAfter(date) && !c.from().isAfter(through));
     }
 
-    @Override public boolean hasDistrictCalendar() { return !calendar.changes().isEmpty(); }
+    @Override public boolean hasDistrictCalendar() { return !calendar().changes().isEmpty(); }
 
     @Override
     public List<Region> regions() {
@@ -58,7 +72,7 @@ public class MyBatisReferenceRepository implements ReferenceRepository {
     public List<District> districts() { return districtsOn(null); }
 
     @Override public List<District> districtsOn(LocalDate day) {
-        return calendar.apply(mapper.selectDistricts().stream().map(MyBatisReferenceRepository::toDistrict)
+        return calendar().apply(mapper.selectDistricts().stream().map(MyBatisReferenceRepository::toDistrict)
                 .flatMap(Optional::stream).toList(), day);
     }
 
@@ -96,7 +110,7 @@ public class MyBatisReferenceRepository implements ReferenceRepository {
     public Set<DistrictKey> activeDistricts() { return activeDistrictsOn(null); }
 
     @Override public Set<DistrictKey> activeDistrictsOn(LocalDate day) {
-        return calendar.active(physicalDistricts(),day);
+        return calendar().active(physicalDistricts(),day);
     }
 
     @Override public Set<DistrictKey> physicalDistricts() {

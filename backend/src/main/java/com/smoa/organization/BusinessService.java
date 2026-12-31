@@ -157,7 +157,8 @@ public class BusinessService {
                     return member;
                 })
                 .toList();
-        return Map.of("regions", regions, "districts", districts, "members", members, "memberCodes", memberCodes);
+        return Map.of("regions", regions, "districts", districts, "members", members, "memberCodes", memberCodes,
+                "canReorganize", ReorganizationService.allowed(grant));
     }
 
     public Map<String, Object> codes() {

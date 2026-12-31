@@ -181,13 +181,8 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
         return storedDayQuery(scope,from,to,"DR1_");
     }
 
-    private static String districtDigest(DistrictKey scope) {
-        String identity = scope.regionCode().length() + ":" + scope.regionCode() + scope.districtCode();
-        return org.apache.commons.codec.digest.DigestUtils.sha256Hex(identity);
-    }
-
     private Map<String,Object> exclusionsQuery(DistrictKey scope) {
-        return new HashMap<>(Map.of("storageKey",compatibilityKey,"fromKey","DAE1_" + districtDigest(scope)));
+        return new HashMap<>(Map.of("storageKey",compatibilityKey,"fromKey","DAE1_" + DailyScopeKey.districtDigest(scope)));
     }
 
     @Override public Set<Long> attendanceExclusions(DistrictKey scope) {
@@ -213,7 +208,7 @@ class MyBatisDailyEvangelismRepository implements DailyEvangelismRepository {
     }
 
     private Map<String,Object> storedDayQuery(DistrictKey scope, LocalDate from, LocalDate to, String group) {
-        String prefix = group + districtDigest(scope) + "_";
+        String prefix = group + DailyScopeKey.districtDigest(scope) + "_";
         return new HashMap<>(Map.of("storageKey",compatibilityKey,"fromKey",prefix + databaseDate(from),"toKey",prefix + databaseDate(to)));
     }
 

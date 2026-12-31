@@ -64,7 +64,7 @@ class MapperSqlContractTest {
             "mapper/program/ProgramMapper.xml", "mapper/reference/ReferenceMapper.xml", "mapper/module/RecordsMapper.xml",
             "mapper/module/AnalyticsMapper.xml", "mapper/module/CallingMapper.xml", "mapper/module/GoalsMapper.xml",
             "mapper/module/ImportsMapper.xml", "mapper/module/OrganizationMapper.xml", "mapper/module/SocialingMapper.xml",
-            "mapper/organization/BusinessMapper.xml", "mapper/callingsheet/CallingSheetMapper.xml",
+            "mapper/organization/BusinessMapper.xml", "mapper/organization/ReorganizationMapper.xml", "mapper/callingsheet/CallingSheetMapper.xml",
             "mapper/callingsheet/CallingNotionPreferencesMapper.xml",
             "mapper/analysis/AnalysisMapper.xml", "mapper/settings/SystemSettingsMapper.xml",
             "mapper/afterreport/AfterReportMapper.xml", "mapper/afterreport/AfterReportIngressMapper.xml",
@@ -72,6 +72,22 @@ class MapperSqlContractTest {
             "mapper/dailyevangelism/DailyEvangelismMapper.xml", "mapper/imports/DailyImportMapper.xml", "mapper/districtreport/DistrictDailyReportMapper.xml",
             "mapper/analytics/StageFlowMapper.xml", "mapper/module/StageStrengthMapper.xml",
             "mapper/memberhistory/MemberHistoryMapper.xml", "mapper/regiontrend/RegionTrendMapper.xml"};
+
+    @Test void reorganizationSqlSeparatesPreviewFromLockedWritesAndPreservesSourceFields() {
+        String ns = "com.smoa.organization.persistence.ReorganizationMapper.";
+        var params = new java.util.HashMap<String,Object>();
+        params.put("digests",java.util.List.of("a","b"));
+        assertThat(sql(ns+"roster",params)).doesNotContain("FOR UPDATE").contains("EFF_DATE_FROM","EFF_DATE_TO");
+        assertThat(sql(ns+"reportConflicts",params)).contains("DR1_","DD1_","DF1_","FBDEL1","IN ( ? , ? )");
+        assertThat(sql(ns+"targetCounts",params)).contains("HLD1_","PDEL1_","QAPP_","e.EMPL_ID=p.EMPL_ID").doesNotContain("FAIL_DATE");
+        assertThat(sql(ns+"copyPeriod",params)).doesNotContain("ROSTER_SORT_NO");
+        params.put("lock",true);
+        params.put("sortColumn",true);
+        assertThat(sql(ns+"roster",params)).endsWith("FOR UPDATE");
+        assertThat(sql(ns+"copyPeriod",params)).contains("ROSTER_SORT_NO","SELECT EMPL_ID,EMPL_CODE,EMPL_NAME_HAN","JOB_CODE,MEMO");
+        assertThat(sql(ns+"closePeriod",params)).contains("SYS_MUSR_DTTM=?","EFF_DATE_FROM=?","AND EFF_DATE_TO=?");
+        assertThat(sql(ns+"insertPlan",params)).startsWith("INSERT INTO SYSCFG").doesNotContain("ON DUPLICATE");
+    }
 
     private static Configuration configuration;
 

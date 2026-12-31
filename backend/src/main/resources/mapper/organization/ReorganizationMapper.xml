@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.smoa.organization.persistence.ReorganizationMapper">
+    <select id="plans" resultType="string" useCache="false">
+        SELECT CONFIG_VALUE FROM SYSCFG
+         WHERE LIB_ID=#{libId} AND CONFIG_CODE LIKE 'ORG2!_%' ESCAPE '!'
+         ORDER BY CONFIG_CODE
+    </select>
+
+    <select id="lockDistricts" resultType="string">
+        SELECT ORG_CODE FROM ORGDTL WHERE ORG_MSTR_CODE=#{region} AND USE_IND='Y'
+         ORDER BY ORG_CODE FOR UPDATE
+    </select>
+
+    <!-- Unlike the directory, surface every interval that covers the date, including accidental overlaps. -->
+    <select id="roster" resultType="map" useCache="false">
+        SELECT CAST(s.EMPL_ID AS CHAR) AS id, s.EMPL_NAME_HAN AS name, s.ORG_CODE AS district,
+               s.BAN_CODE AS classCode, s.TITLE_CODE AS title,
+               s.EFF_DATE_FROM AS starts, s.EFF_DATE_TO AS ends,
+               DATE_FORMAT(s.SYS_MUSR_DTTM,'%Y-%m-%d %H:%i:%s') AS version,
+               EXISTS (SELECT 1 FROM PSMSTR t WHERE t.EMPL_ID=s.EMPL_ID
+                    AND t.EFF_DATE_FROM &lt;&gt; s.EFF_DATE_FROM
+                    AND t.EFF_DATE_FROM &lt;= s.EFF_DATE_TO AND t.EFF_DATE_TO &gt;= s.EFF_DATE_FROM) AS overlap
+          FROM PSMSTR s
+         WHERE s.ORG_MSTR_CODE=#{region} AND NULLIF(s.ORG_CODE,'') IS NOT NULL
+           AND #{at} BETWEEN s.EFF_DATE_FROM AND s.EFF_DATE_TO
+         ORDER BY s.EMPL_ID, s.EFF_DATE_FROM
+         <if test="lock">FOR UPDATE</if>
+    </select>
+    <select id="futurePeriods" resultType="int">
+        SELECT COUNT(*) FROM PSMSTR WHERE ORG_MSTR_CODE=#{region} AND NULLIF(ORG_CODE,'') IS NOT NULL
+          AND EFF_DATE_FROM &gt;= #{day}
+    </select>
+
+    <!-- No names, contact details or person IDs leave the aggregation. Include dropped targets. -->
+    <select id="targetCounts" resultType="map">
+        SELECT CAST(e.EMPL_ID AS CHAR) AS id,
+               CASE WHEN e.EMPL_ID IS NULL THEN p.INTRO_ORG_CODE ELSE e.ORG_CODE END AS district,
+               COUNT(*) AS amount
+          FROM PERSON_MSTR p
+          LEFT JOIN PSMSTR e ON e.EMPL_ID=p.EMPL_ID AND e.EFF_DATE_FROM=(
+              SELECT MAX(v.EFF_DATE_FROM) FROM PSMSTR v WHERE v.EMPL_ID=p.EMPL_ID
+                AND #{at} BETWEEN v.EFF_DATE_FROM AND v.EFF_DATE_TO)
+         WHERE (e.ORG_MSTR_CODE=#{region} OR (e.EMPL_ID IS NULL AND p.INTRO_ORG_MSTR_CODE=#{region}))
+           <include refid="com.smoa.module.mapper.RecordsMapper.notHeldPerson"><property name="a" value="p.PERSON_ID"/></include>
+           AND NOT EXISTS (SELECT 1 FROM CALLING_SHEET q JOIN SYSCFG c
+                 ON c.LIB_ID=#{libId} AND c.CONFIG_CODE=CONCAT('QAPP_',q.APPLICATION_ID)
+                WHERE q.PERSON_ID=p.PERSON_ID AND JSON_VALUE(c.CONFIG_VALUE,'$.status') IN ('PENDING','CANCELLED'))
+         GROUP BY e.EMPL_ID, CASE WHEN e.EMPL_ID IS NULL THEN p.INTRO_ORG_CODE ELSE e.ORG_CODE END
+    </select>
+
+    <select id="reportConflicts" resultType="int">
+        SELECT COUNT(*) FROM SYSCFG WHERE LIB_ID=#{libId}
+          AND ((LEFT(CONFIG_CODE,4) IN ('DR1_','DD1_','DF1_')
+               AND RIGHT(CONFIG_CODE,8) &gt;= #{day}
+               AND SUBSTRING(CONFIG_CODE,5,64) IN
+               <foreach collection="digests" item="digest" open="(" separator="," close=")">#{digest}</foreach>
+               AND (LEFT(CONFIG_CODE,4)='DR1_'
+                    OR (LEFT(CONFIG_CODE,4)='DD1_' AND COALESCE(TRIM(CONFIG_VALUE),'') NOT IN ('','[]'))
+                    OR (LEFT(CONFIG_CODE,4)='DF1_' AND CONFIG_VALUE='true')))
+           OR (CONFIG_CODE LIKE 'FBDEL1!_%' ESCAPE '!' AND JSON_VALUE(CONFIG_VALUE,'$.status')='PENDING'
+               AND JSON_VALUE(CONFIG_VALUE,'$.regionCode')=#{region}))
+    </select>
+
+    <update id="closePeriod">
+        UPDATE PSMSTR
+           SET EFF_DATE_TO=#{before}, SYS_MUSR_ID=#{stamp.userId}, SYS_MUSR_IP=#{stamp.ip},
+               SYS_MUSR_DTTM=GREATEST(#{stamp.utcNow},DATE_ADD(SYS_MUSR_DTTM, INTERVAL 1 SECOND))
+         WHERE EMPL_ID=#{id} AND ORG_MSTR_CODE=#{region} AND ORG_CODE=#{source}
+           AND EFF_DATE_FROM=#{starts} AND EFF_DATE_TO=#{ends} AND SYS_MUSR_DTTM=#{version}
+           AND EFF_DATE_FROM &lt; #{day} AND EFF_DATE_TO &gt;= #{day}
+    </update>
+
+    <!-- Preserve the existing ID, job, private memo, management code, sort order and original end date. -->
+    <insert id="copyPeriod">
+        INSERT INTO PSMSTR (EMPL_ID,EMPL_CODE,EMPL_NAME_HAN,ORG_MSTR_CODE,ORG_CODE,BAN_CODE,TITLE_CODE,
+            JOB_CODE,MEMO,EFF_DATE_FROM,EFF_DATE_TO,<if test="sortColumn">ROSTER_SORT_NO,</if>
+            SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
+        SELECT EMPL_ID,EMPL_CODE,EMPL_NAME_HAN,ORG_MSTR_CODE,#{district},#{classCode},#{title},
+               JOB_CODE,MEMO,#{day},#{ends},<if test="sortColumn">ROSTER_SORT_NO,</if>
+               #{stamp.userId},#{stamp.ip},#{stamp.utcNow},#{stamp.userId},#{stamp.ip},SYS_MUSR_DTTM
+          FROM PSMSTR WHERE EMPL_ID=#{id} AND ORG_MSTR_CODE=#{region} AND ORG_CODE=#{source}
+           AND EFF_DATE_FROM=#{starts} AND EFF_DATE_TO=#{before}
+    </insert>
+
+    <insert id="insertPlan">
+        INSERT INTO SYSCFG (LIB_ID,CONFIG_CODE,CONFIG_NAME,CONFIG_VALUE,
+               SYS_RUSR_ID,SYS_RUSR_IP,SYS_RUSR_DTTM,SYS_MUSR_ID,SYS_MUSR_IP,SYS_MUSR_DTTM)
+        VALUES (#{libId},#{key},'조직개편',#{value},
+               #{stamp.userId},#{stamp.ip},#{stamp.utcNow},#{stamp.userId},#{stamp.ip},#{stamp.utcNow})
+    </insert>
+</mapper>
